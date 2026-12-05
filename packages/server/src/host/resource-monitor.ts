@@ -8,14 +8,11 @@ import { platformServices } from '../platform/services'
 
 const log = createLogger('main', 'resource-monitor.ts')
 
-/** The protocol of native/resource-monitor. A child that says another is not used. */
 const PROTOCOL_VERSION = 3
-/** One line is one snapshot. A longer one is a fault, not data to buffer. */
 const MAX_LINE_BYTES = 8 * 1024 * 1024
 
 export type MonitorChild = ChildProcessByStdio<Writable, Readable, null>
 
-/** The commands this server sends. The monitor has others that it does not need. */
 type MonitorCommand =
   | { type: 'configure'; rootPid: number; sampleIntervalMs: number; externalProcesses: [] }
   | { type: 'setStreaming'; enabled: boolean }
@@ -45,13 +42,11 @@ function binaryName(): string {
   return process.platform === 'win32' ? 'solus-resource-monitor.exe' : 'solus-resource-monitor'
 }
 
-/** Where each way of running Solus keeps the binary, first match wins. */
 export function resourceMonitorCandidates(env: NodeJS.ProcessEnv, appInfo: { appPath: string; isPackaged: boolean } | null): string[] {
   const name = binaryName()
   const candidates: string[] = []
   if (env.SOLUS_RESOURCE_MONITOR_PATH) candidates.push(env.SOLUS_RESOURCE_MONITOR_PATH)
   if (env.SOLUS_INSTALL_DIR) candidates.push(join(env.SOLUS_INSTALL_DIR, 'libexec', 'native', 'resource-monitor', name))
-  // A packaged app's path is `Resources/app.asar`, and `extraResources` sits beside it.
   if (appInfo?.isPackaged) candidates.push(join(dirname(appInfo.appPath), 'resource-monitor', name))
   if (appInfo && !appInfo.isPackaged) candidates.push(join(appInfo.appPath, 'build', 'resource-monitor', 'bin', name))
   if (!appInfo && !env.SOLUS_INSTALL_DIR) candidates.push(join(process.cwd(), 'build', 'resource-monitor', 'bin', name))
@@ -76,23 +71,14 @@ export interface ResourceMonitorOptions {
   rootPid: number
   sampleIntervalMs: number
   onSnapshot: (snapshot: MonitorSnapshot) => void
-  /** The monitor ended or broke. It is finished: make a new one to try again. */
   onFailed: () => void
-  /** Injected by tests; a real monitor spawns its binary. */
   spawnChild?: (path: string) => MonitorChild
 }
 
 function spawnMonitor(path: string): MonitorChild {
-  // No stderr pipe: the monitor reports faults as events, and an unread pipe can fill.
   return spawn(path, [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true })
 }
 
-/**
- * The server's end of the native resource monitor (docs/plans/resource-telemetry.md).
- * One JSON line each way. A child that fails ends this object and nothing else:
- * no fault here reaches the server. The child exits when its stdin closes, so it
- * cannot outlive the server.
- */
 export class ResourceMonitor {
   private readonly child: MonitorChild
   private buffered = ''
@@ -102,7 +88,6 @@ export class ResourceMonitor {
     this.child = (options.spawnChild ?? spawnMonitor)(options.path)
     this.child.on('error', (error) => this.fail('resource_monitor_spawn_failed', error.message))
     this.child.on('close', (code) => this.fail('resource_monitor_exited', String(code)))
-    // A write to a child that just died arrives as an error on the pipe, then `close`.
     this.child.stdin.on('error', () => {})
     this.child.stdout.setEncoding('utf8')
     this.child.stdout.on('data', (chunk: string) => this.receive(chunk))
@@ -110,13 +95,11 @@ export class ResourceMonitor {
     this.send({ type: 'setStreaming', enabled: true })
   }
 
-  /** Sample on a timer, or stop with 0. The stopped child waits on its stdin. */
   setSampling(sampleIntervalMs: number): void {
     this.send({ type: 'setStreaming', enabled: sampleIntervalMs > 0 })
     this.send({ type: 'setSampleInterval', sampleIntervalMs })
   }
 
-  /** End the child, for good. */
   stop(): void {
     if (this.finished) return
     this.finished = true
@@ -148,7 +131,6 @@ export class ResourceMonitor {
       this.fail('resource_monitor_bad_output', line.slice(0, 200))
       return
     }
-    // A later monitor may add events; only a known event with a bad shape is a fault.
     const known = z.object({ type: z.enum(['hello', 'snapshot', 'error']) }).safeParse(raw)
     if (!known.success) return
     const event = eventSchema.safeParse(raw)
@@ -167,7 +149,6 @@ export class ResourceMonitor {
     if (this.finished) return
     this.finished = true
     log.warn(reason, { detail })
-    // Ends a child that is alive but says what this server cannot read.
     this.child.stdin.end()
     this.child.kill()
     this.options.onFailed()

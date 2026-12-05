@@ -41,7 +41,6 @@ const MAX_PROVIDER_FAILURE_CODE_LENGTH = 128;
 
 const DEFAULT_PROVIDER_FAILURE_MESSAGE = "Provider turn failed.";
 
-// Gateways answer an oversized body with a 413 page; resending the same history fails identically.
 const REQUEST_TOO_LARGE_STATUS = /^\s*(?:(?:API Error|Error|HTTP|status)(?:\s*:)?\s*)?413\b/iu;
 const REQUEST_TOO_LARGE_REASON = /\b(?:Request Entity|Payload|Content) Too Large\b/u;
 const REQUEST_TOO_LARGE_MESSAGE =
@@ -68,24 +67,17 @@ const PROVIDER_FAILURE_CATEGORIES: Partial<
   },
 };
 
-// macOS privacy protection (TCC) refuses a CLI the project folder with EPERM.
 const PERMISSION_DENIED_OUTPUT = /\bEPERM\b|Operation not permitted/u;
 
-/**
- * What to do after a provider CLI exits on its own. Only recognises the
- * output; the output itself stays out of the message.
- */
 export function providerProcessExitGuidance(output: unknown): string {
   return typeof output === "string" && PERMISSION_DENIED_OUTPUT.test(output)
     ? "It was denied access to a file or folder (EPERM). On macOS, allow T3 Code under System Settings > Privacy & Security > Files and Folders, or move the project out of Desktop, Documents, or Downloads, then retry the turn."
     : "Check the server logs for the provider's output, then retry the turn.";
 }
 
-// codex_protocol::protocol::validate_thread_goal_objective
 const CODEX_GOAL_VALIDATION_MESSAGE =
   /^goal objective must (?:not be empty|be at most \d{1,6} characters)$/u;
 
-// codex_config::ConstraintError::InvalidValue for a managed requirements.toml or cloud policy.
 const CODEX_ACCESS_REQUIREMENT_REJECTION =
   /invalid value for `(approval_policy|sandbox_mode)`: `([A-Za-z]{1,32})` is not in the allowed set /u;
 
@@ -94,11 +86,6 @@ const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
   attachment_unreadable: "an attachment could not be read",
 };
 
-/**
- * Walks a cause chain for curated text without reading arbitrary provider
- * defect text. `known` is the message of a domain error T3 raised itself;
- * `category` is the generic message of the innermost provider wrapper seen.
- */
 function curatedCauseMessages(cause: unknown): {
   readonly known: string | undefined;
   readonly category: string | undefined;
@@ -147,8 +134,6 @@ function curatedCauseMessages(cause: unknown): {
         case "ProviderCompactionUnsupportedError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
         case "CodexAppServerRequestError": {
-          // Only Codex's fixed-shape goal validation and managed-requirements
-          // text is actionable and safe to show; other request error text stays hidden.
           const rejection = stringField(cause, "message");
           if (
             (cause as Record<string, unknown>).method === "thread/goal/set" &&
@@ -177,7 +162,6 @@ function curatedCauseMessages(cause: unknown): {
             category: categoryMessage(),
           };
         }
-        // ACP reserves -32000 for auth_required; the agent's own text is not shown.
         case "AcpRequestError":
           if ((cause as Record<string, unknown>).code !== -32000) break;
           return {
@@ -215,7 +199,6 @@ function curatedCauseMessages(cause: unknown): {
   return { known: undefined, category: categoryMessage() };
 }
 
-// Only the structured status; stderr and the spawner cause can carry provider output.
 function processExitStatus(exited: object): string {
   const { signal, code } = exited as Record<string, unknown>;
   if (typeof signal === "string" && /^SIG[A-Z0-9]{1,16}$/u.test(signal)) {
@@ -224,11 +207,6 @@ function processExitStatus(exited: object): string {
   return typeof code === "number" && Number.isSafeInteger(code) ? ` with code ${code}` : "";
 }
 
-/**
- * The curated message of a domain error in a failure's cause chain, if any.
- * Callers that pass their own `message` to `makeProviderFailure` check it
- * first, so a known reason is not hidden behind a wrapper's text.
- */
 export function knownProviderFailureMessage(cause: unknown): string | undefined {
   return curatedCauseMessages(cause).known;
 }
@@ -335,7 +313,6 @@ export function makeProviderFailure(input: {
 }
 
 export function makeProviderFailureTurnItem(input: {
-  // Defaults to the turn's single failure row.
   readonly id?: TurnItemId;
   readonly driver: ProviderDriverKind;
   readonly threadId: ThreadId;
@@ -375,11 +352,6 @@ export function makeProviderFailureTurnItem(input: {
   };
 }
 
-/**
- * Longest a turn may stay in provider retries before the adapter stops it as
- * failed. Codex waits for the network without limit and a hung Claude request
- * can take many minutes per attempt, so counting attempts alone never ends them.
- */
 export const PROVIDER_RETRY_BUDGET_MS = 10 * 60 * 1000;
 
 export function makeProviderRetryTurnItem(input: {

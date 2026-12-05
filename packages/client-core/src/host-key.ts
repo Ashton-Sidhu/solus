@@ -5,7 +5,6 @@ export interface HostKeyParts {
   path: string
 }
 
-/** A path alone is display data, not identity. */
 export function hostKey(serverId: string, path: string): string {
   return `${serverId}${HOST_KEY_SEPARATOR}${path}`
 }

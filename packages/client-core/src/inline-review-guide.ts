@@ -18,7 +18,6 @@ export async function resolveInlineReviewGuide(
       turns.set(turn, files)
     }
   }
-  // Read each turn once. Retain only the files that the guide cites.
   for (const [turn, files] of turns) {
     try {
       const diff = await read(turn - 1)
@@ -61,8 +60,7 @@ export async function resolveInlineReviewGuide(
 type ResolvedGuide = Awaited<ReturnType<typeof resolveInlineReviewGuide>>
 type GuideRead = { ready: Promise<ResolvedGuide>; value?: ResolvedGuide }
 
-// The reader belongs to one session connection. Transcript rows can unmount or
-// parse the same fence again while that connection is still open.
+
 const guideReads = new WeakMap<ReadTurnDiff, Map<string, GuideRead>>()
 export function loadInlineReviewGuide(
   draft: InlineReviewGuide,
@@ -78,7 +76,6 @@ export function loadInlineReviewGuide(
   const entry: GuideRead = { ready: resolveInlineReviewGuide(draft, read, split) }
   void entry.ready.then(value => { entry.value = value })
   entries.set(key, entry)
-  // Bound the patch text retained by a conversation with many past guides.
   if (entries.size > 4) entries.delete(entries.keys().next().value!)
   return entry
 }

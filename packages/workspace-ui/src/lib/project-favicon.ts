@@ -23,10 +23,6 @@ export interface ProjectFaviconRequest {
   ctx: IpcContext
 }
 
-/**
- * Finds each project's favicon on the host that owns the project, then asks
- * that host for a signed HTTP URL. A renderer path is not a client-local path.
- */
 export class ProjectFaviconResolver {
   private readonly selectedPathByProject = new Map<string, string | null>()
   private readonly pendingByProject = new Map<string, Promise<string | null>>()
@@ -107,8 +103,6 @@ export class ProjectFaviconResolver {
         ctx: request.ctx,
       })
     } catch {
-      // The host did not answer, which says nothing about the project: remember
-      // nothing, so the next render asks again.
       return null
     }
     const index = found ? candidates.indexOf(found.path) : -1

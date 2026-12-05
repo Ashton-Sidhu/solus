@@ -14,17 +14,6 @@ import {
 } from "@solus-mobile/features/threads/thread-directory";
 import { threadTitle } from "@solus-mobile/features/threads/threadListV2";
 
-/**
- * What the Live Activity shows, from the sessions this device knows: the
- * host's records and the live `session.statusChanged` values, read through
- * `agentActivityRowStatus`, which the hosts use too. T3 Code
- * builds this aggregate on its relay; Solus builds it in the app, and while the
- * app is suspended each host reports its rows to the control plane, which sends
- * the card through APNs (docs/plans/live-activity-push.md).
- *
- * Rows carry only a session's title, its project's name and a status: never a
- * prompt or a reply, because the card shows on the Lock Screen.
- */
 
 const MAX_TITLE = 60;
 
@@ -33,16 +22,11 @@ export interface AgentActivityInput {
   readonly liveStatus: ReadonlyMap<string, SessionStatus>;
   readonly awaitingApprovals?: ReadonlySet<string>;
   readonly projectTitleOf: (thread: SolusThreadShell) => string;
-  /**
-   * Sessions this card has shown as live: once they settle they stay as Done
-   * or Failed. Each holds the time this device saw it settle, or null while live.
-   */
   readonly tracked: ReadonlyMap<string, number | null>;
   readonly now: number;
 }
 
 export interface AgentActivityState {
-  /** Null when there is nothing to show. */
   readonly props: AgentActivityCard | null;
   readonly activeCount: number;
   readonly tracked: ReadonlyMap<string, number | null>;
@@ -55,7 +39,6 @@ function clip(text: string): string {
     : oneLine;
 }
 
-/** The app path a row opens; the card prefixes the `solus://` scheme. */
 export function agentActivityDeepLink(
   hostId: string,
   sessionId: string,
@@ -100,9 +83,6 @@ export function deriveAgentActivity(
   }
   if (live.length === 0 && settled.length === 0)
     return { props: null, activeCount: 0, tracked };
-  // Keep sessions that need input on the card, then show the newest work. A
-  // settled session sorts by when it finished, not by its record, which the
-  // host sends again only after the status: the latest finish keeps its row.
   const newest = (
     a: { thread: SolusThreadShell },
     b: { thread: SolusThreadShell },

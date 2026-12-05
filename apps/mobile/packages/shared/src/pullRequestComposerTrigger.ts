@@ -17,20 +17,14 @@ export type PullRequestComposerTrigger = {
   | { readonly kind: "reference"; readonly sigil: PullRequestReferenceSigil }
 );
 
-// Logins are ASCII, but the query also matches display names, which can be in any script.
-// Combining marks (\p{M}) attach to the letter before them, so they cannot start a name.
+
 const TOKEN = /^(?:@([\p{L}\p{N}_][\p{L}\p{M}\p{N}_.-]*)?|([#!])([\p{L}\p{N}_-]*))$/u;
 
-/** What a pull request's host can complete; absent fields complete nothing. */
 export type PullRequestCompletionSupport = Pick<
   PullRequestCapabilities,
   "mentions" | "referenceSigils"
 >;
 
-/**
- * The `@login`, `#123` or `!123` being typed at the caret, when the caret sits at its end and the
- * host completes that sigil.
- */
 export function detectPullRequestComposerTrigger(
   text: string,
   cursor: number,
@@ -54,7 +48,6 @@ export function detectPullRequestComposerTrigger(
     : null;
 }
 
-/** Replaces the trigger with `token` and leaves the caret past the space after it. */
 export function insertPullRequestCompletion(
   text: string,
   trigger: PullRequestComposerTrigger,
@@ -68,17 +61,12 @@ export function insertPullRequestCompletion(
   return { ...inserted, cursor: inserted.cursor + 1 };
 }
 
-/** The key a debounce delays: the trigger's sigil and its host search, or `null` with no trigger. */
 export function pullRequestCompletionKey(
   trigger: Pick<PullRequestComposerTrigger, "sigil" | "query"> | null,
 ): string | null {
   return trigger === null ? null : `${trigger.sigil}${trigger.query.slice(0, 100)}`;
 }
 
-/**
- * The search to send for `trigger` given a debounced key. Until a key for this sigil settles, the
- * host is asked for its unsearched list, which narrows locally, so a burst of typing sends one query.
- */
 export function debouncedPullRequestCompletionSearch(
   trigger: Pick<PullRequestComposerTrigger, "sigil">,
   debouncedKey: string | null,
@@ -103,7 +91,6 @@ export function narrowPullRequestMentions<A extends { login: string; name: strin
     .slice(0, limit);
 }
 
-/** Candidates the typed sigil links, by number prefix or title. */
 export function narrowPullRequestReferences<
   A extends { reference: string; number: number; title: string },
 >(
@@ -130,7 +117,6 @@ export type PullRequestCompletion =
       readonly candidate: PullRequestReferenceCandidate;
     };
 
-/** The host's options for `trigger`, narrowed to what is typed now. */
 export function pullRequestCompletions(
   trigger: PullRequestComposerTrigger | null,
   options: Pick<PullRequestFilterOptions, "authors" | "references"> | null,

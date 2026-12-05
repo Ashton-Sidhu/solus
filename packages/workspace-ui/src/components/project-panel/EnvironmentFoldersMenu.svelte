@@ -1,9 +1,4 @@
 <script lang="ts">
-  /** The menu of the project row of the Environment card. It has one section
-   *  for each folder of the session: the working folder, each session folder,
-   *  and the folders of the codebase on other hosts. A section has the places
-   *  that show its folder and the options of that folder. A session with one
-   *  folder has the menu of a session with one project: no heading. */
   import {
     FolderPlus as AddFolderIcon,
     GitBranch as GitIcon,
@@ -58,24 +53,16 @@
   import { addSessionFolder, errorText } from "./lib/repository-actions";
 
   interface Props {
-    /** The tab or draft whose run the menu describes: see `ProjectPanel`. */
     sourceId: string;
-    /** Hidden mounted tabs and a closed project panel must not read the host. */
     active: boolean;
     open: boolean;
-    /** The caret that opens the menu. The menu opens below its row. */
     anchor: HTMLElement | null;
-    /** The host of the run. */
     serverId: string;
     host: { label: string | undefined; isLocal: boolean };
-    /** The project folder of the run, and its name on the row of a run with no codebase. */
     projectRoot: string;
     projectName: string;
-    /** The file manager of the host, when this client can open it. */
     fileManager: FileManagerKind | undefined;
-    /** Opens the files pane at the working folder. */
     onOpenFiles?: () => void;
-    /** The folder commands that run now: the project row shows that it works. */
     busy: SvelteSet<string>;
   }
   let { sourceId, active, open = $bindable(), anchor, serverId, host, projectRoot, projectName, fileManager, onOpenFiles, busy }: Props = $props();
@@ -87,7 +74,6 @@
   const run = $derived(session.runFor(sourceId));
   const api = $derived(session.apiFor(sourceId));
   const env = $derived(environmentStore.environmentFor(run));
-  // The folders of a session exist on its host once it has started.
   const sessionId = $derived.by(() => {
     const panelSession = session.sessionFor(sourceId);
     return panelSession && hasSessionStarted(panelSession) ? panelSession.id : null;
@@ -97,7 +83,6 @@
   const codebase = $derived(codebaseId ? codebasesStore.codebaseOf(codebaseId) : undefined);
   const hostGroups = $derived(codebaseId ? codebasesStore.membersOf(codebaseId) : []);
 
-  // The folders of the codebase on the hosts this session does not run on.
   const otherGroups = $derived(sessionId ? hostGroups.filter((group) => group.serverId !== serverId) : []);
   const treeView = $derived(active && sessionId && otherGroups.length > 0 ? sessionTreeStore.viewFor(sessionId, serverId) : null);
   const otherHosts = $derived(
@@ -121,17 +106,14 @@
     sessionTree: sessionTreeStore,
   });
 
-  // A guest reads and changes nothing: the folders of a session are its driver's to change.
   const canChange = $derived(!!sessionId && canDriveSession(serverId, sessionId));
   const me = $derived(hosts.get(serverId)?.me);
   const mayReadFiles = $derived(me?.may("host.files.read") ?? true);
-  // Each folder opens in the editor of the "Open in" row, not in a terminal: the menu has "Open terminal".
   const openIn = new OpenInEditor({ get sourceId() { return sourceId; }, get active() { return active; } });
   const editorId = $derived(openIn.target !== "terminal" && openIn.canOpen ? openIn.target : null);
 
   const menu = $derived(
     environmentMenu({
-      // The section shows this menu only for a run with a folder, never for a new chat.
       working: { path: env.cwd ?? "", name: projectName, state: env.repoRoot ? "git" : env.status === null ? "plain" : null },
       folders,
       draftMembers: sessionId ? [] : codebaseMembersOn(hostGroups, serverId),
@@ -141,7 +123,6 @@
       isInCodebase: (path) => !!codebaseId && codebasesStore.codebasesOfFolder({ serverId, path }).some((each) => each.id === codebaseId),
       fileManagerName: fileManager ? fileManagerNameFor(fileManager) : null,
       editorName: editorId ? (openIn.editor?.name ?? null) : null,
-      // Local hosts open directly; remote POSIX hosts open over SSH on desktop or copy an SSH command on web.
       canOpenTerminal: openIn.canOpenTerminal || openIn.canCopySshCommand,
       canAddFolder: canChange,
     }),
@@ -163,7 +144,6 @@
     return action === "track-with-git" ? (me?.may("host.git.write") ?? true) : canChange;
   }
 
-  /** One command at a time for each key. A failure is said to the person; focus goes back to the prompt. */
   async function act(key: string, failure: string, work: () => Promise<void>) {
     if (busy.has(key)) return;
     busy.add(key);
@@ -177,7 +157,6 @@
     }
   }
 
-  /** The host's answer is the list now; its `session_folders` event says the same. One property changes. */
   function applyFolders(ofSessionId: string, next: SessionFolder[]) {
     const current = session.sessionFor(sourceId);
     if (current?.id === ofSessionId) current.sessionFolders = next;
@@ -192,7 +171,6 @@
   }
 
   async function openInFileManager(section: EnvironmentMenuSection) {
-    // The working folder of a worktree session opens at its project folder, as the row names it.
     const opened = await api.openInFileManager(section.place === "working" ? projectRoot : section.path).catch(() => false);
     if (!opened && fileManager) toasts.error(`Couldn’t open this folder in ${fileManagerNameFor(fileManager)}`);
   }
@@ -207,7 +185,6 @@
       const path = section.place === "working" ? openIn.workingFolder : section.path;
       if (editorId && path) void openIn.open(editorId, [path]);
     } else if (action === "open-terminal") {
-      // The terminal opens at the folder of the section, on the host of the session.
       gitActionsFor(sourceId, session, environmentStore, pullRequests.projects, { path: section.path, repositoryPath: section.repositoryPath }).openTerminal();
     } else if (action === "track-with-git") {
       void act(key, "Couldn't track the folder with Git", async () => {
@@ -231,7 +208,6 @@
   async function openChild(section: EnvironmentMenuSection, child: ChildSessionRow) {
     if (!section.serverId) return;
     try {
-      // A child session is one this session started.
       await openAgentSession(
         { sessionId: child.id, cwd: child.cwd, origin: "created" },
         child.provider,
@@ -310,7 +286,6 @@
       {#if menu.showsHeadings}
         {@const heading = section.heading}
         <DropdownMenu.Group>
-          <!-- A folder name keeps its letters as they are: the caps of a menu heading would change it. -->
           <DropdownMenu.GroupHeading class="flex min-w-0 items-center gap-1.5 leading-4 font-normal tracking-normal normal-case" title={section.tooltip}>
             <span class="min-w-0 flex-1 truncate font-medium text-(--solus-text-secondary)">{heading.name}</span>
             {#if heading.isLocalHost}

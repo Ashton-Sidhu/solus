@@ -23,11 +23,7 @@ function responseBytes(result: CodeIntelSymbolResult | CodeIntelReferencesResult
   return Buffer.byteLength(JSON.stringify(result), 'utf-8')
 }
 
-/** Symbol navigation over the host's SCIP indexes. Headless-safe: nothing here
- *  needs a window, so a paired client gets the same answers as the desktop. */
 export function registerCodeIntelHandlers(server: SolusServer, deps: CodeIntelDeps): void {
-  // The reference reader is host-wide, not per-root: MDN does not care which
-  // project the symbol was clicked in, and one cache serves every client.
   const mdn = new MdnReader()
 
   server.register('codeIntelSymbolAt', async (args): Promise<CodeIntelSymbolResult> => {

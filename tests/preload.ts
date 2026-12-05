@@ -2,14 +2,12 @@ import { mock } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DatabaseSync } from './unit/helpers/bun-sqlite'
+import { DatabaseSync } from './benchmarks/helpers/bun-sqlite'
 
-// Production runs on Node. Bun tests use the same SQLite boundary through
-// this adapter, including tests whose dependencies open the database indirectly.
+
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
-// Bun loads .env before tests. Never inherit a host's data directory or cloud
-// database, or let a test write to the running developer server's log.
+
 const testDirectory = mkdtempSync(join(tmpdir(), 'solus-test-'))
 const dataDirectory = join(testDirectory, 'data')
 mkdirSync(dataDirectory)

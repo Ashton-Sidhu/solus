@@ -5,7 +5,6 @@ import { filterCommands, type Command } from './commands'
 
 export function settingsSearchCommands(workspace: Pick<WorkspaceContext, 'showSettings'>, query: string): Command[] {
   if (!query) return []
-  // SAFETY: settingsByPage is a static object, and Object.keys returns its own page keys.
   const tabs = Object.keys(settingsByPage) as (keyof typeof settingsByPage)[]
   const candidates = tabs.flatMap((tab) => settingsByPage[tab].map((setting: SettingItem): Command => ({
     id: `setting:${tab}:${setting.id}`,

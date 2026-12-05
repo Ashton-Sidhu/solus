@@ -1,12 +1,6 @@
 import type { SeatConnectStartResult, SeatProvider } from '@solus/contracts/seats'
 
-/**
- * The two steps of an agent sign-in, in words a person who is not a developer
- * can follow. Claude's and Antigravity's pages show a code to paste back; Codex
- * shows a code here to enter on its page. Pure, so every surface says the same thing.
- */
 
-/** `paste-address`: the browser ends on a page that may not load (Gemini Enterprise); its address comes back. */
 export type SignInCodeFlow = 'paste' | 'enter' | 'paste-address'
 export type SignInPhase = 'start' | 'code' | 'checking'
 
@@ -19,16 +13,13 @@ export interface SignInStep {
 const CODE_FLOWS = {
   'claude-code': 'paste',
   codex: 'enter',
-  // The Antigravity page shows a code after the Google sign-in.
   antigravity: 'paste',
 } as const satisfies Record<SeatProvider, SignInCodeFlow>
 
-/** Before the host answers, the provider says which way the code goes. */
 export function signInCodeFlow(provider: SeatProvider): SignInCodeFlow {
   return CODE_FLOWS[provider]
 }
 
-/** Once the host answers, its sign-in says what comes back. */
 export function signInCodeFlowOf(verification: SeatConnectStartResult): SignInCodeFlow {
   if (!verification.requiresCodeInput) return 'enter'
   return verification.input === 'redirect-url' ? 'paste-address' : 'paste'

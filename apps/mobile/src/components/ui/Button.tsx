@@ -1,5 +1,5 @@
 import { SymbolView, type AppSymbolName } from "./AppSymbol";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
 import { AppActivityIndicator } from "./AppActivityIndicator";
 import { AppText } from "./AppText";
 import { cn } from "../../lib/cn";
@@ -43,16 +43,20 @@ export function Button(props: ButtonProps) {
         disabled ? "bg-subtle-strong" : containerClassName,
       )}
     >
-      {props.loading ? (
-        <AppActivityIndicator colorClassName="accent-foreground-muted" />
-      ) : props.icon ? (
-        <SymbolView
-          name={props.icon}
-          size={18}
-          tintColorClassName={
-            disabled ? "accent-foreground-muted" : labelClassName.replace("text-", "accent-")
-          }
-        />
+      {props.loading || props.icon ? (
+        <View className="h-5 w-5 items-center justify-center">
+          {props.loading ? (
+            <AppActivityIndicator colorClassName="accent-foreground-muted" />
+          ) : props.icon ? (
+            <SymbolView
+              name={props.icon}
+              size={18}
+              tintColorClassName={
+                disabled ? "accent-foreground-muted" : labelClassName.replace("text-", "accent-")
+              }
+            />
+          ) : null}
+        </View>
       ) : null}
       <AppText
         className={cn(

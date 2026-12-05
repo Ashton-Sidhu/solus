@@ -12,11 +12,9 @@ export function resolveWorkspaceTabOrder(saved: readonly unknown[] | undefined) 
 }
 
 export type WorkspaceTab = NavigationTab;
-/** Lists with their own search: the searchable tabs and the Settings list. */
 export type WorkspaceSearchTab = WorkspaceTab | "settings";
 export type WorkspaceSearchMode = "resting" | "active" | "expanded";
 
-/** Settings, Chats, pull requests and issues pair a list with a detail column; Usage is one page. */
 export function workspaceUsesColumns(tab: WorkspaceTab, settingsOpen = false) {
   return settingsOpen || tab !== "usage";
 }
@@ -38,7 +36,6 @@ function emptyTab(): WorkspaceTabState {
   return { query: "", searchMode: "resting", scrollOffset: 0, searchEntryOffset: 0 };
 }
 
-/** The list a workspace page belongs to. */
 export function workspaceTabOf(routeName: string | undefined): WorkspaceTab {
   if (routeName === "Issue") return "issues";
   return routeName === "PullRequest" ? "pullRequests" : "threads";
@@ -117,10 +114,6 @@ export function workspaceTabsReducer(
   return { ...state, tabs: { ...state.tabs, [tab]: next } };
 }
 
-/**
- * iOS 27's integrated search X closes the field with only a blur, leaving `expanded`.
- * An empty one has nothing to restore, except where the caller keeps it open (the Duo).
- */
 export function shouldRestoreNativeSearch(tab: WorkspaceTabState, keepsEmptySearchOpen: boolean) {
   if (tab.searchMode === "resting") return false;
   return tab.searchMode === "active" || tab.query !== "" || keepsEmptySearchOpen;
@@ -142,7 +135,6 @@ export function workspaceSearchBottomClearance(input: {
   readonly keyboardHeight: number;
 }) {
   const bottom = input.bottomBarInset ?? Math.max(input.bottomInset, 12);
-  // AboveKeyboard lifts the field to an 8-point gap above the keyboard.
   return (
     Math.max(bottom, input.keyboardHeight > 0 ? input.keyboardHeight + 8 : 0) +
     WORKSPACE_TOOLBAR.height +

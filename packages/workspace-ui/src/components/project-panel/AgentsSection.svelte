@@ -110,7 +110,6 @@
       return;
     }
     try {
-      // A row of the tree is a session this one started.
       await openAgentSession(
         { sessionId: row.id, cwd: row.cwd, origin: "created" },
         row.provider,
@@ -267,7 +266,6 @@
 {/snippet}
 
 {#snippet rowList(rows: TreeAgentRow[], visibleCount: number, showMore: () => void)}
-  <!-- Bounded so a long fan-out cannot push the rest of the rail off screen. -->
   <ul
     class="scrollbar-on-hover m-0 flex max-h-[13.5rem] list-none flex-col gap-px overflow-y-auto overscroll-contain p-0"
   >
@@ -323,7 +321,6 @@
             {#if hostLabel}
               <span class="max-w-1/3 shrink-0 truncate text-chrome-dense text-(--solus-text-tertiary)" title={hostLabel}>{hostLabel}</span>
             {/if}
-            <!-- The sidebar's grammar: the time, then the state mark at the edge. -->
             <span
               class="flex shrink-0 items-center gap-2 whitespace-nowrap text-chrome-dense tabular-nums {row.mark?.kind === 'dot'
                 ? 'font-medium text-(--solus-status-working)'
@@ -334,7 +331,6 @@
               {#if row.standing !== "stopped" && elapsedMs > 0 && agentMarkShowsElapsed(row.mark)}
                 {formatCompactElapsed(elapsedMs)}
               {/if}
-              <!-- The project rail's split carets use a 26px slot. -->
               <span class="inline-flex h-4 shrink-0 items-center justify-center {surface === 'threads' ? 'w-4' : 'w-6.5'}">
                 {#if row.mark}<AgentStateMark mark={row.mark} label={row.status} />{/if}
               </span>
@@ -345,7 +341,6 @@
       <TooltipUI.Content value={railAgentTooltip(row.title, row.status, row.detail)} />
     </TooltipUI.Root>
     {#if canStop}
-      <!-- Stop shows in place of the time on hover; on touch it always shows. -->
       <button
         type="button"
         class="pointer-events-none absolute top-1/2 inline-flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-(--solus-text-tertiary) opacity-0 transition-[opacity,color,background-color] duration-150 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100 hover:bg-(--solus-surface-hover) hover:text-(--solus-status-error) focus-visible:shadow-[0_0_0_0.125rem_color-mix(in_srgb,var(--solus-accent)_35%,transparent)] focus-visible:outline-none pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 {surface === 'threads' ? 'right-1' : 'right-0.25'}"

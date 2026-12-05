@@ -4,14 +4,6 @@ import { MODEL_PROFILES, providerModelsFor, type AgentMetadata, type ModelProfil
 import { modelProfilesStore } from '../updates/model-profiles.store.svelte'
 import type { SettingsContext } from './settings.context.svelte'
 
-/**
- * Refresh a hydrated `AgentMetadata` against the live published `MODEL_PROFILES`:
- * - When the agent reported its account's offered models (`modelsOffered`), keep
- *   only those models and refresh each profile from the published list while
- *   preserving the agent's reported reasoning levels.
- * - Otherwise, rebuild `models`, `modelProfiles`, and `defaultModel` together so
- *   stale `modelProfiles` never drop `isLegacy` flags on newly listed models.
- */
 export function applyLiveModelProfiles(meta: AgentMetadata): AgentMetadata {
   const listed = MODEL_PROFILES[meta.id]
   if (!listed) return meta
@@ -50,15 +42,8 @@ export function applyLiveModelProfiles(meta: AgentMetadata): AgentMetadata {
   return updated
 }
 
-/**
- * Frontend store for the backend-provided agent list. Session startup hydrates
- * this once from `start().agents`; UI components only read from this store.
- */
 export class AgentContext {
-  // primary-host by decision pending WP6 host framing (docs/plans/multi-host-parity.md)
   agents = $state<AgentMetadata[]>([])
-  /** A host's model list, once one is in effect, replaces the models the host
-   *  listed at start: the list can change while the app runs. */
   metadata: Record<string, AgentMetadata | null> = $derived.by(() => {
     const hasHostModelList = modelProfilesStore.revision > 0
     return Object.fromEntries(this.agents.map((meta) => [

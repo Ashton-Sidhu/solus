@@ -6,11 +6,6 @@ import { dataDir } from '../../platform/paths'
 import { secretStore } from '../../platform/secrets'
 import { EncryptionUnavailableError } from '../../connection-credentials/connection-credentials'
 
-/**
- * The GitHub credentials that `solus git-credential` serves from its own process,
- * which has no account access: paired devices' credentials, and a copy of the
- * signed-in machine owner's account login. Only `GitHubCredentials` reads or writes them.
- */
 
 const log = createLogger('main', 'github-delegation-store')
 

@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * The servers found on one host (docs/plans/mcp-first-class.md §8.6, §8.9),
-   * as a card that opens and closes: a header with the host and the count of
-   * servers not added, then rows in two columns. Each row's logos say whose config file has the
-   * server. Add, Test, and a change in a file go to this host; the page opens
-   * the add dialog. The list comes from the page's discovery, which reads every host.
-   */
   import { ChevronRight, LoaderCircle, Monitor, TriangleAlert } from "@lucide/svelte";
   import type { FoundPlace, FoundServer } from "@solus/contracts/integration-types";
   import { ALL_FOUND_ADDED_TEXT, NO_FOUND_SERVERS_TEXT, configFileLabel, portScanUnavailableText } from "@solus/contracts/integrations/found-server-labels";
@@ -16,11 +9,8 @@
   interface Props {
     found: McpFound;
     hostLabel: string;
-    /** The page's host is away: nothing can be read or changed until it returns. */
     isOffline: boolean;
-    /** A discovery of every host runs; the rows stay. */
     isRefreshing: boolean;
-    /** The configured editor opens a file of this host; another host's files open on that host only. */
     canOpenFiles: boolean;
     onReview: (server: FoundServer) => void;
     onOpen: (place: FoundPlace) => void;
@@ -29,13 +19,11 @@
 
   const labelId = $props.id();
   const bodyId = `${labelId}-servers`;
-  /** Open at first; it stays as the person left it while the page is open. */
   let isOpen = $state(true);
 </script>
 
 {#snippet placeholderRows(count: number)}
   {#each { length: count } as _, index (index)}
-    <!-- The shape of a row, so the list does not move when the entries arrive. -->
     <li class="flex items-center gap-3.5 py-3" aria-hidden="true">
       <span class="size-8 shrink-0 rounded-lg bg-muted"></span>
       <div class="flex flex-1 flex-col gap-1.5">
@@ -47,8 +35,6 @@
   {/each}
 {/snippet}
 
-<!-- A card for each host: its header opens and closes the list, and the
-     count stays in view while it is closed. -->
 <section aria-labelledby={labelId} data-testid="mcp-found-host">
   <RowCard>
     <h3 id={labelId}>

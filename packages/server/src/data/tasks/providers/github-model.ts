@@ -4,19 +4,11 @@ import { githubIssueCategory, githubProjectOptionCategory } from '../status-cate
 import { MAX_SOURCE_TASKS, type GitHubBoardItem, type ProviderComment, type ProviderTask, type SourceItem } from './types'
 import { ISSUE_PROVIDER_FIELDS, ISSUE_REACTION_FIELDS, type GitHubIssueMetadataSelection } from './github-issue-metadata'
 
-/**
- * The GitHub words of a task: the GraphQL documents, the node shapes they
- * answer, and the mappers to `ProviderTask`. GraphQL (not REST) for reads
- * because one read gives the parent issue and the Projects v2 fields.
- */
 
-/** The most items GitHub gives in one page of a connection. */
 export const GITHUB_PAGE_SIZE = 100
 
-// ─── GraphQL documents ────────────────────────────────────────────────────────
 
-// A value's `field` is a union; only the common interface gives `name`, which
-// is how the Status, Priority and due date fields are found by convention.
+
 const FIELD_VALUES = `
   fieldValues(first: 20) {
     nodes {
@@ -34,8 +26,7 @@ const FIELD_VALUES = `
   }
 `
 
-// The fields of an issue that a connection without the `read:project` scope
-// can read. A plain repository source needs nothing more.
+
 const ISSUE_BASE_FIELDS = `
   id
   number
@@ -48,13 +39,13 @@ const ISSUE_BASE_FIELDS = `
   repository { owner { login } name }
   labels(first: 20) { nodes { name } }
   assignees(first: 100) { nodes { login avatarUrl(size: 40) } }
+  author { login avatarUrl(size: 40) }
+  commentCount: comments { totalCount }
   parent { number title url }
 `
 
-// `projectItems` gives the Projects v2 values of the issue (priority, due date)
-// and the field definitions of each Project, which decide `writableFields` and
-// give a priority or due date write its ids (`boardItems` of the home).
-// GitHub refuses the whole query when the connection lacks `read:project`.
+
+
 const ISSUE_FIELDS = `
   ${ISSUE_BASE_FIELDS}
   projectItems(first: 10) {
@@ -87,11 +78,6 @@ const DRAFT_FIELDS = `
   assignees(first: 100) { nodes { login avatarUrl(size: 40) } }
 `
 
-/**
- * The issue queries in two variants: with the Projects v2 values of each issue,
- * and without them for a connection that lacks the `read:project` scope
- * (`readGithubIssues` in `github-planning-status.ts`).
- */
 export interface IssueQueries {
   listIssues: string
   issueByNumber: string
@@ -140,7 +126,6 @@ const ISSUE_DETAIL_METADATA = `
   ${ISSUE_PROVIDER_FIELDS}
 `
 
-/** One issue by its number, for URL reads and reads after a write. */
 const issueByNumberQuery = (issueFields: string, comments = '') => `
   query($owner: String!, $repo: String!, $number: Int!) {
     repository(owner: $owner, name: $repo) {
@@ -153,7 +138,6 @@ const issueByNumberQuery = (issueFields: string, comments = '') => `
   }
 `
 
-/** One task by its stable id: an issue with its comments, or a draft with its board item. */
 const taskNodeQuery = (issueFields: string, draftFields: string, details = issueComments()) => `
   query($id: ID!) {
     node(id: $id) {
@@ -168,8 +152,6 @@ ${draftFields}
   }
 `
 
-/** The draft branch of the task node query. A draft lives only on a Project,
- *  so a connection without `read:project` cannot read one. */
 const DRAFT_NODE_FIELDS = `
       ... on DraftIssue {
         ${DRAFT_FIELDS}
@@ -183,9 +165,7 @@ const DRAFT_NODE_FIELDS = `
       }
 `
 
-/** The issue queries with the Projects v2 values: the normal reads. */
 export const ISSUE_QUERIES = issueQueries(ISSUE_FIELDS, DRAFT_NODE_FIELDS)
-/** The issue queries a connection without `read:project` can run. */
 export const PLAIN_ISSUE_QUERIES = issueQueries(ISSUE_BASE_FIELDS, '')
 export const ISSUE_STATUS_QUERIES = issueQueries(ISSUE_FIELDS, DRAFT_NODE_FIELDS, true)
 export const PLAIN_ISSUE_STATUS_QUERIES = issueQueries(ISSUE_BASE_FIELDS, '', true)
@@ -198,7 +178,6 @@ export const SEARCH_ISSUES_WITH_STATUS = `
   }
 `
 
-/** One board item with its draft, for a write to a draft (the draft id is not in `TaskHome`). */
 export const DRAFT_ITEM_QUERY = `
   query($itemId: ID!) {
     node(id: $itemId) {
@@ -289,10 +268,7 @@ export const DELETE_ITEM_MUTATION = `
   }
 `
 
-// ─── GraphQL node shapes ──────────────────────────────────────────────────────
 
-/** One Projects v2 value of an item. A date value has `date`; a single-select
- *  value has `name` and `optionId`; each has the name of its field. */
 export interface FieldValueNode {
   __typename: string
   date?: string | null
@@ -305,7 +281,6 @@ interface FieldValues {
   nodes: Array<FieldValueNode | null>
 }
 
-/** A field definition of a Project. A field type that is not a common field gives no name. */
 export interface ProjectFieldNode {
   __typename?: string
   id?: string
@@ -362,17 +337,15 @@ export interface IssueNode extends GitHubIssueMetadataSelection {
   url: string
   createdAt: string
   updatedAt: string
-  /** The repository the issue is in now, which is not the source's after a transfer. */
   repository: { owner: { login: string }; name: string } & PlanningStatuses
   status?: PlanningStatus | null
   viewerCanSetStatus?: boolean
   labels: { nodes: Array<{ name: string }> }
   assignees: AssigneeNodes
-  /** The epic. Only a read of one task selects `body`. */
+  author?: { login: string; avatarUrl?: string } | null
+  commentCount?: { totalCount: number }
   parent: { number: number; title: string; url: string; body?: string | null } | null
-  /** Absent when the connection lacks `read:project`: the issue reads as off every board. */
   projectItems?: { nodes: Array<IssueProjectItemNode | null> }
-  /** The newest comments, only in the detail queries. */
   comments?: { totalCount: number; nodes: CommentNode[] }
 }
 
@@ -385,7 +358,6 @@ export interface DraftNode {
   assignees: AssigneeNodes
 }
 
-/** A board item as the read of one draft gives it. */
 export interface DraftItemNode {
   id: string
   project: { id: string }
@@ -414,7 +386,6 @@ export interface TaskNodeResponse {
 }
 
 export interface DraftItemResponse {
-  /** `content` has no fields when the item is not a draft. */
   node: (DraftItemNode & { content: Partial<DraftNode> | null }) | null
 }
 
@@ -426,7 +397,6 @@ export type ProjectItemContent =
 export interface ProjectItemNode {
   id: string
   fieldValues: FieldValues
-  /** Null when the viewer cannot see the content of the item. */
   content: ProjectItemContent | null
 }
 
@@ -457,8 +427,6 @@ export interface UpdateDraftResponse {
   updateProjectV2DraftIssue: { draftIssue: DraftNode }
 }
 
-/** The fields of a REST issue that a task needs. The search answer and the
- *  create answer of Octokit each fit it. */
 export interface RestIssue {
   node_id: string
   number: number
@@ -469,19 +437,17 @@ export interface RestIssue {
   labels: Array<string | { name?: string | null }>
   assignees?: Array<{ login: string; avatar_url: string }> | null
   assignee?: { login: string; avatar_url: string } | null
+  user?: { login: string; avatar_url: string } | null
+  comments?: number
   created_at: string
   updated_at: string
 }
 
-// ─── Projects v2 fields, found by convention ─────────────────────────────────
-// Project fields are user-defined, so Solus finds them by type and name.
 
-/** A DATE field is the due date when its name reads like one; else the first
- *  DATE field of the Project is the due date. */
+
 export const DUE_FIELD_RE = /due|target|end|ship/i
 
-// Conventional priority labels → normalized priority. Covers the common schemes
-// (`priority: high`, `p1`, bare `urgent`). First match by descending severity wins.
+
 const PRIORITY_LABELS: Array<{ priority: IssuePriority; match: RegExp }> = [
   { priority: 'urgent', match: /^(priority\s*[:/-]?\s*)?(urgent|critical|p0)$/i },
   { priority: 'high', match: /^(priority\s*[:/-]?\s*)?(high|p1)$/i },
@@ -489,7 +455,6 @@ const PRIORITY_LABELS: Array<{ priority: IssuePriority; match: RegExp }> = [
   { priority: 'low', match: /^(priority\s*[:/-]?\s*)?(low|p3)$/i },
 ]
 
-/** The priority of an issue that is on no Project. */
 export function priorityFromLabels(labels: string[]): IssuePriority | undefined {
   for (const { priority, match } of PRIORITY_LABELS) {
     if (labels.some((label) => match.test(label.trim()))) return priority
@@ -497,7 +462,6 @@ export function priorityFromLabels(labels: string[]): IssuePriority | undefined 
   return undefined
 }
 
-/** The names of a Priority field's options (`Urgent`, `P0`, `High`) map as the labels do. */
 export function priorityFromOption(name: string): IssuePriority | undefined {
   return priorityFromLabels([name])
 }
@@ -506,7 +470,6 @@ function presentNodes<Node>(nodes: Array<Node | null>): Node[] {
   return nodes.flatMap((node) => (node ? [node] : []))
 }
 
-/** The Status value of a board item: the option's id and name. */
 export function statusValueOf(fieldValues: FieldValues): { optionId: string; name: string } | null {
   for (const value of presentNodes(fieldValues.nodes)) {
     if (
@@ -521,11 +484,6 @@ export function statusValueOf(fieldValues: FieldValues): { optionId: string; nam
   return null
 }
 
-/**
- * The priority and the due date of an issue, from its board items. With more
- * than one board, the first item that has a field gives it. The due date
- * prefers a DATE field with a conventional name, then the first DATE value.
- */
 function readProjectFields(items: IssueProjectItemNode[]) {
   let priority: IssuePriority | undefined
   let namedDue: string | undefined
@@ -545,12 +503,10 @@ function readProjectFields(items: IssueProjectItemNode[]) {
   return { priority, dueDate: namedDue ?? anyDue }
 }
 
-/** The board items of an issue that the viewer can see. */
 export function projectItemsOf(node: IssueNode): IssueProjectItemNode[] {
   return node.projectItems ? presentNodes(node.projectItems.nodes) : []
 }
 
-/** The ids of each board item that a priority or due date write needs. */
 export function boardItemsOf(items: IssueProjectItemNode[]): GitHubBoardItem[] {
   return items.map((item) => {
     const board: GitHubBoardItem = { projectId: item.project.id, itemId: item.id }
@@ -569,7 +525,6 @@ export function boardItemsOf(items: IssueProjectItemNode[]): GitHubBoardItem[] {
   })
 }
 
-/** A GitHub issue takes a priority or a due date only when a Project it is on has that field. */
 function issueWritableFields(items: IssueProjectItemNode[]): IssueField[] {
   const fields = items.flatMap((item) => presentNodes(item.project.fields.nodes))
   const writable: IssueField[] = ['title', 'body', 'labels', 'assignee']
@@ -580,14 +535,11 @@ function issueWritableFields(items: IssueProjectItemNode[]): IssueField[] {
   return writable
 }
 
-// ─── Mappers ──────────────────────────────────────────────────────────────────
 
-/** Legacy state for a repository without planning statuses. */
 export function issueState(state: 'OPEN' | 'CLOSED'): IssueState {
   return { name: state === 'CLOSED' ? 'Closed' : 'Open', category: githubIssueCategory(state) }
 }
 
-/** The parent issue as the epic. A list read has no description. */
 function issueEpic(parent: NonNullable<IssueNode['parent']>): IssueEpic {
   return {
     provider: 'github',
@@ -602,8 +554,6 @@ export function issueToTask(node: IssueNode): ProviderTask {
   const labels = node.labels.nodes.map((label) => label.name)
   const owner = node.repository.owner.login
   const repo = node.repository.name
-  // On a board the priority and the due date come only from the board item.
-  // Off any board the priority comes from the conventional labels.
   const items = projectItemsOf(node)
   const onBoard = items.length > 0
   const planning = readProjectFields(items)
@@ -620,6 +570,8 @@ export function issueToTask(node: IssueNode): ProviderTask {
     assignees: node.assignees.nodes,
     assignee: assignee?.login,
     assigneeAvatarUrl: assignee?.avatarUrl,
+    ...(node.author && { author: { login: node.author.login, avatarUrl: node.author.avatarUrl } }),
+    commentCount: node.commentCount?.totalCount,
     labels,
     priority: onBoard ? planning.priority : priorityFromLabels(labels),
     dueDate: planning.dueDate,
@@ -635,8 +587,6 @@ export function issueToTask(node: IssueNode): ProviderTask {
   }
 }
 
-/** A draft item of a Project. It has no state of its own: its state is its
- *  Status option on the board. */
 export function draftToTask(
   draft: DraftNode,
   item: { projectId: string; itemId: string; statusName: string | null },
@@ -663,7 +613,6 @@ export function draftToTask(
   }
 }
 
-/** A label of a REST issue is its name, or an object with its name. */
 const restLabelNameSchema = z.union([
   z.string(),
   z.object({ name: z.string().nullish() }).transform((label) => label.name ?? ''),
@@ -671,11 +620,6 @@ const restLabelNameSchema = z.union([
 
 const ISSUE_URL_RE = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/issues\/\d+/
 
-/**
- * A REST issue (a search hit, a create answer) as a task. REST does not give
- * the Projects of an issue, so the task takes no board field and its priority
- * comes from the labels. `repository` is used when the URL does not name one.
- */
 export function restIssueToTask(issue: RestIssue, repository: { owner: string; repo: string }): ProviderTask {
   const [, owner = repository.owner, repo = repository.repo] = ISSUE_URL_RE.exec(issue.html_url) ?? []
   const labels = issue.labels.map((label) => restLabelNameSchema.parse(label)).filter(Boolean)
@@ -690,6 +634,8 @@ export function restIssueToTask(issue: RestIssue, repository: { owner: string; r
     assignees: (issue.assignees ?? (issue.assignee ? [issue.assignee] : [])).map((person) => ({ login: person.login, avatarUrl: person.avatar_url })),
     assignee: issue.assignee?.login,
     assigneeAvatarUrl: issue.assignee?.avatar_url,
+    ...(issue.user && { author: { login: issue.user.login, avatarUrl: issue.user.avatar_url } }),
+    commentCount: issue.comments,
     labels,
     priority: priorityFromLabels(labels),
     writableFields: ['title', 'body', 'labels', 'assignee'],
@@ -717,10 +663,6 @@ export function repoSourceItem(task: ProviderTask, hasPlanningStatuses = !!task.
   return { task, columnId: hasPlanningStatuses ? task.stateId ?? null : task.state.category === 'done' ? 'closed' : 'open', itemId: null }
 }
 
-/**
- * Collect at most `MAX_SOURCE_TASKS` items of one page. Answers true when the
- * page has one more item than the cap permits.
- */
 export function pushToCap(items: SourceItem[], page: SourceItem[]): boolean {
   for (const item of page) {
     if (items.length >= MAX_SOURCE_TASKS) return true

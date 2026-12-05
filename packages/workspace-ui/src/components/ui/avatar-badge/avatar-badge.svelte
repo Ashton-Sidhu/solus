@@ -1,11 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  /** An avatar with a status glyph on its lower-right rim — a reviewer's
-   *  verdict, for one. The glyph sits on a disc of the surface behind it, so
-   *  it reads as a mark on the person rather than a smudge over them. With no
-   *  badge the avatar renders bare. The caller owns the avatar, the glyph, and
-   *  the word for screen readers. */
   let {
     children,
     badge,
@@ -14,7 +9,6 @@
   }: {
     children: Snippet;
     badge?: Snippet;
-    /** The fill behind the glyph: the surface the avatar sits on. */
     surface?: string;
     class?: string;
   } = $props();

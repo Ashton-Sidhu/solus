@@ -3,11 +3,6 @@ import { cloudModeScenario } from '../../src/cloud-mode'
 import { cloudKeepsSessions } from '../../src/cloud-fixtures'
 import { introducedHosts, promptContext } from '../../src/portable-hosts'
 
-/**
- * A control plane that keeps no session copies (`SESSION_CLOUD_SYNC=false`,
- * docs/session-cloud-copy.md): a session moves from host to host directly, and a host
- * that is off cannot give it. Run it against `SESSION_CLOUD_SYNC=false bun lab up --cloud`.
- */
 export default cloudModeScenario('sessions without a cloud copy: hosts give sessions to each other', async ctx => {
   const { a, b, hostA, hostB, cloneA, apiRow, localRow } = await introducedHosts(ctx)
   if (await cloudKeepsSessions(ctx.stack, a.alice)) throw new Error('This scenario needs a local cloud that keeps no session copies: run `SESSION_CLOUD_SYNC=false bun lab up --cloud`.')

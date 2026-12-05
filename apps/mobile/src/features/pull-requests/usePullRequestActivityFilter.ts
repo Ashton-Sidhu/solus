@@ -8,10 +8,6 @@ import { DEFAULT_ACTIVITY_FILTER, type ActivityFilter } from "./pullRequestActiv
 
 const SHOW_EVERYTHING: PullRequestActivityVisibility = { bots: true, resolved: true };
 
-/**
- * Bot and resolved visibility is a saved preference. A timeline link shows everything for this
- * screen only, until the user picks visibility themselves.
- */
 export function usePullRequestActivityFilter(link: string | undefined) {
   const preferences = useAtomValue(mobilePreferencesAtom);
   const savePreferences = useAtomCommand(saveMobilePreferences);

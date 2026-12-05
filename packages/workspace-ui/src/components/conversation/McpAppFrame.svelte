@@ -14,26 +14,15 @@
   import { connectMcpAppFrame, mcpAppContext, mcpAppSupportedPermissions, mcpAppTurnKey } from "./lib/mcp-app-frame";
   import type { McpAppView } from "./lib/mcp-app-views.svelte";
 
-  /**
-   * One MCP App in an opaque-origin frame. Writes, messages, links, and
-   * browser features wait for the person's approval here; the host checks a
-   * call again. Below the frame, the person sees what the app asks for and
-   * what it gave the agent.
-   */
   interface Props {
-    /** A saved app, or the document of a live card whose call has not ended. */
     snapshot: McpAppSnapshot | McpAppLiveDocument;
-    /** A live card's call as the transcript shows it now; null while its hidden conversation runs it. */
     call?: McpAppLiveCall | null;
-    /** A live card's saved app, once its call ended. */
     savedCall?: Pick<McpAppSnapshot, "toolInputJson" | "toolResultJson">;
     api: HostApi;
     request: McpAppRequest;
     title: string;
     onSend: (text: string) => boolean;
-    /** A live card's call gave no result: the card goes, and the plain tool row stays. */
     onCancel?: (reason: McpAppCancelReason) => void;
-    /** What the person set up for this card in its conversation (`ConversationViewState.mcpApps`). */
     view: McpAppView;
   }
 
@@ -50,7 +39,6 @@
   let cancelButton = $state<HTMLButtonElement | null>(null);
   let isFullscreen = $state(false);
   const displayMode: McpAppDisplayMode = $derived(isFullscreen ? "fullscreen" : view.isPip ? "pip" : "inline");
-  // Measured on the conversation; zero outside one, where nothing can float.
   let conversationWidth = $state(0);
   const fitsPip = $derived(conversationWidth >= MCP_APP_PIP_MIN_CONVERSATION_WIDTH);
   const availableModes = $derived(mcpAppAvailableDisplayModes({ conversationWidth }));
@@ -62,12 +50,10 @@
   let confirmation = $state<{ title: string; detail: string; format: McpAppConfirmFormat; resolve: (allowed: boolean) => void } | null>(null);
   let host = $state.raw<McpAppHost | null>(null);
 
-  /** One approval at a time: a request while another waits is refused. */
   function confirm(title: string, detail: string, format: McpAppConfirmFormat): Promise<boolean> {
     if (confirmation) return Promise.resolve(false);
     return new Promise((resolve) => {
       confirmation = { title, detail, format, resolve };
-      // Open once the buttons render, so Cancel takes the focus, not the dialog.
       void tick().then(() => {
         confirmDialog?.showModal();
         cancelButton?.focus();
@@ -82,11 +68,6 @@
     pending?.resolve(allowed);
   }
 
-  /**
-   * Every mode is the same dialog, so the frame never reloads: full screen is
-   * the top layer, picture-in-picture is fixed over the conversation, and
-   * inline is in the transcript. Answers the mode that results.
-   */
   function setMode(next: McpAppDisplayMode): McpAppDisplayMode {
     const dialog = appDialog;
     if (!dialog || next === displayMode) return displayMode;
@@ -104,24 +85,17 @@
     return displayMode;
   }
 
-  /** The person's controls; typing is what comes next, so the input bar gets the focus back. */
   function choose(next: McpAppDisplayMode) {
     setMode(next);
     requestInputFocus();
   }
 
-  /** Back in its card, and the transcript shows the card. */
   async function returnToCard() {
     choose("inline");
     await tick();
     appDialog?.scrollIntoView({ block: "nearest" });
   }
 
-  /**
-   * Closed by the person, the card keeps a line to show the app again, and
-   * the app's context goes back: the agent never acts on an app the person
-   * no longer sees. Closed by a cancel, the card goes.
-   */
   function close(cancelled?: McpAppCancelReason) {
     view.returnPip();
     if (cancelled) onCancel?.(cancelled);
@@ -135,7 +109,6 @@
     requestInputFocus();
   }
 
-  /** A granted feature reaches the app only through a new frame, so the app starts again with it. */
   async function grantPermissions() {
     const requested = requestedPermissions;
     const prompt = mcpAppPermissionPrompt(title, requested);
@@ -192,8 +165,6 @@
     };
   });
 
-  // The app hears each change of its context: the theme, its mode (another
-  // app may have taken picture-in-picture), and whether it may float.
   $effect(() => {
     void settings.isDark;
     void displayMode;
@@ -201,7 +172,6 @@
     untrack(() => host)?.updateContext();
   });
 
-  // A live card follows its call. The bridge heals and limits partial input.
   $effect(() => {
     if (host && call) host.followCall(call);
   });
@@ -270,9 +240,6 @@
       <iframe bind:this={frame} {title} sandbox="allow-scripts allow-forms" {allow} {srcdoc} class="h-full min-h-0 w-full flex-1 border-0 bg-transparent"></iframe>
     {/key}
   {/if}
-  <!-- The card's controls float over the app as one small toolbar: the
-       popover surface with the menus' shadow, no outline, and the PiP
-       header's ghost buttons. -->
   <div class="absolute top-2 right-2 flex items-center gap-0.5 rounded-full bg-(--solus-popover-bg) p-0.5 shadow-(--solus-menu-shadow)" hidden={view.isPip}>
     {#if offersPip && !isFullscreen}
       <Button variant="ghost" size="icon-sm" aria-label="Keep in view" class="rounded-full text-muted-foreground pointer-coarse:tap-area" onclick={() => choose("pip")}>
@@ -297,7 +264,6 @@
 </dialog>
 
 {#if view.isPip}
-  <!-- The card's place in the transcript while its frame floats over the conversation. -->
   <div class="my-2 flex min-h-11 items-center gap-2 text-workspace-chrome text-muted-foreground">
     <PictureInPicture2 size={16} class="shrink-0" />
     <span class="min-w-0 flex-1 truncate">The {title} app is in picture-in-picture</span>

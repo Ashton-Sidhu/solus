@@ -83,8 +83,6 @@
 	});
 </script>
 
-<!-- The Solus mark at page scale: the core and the first ring are the logo,
-     the rings beyond it repeat its three gaps, each fainter than the last. -->
 {#snippet orbit()}
 	<svg viewBox="-60 -60 120 120" fill="none" stroke="#d97757" stroke-linecap="round" aria-hidden="true" class="size-full">
 		<circle cx="0" cy="0" r="6.4" fill="#d97757" fill-opacity="0.85" stroke="none" />
@@ -119,7 +117,6 @@
 	</div>
 {/snippet}
 
-<!-- Hero -->
 <section>
 	<div class="site-container pt-16 pb-10 sm:pt-24">
 		<h1 class="max-w-[30ch] font-[family-name:var(--font-display)] text-[clamp(26px,2.8vw,38px)] font-medium leading-[1.2] tracking-[-0.02em] text-ink text-balance">
@@ -137,9 +134,6 @@
 		</div>
 	</div>
 
-	<!-- The stage: the app window floats inside a wide panel over a painting.
-	     Charles-François Daubigny, The Seine: Morning, 1874. The Metropolitan
-	     Museum of Art, Open Access (CC0). -->
 	<div class="site-container">
 		<div class="relative overflow-hidden rounded-xl bg-surface px-[6%] pt-[5%] pb-[6%]">
 			<picture>
@@ -173,14 +167,12 @@
 	</div>
 </section>
 
-<!-- What teams use Solus for -->
 <section id="uses" class="pt-20 pb-24 lg:pt-24 lg:pb-32">
 	<div class="site-container">
 		<UsesFlow />
 	</div>
 </section>
 
-<!-- Cloud -->
 <section id="cloud" class="border-t border-line py-24 lg:py-32">
 	<div class="site-container flex flex-col gap-14">
 		{@render heading("Solus Cloud", "Every device, every host, one secure network.", "Run Solus on your own computer with no account, on your own VMs and servers, or on hosts Solus runs for you. Sign in, and every device reaches every host.")}
@@ -214,7 +206,6 @@
 	</div>
 </section>
 
-<!-- Data -->
 <section id="data" class="border-t border-line py-24 lg:py-32">
 	<div class="site-container flex flex-col gap-14">
 		{@render heading("Connect your data", "Every source your agents need, one sign-in each.", "Solus is a full MCP client. Pick a server from the catalog or paste any address, sign in once, and every agent on every host can use it.")}
@@ -252,7 +243,6 @@
 	</div>
 </section>
 
-<!-- Workflow -->
 <section id="workflow" class="border-t border-line py-24 lg:py-32">
 	<div class="site-container flex flex-col gap-16 lg:gap-20">
 		{@render heading("The engineering loop", "From ticket to pull request, and watched after it ships.", "")}
@@ -262,7 +252,6 @@
 	</div>
 </section>
 
-<!-- Observability -->
 <section id="observability" class="border-t border-line py-24 lg:py-32">
 	<div class="site-container flex flex-col gap-14">
 		{@render heading("Observability", "See every turn, and what it cost.", "Solus traces every turn on every host you use. See where the time went, what you spent, and what to fix, without wiring up a thing.")}
@@ -283,7 +272,6 @@
 	</div>
 </section>
 
-<!-- FAQ -->
 <section id="faq" class="border-t border-line py-24 lg:py-32">
 	<div class="site-container flex flex-col gap-12">
 		<h2 class="reveal display text-[clamp(32px,4.2vw,48px)]">Frequently asked questions</h2>
@@ -303,7 +291,6 @@
 	</div>
 </section>
 
-<!-- Closing call -->
 <section class="site-container pb-24 lg:pb-32">
 	<div class="reveal relative overflow-hidden rounded-[28px] bg-surface px-6 py-16 text-center sm:px-12 sm:py-24">
 		<div class="pointer-events-none absolute -bottom-[300px] -left-[260px] size-[700px]" aria-hidden="true">

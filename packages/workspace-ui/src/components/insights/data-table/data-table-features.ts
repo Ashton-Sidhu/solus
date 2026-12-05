@@ -16,12 +16,6 @@ import {
   tableFeatures,
 } from '@tanstack/svelte-table'
 
-/**
- * The common Insights table behavior. Each result grain owns its columns and
- * cells, while TanStack owns the interaction state that must behave the same:
- * search, sorting, column visibility, sizing and resizing, and client-side
- * pagination.
- */
 export const insightsTableFeatures = tableFeatures({
   columnFilteringFeature,
   columnResizingFeature,

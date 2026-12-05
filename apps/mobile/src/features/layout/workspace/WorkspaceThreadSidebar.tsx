@@ -39,7 +39,6 @@ function selectedThreadKey(state: { readonly index: number; readonly routes: rea
   }
 }
 
-/** The thread list in the workspace's sidebar column. */
 export function WorkspaceThreadSidebar() {
   const navigation = useNavigation();
   const { layout, setPrimarySidebarSearchQuery, revealPrimarySidebar, openWorkspaceTab } =

@@ -5,8 +5,7 @@ import { m, type MessageResolver } from "../i18n/messages";
 
 import type { AgentActivityProps, AgentActivityText } from "./AgentActivity";
 
-// The widget only refreshes while the app is open, so after this long it stops
-// claiming an agent is still working. Matches the Live Activity's stale date.
+
 export const AGENT_ACTIVITY_WIDGET_STALE_AFTER_MS = 10 * 60_000;
 
 export type AgentActivityWidgetSource =
@@ -21,7 +20,6 @@ function countTable(maxCount: number, format: (count: number) => string) {
   );
 }
 
-/** Translated widget copy, with count tables for counts up to `maxCount`. */
 export function agentActivityText(
   maxCount: number,
   resolve: MessageResolver = m,

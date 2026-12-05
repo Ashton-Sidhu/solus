@@ -43,10 +43,8 @@ const EMPTY_THREAD_REFS_BY_PROJECT: ReadonlyMap<
   ReadonlyArray<ScopedThreadRef>
 > = new Map();
 
-// An async question outlives the subagent's run, but once that run ends the
-// parent is no longer waiting on the answer, so it stops counting as input.
-// The activity run stays set when a follow-up is queued behind a blocked run;
-// older servers omit it, so fall back to the latest run's status.
+
+
 const isChildRunLive = (
   thread: Pick<OrchestrationV2ThreadShell, "activityRunStatus" | "status">,
 ) =>
@@ -57,12 +55,6 @@ const isChildRunLive = (
       thread.status === "running" ||
       thread.status === "waiting";
 
-/**
- * Whether a thread shows under its parent rather than in thread lists: a
- * subagent, a side chat, or a task a linked environment delegated here whose parent the
- * client lists (`delegatedUnderParent`, by thread key). A task whose parent
- * the client cannot list stays in the lists, so its work is never out of reach.
- */
 export function isShownUnderParent(
   ref: ScopedThreadRef,
   lineage: OrchestrationV2ThreadShell["lineage"],
@@ -71,9 +63,7 @@ export function isShownUnderParent(
   return !isListedThreadLineage(lineage) || delegatedUnderParent.has(threadKey(ref));
 }
 
-// Subagents, side chats and tasks delegated from a listed parent have no list row,
-// so an open one is represented by its nearest listed ancestor. A broken chain
-// (missing or archived parent, cycle) resolves to the thread itself, which then matches no row.
+
 export function resolveListedAncestorThreadRef(
   ref: ScopedThreadRef,
   threads: readonly Pick<
@@ -98,7 +88,6 @@ export function resolveListedAncestorThreadRef(
         environmentId: thread.delegatedFrom.environmentId,
         threadId: thread.delegatedFrom.threadId,
       };
-      // Mirrors delegatedUnderParent: a task whose parent is not listed keeps its own row.
       if (findThread(parent)?.archivedAt !== null) return current;
     } else {
       return current;
@@ -111,8 +100,6 @@ export function resolveListedAncestorThreadRef(
   return ref;
 }
 
-/** Provider-native
-    subagents ask on their parent, so they are skipped. */
 function subagentRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {
   const kind = thread.pendingRuntimeRequest?.kind;
   if (
@@ -127,7 +114,6 @@ function subagentRequest(thread: OrchestrationV2ThreadShell): PendingSubagentReq
   return kind === "user_input" ? "user_input" : "approval";
 }
 
-/** A user-only card keeps its mark through roll-ups; clients see it as user_input. */
 type RolledUpRequest = PendingSubagentRequest | "user_only_input";
 
 const rolledUpRequest = (
@@ -138,7 +124,6 @@ const rolledUpRequest = (
     ? "user_only_input"
     : request;
 
-/** A side chat asks its user directly, so questions roll up to the parent as well as approvals. */
 function sideChatRequest(thread: OrchestrationV2ThreadShell): PendingSubagentRequest | null {
   const kind = thread.pendingRuntimeRequest?.kind;
   if (kind === undefined || kind === "auth_refresh" || thread.lineage.sideChat !== true) {
@@ -150,12 +135,6 @@ function sideChatRequest(thread: OrchestrationV2ThreadShell): PendingSubagentReq
 const asksParent = (thread: OrchestrationV2ThreadShell) =>
   subagentRequest(thread) !== null || sideChatRequest(thread) !== null;
 
-/**
- * The threads to flag for a subagent's live approval, up its
- * subagent chain and through a side chat to its parent. `delegated` are tasks this
- * environment's threads delegated to linked environments, with what each one, or its
- * own subagents, asks.
- */
 function pendingSubagentRequestsByThread(
   threads: ReadonlyArray<OrchestrationV2ThreadShell>,
   delegated: ReadonlyArray<{
@@ -166,7 +145,6 @@ function pendingSubagentRequestsByThread(
   const requests = new Map<ThreadId, RolledUpRequest>();
   let byId: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell> | undefined;
   const flag = (firstParentId: ThreadId | null, request: RolledUpRequest, seen: Set<ThreadId>) => {
-    // The coordinator answers child questions; approvals and user-only cards need the user.
     if (request === "user_input") return;
     byId ??= new Map(threads.map((thread) => [thread.id, thread] as const));
     let parentId = firstParentId;
@@ -231,10 +209,8 @@ export function childThreadInputsTitle(
 
 const sameWireThreadShell = Schema.toEquivalence(OrchestrationV2ThreadShell);
 
-// While a run streams, the server bumps the shell's timestamps, item counts and
-// latest message several times a second. Only the zero crossing of the counts
-// says anything (whether the thread has started). Once the run stops every
-// field counts again, so snooze wakes and failure times read the current value.
+
+
 function sameApartFromStreaming(
   previous: EnvironmentThreadShell,
   next: EnvironmentThreadShell,
@@ -269,13 +245,10 @@ export function createEnvironmentThreadShellAtoms(input: {
   readonly snapshotAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<OrchestrationV2ShellSnapshot | null>;
-  /** Tags whose threads display lists leave out; null while the filter is off. */
   readonly hiddenThreadTagsAtom: (
     environmentId: EnvironmentId,
   ) => Atom.Atom<ReadonlyArray<string> | null>;
 }) {
-  // Point reads and aggregate lists share values without keeping an atom alive
-  // for every listed thread. Replaced source objects can be collected.
   const scopedThreads = new WeakMap<
     OrchestrationV2ThreadShell,
     Map<string, EnvironmentThreadShell>
@@ -317,8 +290,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-thread-index:${environmentId}`)),
   );
 
-  // Side chats by parent, built once per change for every parent's row. Without side chats
-  // it stays the same empty map, so those rows do no work.
   const environmentSideChatsByParentAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       let byParent: Map<ThreadId, OrchestrationV2ThreadShell[]> | undefined;
@@ -334,9 +305,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-side-chats-by-parent:${environmentId}`)),
   );
 
-  // What an environment's own subagents ask. Kept apart from the tasks other
-  // environments run for it, so two environments delegating to each other
-  // never read each other's totals.
   const localSubagentRequestsAtom = Atom.family((environmentId: EnvironmentId) => {
     let previous: ReadonlyMap<ThreadId, RolledUpRequest> = EMPTY_SUBAGENT_REQUESTS;
     return Atom.make((get) => {
@@ -347,9 +315,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-local-subagent-requests:${environmentId}`));
   });
 
-  // Flags for environments whose threads delegated tasks, counting what each task
-  // or anything it delegated on asks. Each pass settles one more hop of a chain;
-  // flags only grow, so environments delegating to each other settle too.
   const delegatedSubagentRequestsAtom = Atom.make((get) => {
     const tasksByDelegator = new Map<
       EnvironmentId,
@@ -484,9 +449,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-thread-shell:${key}`));
   });
 
-  // Keeps the previous shell while only streaming ticks changed. During a run,
-  // its timestamps, item counts and latest message are as of the last kept
-  // change; anything that needs them current reads threadShellAtom.
   const quietThreadShellAtomFamily = Atom.family((key: string) => {
     let previous: EnvironmentThreadShell | null = null;
     return Atom.make((get) => {
@@ -506,9 +468,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     return false;
   }).pipe(Atom.withLabel("environment-has-child-thread-inputs"));
 
-  // Child approvals and questions are hidden with their sidebar rows. Read their
-  // shell summaries, without subscribing to every child transcript. A task
-  // delegated to a linked environment is a child too, with its own subagents.
   const childThreadInputsAtomFamily = Atom.family((key: string) => {
     let previous: ReadonlyArray<EnvironmentThreadShell> = [];
     return Atom.make((get) => {
@@ -558,8 +517,6 @@ export function createEnvironmentThreadShellAtoms(input: {
           }
         }
       }
-      // Indicators read only ids, titles and the request kind, so other shell
-      // updates keep the old array.
       if (
         previous.length === next.length &&
         previous.every(
@@ -577,8 +534,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-child-thread-inputs:${key}`));
   });
 
-  // A parent's side chats. Rows read only ids, titles and whether one needs the user, so
-  // streaming updates keep the old array.
   const sideChatsAtomFamily = Atom.family((key: string) => {
     const ref = parseThreadKey(key);
     let previous = EMPTY_THREAD_SHELLS;
@@ -673,8 +628,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     return previousThreadShells;
   }).pipe(Atom.withLabel("environment-thread-shell-list"));
 
-  // Point reads and threadShellsAtom stay complete, so code that asks whether a thread
-  // exists (outboxes, drafts, removals) never mistakes a hidden thread for a missing one.
   let previousHiddenThreadKeys: ReadonlySet<string> = NO_HIDDEN_THREADS;
   const hiddenThreadKeysAtom = Atom.make((get) => {
     const environments = Array.from(
@@ -684,7 +637,6 @@ export function createEnvironmentThreadShellAtoms(input: {
         hiddenTags: get(input.hiddenThreadTagsAtom(environmentId)),
       }),
     );
-    // Read shells only while some environment hides tags, so streaming ticks cost nothing otherwise.
     if (!environments.some((environment) => environment.hiddenTags !== null)) {
       previousHiddenThreadKeys = NO_HIDDEN_THREADS;
       return NO_HIDDEN_THREADS;
@@ -711,7 +663,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     ),
   ).pipe(Atom.withLabel("environment-any-hiding-thread-tags"));
 
-  /** threadShellsAtom without the threads the tag filter hides, for pickers and palettes. */
   let previousVisibleThreadShells: ReadonlyArray<EnvironmentThreadShell> = [];
   const visibleThreadShellsAtom = Atom.make((get) => {
     const threads = get(threadShellsAtom);
@@ -726,8 +677,6 @@ export function createEnvironmentThreadShellAtoms(input: {
     return next;
   }).pipe(Atom.withLabel("environment-visible-thread-shell-list"));
 
-  // Lists that arrange threads read this, so a running thread's streaming
-  // ticks reach only what reads its live shell.
   let previousQuietThreadShells: ReadonlyArray<EnvironmentThreadShell> = [];
   const quietThreadShellsAtom = Atom.make((get) => {
     const next: EnvironmentThreadShell[] = [];
@@ -752,7 +701,6 @@ export function createEnvironmentThreadShellAtoms(input: {
         if (
           parent !== undefined &&
           environmentIds.has(parent.environmentId) &&
-          // An archived parent leaves navigation; its task there stays listed on its own.
           get(environmentThreadIndexAtom(parent.environmentId)).get(parent.threadId)?.archivedAt ===
             null
         ) {

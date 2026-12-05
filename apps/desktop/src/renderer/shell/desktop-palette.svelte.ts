@@ -1,7 +1,8 @@
 import { deviceCommands } from "@solus/workspace-ui/components/devices/lib/device-entry";
 import { sidebarViewCommand } from "@solus/workspace-ui/components/session/lib/sidebar-view-command";
-import { codebaseCommands, mcpCommands, settingsOwnerCommands, sharingAccessCommands, vaultCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
+import { mcpCommands, settingsOwnerCommands, sharingAccessCommands, vaultCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
 import { repositoryCommands } from "@solus/workspace-ui/components/project-panel/lib/repository-commands";
+import { projectCommands } from "@solus/workspace-ui/components/projects/lib/project-commands";
 import { continueOnHostCommands } from "@solus/workspace-ui/components/servers/lib/continue-on-host-commands";
 import TaskIcon from "@solus/workspace-ui/components/ui/TaskIcon.svelte";
 import { GitPullRequestIcon } from "@solus/workspace-ui/components/ui/octicons";
@@ -72,11 +73,6 @@ type DesktopAppCore = ReturnType<typeof createAppCore>;
 import type { DesktopDialogs } from "./desktop-dialogs.svelte";
 import { checkoutGit, checkoutPlace, runHost, workingPlace } from "@solus/workspace-ui/contexts/workspace/run-location";
 
-/**
- * "Switch organization…" (organization-scope §2): the window's organization is a
- * filter on what it shows beside Local, never a move of any record. Absent when
- * the account holds no organization.
- */
 function switchOrganizationCommands(): Command[] {
   const organizations = serversStore.organizations;
   if (organizations.length === 0) return [];
@@ -122,7 +118,6 @@ export function createDesktopPalette(
       checkoutPlace(session.activeSession?.run)?.path;
     return dir && dir !== "~" ? worktreeProjectRoot(dir) : null;
   });
-  // The active session's host holds that project; a path alone names no machine.
   const paletteGitServerId = $derived(
     ui.paletteGitTarget
       ? session.serverIdFor(ui.paletteGitTarget.tabId)
@@ -133,7 +128,6 @@ export function createDesktopPalette(
   );
   const worktrees = $derived(paletteGitRefs.worktrees);
   const paletteBranches = $derived(paletteGitRefs.branches.map((branch) => branch.name));
-  // Open PRs for the "Review PR…" sub-page, loaded with the git refs when the palette opens.
   let palettePrs = $state<PullRequest[]>([]);
   function loadGitPages() {
     const projectRoot = paletteGitProjectRoot;
@@ -160,10 +154,6 @@ export function createDesktopPalette(
       });
   }
 
-  // Plans, works, and automations for the "Open …" sub-pages, loaded lazily when
-  // the palette opens so they mirror what currently exists. Plans live in local
-  // state (the descriptor list isn't otherwise reactive); works and automations
-  // are read straight from their reactive stores after triggering a refresh.
   let palettePlans = $state<PlanDescriptor[]>([]);
   function loadOpenPages() {
     const ctx = session.ctx;
@@ -180,9 +170,6 @@ export function createDesktopPalette(
     void session.issuesStore.ensureLoaded();
   }
 
-  // Seed command set for the editor command palette. Intentionally a small,
-  // obviously-correct starter list — the UI is the deliverable here; richer,
-  // context-aware commands get layered in later.
   const shareTarget = $derived(activeSessionShareTarget(session));
   const baseCommands: Command[] = [
     {
@@ -195,7 +182,7 @@ export function createDesktopPalette(
       run: () => {
         const target = shareTarget;
         if (target) sharesStore.open(target);
-        else if (session.activeTabId && session.sessionFor(session.activeTabId)?.id) toasts.info("Link this host to Solus cloud in Settings to share");
+        else if (session.activeTabId && session.sessionFor(session.activeTabId)?.id) toasts.info("Sign in to your Solus account on the host to share this session");
         else toasts.info("Start a session first, then share it");
       },
     },
@@ -333,14 +320,6 @@ export function createDesktopPalette(
     return ok;
   }
 
-  // "Open plan/document/automation…" mirror the "Open worktree…" flow: a parent
-  // command that drills into a sub-page listing the existing items, each of which
-  // opens that one artifact. Only shown when there's something to open, so they
-  // don't clutter the root list. Worktree actions only make sense inside a git
-  // project; "Open worktree…" drills the same way.
-  // "Open Solus logs" hands the active host's own log file to the configured
-  // editor. Only this device's host qualifies: a remote host writes its log on
-  // another machine, where a local editor cannot reach it.
   const logsServerId = $derived(
     serverConnections.serverIdForApi(session.apiFor(session.activeTabId)),
   );
@@ -413,9 +392,6 @@ export function createDesktopPalette(
 
     commands.push(...switchOrganizationCommands());
 
-    // Always surface the parent commands so they appear the instant the palette
-    // opens; their children stream in as the background loads resolve, and the
-    // sub-page reflects them live (CommandPalette re-derives children by id).
     const planChildren: Command[] = palettePlans.map((d) => ({
       id: `plan:${d.sessionId}:${d.planToolUseId}`,
       label: d.title || "Untitled plan",
@@ -440,7 +416,6 @@ export function createDesktopPalette(
       ],
       run: () => session.openBrowser(),
     });
-    // Start or stop recording the page the browser pane shows.
     commands.push(...browserRecordingCommands(session));
     commands.push({
       id: "forwarded-ports",
@@ -460,7 +435,7 @@ export function createDesktopPalette(
     commands.push(...webhookCommands(session));
     commands.push(...vaultCommands(session));
     commands.push(...sharingAccessCommands(session));
-    commands.push(...codebaseCommands(session));
+    commands.push(...projectCommands(session));
     commands.push(...repositoryCommands(session));
     commands.push(...mcpCommands(session));
     commands.push(...mcpPlaceCommands(session));
@@ -518,8 +493,6 @@ export function createDesktopPalette(
       keywords: ["automation", "schedule", "cron", "open"],
       children: automationChildren,
     });
-    // Create a task: it opens the Tasks page composer (`composeNewTask`).
-    // A task belongs to no project; the composer asks for its task source.
     commands.push({
       id: "create-task",
       label: "Create issue",
@@ -530,9 +503,6 @@ export function createDesktopPalette(
       run: () => session.composeNewTask("palette"),
     });
 
-    // Open any existing task (opens its detail). Like the other parent
-    // commands, surface this the instant the palette opens so it never waits on
-    // the tasks provider; children stream in once the store loads.
     const goToTaskChildren: Command[] = session.issuesStore.loaded
       ? session.issuesStore.tasks.map((t) => ({
           id: `go-to-task:${t.id}`,
@@ -576,8 +546,6 @@ export function createDesktopPalette(
     ).checkout;
     if (gitCtx) {
       const worktreeBranchNames = worktrees.map((wt) => wt.branch);
-      // Worktrees lead: a sub-page mounts its first rows only, and a large
-      // repository's branches would push every worktree out of view.
       const branchCommands: Command[] = [
         ...worktrees
           .filter((wt) => wt.path !== gitCtx.worktreePath)
@@ -610,8 +578,6 @@ export function createDesktopPalette(
           icon: GitForkIcon,
           keywords: ["session", "worktree", "existing", wt.branch, wt.path],
           run: () => {
-            // The draft starts in the worktree; its environment refresh resolves
-            // the checkout from that directory, same as picking a project does.
             session.drafts.openSessionDraft({ via: "palette" }, wt.path);
           },
         }));
@@ -623,9 +589,6 @@ export function createDesktopPalette(
           group: "Branches",
           icon: GitBranchIcon,
           keywords: ["session", "branch", "checkout", "switch", branch],
-          // The checkout is a real change on disk, so it happens either way;
-          // `switchToBranch` then opens a draft there rather than moving a
-          // conversation already under way.
           run: () => void switchPaletteBranch(branch),
         }));
       const newSessionInChildren: Command[] = [
@@ -677,8 +640,6 @@ export function createDesktopPalette(
           group: "Git",
           icon: GitPullRequestIcon,
           keywords: ["git", "pull request", "pr", "github", "review"],
-          // Children stream in once palettePrs resolves; the sub-page re-derives
-          // its list by id, so they appear without re-entering the page.
           children: palettePrs.map((pr) => ({
             id: `pr:${pr.number}`,
             label: pr.title,
@@ -718,8 +679,6 @@ export function createDesktopPalette(
           run: () => void session.opening.continueInWorktree(activeTabId, "palette"),
         });
       }
-      // Slot the git actions directly beneath "New session" so they stay near
-      // session creation instead of drifting to the tail.
       const newTabIdx = commands.findIndex((c) => c.id === "new-tab");
       commands.splice(newTabIdx + 1, 0, ...worktreeCommands);
     }
@@ -731,7 +690,6 @@ export function createDesktopPalette(
     get commands() {
       return paletteCommands;
     },
-    /** Refreshes what the sub-pages list. Call it each time the palette opens. */
     load() {
       loadGitPages();
       loadOpenPages();

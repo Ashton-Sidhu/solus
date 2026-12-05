@@ -51,10 +51,8 @@ const ISO_WITH_OFFSET =
 const YEAR_0000 = Date.parse("0000-01-01T00:00:00Z");
 const YEAR_10000 = Date.parse("+010000-01-01T00:00:00Z");
 
-/** Date.parse rolls impossible days like Feb 30 into the next month, so check the day too. */
 function isIsoWithOffset(value: string): boolean {
   const match = ISO_WITH_OFFSET.exec(value);
-  // The server stores UTC, which must stay a four-digit year to decode again.
   const time = Date.parse(value);
   if (!match || !(time >= YEAR_0000 && time < YEAR_10000)) return false;
   const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
@@ -63,7 +61,6 @@ function isIsoWithOffset(value: string): boolean {
   return days !== undefined && day >= 1 && day <= days;
 }
 
-// Checked by filter, not pattern, to keep the MCP tool schema small.
 const ScheduledTaskOnceSchedule = Schema.Struct({
   type: Schema.Literal("once"),
   runAt: TrimmedNonEmptyString.check(
@@ -88,7 +85,6 @@ export const ScheduledTaskWebhookSignature = Schema.Struct(
 ).annotate({ description: "HMAC-SHA256 check on the raw body." });
 export type ScheduledTaskWebhookSignature = typeof ScheduledTaskWebhookSignature.Type;
 
-/** Matches how long the relay holds a request for an offline environment. */
 export const MAX_WEBHOOK_DELIVERY_AGE_MINUTES = 24 * 60;
 
 const WebhookMaxDeliveryAgeMinutes = Schema.Int.check(
@@ -122,10 +118,6 @@ const WebhookFilterPath = TrimmedNonEmptyString.check(
   Schema.isPattern(/^(body|headers|query)(\.|$)/),
 );
 
-/**
- * Forms edit an `in` list as comma-separated text, so a value that has no
- * comma and no surrounding whitespace survives that round trip unchanged.
- */
 const WebhookFilterListValue = Schema.String.check(
   Schema.isPattern(/^[^,\s](?:[^,]*[^,\s])?$/),
 ).annotate({ description: "Non-empty, without commas or surrounding whitespace." });
@@ -190,7 +182,6 @@ const ScheduledTaskUpsertWebhookSchedule = Schema.Struct({
     "Run per webhook request. Prompt can use {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}}.",
 });
 
-/** Accept legacy sub-minute schedules so users can still manage them. */
 export const ScheduledTaskSchedule = Schema.Union([
   ScheduledTaskIntervalSchedule,
   ScheduledTaskFixedTimeSchedule,
@@ -224,14 +215,9 @@ export const ScheduledTaskWebhookEndpoint = Schema.Struct({
 });
 export type ScheduledTaskWebhookEndpoint = typeof ScheduledTaskWebhookEndpoint.Type;
 
-/**
- * Where runs go. One-thread modes launch their thread on the first run and keep it; `fresh_session`
- * starts each later run in a new provider session there.
- */
 export const ScheduledTaskThreadMode = Schema.Literals(["new_thread", "continue", "fresh_session"]);
 export type ScheduledTaskThreadMode = typeof ScheduledTaskThreadMode.Type;
 
-/** Servers before thread modes omit it; their bound tasks continue the conversation. */
 export function scheduledTaskThreadMode(
   task: Pick<ScheduledTask, "threadId" | "threadMode">,
 ): ScheduledTaskThreadMode {
@@ -261,7 +247,6 @@ export const ScheduledTask = Schema.Struct({
   lastRunError: Schema.NullOr(Schema.String),
   runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),
-  /** Why the task cannot run regardless of `enabled`, such as a managed policy refusing webhooks. */
   blockedByPolicy: Schema.optionalKey(Schema.String),
 });
 export type ScheduledTask = typeof ScheduledTask.Type;
@@ -271,7 +256,6 @@ export type ScheduledTaskListInput = typeof ScheduledTaskListInput.Type;
 
 export const ScheduledTaskListResult = Schema.Struct({
   tasks: ForwardCompatibleArray(ScheduledTask),
-  /** The server's IANA zone for fixed-time schedules. Absent from older servers. */
   timeZone: Schema.optional(TrimmedNonEmptyString),
 });
 export type ScheduledTaskListResult = typeof ScheduledTaskListResult.Type;
@@ -288,11 +272,8 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   enabled: Schema.Boolean,
   schedule: ScheduledTaskUpsertSchedule,
   projectId: ProjectId,
-  /** Omitted or null: keep the stored thread, which a first run may have bound since the form opened. */
   threadId: Schema.optional(Schema.NullOr(ThreadId)),
-  /** True with no `threadId`: the user cleared the thread, so the next run starts one. */
   unbindThread: Schema.optional(Schema.Boolean),
-  /** Omitted: keep the stored mode, or derive it from `threadId` for a new or rebound task. */
   threadMode: Schema.optional(ScheduledTaskThreadMode),
   workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy,
   modelSelection: ModelSelection,
@@ -349,7 +330,6 @@ export const ScheduledTaskWebhookDeliverySummary = Schema.Struct({
   method: TrimmedNonEmptyString,
   contentType: Schema.NullOr(Schema.String),
   bodyBytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  // Any string, so an outcome added later doesn't break a client's whole list.
   outcome: Schema.Union([ScheduledTaskWebhookDeliveryOutcome, Schema.String]),
   signatureVerified: Schema.Boolean,
   pendingWindow: Schema.optional(Schema.Boolean),
@@ -370,11 +350,6 @@ export type ScheduledTaskWebhookDelivery = typeof ScheduledTaskWebhookDelivery.T
 
 export const ScheduledTaskListWebhookDeliveriesInput = Schema.Struct({
   id: ScheduledTaskId,
-  /**
-   * Sent by clients that decode any outcome. Shipped clients decode a closed
-   * list and fail on the whole response, so without it the server leaves out
-   * rows with outcomes they don't know.
-   */
   acceptAnyOutcome: Schema.optional(Schema.Boolean),
 });
 export type ScheduledTaskListWebhookDeliveriesInput =

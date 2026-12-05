@@ -16,8 +16,6 @@ async function clearInput(page: import("@playwright/test").Page) {
 
 test.describe("Source-first markdown input", () => {
   test("Shift+Enter continues a bullet list", async ({ page }) => {
-    // WHY: source-first editing should keep CodeMirror's native markdown
-    // niceties even though plain Enter belongs to the send action.
     const app = new AppPage(page);
     await app.waitForAppReady();
     const input = await clearInput(page);
@@ -34,8 +32,6 @@ test.describe("Source-first markdown input", () => {
   test("backspace removes one code-fence character, not a rich code block", async ({
     page,
   }) => {
-    // WHY: code fences are prompt source, so editing their delimiter must be
-    // ordinary character editing without an atomic rich-block edge case.
     const app = new AppPage(page);
     await app.waitForAppReady();
     const input = await clearInput(page);
@@ -49,8 +45,6 @@ test.describe("Source-first markdown input", () => {
   test("renders a file token as a chip and reveals its source on Backspace", async ({
     page,
   }) => {
-    // WHY: chip rendering is visual sugar over durable markdown. Moving back
-    // into a chip must expose the @path source so it remains directly editable.
     const app = new AppPage(page);
     await app.waitForAppReady();
     const input = await clearInput(page);

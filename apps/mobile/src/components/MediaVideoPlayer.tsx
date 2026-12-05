@@ -27,7 +27,6 @@ function LoadedMediaVideo(props: {
 }) {
   const gt = useGT();
   const [attempt, setAttempt] = useState(0);
-  // Expo's Android player also reports completed playback as idle.
   const [loadState, setLoadState] = useState<"pending" | "complete" | "error">("pending");
   const player = useVideoPlayer(null, (player) => {
     player.staysActiveInBackground = false;
@@ -85,7 +84,6 @@ function LoadedMediaVideo(props: {
     const controller = new AbortController();
     // oxlint-disable-next-line react/set-state-in-effect -- Starting a native media load publishes pending before its async result.
     setLoadState("pending");
-    // A renewed signature is used on Retry, not as a reason to reset the native player.
     void loadSource(controller.signal).then(
       () => {
         if (!controller.signal.aborted) setLoadState("complete");
@@ -146,7 +144,6 @@ interface MediaVideoPlayerProps {
   readonly unavailable?: boolean;
   readonly unavailableDetail?: string | undefined;
   readonly expanded?: boolean;
-  /** Fill the parent and size the frame to the video's shape instead of a fixed 16:9 slot. */
   readonly fitToVideo?: boolean;
   readonly autoPlay?: boolean;
   readonly paused?: boolean;
@@ -160,7 +157,6 @@ function MediaVideoPlayerContent(props: MediaVideoPlayerProps) {
   const mediaActions = useMediaActions(props.actionsSource);
   const isFocused = useIsFocused();
   const [playbackUri, setPlaybackUri] = useState<string | null>(props.expanded ? props.uri : null);
-  // Keep an opened player mounted while signing or reconnecting temporarily has no usable URL.
   if (playbackUri === null && props.expanded && props.uri !== null) setPlaybackUri(props.uri);
   const unavailableText = props.unavailableDetail
     ? gt("Video unavailable. {detail}", { detail: props.unavailableDetail })
@@ -168,11 +164,9 @@ function MediaVideoPlayerContent(props: MediaVideoPlayerProps) {
   const [videoSize, setVideoSize] = useState<{ width: number; height: number } | null>(null);
   const [bounds, setBounds] = useState<{ width: number; height: number } | null>(null);
   const sizeSource = props.fitToVideo && isFocused && videoSize === null ? props.uri : null;
-  // Queue before the poster so early Play cannot cancel the extraction that supplies frame dimensions.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads native thumbnail dimensions independently of the poster's lifetime
   useLayoutEffect(() => {
     if (sizeSource === null) return;
-    // Thumbnails are oriented like the displayed frame, unlike VideoTrack.size.
     const controller = new AbortController();
     void loadVideoThumbnail(
       props.thumbnailKey,
@@ -221,7 +215,6 @@ function MediaVideoPlayerContent(props: MediaVideoPlayerProps) {
               mediaActions.actions.length > 0 ? gt("Touch and hold for media actions") : undefined
             }
             accessibilityState={{ disabled: props.uri === null || props.unavailable === true }}
-            // Stays pressable so the long-press menu still opens on a failed or unsigned tile.
             onPress={() => {
               if (props.uri !== null && !props.unavailable) {
                 props.onPlaybackStart?.();

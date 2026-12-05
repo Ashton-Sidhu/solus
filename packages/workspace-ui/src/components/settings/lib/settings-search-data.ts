@@ -2,7 +2,6 @@ import { sourceControlWritingOptions } from "@solus/client-core/settings-source-
 import { settingsDefinitions } from "@solus/client-core/settings-definitions";
 import type { SettingCopy } from "@solus/client-core/settings-search";
 
-/** Search data is shared by the navigation and section rows without loading the section components. */
 export interface SettingItem extends SettingCopy {
   id: string
   keywords: string[]
@@ -73,11 +72,6 @@ export const sessionSettings = [
     keywords: ["done", "retention", "history", "shelf", "sidebar", "settled"],
   },
   {
-    id: "model-routing",
-    ...settingsDefinitions["sessions.section-model-routing"],
-    keywords: ["auto", "jev", "interface", "exploration", "task", "general"],
-  },
-  {
     id: "worker-model",
     ...settingsDefinitions["sessions.worker-model"],
     keywords: ["delegate", "routing", "route", "orchestration", "orchestrator", "agent", "reasoning", "effort"],
@@ -125,7 +119,6 @@ export const generalSettings = [
   },
 ];
 
-/** Search words, read by the settings page to find this page from any other. */
 
 export const appearanceSettings: SettingItem[] = [
   {
@@ -236,7 +229,6 @@ export const appearanceSettings: SettingItem[] = [
   },
 ];
 
-/** Search words, read by the settings page to find this page from any other. */
 
 export const reviewSettings: SettingItem[] = [
   { id: "review-generate-on-open", ...settingsDefinitions["review.review-generate-on-open"], keywords: ["automatic"] },
@@ -248,19 +240,15 @@ export const reviewSettings: SettingItem[] = [
   { id: "review-lenses", ...settingsDefinitions["review.review-lenses"], keywords: ["review", "artifact", "visualize", "custom"] },
 ];
 
-/** Search words, read by the settings page to find this page from any other. */
 
 export const toolSettings: SettingItem[] = [
   { id: "code-intel", ...settingsDefinitions["tools.section-code-intelligence"], keywords: ["scip", "index", "definition", "references", "symbol", "navigation", "typescript", "python", "go", "rust"] },
-  { id: "typesafe", ...settingsDefinitions["tools.section-typesafe"], keywords: ["auto", "model", "api", "key", "credential"] },
 ];
 
-/** Search words, read by the settings page to find this page from any other. */
 export const experimentalSettings = [
   { id: "auto-voice", ...settingsDefinitions["experimental.auto-voice"], keywords: ["dictation", "automatic", "listen", "beta"] },
 ];
 
-/** Search words, read by the settings page to find this page from any other. */
 export const telemetrySettings = [
   { id: "export", ...settingsDefinitions["telemetry.export"], keywords: ["otel", "opentelemetry", "otlp", "enable", "collector"] },
   { id: "endpoint", ...settingsDefinitions["telemetry.endpoint"], keywords: ["otel", "headers", "auth", "token", "api key"] },
@@ -268,51 +256,34 @@ export const telemetrySettings = [
   { id: "signals", ...settingsDefinitions["telemetry.signals"], keywords: ["otel", "otlp", "metrics", "signal"] },
 ];
 
-/** Search words, read by the settings page through the Host page. */
 export const webhookHostSearchWords = ["webhook", "hold", "offline"];
 
-/** Search words, read by the settings page to find this page from any other. */
 export const accountSearchWords = ["account", "sync", "personal", "cloud", "sign", "devices", "conflict", "clear", "profile", "copy", "address", "self-hosted"];
 
-/** Search words, read by the settings page to find this page from any other. */
 export const agentProfileSearchWords = ["agent profile", "profile", "instructions", "extra", "system prompt", "custom", "subagents", "commands", "prompts", "skills", "mcp", "servers", "conflict"];
 
-/** Search words, read by the settings page to find this page from any other. */
 export const organizationSearchWords = ["organization", "organizations", "owner", "member", "members", "invite", "role", "rename", "cloud hosts", "personal hosts", "leave", "insights"];
 
-/** Search words, read by the settings page to find this page from any other. */
 export const mcpSearchWords = ["mcp", "server", "catalog", "integrations.sh", "remote tools", "connector"];
 
-/** Search words for the Retention group on the Host page. */
 export const retentionSearchWords = ["automation", "archived", "recording", "video", "delete", "retention", "days", "history"];
-/** Search words, read by the settings page through the Host page. */
 export const appHostSearchWords = ["app", "published", "publish", "tailscale", "tailnet", "auth key"];
-/** Search words, read by the settings page to find this page from any other. */
 export const hostSearchWords = [...retentionSearchWords, ...webhookHostSearchWords, ...appHostSearchWords];
 
-/** Search words, read by the settings page to find this page from any other. */
 export const analyticsSearchWords = ["analytics", "telemetry", "tracking", "privacy", "data", "consent", "usage"];
 
-/** Search words, read by the settings page to find this page from any other. */
 export const policySearchWords = ["policy", "managed", "mdm", "lock", "permission", "limit", "insights", "host policy", "export", "import", "mobileconfig", "registry"];
 
-/** Search words, read by the settings page to find this page from any other. */
 export const webhooksSearchWords = ["webhook", "hook", "github", "sender", "delivery", "deliveries", "url", "trigger", "event", "organization", "admin"];
 
-/** Search words, read by the settings page to find the Vault page from any other. */
 export const vaultSearchWords = ["vault", "secret", "secrets", "credential", "credentials", "password", "passwords", "token", "api key", "1password", "onepassword", "import", "csv", "1pux", "keychain", "keyring"];
 
-/** Search words, read by the settings page to find Sharing & access from any other. */
 export const sharingSearchWords = ["sharing", "access", "mcp", "outside apps", "other apps", "connect an app", "authorized clients", "connected apps", "approve", "sign-in", "pairing", "pair code", "paired devices", "devices", "revoke", "network", "remote access", "tailscale"];
 
-/** Search words, read by the settings page to find Solus Cloud from any other. */
-export const solusCloudSearchWords = ["solus cloud", "cloud", "cloud host", "cloud hosts", "create cloud host", "new cloud host", "register", "registration", "tunnel", "internet", "reachable", "connection test", "team access"];
+export const solusCloudSearchWords = ["solus cloud", "cloud", "cloud host", "cloud hosts", "create cloud host", "new cloud host", "cloud machine", "team access"];
 
-/** Search words, read by the settings page to find Usage from any other. */
 export const usageSearchWords = ["usage", "quota", "limits", "rate limit", "remaining", "left", "pace", "reset", "claude", "codex", "antigravity", "subscription", "harness"];
 
-/** Search words, read by the settings page to find the Codebases page from any other. */
-export const codebasesSearchWords = ["codebase", "codebases", "folder", "folders", "repository", "repositories", "multi-repo", "monorepo", "workspace", "code-workspace", "root", "codebase names", "naming"];
 
 export const sourceControlSettings: SettingItem[] = [
   { id: "github", ...settingsDefinitions["source-control.github"], keywords: [] },
@@ -320,13 +291,12 @@ export const sourceControlSettings: SettingItem[] = [
   { id: "templates", ...settingsDefinitions["source-control.follow-pull-request-templates"], keywords: [] },
   { id: "writer-model", ...settingsDefinitions["source-control.source-control-writer-model"], keywords: [] },
   { id: "branch-names", ...settingsDefinitions["source-control.branch-names"], keywords: ["worktree", "branch naming"] },
-  { id: "managed-worktrees", ...settingsDefinitions["source-control.managed-worktrees"], keywords: ["worktree", "delete", "clean up", "disk space"] },
+  { id: "managed-worktrees", ...settingsDefinitions["source-control.managed-worktrees"], keywords: ["worktree", "delete", "clean up", "automatic cleanup", "disk space"] },
   { id: "project-branch-names", ...settingsDefinitions["source-control.override-branch-names"], keywords: ["worktree"] },
   { id: "project-codebase-names", ...settingsDefinitions["source-control.override-codebase-names"], keywords: ["codebase", "naming"] },
   { id: "copied-files", ...settingsDefinitions["source-control.files-copied-to-other-hosts"], keywords: [] },
 ];
 
-/** The same row definitions drive page search and row visibility. */
 export const settingsByPage = {
   "source-control": sourceControlSettings,
   chat: chatSettings,

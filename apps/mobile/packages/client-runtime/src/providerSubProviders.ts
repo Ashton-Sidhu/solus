@@ -5,11 +5,6 @@ export interface SubProviderGroup<Model> {
   readonly models: ReadonlyArray<Model>;
 }
 
-/**
- * Splits a provider's models into the ones outside any sub-provider, such as
- * "Default", and one group per sub-provider in the provider's order. A
- * signed-out sub-provider keeps its group, with no models.
- */
 export function groupModelsBySubProvider<Model>(
   models: ReadonlyArray<Model>,
   subProviders: ReadonlyArray<ServerProviderSubProvider>,

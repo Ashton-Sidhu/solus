@@ -24,43 +24,23 @@
     type EditorFieldStatus,
   } from "./lib/editor-field";
 
-  /**
-   * The framed editor of a form: code, such as Custom CSS or a setup script,
-   * in the shared code editor, and Markdown prose, such as instructions or a
-   * lens prompt, in the plain text editor. A header names the language and
-   * holds the status, the cursor or the word count, Copy, and Expand, which
-   * opens the same text in a large dialog. `onBlur` runs once when focus
-   * leaves the field or the dialog closes, never when it moves between them.
-   * Without `onChange`, the field is read-only.
-   */
   interface Props {
-    /** Names the field for assistive technology and titles the dialog. */
     label: string;
     value: string;
     onChange?: (value: string) => void;
     language: EditorFieldLanguage;
-    /** A name for the text, beside the language: `theme.css`. */
     fileName?: string;
-    /** One line: in code, a placeholder sits on line 1, and more lines would show beside one line number. */
     placeholder?: string;
-    /** Why a read-only field is read-only, beside the lock. */
     readOnlyReason?: string;
     maxLength?: number;
-    /** What the owner reads in the text: "2 problems", "Loads files". */
     status?: EditorFieldStatus | null;
-    /** Problems at their place in the code; code only. */
     problems?: readonly CodeProblem[];
-    /** Completion for the code; code only. */
     complete?: CompletionSource;
     autofocus?: boolean;
     onBlur?: () => void;
-    /** ⌘↵. */
     onSubmit?: () => void;
-    /** Esc, when nothing in the editor takes it first. */
     onCancel?: () => void;
-    /** Takes the place of the language: the name of a saved lens. */
     heading?: Snippet;
-    /** The owner's verbs, before Copy and Expand: move, delete. */
     actions?: Snippet;
     testId?: string;
   }
@@ -108,7 +88,6 @@
   function leave(event: FocusEvent & { currentTarget: HTMLElement }) {
     if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
     isFocused = false;
-    // Opening the dialog moves focus into it; that is not leaving the field.
     if (!expanded) onBlur?.();
   }
 
@@ -117,7 +96,6 @@
     if (!next) onBlur?.();
   }
 
-  // Before the editor: in code, ⌘↵ would otherwise add a line.
   function submitKey(event: KeyboardEvent) {
     if (!onSubmit || event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
@@ -125,18 +103,15 @@
     onSubmit();
   }
 
-  // After the editor: Esc closes a completion list first.
   function cancelKey(event: KeyboardEvent) {
     if (!onCancel || event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
     onCancel();
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => expanded });
 </script>
 
-<!-- The keys belong to the editor inside: ⌘↵ and Esc reach the frame from it. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   role="group"

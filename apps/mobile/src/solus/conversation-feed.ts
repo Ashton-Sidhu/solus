@@ -53,8 +53,7 @@ function hasInlineToolResult(item: Tool): boolean {
   return false;
 }
 
-// Older hosts and partial pages can have a child reply without its original
-// launch. Keep that output available in the standard disclosure on tap.
+
 function toolReply(item: Tool): string | null {
   const lines: string[] = [];
   if (item.errorHead) lines.push(item.errorHead);
@@ -76,7 +75,6 @@ function toolReply(item: Tool): string | null {
 
 function projectedUserBody(item: Extract<TranscriptItem, { kind: "user" }>) {
   const saved = savedTurnItems.get(item);
-  // Older hosts can send a generic turn body beside the recorded sender.
   const body = saved?.type === "user_message" && saved.createdBy === "agent"
     ? saved
     : userMessageBody(item.text, item.sender, !item.sender && !!hostNoticeKind({ content: item.text, via: item.via }));
@@ -90,13 +88,45 @@ function projectedUserBody(item: Extract<TranscriptItem, { kind: "user" }>) {
   };
 }
 
-/** A sent suggestion as T3's guest message: the guest's name over the guest's words (docs/plans/custom-roles.md §7). */
 function suggestionContext(id: string, author: User, text: string): OrchestrationMessageContext {
   return { version: 1, guest: { guestMessageId: GuestMessageId.make(id), name: author.displayName, text }, records: [] };
 }
 
+export interface SessionFeedSummary {
+  readonly hasRows: boolean;
+  readonly hasUserMessage: boolean;
+  readonly hasCompactableUserMessage: boolean;
+  readonly latestUserCreatedAt: string | null;
+}
+
+export function summarizeSessionFeed(feed: readonly ThreadFeedEntry[]): SessionFeedSummary {
+  let hasUserMessage = false;
+  let hasCompactableUserMessage = false;
+  let latestUserCreatedAt: string | null = null;
+  for (let index = feed.length - 1; index >= 0; index -= 1) {
+    const entry = feed[index]!;
+    if (entry.type !== "message" || entry.message.role !== "user") continue;
+    if (!hasUserMessage) {
+      hasUserMessage = true;
+      latestUserCreatedAt = entry.createdAt || null;
+    }
+    if (
+      (entry.message.attachments?.length ?? 0) > 0 ||
+      entry.message.text.trim().toLowerCase() !== "/compact"
+    ) {
+      hasCompactableUserMessage = true;
+      break;
+    }
+  }
+  return {
+    hasRows: feed.length > 0,
+    hasUserMessage,
+    hasCompactableUserMessage,
+    latestUserCreatedAt,
+  };
+}
+
 export function hostFeedWork(feed: readonly ThreadFeedEntry[], busy: boolean, hasPendingText: boolean) {
-  // T3 already reserves the working rows below a pending prompt.
   const runlessWorkActive = busy && !hasPendingText;
   const activeWorkStartedAt = runlessWorkActive
     ? feed.findLast((entry) => entry.type === "message" && entry.message.role === "user")?.createdAt || null
@@ -104,8 +134,6 @@ export function hostFeedWork(feed: readonly ThreadFeedEntry[], busy: boolean, ha
   return { runlessWorkActive, activeWorkStartedAt };
 }
 
-/** A saved artifact version as a finished T3 `html_render` call. T3's feed
- *  builder makes its render row, sized before the page loads. */
 function htmlRenderRow(
   threadId: ThreadId,
   key: string,
@@ -144,7 +172,6 @@ function htmlRenderRow(
   };
 }
 
-// The T3 list owns text messages. Rich cards subscribe to their own item on mount.
 export function conversationFeed(
   store: Pick<ConversationStore, "item" | "subscribeFeedItems"> & Partial<Pick<ConversationStore, "historyGapOrdinal">>,
   id: string,
@@ -244,7 +271,6 @@ export function conversationFeed(
       subagentByItem.set(projected, agent);
       return [{ sourceItemId, sourceThreadId: threadId, position: 0, visibility: "local", item: projected }];
     }
-    // Ordinary calls use the same activity projection and disclosures as T3.
     if (item.kind === "tool") {
       const viewedImage = item.viewedImagePath ?? viewedImagePath(item.toolName, item.input, item.status);
       const time = DateTime.makeUnsafe(date && createdAt ? date : 0);
@@ -294,7 +320,6 @@ export function conversationFeed(
           },
         },
       ];
-      // On completion only a mounted app needs the live row for the handoff.
       if (mcpAppLiveToolName(item.toolName) && (item.status === "running" || isLiveAppHeld?.(item.toolId))) {
         rows.push({ hostEntries: [{
           type: "conversation-card", id: key + ":app", runId: null, createdAt,
@@ -489,6 +514,24 @@ export function conversationFeed(
             const item = store.item(key);
             if (!item || item === before) continue;
             if (
+              item.kind === "user" &&
+              before.kind === "user" &&
+              before.delivery === "sending" &&
+              item.delivery === "sent" &&
+              item.error === before.error &&
+              item.text === before.text &&
+              item.timestamp === before.timestamp &&
+              item.attachments === before.attachments &&
+              item.sender === before.sender &&
+              item.via === before.via &&
+              item.suggestedBy === before.suggestedBy &&
+              item.waitsForTurn === before.waitsForTurn &&
+              item.backgroundCommand === before.backgroundCommand
+            ) {
+              observed.set(key, item);
+              continue;
+            }
+            if (
               item.kind === "tool" &&
               before.kind === "tool" &&
               item.status === before.status &&
@@ -522,9 +565,6 @@ export function conversationFeed(
             }
           }
           if (rebuild || patched) {
-            // T3 records which slot changed. Its detail selectors can then update one
-            // streamed item without scanning the history. Rebuild once for a batch
-            // or a change in row shape, including inherited rows and Solus cards.
             const offset = changedOffsets.length === 1 ? changedOffsets[0] : undefined;
             const before = offset === undefined ? undefined : sources[offset];
             sources = rebuild ? collectSources() : patched!;
@@ -552,7 +592,6 @@ export function conversationFeed(
           }
         };
         const stop = store.subscribeFeedItems(refresh);
-        // Reconcile a change between render and subscribe without publishing unchanged rows.
         refresh(observed.keys());
         return stop;
       },

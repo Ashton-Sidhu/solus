@@ -3,8 +3,6 @@ import { MermaidBlock } from '@solus/document-model/blocks'
 import { MERMAID_SOURCE_INFO } from '@solus/document-model/fences'
 import MermaidBlockNodeView from './MermaidBlockNodeView.svelte'
 
-/** A ```mermaid fence drawn in place. The node and its markdown are the
- *  document model's; this adds the drawing and its source editor. */
 export function createMermaidBlockExtension() {
   return MermaidBlock.extend({
     addNodeView() {
@@ -16,8 +14,6 @@ export function createMermaidBlockExtension() {
           target: dom,
           props: {
             source: current.source,
-            // Committed on blur or Done, never per keystroke: a transaction per
-            // character would redraw the diagram as fast as the reader types.
             onCommit: (source: string) => {
               const pos = getPos()
               if (pos == null || source === current.source) return
@@ -62,9 +58,6 @@ export function createMermaidBlockExtension() {
             return true
           },
           stopEvent(event) {
-            // The controls and the source editor own every pointer and key
-            // event inside them. ProseMirror claiming those would turn a click
-            // into a block selection and a keystroke into a document edit.
             return event.target instanceof Element && !!event.target.closest('button, textarea')
           },
           destroy() {

@@ -1,7 +1,6 @@
 import type { BrowserPage } from './browser-types'
 import type { CheckoutState } from './checkout'
 
-/** Browser metadata is a fallback. Checkout identity has one owner. */
 export function browserPageForCheckout(page: BrowserPage, state: CheckoutState | undefined): BrowserPage {
   if (!state || page.target.kind !== 'url' || page.target.worktreePath !== state.cwd) return page
   const branch = state.checkout?.branch ?? undefined

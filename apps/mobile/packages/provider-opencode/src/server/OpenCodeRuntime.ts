@@ -121,7 +121,6 @@ export class OpenCodeRuntimeError extends Schema.TaggedError<OpenCodeRuntimeErro
   },
 ) {}
 
-// Classify stderr database locks at exit so callers need not parse diagnostics.
 function classifyStartupExit(stderr: string): OpenCodeStartupFailureReason | undefined {
   return /SQLITE_BUSY|database is locked/i.test(stderr) ? "databaseLocked" : undefined;
 }
@@ -136,7 +135,6 @@ function encodeJsonStringForDiagnostics(input: unknown): string | undefined {
 
 export function openCodeRuntimeErrorDetail(cause: unknown): string {
   if (isOpenCodeRuntimeError(cause)) return cause.detail;
-  // Effect TimeoutError can have a non-string message.
   if (cause instanceof Error) {
     const message = cause.message;
     if (typeof message === "string") {
@@ -145,7 +143,6 @@ export function openCodeRuntimeErrorDetail(cause: unknown): string {
     }
   }
   if (cause && typeof cause === "object") {
-    // SDK v2 throws response/request/error envelopes.
     const anyCause = cause as Record<string, unknown>;
     const status = (anyCause.response as { status?: number } | undefined)?.status;
     const body = anyCause.error ?? anyCause.data ?? anyCause.body;
@@ -252,7 +249,6 @@ const loadOpenCodeAgents = (client: OpencodeClient) =>
     Effect.map((result): ReadonlyArray<Agent> => result.data ?? []),
   );
 
-/** The providers and agents OpenCode resolves for the client's directory. Fails if either read does. */
 export const loadOpenCodeProviderCatalog = Effect.fn("OpenCodeRuntime.loadOpenCodeProviderCatalog")(
   (client: OpencodeClient) =>
     Effect.all(
@@ -273,7 +269,6 @@ export interface OpenCodeCatalogModel {
 
 export type OpenCodeVariantCache = Map<string, OpenCodeCatalogModel | undefined>;
 
-/** The model's catalog entry; a failed read returns undefined and is not cached. */
 export const readOpenCodeCatalogModel = Effect.fnUntraced(function* (
   client: OpencodeClient,
   model: ParsedOpenCodeModelSlug,
@@ -299,7 +294,6 @@ export const readOpenCodeCatalogModel = Effect.fnUntraced(function* (
     variants: new Set(Object.keys(catalogModel.variants ?? {})),
     contextWindow: catalogModel.limit?.input ?? catalogModel.limit?.context,
   };
-  // Keep only what this model needs; provider.list can return several megabytes.
   cache?.set(key, entry);
   return entry;
 });
@@ -312,7 +306,6 @@ export const resolveOpenCodeVariant = Effect.fnUntraced(function* (
   cache?: OpenCodeVariantCache,
 ) {
   if (!variant || !model) return variant;
-  // Only a confirmed catalog mismatch can invalidate a persisted selection.
   const entry = yield* readOpenCodeCatalogModel(client, model, abortSignal, cache);
   return entry !== undefined && !entry.variants.has(variant) ? undefined : variant;
 });
@@ -326,7 +319,6 @@ export interface OpenCodeSkill {
 export class OpenCodeRuntime extends Context.Service<
   OpenCodeRuntime,
   {
-    /** Closing the caller's scope kills the child. */
     readonly startOpenCodeServerProcess: (input: {
       readonly binaryPath: string;
       readonly directory: string;
@@ -368,7 +360,6 @@ export class OpenCodeRuntime extends Context.Service<
 >()("@t3tools/provider-opencode/server/OpenCodeRuntime") {}
 
 export function parseServerUrlFromOutput(output: string): string | null {
-  // The last element is an unfinished line; a chunk can end mid-URL.
   for (const line of output.split("\n").slice(0, -1)) {
     const match = line.match(/server listening on\s+(https?:\/\/[^\s]+)/i);
     if (match?.[1]) return match[1];
@@ -411,7 +402,6 @@ export function openCodeQuestionId(
   return header.length > 0 ? `question-${index}-${header}` : `question-${index}`;
 }
 
-// OpenCode inlines only text/plain; other text MIME parts reach APIs that reject them.
 const OPENCODE_NATIVE_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const OPENCODE_NATIVE_FILE_PART_MAX_BYTES = 20 * 1024 * 1024;
 
@@ -515,7 +505,6 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
   const serverLedger = yield* OpenCodeServerLedger.OpenCodeServerLedger;
   const agentScope = yield* AgentScope;
   const random = yield* SecureRandom.SecureRandom;
-  // npm's Windows shim lets the child escape libuv kill-on-close; run its executable directly.
   const resolveCommand = (command: string, args: ReadonlyArray<string>, env?: NodeJS.ProcessEnv) =>
     resolveSpawnCommand(command, args, { ...(env ? { env } : {}), bypassNpmShim: true });
 
@@ -619,8 +608,6 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
       shared: true,
     });
     const spawnCommand = yield* resolveCommand(launch.command, launch.args, input.environment);
-    // A server T3 starts always has a password; without a configured one it is generated and
-    // kept in memory.
     const serverPassword =
       resolveOpenCodeServerPassword({
         external: false,
@@ -628,8 +615,6 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         ...(input.environment !== undefined ? { environment: input.environment } : {}),
       }) || Base64Url.encode(yield* random.randomBytes(32));
 
-    // Scopes close in reverse order. Forking this before the group kill is
-    // registered forgets the ledger entry only once the group is stopped.
     const ledgerScope = yield* Scope.fork(runtimeScope);
     const child = yield* spawner
       .spawn(
@@ -639,8 +624,6 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
           env: {
             ...input.environment,
             OPENCODE_SERVER_PASSWORD: serverPassword,
-            // The value is set explicitly (rather than relying on inheritance) because
-            // `extendEnv` is false whenever `input.environment` is provided.
             OPENCODE_CONFIG_CONTENT: resolveOpenCodeConfigContent(input.environment),
           },
           extendEnv: input.environment === undefined,
@@ -658,13 +641,9 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
         ),
       );
 
-    // Signals the server's own group and force-kills only what outlives the grace,
-    // so a group that exits promptly does not hold up the scope that closes it.
     const terminateChild = child
       .kill({ killSignal: "SIGTERM", forceKillAfter: OPENCODE_SERVER_TERMINATE_GRACE })
       .pipe(Effect.ignore);
-    // Registered before recording, so an interrupt while the ledger writes
-    // still stops the group.
     yield* Scope.addFinalizer(runtimeScope, terminateChild);
     const forgetServer = yield* serverLedger.track({ pid: Number(child.pid), port, args });
     yield* Scope.addFinalizer(ledgerScope, forgetServer);
@@ -711,7 +690,6 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
     const exitFiber = yield* child.exitCode.pipe(
       Effect.flatMap((code) =>
         Effect.gen(function* () {
-          // Allow trailing diagnostics to drain, but descendants can keep pipes open.
           const drained = yield* Fiber.joinAll([stdoutFiber, stderrFiber]).pipe(
             Effect.timeoutOption(OPENCODE_SERVER_EXIT_DRAIN_TIMEOUT),
           );
@@ -768,9 +746,6 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
       });
     }
 
-    // Keep draining both pipes until the process scope closes. Stopping the
-    // readers can block OpenCode when its output buffers fill. Startup output
-    // is no longer needed, so discard later output instead of retaining it.
     yield* Ref.set(stdoutRef, null);
     yield* Ref.set(stderrRef, null);
 
@@ -811,7 +786,6 @@ const makeOpenCodeRuntime = Effect.gen(function* () {
           ),
         );
       });
-      // Shared opencode.db locks are transient; retry those, not configuration/executable errors.
       return yield* attempt.pipe(
         Effect.retry({
           times: 3,

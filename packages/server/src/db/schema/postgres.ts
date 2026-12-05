@@ -1,6 +1,4 @@
-// drizzle-kit's Postgres entry: every ported table as a `pg-core` table.
-// drizzle-kit reads named exports only, so each table is listed by hand; a
-// ported domain adds its tables here and in `sqlite.ts`.
+
 import * as activitySchema from '../../data/activity/schema'
 import * as codebasesSchema from '../../data/codebases/schema'
 import * as personalDocumentsSchema from '../../data/personal-documents/schema'
@@ -12,7 +10,6 @@ import * as linksSchema from '../../data/links/schema'
 import * as outboxSchema from '../../sync/outbox/schema'
 import * as plansSchema from '../../plans/schema'
 import * as personalStateSchema from '../../data/personal-state/schema'
-import * as projectsSchema from '../../projects/schema'
 import * as receiptsSchema from '../../data/receipts/schema'
 import * as sessionsSchema from '../../data/sessions/schema'
 import * as transcriptSchema from '../../data/sessions/transcript-schema'
@@ -50,7 +47,6 @@ export const session_turn_diffs = transcriptSchema.sessionTurnDiffs.pg
 export const insight_spans = insightSchema.insightSpans.pg
 export const insight_span_texts = insightSchema.insightSpanTexts.pg
 export const insight_log_events = insightSchema.insightLogEvents.pg
-export const workspace_projects = projectsSchema.workspaceProjects.pg
 export const codebases = codebasesSchema.codebases.pg
 export const personal_documents = personalDocumentsSchema.personalDocuments.pg
 export const activity = activitySchema.activity.pg

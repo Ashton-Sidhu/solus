@@ -24,7 +24,6 @@ import { prepareHistoryPageResponse } from '../../data/sessions/history-page-res
 import { deferSessionToolInputs, selectSessionToolInputs } from '../../data/sessions/session-tool-inputs'
 import { MAX_SESSION_TOOL_INPUTS, sessionHistoryPageRequestBaseSchema } from '@solus/contracts/session-history'
 import { appVersion } from '../../platform/paths'
-import { registerWorkspaceProjectHandlers } from '../handlers/workspace-project-handlers'
 import { registerAssetHandlers } from '../handlers/asset-handlers'
 import { sessionMetaFromRecord } from '@solus/contracts/session-record-meta'
 import { upsertSessionRecord } from '../../data/sessions/session-records'
@@ -34,7 +33,6 @@ import { getProvider } from '../../providers/registry'
 import { registerAuthHandlers } from '../handlers/auth-handlers'
 import { registerPersonHistoryHandlers } from '../handlers/person-history-handlers'
 
-/** The retained collaboration operations; record CRUD exists only on HTTP. */
 export function registerSolusApiHandlers(server: SolusServer, deps: {
   presence: { watch(clientId: string, sessionId: string): void; unwatch(clientId: string, sessionId: string): void }
   shares: ShareManager; events: HostEventPublisher; workLive: WorkLiveManager; serviceId: string; host: string; port(): number
@@ -47,7 +45,6 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
   registerNotificationHubHandlers(server, { shares: deps.shares })
   registerWorkLiveHandlers(server, { live: deps.workLive, shares: deps.shares })
   registerAuthHandlers(server)
-  // A signed-in person's history is in their own scope, which each of their organization connections reaches (docs/plans/person-state.md §3).
   registerPersonHistoryHandlers(server, (principal) => principal.kind === 'org-member' ? personMirrorScope(principal.userId) : null)
   registerCapabilityHandlers(server, async () => ({ headless: true, desktopHandlers: false, agents: { claude: false, codex: false, agy: false }, dictation: false,
     platform: process.platform, version: appVersion(), projectCount: 0, agentAuth: { claude: false }, gitAuth: { github: false } }))
@@ -63,9 +60,6 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
     }
     return info
   })
-  registerWorkspaceProjectHandlers(server)
-  // Onboarding's repository list, read with the caller's account GitHub: `handle()` puts
-  // their account connections in scope. Whether GitHub is connected is the account's answer.
   server.register('providerRepositories', async ([providerId]) => {
     const provider = getProvider(providerId)
     if (!provider) throw new Error(`No ${providerId} provider is available on this host.`)
@@ -74,7 +68,6 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
   registerAssetHandlers(server)
   server.register('sessionRecordUpsert', ([record], ctx) => {
     const organizationId = organizationForNew(ctx.principal)
-    // A runner's new record is its person's (docs/plans/access-model.md §2.2).
     return ctx.principal.kind === 'runner'
       ? upsertSessionRecord(organizationId, { ...record, runnerHostId: ctx.principal.hostId }, { organizationId, ownerKey: ctx.principal.ownerUserId })
       : upsertSessionRecord(organizationId, record)
@@ -91,13 +84,10 @@ export function registerSolusApiHandlers(server: SolusServer, deps: {
     const record = await getSessionRecord(recordScopeOf(ctx.principal), sessionId)
     return { lineage: null, meta: record ? sessionMetaFromRecord(record) : null }
   })
-  // A reader's rows, activity, and turn diffs come from the mirror alone, in the scope
-  // `readerMirrorScope` gives: the session repository is for a host that continues a session.
   server.register('loadSessionPreview', async ([sessionId], ctx) => {
     const messages = await readTranscript(await readerMirrorScope(ctx.principal, sessionId), sessionId)
     return { head: messages.slice(0, 5), tail: messages.slice(5).slice(-5), totalMessages: messages.length }
   })
-  // The mirrored history with the activity its runner mirrored beside it, placed as a host places it (plans/012 §5).
   const sessionActivity = (scope: RecordScope, sessionId: string, window: ActivityWindow) => activityFor(scope, { kind: 'session', id: sessionId }, { window })
   server.register('loadSession', async ([sessionId, _path, _context, _provider, limit, options], ctx) => {
     const scope = await readerMirrorScope(ctx.principal, sessionId)

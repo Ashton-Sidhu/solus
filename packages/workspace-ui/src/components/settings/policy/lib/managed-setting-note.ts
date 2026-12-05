@@ -4,9 +4,7 @@ import type { ManagedSessionSettingKey, ManagedSessionSettings } from '@solus/co
 import { AGENT_LABELS, MODEL_PROFILES, type AgentId } from '@solus/contracts/types'
 import { PERMISSION_MODE_DISPLAY } from '../../../../lib/permission-modes'
 
-/** What a settings row shows for a managed key (plans/030 §7): one line per organization that locks it. */
 export interface ManagedSettingNote {
-  /** The MDM policy locks the key for all work on this host: the control is disabled. */
   lockedEverywhere: boolean
   lines: string[]
 }
@@ -25,13 +23,11 @@ const RATE_LIMIT_BEHAVIOR = {
   stop: 'stop at a rate limit',
 } satisfies Record<ManagedValue<'rateLimitBehavior'>, string>
 
-/** How each managed value reads in "Globex sessions use <value> (managed)." */
 type ManagedValueDescriptions = { [K in ManagedSessionSettingKey]: (value: ManagedValue<K>) => string }
 
 const DESCRIBE: ManagedValueDescriptions = {
   workerModel: (value) => (value ? modelName(value.provider, value.model) : 'the caller\'s model by default'),
   fallbackModel: (value) => (value ? `${modelName(value.provider, value.model)} while the default provider is out of usage` : 'no fallback model'),
-  modelRouting: () => 'a set model routing',
   textGenerationModel: (value) => modelName(value.provider, value.model),
   sourceControlWriterModel: (value) => (value ? modelName(value.provider, value.model) : 'the text-generation model for commits'),
   extraInstructions: () => 'set custom instructions',

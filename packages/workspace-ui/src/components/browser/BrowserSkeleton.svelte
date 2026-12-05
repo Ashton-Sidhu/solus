@@ -1,28 +1,13 @@
 <script lang="ts">
   import { Skeleton } from "../ui/skeleton";
 
-  /**
-   * What the frame shows while a page has nothing to paint yet.
-   *
-   * A browser page is blank on purpose until the host has emulated it and sent
-   * it somewhere, and a streamed one is blank until the first frame lands. Both
-   * gaps used to be an unexplained white rectangle, which is what "slow"
-   * actually felt like.
-   *
-   * Both surfaces share it, so a page loading on a phone and the same page
-   * loading on the desktop wait in the same way.
-   */
 
   interface Props {
-    /** The page being waited for. Named for screen readers, because a pane can
-     *  hold several pages and only one of them is loading. */
     label: string;
   }
 
   let { label }: Props = $props();
 
-  // Deterministic widths so the placeholder reads like a page rather than a
-  // uniform bar stack, and never reshuffles between renders.
   const ROWS = [72, 46, 61, 38, 55, 66, 42, 58, 34, 50];
 </script>
 

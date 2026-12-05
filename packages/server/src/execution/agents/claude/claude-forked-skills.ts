@@ -59,7 +59,6 @@ function keptForkDirectory(file: string): string | undefined {
 }
 
 function readKeptForkRows(file: string): SessionLoadMessage[] | null {
-  // Fast exit: most sessions have no `solus` fork history directory at all.
   const forkDir = dirname(claudeForkHistoryPath(file))
   if (!lstatSync(forkDir, { throwIfNoEntry: false })?.isDirectory()) return null
   try {
@@ -70,7 +69,6 @@ function readKeptForkRows(file: string): SessionLoadMessage[] | null {
   }
 }
 
-/** Insert each fork as one unit at its launch time. Paging still uses Claude's byte cursor. */
 export function withClaudeForkedSkills(file: string, messages: SessionLoadMessage[], beforeTime?: number): SessionLoadMessage[] {
   const rows = readKeptForkRows(file)
   if (!rows?.length) return messages
@@ -112,8 +110,6 @@ interface Fork {
   file?: string
 }
 
-/** A fork's SDK frames arrive in a batch after its task notification. Follow the
- * child JSONL first, then accept only unseen assembled frames in that batch. */
 export class ClaudeForkedSkills {
   private readonly running = new Map<string, Fork>()
   private readonly started = new Set<string>()
@@ -259,7 +255,6 @@ export class ClaudeForkedSkills {
         const info = await transcript.stat()
         if (!info.isFile() || info.nlink !== 1) return events
         const bytes = Buffer.allocUnsafe(READ_BYTES)
-        // Keep polling bounded, including when a single provider line is too large.
         for (let block = 0; block < 8; block++) {
           const { bytesRead } = await transcript.read(bytes, 0, READ_BYTES, fork.offset)
           const lastNewline = bytes.subarray(0, bytesRead).lastIndexOf(10)
@@ -278,10 +273,8 @@ export class ClaudeForkedSkills {
             if (!line) continue
             try {
               const parsed = transcriptFrame.safeParse(JSON.parse(line))
-              // The validated envelope is the same assistant/user shape the SDK uses.
               if (parsed.success) events.push(...this.project(fork, parsed.data, parsed.data.uuid))
             } catch {
-              // A malformed line cannot block later activity.
             }
           }
           if (bytesRead < READ_BYTES) break
@@ -290,7 +283,6 @@ export class ClaudeForkedSkills {
         await transcript.close()
       }
     } catch {
-      // Claude may not have created the child's file yet.
     }
     return events
   }
@@ -308,7 +300,6 @@ export class ClaudeForkedSkills {
   }
 }
 
-/** Keep one SDK read pending while the fork's file changes independently. */
 export async function* claudeMessagesWithForkPoll(query: AsyncIterable<SDKMessage>, forks: ClaudeForkedSkills): AsyncGenerator<SDKMessage | null> {
   const iterator = query[Symbol.asyncIterator]()
   try {

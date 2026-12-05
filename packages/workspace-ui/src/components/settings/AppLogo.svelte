@@ -8,9 +8,7 @@
 
   interface Props {
     id: EditorId | TerminalAppId | null;
-    /** Detected application name, for an app Solus knows only by sight. */
     name?: string;
-    /** Glyph shown for an app with neither an icon nor a brand mark. */
     kind: "editor" | "terminal";
     size?: number;
   }
@@ -19,8 +17,6 @@
 
   ensureIconCollections();
 
-  // The app's own icon first: it is what the user recognizes. A brand mark is
-  // the stand-in for an app whose icon has not been extracted on any machine.
   const appIcon = $derived(id ? APP_ICONS.get(id) : undefined);
   const logo = $derived(appLogoFor(id, name));
 </script>

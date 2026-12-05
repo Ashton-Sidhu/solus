@@ -4,7 +4,6 @@ import { modelTokenCostUsd } from './model-pricing'
 
 export type TurnOutcome = 'completed' | 'interrupted' | 'failed'
 
-/** A value cut to a length cap, and whether cutting it lost anything. */
 export interface CappedValue {
   value: string
   truncated: boolean
@@ -15,10 +14,6 @@ export function capped(value: string, limit: number): CappedValue {
   return { value: value.slice(0, limit), truncated: true }
 }
 
-/** A dispatch step's own facts: paths, argv, branch names, ids. Each one is a
- *  short label rather than a payload, so a single generous cap keeps a stray
- *  long value — a deep path, a pasted prompt used as a branch slug — from
- *  turning a duration measurement into a content store. */
 const DISPATCH_ATTR_LIMIT = 1024
 
 export function cappedAttrs(attrs: SpanAttributes | undefined): SpanAttributes {
@@ -95,10 +90,8 @@ export function applyTaskCompleteAttrs(
   dimensions: { provider: string; model: string },
   event: Extract<NormalizedEvent, { type: 'task_complete' }>,
 ): void {
-  // Codex's usage arrives in its token count events, and the turn's end prices it.
   if (dimensions.provider !== 'codex') {
     setUsageAttrs(attrs, event.usage)
-    // agy reports no cost: the price list prices its tokens, and a model with no price has no cost.
     const costUsd = dimensions.provider === 'antigravity' ? modelTokenCostUsd(dimensions.model, event.usage) : event.costUsd
     if (costUsd !== undefined) attrs.costUsd = costUsd
   }

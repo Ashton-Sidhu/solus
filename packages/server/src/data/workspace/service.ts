@@ -8,7 +8,6 @@ import { ActivityApiOperations } from '../activity/api-operations'
 import { NotificationApiOperations } from '../notifications/api-operations'
 import type { WorkspaceOperations } from './operations'
 
-/** The same domain operations serve HTTP and admitted agent tools. No execution runtime is needed. */
 export function createWorkspaceOperations(shares: ShareManager): WorkspaceOperations {
   const works = new WorkApiOperations(shares)
   const sessions = new SessionApiOperations(shares)

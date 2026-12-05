@@ -4,7 +4,6 @@
     "plugins": [
       {
         "name": "@effect/language-service",
-        // Severities deep-merge with tsconfig.effect.json; React Native has no Effect platform layer.
         "diagnosticSeverity": {
           "globalDate": "off",
           "globalConsole": "off",

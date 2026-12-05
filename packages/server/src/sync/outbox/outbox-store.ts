@@ -10,12 +10,6 @@ import type { OutboxApplyResult, OutboxDomain, OutboxOp } from '@solus/contracts
 
 const log = createLogger('main', 'outbox-store.ts')
 
-/**
- * The host outbox (ADR-0007). This host plays two independent roles through one
- * module: *recorder* (record → list → ack, for writes it cannot deliver) and
- * *owner* (apply, under the idempotence guard, for ops other hosts recorded
- * against resources that live here). Clients ferry ops between the two.
- */
 
 const outboxOpRowSchema = z.object({
   id: z.string(),
@@ -49,7 +43,6 @@ function opFromRow(row: OutboxOpRow): OutboxOp {
 type OutboxChangedListener = () => void
 const changedListeners = new Set<OutboxChangedListener>()
 
-/** Subscribe to any outbox mutation on this host (record, ack, dead-letter): what a client courier lists changed. */
 export function onOutboxChanged(listener: OutboxChangedListener): () => void {
   changedListeners.add(listener)
   return () => changedListeners.delete(listener)
@@ -67,12 +60,6 @@ function emitChanged(): void {
   }
 }
 
-/**
- * An op's applier: performs the domain write on the owner host, in the
- * organization the caller names. A record an op creates belongs to `ownerKey`,
- * the host's user. It runs inside the applied-ops guard, so it executes at most
- * once per op id. Throw `PermanentApplyError` when retrying can never succeed.
- */
 export interface OutboxHome {
   organizationId: string
   ownerKey: string
@@ -84,13 +71,10 @@ export class PermanentApplyError extends Error {}
 
 const appliers = new Map<OutboxDomain, OutboxApplier>()
 
-/** Register the owner-side write for one domain. Boot-time, once per domain. */
 export function registerOutboxApplier(domain: OutboxDomain, applier: OutboxApplier): void {
   appliers.set(domain, applier)
 }
 
-/** Record a write this host cannot deliver. Returns the durable op, already
- *  visible to `outboxList` and announced to connected clients. */
 export function recordOutboxOp(input: {
   domain: OutboxDomain
   resourceId: string
@@ -118,7 +102,6 @@ export function recordOutboxOp(input: {
   return op
 }
 
-/** Every op a client courier may see, in record (id) order. */
 export function listOutboxOps(): OutboxOp[] {
   const rows = z.array(outboxOpRowSchema).parse(getDb().prepare(`
     SELECT * FROM outbox_ops ORDER BY id
@@ -126,9 +109,6 @@ export function listOutboxOps(): OutboxOp[] {
   return rows.map(opFromRow)
 }
 
-/** Pending ops recorded against one resource — the read-your-writes overlay for
- *  surfaces on the recording host (a failed op no longer describes a write that
- *  will happen, so it is excluded). */
 export function pendingOutboxOpsFor(domain: OutboxDomain, resourceId: string): OutboxOp[] {
   const rows = z.array(outboxOpRowSchema).parse(getDb().prepare(`
     SELECT * FROM outbox_ops
@@ -138,9 +118,6 @@ export function pendingOutboxOpsFor(domain: OutboxDomain, resourceId: string): O
   return rows.map(opFromRow)
 }
 
-/** Every pending op in one domain — how a re-shipped task snapshot finds the
- *  works ops that must overlay it (they are keyed by work id, not task id, so
- *  the caller filters by payload). */
 export function pendingOutboxOpsForDomain(domain: OutboxDomain): OutboxOp[] {
   const rows = z.array(outboxOpRowSchema).parse(getDb().prepare(`
     SELECT * FROM outbox_ops
@@ -150,8 +127,6 @@ export function pendingOutboxOpsForDomain(domain: OutboxDomain): OutboxOp[] {
   return rows.map(opFromRow)
 }
 
-/** Delivered (or permanently failed-elsewhere) ops leave the queue. Unknown ids
- *  are a no-op: a lost ack means the client re-acks after redelivery. */
 export function ackOutboxOps(opIds: string[]): void {
   if (!opIds.length) return
   withTx(() => {
@@ -162,8 +137,6 @@ export function ackOutboxOps(opIds: string[]): void {
   emitChanged()
 }
 
-/** Dead-letter ops whose apply can never succeed. They stay listed (visible),
- *  flagged `failed`, and are no longer redelivered by draining clients. */
 export function markOutboxOpsFailed(failures: Array<{ id: string; error: string }>): void {
   if (!failures.length) return
   withTx(() => {
@@ -174,20 +147,11 @@ export function markOutboxOpsFailed(failures: Array<{ id: string; error: string 
   emitChanged()
 }
 
-/**
- * Owner-side apply. An op whose id is already receipted reports `applied`
- * without re-running — that is what makes redelivery and concurrent couriers
- * safe. The receipt claim and the applier's writes commit in one records
- * transaction, so an op either applied and is receipted or did neither: a
- * redelivery never re-runs a committed op, which a versioned write (a work
- * update) would otherwise refuse against its own version advance.
- */
 export async function applyOutboxOps(ops: OutboxOp[]): Promise<OutboxApplyResult> {
   const result: OutboxApplyResult = { applied: [], failed: [] }
   for (const op of ops) {
     try {
       await getDatabase().transaction(async (tx) => {
-        // The claim comes first: a failed apply rolls it back with the applier's writes.
         if (!(await claimAppliedOperation(tx, op.id, op.resourceId))) return
         const applier = appliers.get(op.domain)
         if (!applier) throw new Error(`No applier registered for domain "${op.domain}".`)

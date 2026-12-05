@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The Outside apps limit of a policy (`sessions.limits.apps`, plans/035 §10):
-   *  every app, or the apps a person chooses. It edits the document's text, so
-   *  the text field, its check, and its changes stay the one source. */
   import { OUTSIDE_APP_IDS, OUTSIDE_APP_NAMES, type OutsideAppId } from "@solus/contracts/outside-apps";
   import type { PolicyDocument } from "@solus/contracts/policy";
   import { Checkbox } from "../../ui/checkbox";
@@ -9,7 +6,6 @@
   import { allowedOutsideApps, toggledOutsideApp, withAllowedOutsideApps } from "./lib/policy-outside-apps";
 
   interface Props {
-    /** The document as it passes the check; null while the text does not. */
     document: PolicyDocument | null;
     readOnly: boolean;
     onChange: (document: PolicyDocument) => void;

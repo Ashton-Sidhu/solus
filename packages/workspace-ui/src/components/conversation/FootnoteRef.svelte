@@ -1,7 +1,6 @@
 <script lang="ts">
   import { jumpWithinReply } from "./lib/markdown-extensions";
 
-  /** A `[^id]` reference. It moves to its note inside the same reply. */
   let { id }: { id: string } = $props();
 </script>
 

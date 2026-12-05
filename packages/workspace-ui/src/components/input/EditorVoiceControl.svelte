@@ -19,7 +19,6 @@
 
   const voiceHost = $derived(hosts.transcription);
   const voiceReady = $derived(voiceHost?.voiceReady ?? false);
-  // A host with no transcription backend gets no mic, whatever the caller asked for.
   const micShown = $derived(showMic && voiceHost?.transcribes === true);
   const voiceOwnerId = `editor-voice:${untrack(uuid)}`;
   const ownsVoice = $derived(dictation.messageOwner === voiceOwnerId);

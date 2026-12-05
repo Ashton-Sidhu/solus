@@ -3,8 +3,6 @@ import type { ProgressToast } from '../../../lib/toasts'
 
 type ProgressToastFactory = (message: string) => ProgressToast
 
-/** Keeps one toast alive for each host/root/language index run, then changes
- *  that same toast into its terminal result. */
 export class CodeIntelIndexToastTracker {
   private readonly active = new Map<string, ProgressToast>()
 

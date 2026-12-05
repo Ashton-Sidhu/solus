@@ -1,6 +1,5 @@
 import type { DesktopUpdateState } from '@solus/contracts/desktop-update-types'
 
-/** What the About section says for one update state. */
 export function updateStatusLine(state: DesktopUpdateState): string {
   switch (state.kind) {
     case 'manual':
@@ -25,7 +24,6 @@ export function updateStatusLine(state: DesktopUpdateState): string {
 
 export type UpdateCommand = 'check' | 'download' | 'restart'
 
-/** The one command that moves the state forward, or null while it is moving on its own. */
 export function updateCommandFor(state: DesktopUpdateState): { command: UpdateCommand; label: string } | null {
   switch (state.kind) {
     case 'manual':

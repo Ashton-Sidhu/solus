@@ -9,7 +9,6 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { useWorkspaceBackNavigation } from "../layout/workspace/useAndroidWorkspaceNavigation";
 import { ThreadScreenFallback } from "./ThreadScreenHost";
 
-// The inspector pane's bar belongs to ThreadInspectorHeader; the fallback must not draw its own.
 export const InspectorHeaderShownContext = createContext(false);
 
 function ThreadRouteFallbackLayout(props: { readonly children: ReactNode }) {

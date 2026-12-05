@@ -56,8 +56,6 @@
   {#if showSkeleton}
     <FilesPaneSkeleton variant="editor" />
   {:else if fileLoading}
-    <!-- Most reads finish within a frame or two. Fade the skeleton in
-         late so a fast file switch does not flash it. -->
     <div class="flex flex-1 flex-col animate-[backdrop-fade_150ms_ease-out_200ms_both]">
       <FilesPaneSkeleton variant="editor" />
     </div>

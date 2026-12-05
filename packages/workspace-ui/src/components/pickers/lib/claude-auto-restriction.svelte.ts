@@ -8,7 +8,6 @@ interface Target extends ClaudeAutoModeTarget {
   connection: HostFact<ConnectionsServerInfo>
 }
 
-/** Read again when the picker opens. Drop answers for folders or connections it left. */
 export function connectClaudeAutoRestriction(target: () => Target | undefined) {
   let answer = $state.raw<{ target: Target; restriction: ClaudeAutoRestriction | null } | null>(null)
   $effect(() => {

@@ -14,7 +14,6 @@ export function createWebAttachments(session: WorkspaceContext) {
     const serverId = (targetId ? runHost(session.runFor(targetId)) : undefined)
       ?? serverConnections.runOnHostId();
     if (!serverId) return;
-    // Capture the host and prompt before a picker or upload can yield to navigation.
     const api = serverConnections.apiFor(serverId);
     const ctx = targetId ? session.ctxFor(targetId) : session.ctx;
     const refuseHost = () => {
@@ -22,9 +21,6 @@ export function createWebAttachments(session: WorkspaceContext) {
         ?? serverConnections.connectionFor(serverId)?.target.label ?? 'this host';
       toasts.info(unsupportedOnHost('File attachments', hostLabel));
     };
-    // The picker opens before anything is awaited: iOS Safari opens it only
-    // inside the tap that asked for it. A host whose capabilities are not
-    // known yet is checked once the picker is open.
     const knownCapabilities = serverConnections.cachedCapabilitiesFor(serverId);
     if (knownCapabilities && knownCapabilities.attachUpload !== true) {
       refuseHost();
@@ -38,7 +34,6 @@ export function createWebAttachments(session: WorkspaceContext) {
         refuseHost();
         return;
       }
-      // The shared upload path, so a video streams and its chip shows progress.
       const picked = await picking;
       if (picked.length === 0) return;
       const attachments = await uploadFileObjects(api, ctx, serverId, picked);

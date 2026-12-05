@@ -5,11 +5,6 @@
   import { toastMessageDialog } from "./toast-message.svelte";
   import { listRows } from "./toast-list";
 
-  /** A toast's description on one line. A click on it or on the button shows
-   *  the full text: a long message in the toast message dialog, a cut-off short
-   *  one in the toast (the toast service's `onExpand`). With `isList`, each
-   *  line is its own row, and past LIST_ROWS rows the last row counts the rest
-   *  and opens the full text. With `progress`, a thin bar under the text fills to it. */
   let {
     title,
     text,
@@ -29,7 +24,6 @@
     else onExpand();
   }
 
-  // Truncation is a fact of the painted line, so it can only be measured.
   $effect(() => {
     if (line) isTruncated = line.scrollWidth > line.clientWidth;
   });
@@ -48,7 +42,6 @@
   </ul>
 {:else}
   <div class="flex min-w-0 items-center gap-1">
-    <!-- The button is the keyboard way in; the line is the larger pointer target. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
     <span
       bind:this={line}
@@ -65,7 +58,6 @@
         title="Show the full message"
         onclick={expand}
       >
-        <!-- Sonner starts a swipe unless the pointer lands on the button itself. -->
         {#if opensDialog}
           <Maximize2Icon class="pointer-events-none" />
         {:else}

@@ -5,7 +5,6 @@ import type { SessionContinuations } from '../../sessions/session-continuations'
 import { answerToolQuestionWith } from '../../sessions/input-requests'
 import type { AgentTool, AgentToolContext } from './agent-tool'
 
-/** What the tool needs from the host; wired once the host boots (`boot-server.ts`). */
 export interface ContinueOnHostToolHost {
   continuations: Pick<SessionContinuations, 'continue'>
   targets(sessionId: string, actor: Actor): Promise<SessionContinuationTarget[]>
@@ -15,7 +14,6 @@ export interface ContinueOnHostToolHost {
 let host: ContinueOnHostToolHost | null = null
 export function setContinueOnHostTool(next: ContinueOnHostToolHost | null): void { host = next }
 
-/** Words that name no host: "my Windows host" is the Windows one. */
 const FILLER = new Set(['my', 'the', 'a', 'an', 'on', 'to', 'other', 'another', 'host', 'machine', 'computer', 'box', 'server', 'device', 'one'])
 const OS_WORDS = new Map<string, SessionContinuationTarget['os']>([
   ['windows', 'windows'], ['win', 'windows'], ['pc', 'windows'],
@@ -23,10 +21,6 @@ const OS_WORDS = new Map<string, SessionContinuationTarget['os']>([
   ['linux', 'linux'], ['ubuntu', 'linux'], ['debian', 'linux'], ['fedora', 'linux'],
 ])
 
-/**
- * The targets that the person's words name: an exact label or id first, else each
- * target whose label or operating system matches every word that names a host.
- */
 export function matchContinuationTargets(targets: SessionContinuationTarget[], words: string): SessionContinuationTarget[] {
   const wanted = words.trim().toLowerCase()
   if (!wanted) return []
@@ -40,7 +34,6 @@ export function matchContinuationTargets(targets: SessionContinuationTarget[], w
   })
 }
 
-/** Shows the `continue-host` card and waits for its answer; null when the run stops first. */
 async function askOnCard(context: AgentToolContext, questionId: string, ask: ContinueHostAsk, reason: string): Promise<Record<string, string> | null> {
   const answers = await new Promise<Record<string, string> | null>((answer) => {
     const stopped = (): void => { stop(); answer(null) }
@@ -55,11 +48,9 @@ async function askOnCard(context: AgentToolContext, questionId: string, ask: Con
       questionId,
       kind: 'continue-host',
       continueHost: ask,
-      // A client that does not know the kind still shows what the agent asks.
       questions: [{ header: 'Continue on another host', question: reason, options: [], multiSelect: false }],
     })
   })
-  // The card is not a `question_answered`; this closes it on every client.
   context.emit({ type: 'permission_resolved', questionId })
   return answers
 }
@@ -76,7 +67,6 @@ export const continueOnHostAgentTool: AgentTool<typeof continueOnHostFields> = {
   name: 'continue_on_host',
   description: 'Continue THIS session on another of the person\'s hosts: its code and history go there, and its next turn runs there. Call it instead of asking in chat; the person confirms on a card. When the person is leaving, stop at a safe point first. Put the remaining work in nextPrompt. It is not start_sessions, which starts other sessions. After a host is chosen, end your turn at once.',
   inputFields: continueOnHostFields,
-  // The card is the person's consent: nothing moves until they choose a host on it.
   requiresApproval: false,
   async execute(input, context) {
     const sessionId = context.sessionId()

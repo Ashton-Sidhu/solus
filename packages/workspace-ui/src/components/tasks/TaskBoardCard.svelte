@@ -7,31 +7,14 @@
 
   const moveKey = isMac ? "⌥" : "Alt+";
 
-  /** One card on the kanban board ("Tasks page" spec, board layout).
-   *
-   *  Four bands, top to bottom: where it lives and when it moved · what it is ·
-   *  what the agent is doing · who owns it. Everything the list row says with a
-   *  fixed slot the card says with a line, because a card has width to lose and
-   *  a column to scan down rather than across.
-   *
-   *  The card carries its own bounds — a card surface over the column's wash —
-   *  so the board needs no dividers and no per-column fills. */
   interface Props {
     card: BoardCardSpec;
     selected?: boolean;
-    /** Just moved — ringed briefly so the eye can follow it to its new slot. */
     flashing?: boolean;
-    /** This is the copy riding the cursor, not a card in a column: it takes the
-     *  lifted shadow and answers to nothing. */
     floating?: boolean;
-    /** False while the board is filtered — the card can still change column,
-     *  but its slot within one isn't the user's to set. */
     canReorder?: boolean;
     onSelect: () => void;
-    /** 1 to 9 on a focused card move it to that column of the board, counted
-     *  from the left, without reaching for the pointer. */
     onMoveToColumn: (index: number) => void;
-    /** ⌥ + an arrow moves the card itself. Returns whether the board took it. */
     onMove: (key: string) => boolean;
     onContextMenu?: (event: MouseEvent) => void;
     onPress: (event: PointerEvent) => void;
@@ -51,13 +34,6 @@
 
   const hasFooter = $derived(card.chips.length > 0 || card.people.length > 0);
 
-  /**
-   * The board's chip is a pill with a dot rather than the list's ring-and-text
-   * tile: a card's footer sits under two lines of prose, and a small mark of
-   * colour separates labels from each other faster than a second ring would.
-   * A neutral chip's dot takes the same hashed tint an avatar does, so one
-   * label reads the same colour everywhere it appears.
-   */
   const chips = $derived(
     card.chips.map((chip) => ({
       label: chip.label,
@@ -110,7 +86,6 @@
   oncontextmenu={onContextMenu}
   onpointerdown={onPress}
 >
-  <!-- Where it lives, and when it last moved. -->
   <span class="flex min-w-0 items-center gap-1.5">
     <TaskStatusGlyph category={card.category} size={20} />
     <SourceLogo source={card.source.id} title={card.source.title} />
@@ -128,8 +103,6 @@
     </span>
   </span>
 
-  <!-- The only full-strength text on the card. It wraps rather than truncates —
-       a column is tall, and a half-read title is worth less than a second line. -->
   <span
     class="text-workspace-chrome leading-[1.42] font-normal text-pretty {card.dimmed
  ? 'text-[color-mix(in_oklch,var(--foreground)_62%,transparent)]'
@@ -144,8 +117,6 @@
  ? 'text-[color-mix(in_oklch,var(--running)_66%,var(--foreground))]'
  : 'text-muted-foreground'}"
     >
-      <!-- The one moving thing on the board. It rides the status line's colour,
-           so "an agent is on this" is a glance rather than a read. -->
       {#if card.live}
         <span class="animate-pulse-dot size-1 shrink-0 rounded-full bg-current"></span>
       {/if}
@@ -165,8 +136,6 @@
         </span>
       {/each}
       <span class="flex-1"></span>
-      <!-- Assignees lap each other and ring in the card's own fill, so a row of
-           them reads as one group instead of three separate marks. -->
       {#each card.people as person, index (person.id)}
         <span
           class="flex shrink-0 rounded-full shadow-[0_0_0_2px_var(--card)] {index > 0

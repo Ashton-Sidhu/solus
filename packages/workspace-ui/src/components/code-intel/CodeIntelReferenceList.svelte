@@ -59,9 +59,6 @@
         </span>
       </button>
     {:else}
-      <!-- The tail of the list, not a call site. It reads as a quiet centered
-           line like every other paged tail in the app, so the last row does not
-           look like one more reference. -->
       <button
         type="button"
         class="flex h-full w-full cursor-pointer items-center justify-center gap-1.5 overflow-hidden px-5 text-symbol-card-meta text-(--solus-text-tertiary) outline-hidden transition-[color,background-color] duration-(--duration-quick) ease-(--ease-premium) hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:shadow-[shadow:inset_0_0_0_62rem_var(--solus-menu-hover-ink)] focus-visible:text-(--solus-text-primary) aria-disabled:cursor-default aria-disabled:hover:bg-transparent aria-disabled:hover:text-(--solus-text-tertiary)"

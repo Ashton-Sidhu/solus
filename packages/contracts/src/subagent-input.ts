@@ -24,11 +24,8 @@ const subagentInputSchema = z.object({
   agent_path: z.string().optional(),
 })
 
-// Subagent rows re-derive name/model/type from the same input string on every
-// clock tick, several times per row, and a dispatching call's input is
-// re-snapshotted while it streams. Parse each distinct string once, bounded by
-// entry count AND total key characters (FIFO) so superseded snapshots of large
-// prompts are not pinned.
+
+
 const SUBAGENT_PARSE_CACHE_MAX_ENTRIES = 500
 const SUBAGENT_PARSE_CACHE_MAX_CHARS = 1_000_000
 let subagentParseCacheChars = 0
@@ -68,9 +65,6 @@ export function subagentInputText(input: SubagentInput): string {
   return ''
 }
 
-/** What a sub-agent shows as its name, on every surface: its own description,
- *  else its prompt, on one line. The host's digest, the conversation's card,
- *  and the native app read the same call input, so they show the same name. */
 export function subagentTitle(toolInput: string | undefined): string {
   const input = parseSubagentInput(toolInput)
   return (input.description?.trim() || subagentInputText(input)).replace(/\s+/g, ' ') || 'Sub-agent'

@@ -50,7 +50,6 @@ type Row = {
   key: string;
   section: Section;
   thread?: EnvironmentThreadShell;
-  /** The Settled section's "Show more" row. */
   more?: true;
   offset: number;
   height: number;
@@ -196,7 +195,6 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
   const [settledVisibleCount, setSettledVisibleCount] = useState(
     THREAD_LIST_V2_SETTLED_INITIAL_COUNT,
   );
-  // Older settled threads load in pages, as in the thread list.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: [...configs.keys()].map((environmentId) => ({ environmentId, projectIds: null })),
     expanded: expanded.settled,
@@ -401,8 +399,8 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
       onRequestClose={props.onClose}
     >
       <GestureHandlerRootView style={{ flex: 1 }}>
-        {/* A Modal is its own native hierarchy, so measure its own safe area, including side
-            insets for the camera, instead of the presenting screen's. */}
+        {
+}
         <SafeAreaProvider style={{ flex: 1 }}>
           <View className="flex-1 bg-screen">
             <SafeAreaView style={{ flex: 1 }}>
@@ -436,7 +434,6 @@ function ThreadArrangementSheet(props: { onClose: () => void }) {
                     planners,
                     configs,
                   }}
-                  // Rows hold their drag gesture, so each keeps its own view.
                   recycleItems={false}
                   scrollEnabled={visiblePreview === null}
                   onScroll={(event) => {

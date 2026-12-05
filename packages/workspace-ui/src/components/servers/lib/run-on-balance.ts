@@ -10,7 +10,6 @@ import { checkoutPathOn, runOnHostAction } from './run-on-hosts'
 
 export interface BalanceCandidate {
   serverId: string
-  /** Where the run works on that host. */
   path: string
   preference: HostBalancePreference
 }
@@ -27,16 +26,9 @@ export interface BalanceCandidatesInput {
   servers: readonly BalanceServer[]
   checkouts: readonly ProjectRef[]
   balancing: HostBalancing
-  /** False when the host says it cannot run the run's agent. */
   runsAgent: (serverId: string) => boolean
 }
 
-/**
- * The hosts Auto balance may choose (docs/plans/resource-telemetry.md D6): up,
- * able to run work, not Manual only, and already holding the work. A host that
- * would need a clone is left out, because a clone is a large action that a
- * person chooses. A chat runs anywhere.
- */
 export function balanceCandidates(input: BalanceCandidatesInput): BalanceCandidate[] {
   const { run, servers, checkouts, balancing, runsAgent } = input
   const selectedHostId = runHost(run)

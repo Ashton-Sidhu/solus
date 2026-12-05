@@ -4,11 +4,6 @@ import { unshownHostStallNotice } from '@solus/client-core/host-stall-notice'
 import { toasts } from '../../lib/toasts'
 import { serversStore } from './servers.store.svelte'
 
-/**
- * Tells the user why a host dropped: when a host reports a recent freeze in its
- * server info, desktop and web show one toast for each stall
- * (docs/mobile-connections.md). The server info reloads after each reconnect.
- */
 export function startHostStallToasts(): () => void {
   const shownKeys = new Set<string>()
   const watched = new WeakSet<HostFacts>()
@@ -25,7 +20,6 @@ export function startHostStallToasts(): () => void {
       const notice = unshownHostStallNotice(shownKeys, facts.serverId, label, stall)
       if (notice) toasts.info(notice.title, { description: notice.description, duration: 10_000, closeButton: true })
     }))
-    // A host nobody reads the server info of must still say why it dropped.
     facts.ensure('serverInfo')
   }
 

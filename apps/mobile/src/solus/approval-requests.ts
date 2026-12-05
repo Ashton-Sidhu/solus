@@ -32,7 +32,6 @@ function approvalRequest(permission: PendingPermission): Omit<ThreadPendingAppro
   };
 }
 
-/** Use T3 decisions only when every button can round-trip to a unique host option. */
 export function hostApprovalCard(permission: PendingPermission) {
   const optionIds = new Map<ProviderApprovalDecision, string>();
   const options = [];
@@ -75,7 +74,6 @@ export function hostApprovalResponder(
   };
 }
 
-/** The card and the composer share a response claim for the current session store. */
 export function useHostApprovalResponses(store: ConversationStore) {
   const pending = useRef<{ store: ConversationStore; requestId: string } | null>(null);
   const [responding, setResponding] = useState<typeof pending.current>(null);

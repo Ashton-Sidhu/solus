@@ -3,11 +3,8 @@ import { relative, sep } from 'node:path'
 import { defineRule } from '@oxlint/plugins'
 import type { ESTree } from '@oxlint/plugins'
 
-// @pierre/diffs parses a patch into source-file row coordinates, but its
-// virtualizer walks a partial diff as compact rows. A surface that parses its
-// own files hands the renderer the wrong space, and the mismatch surfaces as
-// "DiffHunksRenderer.processDiffResult: deletionLine and additionLine are null".
-// lib/pierre-diff owns that normalization, so it owns the parse.
+
+
 const guardedImports = new Set([
   'parsePatchFiles',
   'processFile',
@@ -19,11 +16,7 @@ const renderedDiffRoot = 'packages/workspace-ui/src/'
 const boundaryModule = 'packages/workspace-ui/src/lib/pierre-diff/'
 
 const allowedFiles = new Set([
-  // Move analysis reads hunk contents and line arrays, and never hands a
-  // FileDiffMetadata to a renderer, so row offsets cannot matter to it.
   'packages/workspace-ui/src/lib/diff-moves.ts',
-  // Parses per `diff --git` chunk so a live refresh reuses untouched files, then
-  // normalizes both of its parse paths through compactPartialHunkOffsets.
   'packages/workspace-ui/src/lib/diff-state.svelte.ts',
 ])
 
@@ -42,7 +35,6 @@ function isTypeOnly(
   return declaration.importKind === 'type' || specifier.importKind === 'type'
 }
 
-/** Keep @pierre/diffs patch parsing behind the lib/pierre-diff boundary. */
 export const noPierreDiffEscapesRule = defineRule({
   meta: {
     type: 'problem',

@@ -1,11 +1,10 @@
-// The canvas runs without network access. React Native owns the controls and draft attachment.
 export const draftImageCanvas = `<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <style>
   html,body{height:100%;margin:0;overflow:hidden}
   body{display:grid;place-items:center}
-  #image{position:relative;overflow:hidden;border-radius:8px;touch-action:none}
+  #image{position:relative;overflow:hidden;border-radius:8px;touch-action:none;-webkit-touch-callout:none;user-select:none}
   img,canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 </style>
 <div id="image"><img alt=""><canvas></canvas><canvas></canvas></div>
@@ -113,9 +112,9 @@ export const draftImageCanvas = `<!doctype html>
     context.lineWidth = mark.width + tolerance * 2;
     return context.isPointInStroke(x, y);
   }
-  surface.onpointerdown = event => {
-    if (gesture || labelPoint || event.button !== 0 || !image.naturalWidth) return;
-    const anchor = point(event);
+  function startGesture(input, id, position) {
+    if (gesture || labelPoint || !image.naturalWidth) return false;
+    const anchor = point(position);
     if (tool === 'text') {
       labelPoint = {anchor, size: 15 * scale()};
       send('label');
@@ -123,13 +122,13 @@ export const draftImageCanvas = `<!doctype html>
       const target = marks.slice().reverse().find(mark => hit(mark, anchor));
       if (target) update(marks.filter(mark => mark !== target));
     } else {
-      surface.setPointerCapture(event.pointerId);
-      gesture = {id: event.pointerId, kind: tool, points: [anchor], color, width: 4 * scale()};
+      gesture = {input, id, kind: tool, points: [anchor], color, width: 4 * scale()};
+      return true;
     }
-  };
-  surface.onpointermove = event => {
-    if (!gesture || gesture.id !== event.pointerId) return;
-    const end = point(event);
+    return false;
+  }
+  function moveGesture(position) {
+    const end = point(position);
     if (gesture.kind === 'arrow') {
       gesture.points[1] = end;
       clearPreview();
@@ -138,25 +137,57 @@ export const draftImageCanvas = `<!doctype html>
       paint(previewContext, {...gesture, points: [gesture.points.at(-1), end]});
       gesture.points.push(end);
     }
-  };
-  surface.onpointerup = event => {
-    if (!gesture || gesture.id !== event.pointerId) return;
+  }
+  function endGesture(position) {
     const mark = gesture;
     gesture = null;
     clearPreview();
-    const end = point(event);
+    const end = point(position);
     if (mark.kind === 'arrow') {
       mark.points[1] = end;
       if (Math.hypot(end[0] - mark.points[0][0], end[1] - mark.points[0][1]) < mark.width * 1.5) return;
     } else mark.points.push(end);
     update([...marks, mark]);
+  }
+  function cancelGesture() {
+    gesture = null;
+    clearPreview();
+  }
+  const hasTouchEvents = 'ontouchstart' in window;
+  surface.onpointerdown = event => {
+    if (event.button !== 0 || (hasTouchEvents && event.pointerType === 'touch')) return;
+    if (startGesture('pointer', event.pointerId, event)) surface.setPointerCapture(event.pointerId);
+  };
+  const ownsPointer = event => gesture?.input === 'pointer' && gesture.id === event.pointerId;
+  surface.onpointermove = event => {
+    if (ownsPointer(event)) moveGesture(event);
+  };
+  surface.onpointerup = event => {
+    if (ownsPointer(event)) endGesture(event);
   };
   surface.onpointercancel = surface.onlostpointercapture = event => {
-    if (gesture?.id === event.pointerId) {
-      gesture = null;
-      clearPreview();
-    }
+    if (ownsPointer(event)) cancelGesture();
   };
+  if (hasTouchEvents) {
+    // Follow the finger directly so drawing does not depend on WebView pointer capture.
+    const handleTouch = event => {
+      for (let index = 0; index < event.changedTouches.length; index++) {
+        const touch = event.changedTouches[index];
+        if (touch.touchType === 'stylus') continue;
+        if (event.cancelable) event.preventDefault();
+        if (event.type === 'touchstart') {
+          startGesture('touch', touch.identifier, touch);
+        } else if (gesture?.input === 'touch' && gesture.id === touch.identifier) {
+          if (event.type === 'touchmove') moveGesture(touch);
+          else if (event.type === 'touchend') endGesture(touch);
+          else cancelGesture();
+        }
+      }
+    };
+    for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+      surface.addEventListener(type, handleTouch, {passive: false});
+    }
+  }
   image.onload = () => {
     canvas.width = image.naturalWidth;
     canvas.height = image.naturalHeight;

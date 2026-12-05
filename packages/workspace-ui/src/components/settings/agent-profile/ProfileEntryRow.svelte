@@ -1,15 +1,9 @@
 <script lang="ts">
-  /**
-   * One entry of the agent profile, drawn like a server on the MCP page: a
-   * 32-pixel mark, the name over one quiet line of detail, then the row's
-   * action. The mark is the server's logo or a tile with the entry's icon.
-   */
   import type { Snippet } from "svelte";
 
   interface Props {
     label: string;
     detail: string;
-    /** Read in a monospace face: a file path, not a name. */
     isPath?: boolean;
     mark: Snippet;
     action: Snippet;

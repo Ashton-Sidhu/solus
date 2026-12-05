@@ -5,12 +5,7 @@ import type { SessionLineageMember } from '@solus/contracts/types'
 import { LINEAGE_SWITCH_ID_PREFIX } from '../../data/activity/activity'
 import { getIndexedSession } from '../../db/session-indexer'
 
-/**
- * What a session's history shows about its thread itself (plans/012 §5): where
- * a fork came from, and a provider handoff.
- */
 
-/** A fork of `sourceThreadId`, named as the source reads now. */
 export function forkedFrom(sourceThreadId: string, midRun: boolean | undefined): ActivityKind {
   const source = getIndexedSession(sourceThreadId)
   const title = source?.customTitle || source?.slug || (source?.firstMessage && cutText(source.firstMessage, 80))
@@ -20,18 +15,11 @@ export function forkedFrom(sourceThreadId: string, midRun: boolean | undefined):
   return forked
 }
 
-/**
- * A provider handoff as the session's lineage holds it, drawn as the
- * `agent_switched` activity a switch now records (plans/012 §5). It stays for
- * sessions switched before that record existed; the history read drops it
- * where the switch has its recorded activity, so a switch shows once.
- */
 export function lineageSwitchDivider(sessionId: string, previous: SessionLineageMember, member: SessionLineageMember): SessionLoadMessage {
   const activity: Activity = {
     id: `${LINEAGE_SWITCH_ID_PREFIX}${sessionId}:${member.position}`,
     subject: { kind: 'session', id: sessionId },
     at: member.startedAt,
-    // Who switched is not in the lineage.
     by: { kind: 'system' },
     kind: 'agent_switched',
     provider: member.provider,

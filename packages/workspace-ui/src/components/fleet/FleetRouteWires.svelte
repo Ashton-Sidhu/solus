@@ -5,15 +5,8 @@
   import { linkPath, rollup, toneOf, trafficOf, trafficText, trafficWidth, travelSeconds, type FleetMachine, type FleetTone, type MapLayout } from "./lib/fleet-model";
   import { routeWireLabel, routeWireStyle, type FannedRoutes, type WireRoute } from "./lib/fleet-routes";
 
-  /** How this device reaches each host. A host with a card has a wire for the
-   *  route in use, solid and as wide as its traffic, and one for each route in
-   *  trouble, with its own dash and a mark at the card. Standby routes have no
-   *  wire: the tooltip of the last mark names them. A full zone has one line, and so does the tunnel. A light
-   *  moves along a line that carries sessions; it is the map's one continuous
-   *  motion, paused when the map is not seen, and gone with reduced motion. */
   interface Props {
     map: MapLayout;
-    /** The wires of each host with a card, by server id. A host with no saved route has none. */
     wires: ReadonlyMap<string, FannedRoutes>;
     isLit: (serverId: string) => boolean;
     focusId: string | null;
@@ -33,7 +26,6 @@
     bad: "var(--solus-status-error)",
     off: "var(--solus-status-idle)",
   } satisfies Record<FleetTone, string>;
-  /** A host with no saved route still has one line, drawn from its state: each tone with its own dash. */
   const toneDash = { ok: undefined, warn: "1 4", bad: "6 3", off: "2 6" } satisfies Record<FleetTone, string | undefined>;
   const markLabel = (route: WireRoute, machine: FleetMachine, hidden: WireRoute[], isLast: boolean) => {
     const traffic = route.state === "in-use" ? trafficText(machine.traffic) : null;
@@ -76,7 +68,6 @@
           {@const extra = focusId === machine.serverId ? 0.75 : 0}
           <g opacity={lit ? 1 : 0.3}>
             {#if fanned?.wires.length}
-              <!-- Quiet wires first, so the route in use lies over them. -->
               {#each [...fanned.wires].sort((left, right) => Number(left.route.state === "in-use") - Number(right.route.state === "in-use")) as wire (wire.route.url)}
                 {@const style = routeWireStyle(wire.route.state)}
                 {@const width = (style.width ?? trafficWidth(trafficOf([machine]))) + extra}
@@ -101,7 +92,6 @@
   {/each}
 </svg>
 
-<!-- Ports: where a line meets its card, or the edge of a full zone. Their shape repeats the state: round when it answers, a ring while it reconnects, a diamond when it does not answer. -->
 {#each map.zones as { zone, hosts, isFull, rows, port } (zone.id)}
   {#if isFull}
     <span
@@ -131,7 +121,6 @@
   {/if}
 {/each}
 
-<!-- A mark for each route, on its wire near the card: its kind as an icon, its state in the border and a sign, and the words in its tooltip. -->
 {#each map.zones as { zone, rows } (zone.id)}
   {#each rows as row (row.slot.kind === "host" ? row.slot.machine.serverId : `${row.slot.kind}:${row.at.y}`)}
     {#if row.slot.kind === "host"}
@@ -187,7 +176,6 @@
 {/if}
 
 <style>
-  /* The one continuous motion of the map: a light along a line that carries sessions, and the crawl of a route being tried. */
   @keyframes travel {
     to {
       stroke-dashoffset: -160;

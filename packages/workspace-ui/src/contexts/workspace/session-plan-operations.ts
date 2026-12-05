@@ -9,13 +9,7 @@ import { SessionUnavailableError } from './session-errors'
 import { checkoutGit, chooseStart, runDirectoryName, runHost } from './run-location'
 import { HostPolicies, type WorkPolicy } from '@solus/contracts/host-policies'
 
-// ─── Active plan waiting state ───
 
-/**
- * The viewer is global, so approve/reject must act on the session that owns the
- * plan (via plan.sessionId), not whichever tab is active. Falls back to the
- * active tab for the preview-resume path, which just created/selected it.
- */
 function resolvePlanTabId(ctx: WorkspaceContext, plan: Plan): string {
   return findOpenTabForSession(plan.sessionId, ctx.tabs, ctx.sessions.byId, ctx.tabOrder) ?? ctx.activeTabId
 }
@@ -59,8 +53,6 @@ export async function openPlanModal(ctx: WorkspaceContext, planId: string, ref?:
   const projectPath = plan?.projectPath ?? descriptor?.projectPath ?? encodePathAsFolder(cwd)
   if (!sessionId || !planToolUseId || !cwd) return
 
-  // Reveal on the id the read will resolve to, so the click lands on the plan
-  // surface's skeleton instead of on nothing while the body comes off disk.
   targetPlanId = planKey(sessionId, planToolUseId)
   reveal(targetPlanId)
 
@@ -77,8 +69,6 @@ export async function openPlanModal(ctx: WorkspaceContext, planId: string, ref?:
     })
   } catch {}
 
-  // Nothing on disk: retract the surface rather than leave it loading forever
-  // — unless the user has already moved it on to something else.
   if (!ctx.planStore.plans[targetPlanId]?.content?.trim() && ctx.router.params('plan')?.planId === targetPlanId) {
     ctx.router.close('plan')
   }
@@ -88,20 +78,13 @@ export function closePlanModal(ctx: WorkspaceContext): void {
   ctx.router.close('plan')
 }
 
-/** `sent` marks a prompt the person sent: the view glides to the end. Its
- *  `firstMessageId` names the first message of a session, which the view
- *  moves to its top with room for the reply below it. */
 export function requestConversationScrollToBottom(tabId: string, sent?: { firstMessageId?: string }): void {
   window.dispatchEvent(new CustomEvent('solus:scroll-conversation-bottom', { detail: { tabId, sent } }))
 }
 
-// ─── Plan approval / rejection ───
 
-/** How an approved plan runs: asking at each step, or in the default mode from
- *  Settings — full access when that default is itself plan. */
 export type PlanApprovalMode = 'supervised' | 'default'
 
-/** The work's policy lowers both choices to its ceiling, and a locked default replaces the person's (plans/030 §7). */
 export function implementationMode(mode: PlanApprovalMode, defaultMode: PermissionMode | undefined, policy: WorkPolicy): PermissionMode {
   if (mode === 'supervised') return policy.clampMode('supervised')
   const effectiveDefault = policy.defaultMode(defaultMode ?? 'full-access')
@@ -109,21 +92,16 @@ export function implementationMode(mode: PlanApprovalMode, defaultMode: Permissi
 }
 
 export interface ApprovePlanOptions {
-  /** Pass provider + modelId together, and only when they differ from the
-   *  session's current choice — the pair triggers a provider/model switch. */
   provider?: AgentId
   modelId?: string
   reasoningEffort?: ReasoningEffort
   generalComment?: string
   useWorktree?: boolean
-  /** Defaults to true to preserve the existing approval behavior. */
   startNewSession?: boolean
-  /** Extra references from the approval note's editor. */
   planRefs?: PlanReference[]
   workRefs?: WorkReference[]
 }
 
-/** No rule: what a caller gets that cannot read a host's policy. */
 const NO_POLICY = HostPolicies.none.forWork(null)
 
 export async function approvePlanWithModel(
@@ -131,7 +109,6 @@ export async function approvePlanWithModel(
   planId: string,
   mode: PlanApprovalMode,
   opts: ApprovePlanOptions = {},
-  /** The policy of the session's work; the workspace reads it from the session's host. */
   policyFor: (session: Session) => WorkPolicy = () => NO_POLICY,
 ): Promise<void> {
   const wasPreview = !!ctx.planStore.previewDescriptor
@@ -151,22 +128,13 @@ export async function approvePlanWithModel(
   const isActive = session.status === 'running' || session.status === 'connecting'
     || session.status === 'awaiting_plan' || session.status === 'awaiting_input'
   const hasThread = !!session.agentSessionId || !!session.handoffPending
-  // A session with a thread compares with the provider that owns it, not with
-  // an open pick in its composer (plans/021).
   const currentProvider = hasThread ? session.threadProvider ?? session.run.provider : session.run.provider
   const providerChanged = !!opts.provider && opts.provider !== currentProvider
-  // A session with no provider thread has nothing to hand over: its agent
-  // changes here, and the host only records the decision.
   if (providerChanged && !hasThread) ctx.config.switchActiveAgent(opts.provider!, tabId)
   const handsOver = providerChanged && hasThread
-  // A cross-provider handoff already detaches the old provider session and
-  // preserves it as lineage for the next run. Resetting here would erase that
-  // pending handoff. Same-provider model changes still require a fresh session.
   const startNewSession = !providerChanged
     && (opts.startNewSession !== false || !!(opts.provider && opts.modelId))
 
-  // The host stops the planning run, hands over or starts the fresh agent
-  // session, and records the decision; its activity row draws the divider.
   let accepted: AcceptPlanResult
   try {
     accepted = await ctx.apiFor(tabId).acceptPlan(ctx.ctxFor(tabId), {
@@ -175,14 +143,10 @@ export async function approvePlanWithModel(
       startNewSession,
     })
   } catch (error) {
-    // The handoff failed and left the original provider in place. Do not
-    // accidentally submit the approved work to that provider.
     ctx.config.handoffFailed(error instanceof Error ? error.message : String(error))
     ctx.planStore.setStatus(planId, 'pending')
     return
   }
-  // The planning run ends because the work is moving to the implementation
-  // session, not because the reader stopped it, so no stop notice is written.
   if (isActive) ctx.controls.interruptTabSession(tabId, { notice: false })
   if (accepted.handoff) ctx.config.adoptHandoff(session, opts.provider!, accepted.handoff, tabId)
   if (startNewSession) {
@@ -247,26 +211,16 @@ export async function rejectPlan(ctx: WorkspaceContext, planId: string, comment?
   if (!plan) return
   const tabId = resolvePlanTabId(ctx, plan)
   const session = ctx.sessionFor(tabId)
-  // A run holding a plan up for review reports `awaiting_plan`, never 'running' —
-  // gating on 'running' alone sent every revise down the abort path, which kills
-  // the turn, prints "Stopped by you", and folds the whole planning turn away.
-  // Answering the permission with its deny option leaves the run alive, so the
-  // revise note steers into the same turn with all of its context.
   const sessionIsLive = !!plan.questionId && !!plan.options?.length
     && (session?.status === 'running' || session?.status === 'awaiting_plan' || session?.status === 'awaiting_input')
 
   if (sessionIsLive) {
     const denyOption = plan.options!.find((o: PermissionOption) => o.kind === 'deny') ?? plan.options![plan.options!.length - 1]
-    // Awaited so the deny lands before the note, otherwise the note can steer
-    // into a turn that is still blocked on the unanswered plan permission.
     const ipc = ctx.ctxFor(tabId)
-    // A plan whose run already ended is not held any more; the revise note still goes.
     await ctx.apiFor(tabId).respondPermission(ipc, ipc.session.sessionId, plan.questionId!, denyOption.id).catch((error) => {
       if (!(error instanceof Error) || rpcErrorCode(error) !== REQUEST_NOT_ANSWERABLE_CODE) throw error
     })
   } else {
-    // Only a run that was actually cancelled was stopped. Revising a plan whose
-    // run has already exited cancels nothing, so it must not claim otherwise.
     const cancelled = await ctx.apiFor(tabId).stopSession(ctx.ctxFor(tabId).session.sessionId)
     ctx.controls.interruptTabSession(tabId, { notice: cancelled })
   }
@@ -287,7 +241,6 @@ export async function rejectPlan(ctx: WorkspaceContext, planId: string, comment?
   requestConversationScrollToBottom(tabId)
 }
 
-// ─── Plan navigation ───
 
 async function loadOrFindTab(ctx: WorkspaceContext, sessionId: string, cwd: string, projectPath: string, provider?: AgentId, title?: string, serverId?: string): Promise<string | null> {
   const existing = findOpenTabForSession(sessionId, ctx.tabs, ctx.sessions.byId, ctx.tabOrder, provider, serverId)
@@ -315,9 +268,6 @@ async function loadOrFindTab(ctx: WorkspaceContext, sessionId: string, cwd: stri
   }
 }
 
-/** Pull one descriptor's plan into the store. Readers that only need the plan
- *  itself — the Workspace peek — call this; opening a plan goes through
- *  `loadDescriptorPlan`, which also warms the sibling revisions. */
 export async function loadPlanContent(ctx: WorkspaceContext, d: PlanDescriptor): Promise<string> {
   return await ctx.planStore.loadFromDisk({
     serverId: d.serverId,
@@ -339,7 +289,6 @@ export async function loadPlanContent(ctx: WorkspaceContext, d: PlanDescriptor):
 async function loadDescriptorPlan(ctx: WorkspaceContext, d: PlanDescriptor): Promise<string> {
   const id = await loadPlanContent(ctx, d)
 
-  // Load sibling revisions in the background so the revision dropdown works.
   for (const rev of d.revisions) {
     const revId = planKey(d.sessionId, rev.planToolUseId)
     if (ctx.planStore.plans[revId]) continue
@@ -369,14 +318,10 @@ export async function openPlanFromDescriptor(ctx: WorkspaceContext, d: PlanDescr
     ctx.selectTab(existing)
     ctx.openPlan(planId)
     await loadDescriptorPlan(ctx, d)
-    // Reveal (already done) plus annotation hydration, and the retract if the
-    // descriptor pointed at a plan that is no longer on disk.
     openPlanModal(ctx, planId)
     return
   }
 
-  // The gallery card gives way to the plan surface's skeleton straight away —
-  // the descriptor already names the plan, only its body has to come off disk.
   ctx.router.close('folio')
   ctx.planStore.previewDescriptor = d
   ctx.openPlan(planId)

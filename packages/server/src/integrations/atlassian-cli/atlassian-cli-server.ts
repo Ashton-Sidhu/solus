@@ -4,28 +4,13 @@ import { listedTool, resultText } from '../solus-servers/solus-server'
 import { admit, type CommandCatalog, type CommandTool } from './command-catalog'
 import type { CliAnswer, CliFailureReason, CliJson } from './cli-run'
 
-/**
- * The Atlassian CLI server (docs/plans/atlassian-cli-server.md §12.5): three
- * tools over the CLI's commands. The agent finds a command with the CLI's own
- * help, then runs it through the read tool or the write tool. The tools see
- * the CLI only through `AtlassianCliCalls`, so they hold no credential and
- * start no process themselves.
- */
 
-/** What the tools need from the host for one person's connection. */
 export interface AtlassianCliCalls {
-  /** The commands of the installed CLI, with the person's Rovo commands choice applied. */
   catalog(): Promise<CommandCatalog>
-  /** Runs `twg <path> <args>` with JSON output, for `site` or the connection's own site. */
   run(path: readonly string[], args: readonly string[], site: string | null, signal: AbortSignal): Promise<CliAnswer>
-  /** The host names of the person's sites, such as `acme.atlassian.net`. */
   sites(): Promise<string[]>
 }
 
-/**
- * The calls of a person who has no connection: the gateway lists the tools of
- * a server before anybody connected, and that needs no CLI.
- */
 export const DISCONNECTED_CLI_CALLS: AtlassianCliCalls = {
   catalog: () => Promise.reject(new Error('Atlassian is not set up. The person sets it up in Settings → MCP.')),
   run: () => Promise.resolve({ kind: 'failed', reason: 'not-started' }),
@@ -33,7 +18,6 @@ export const DISCONNECTED_CLI_CALLS: AtlassianCliCalls = {
 }
 
 export interface AtlassianCliServerDeps {
-  /** The CLI refused the sign-in: the connection needs a new one. */
   onRefused(message: string): void
 }
 
@@ -97,12 +81,10 @@ const TOOLS = {
     description: 'Runs one command of the Atlassian CLI that changes data: create, update, transition, comment, link, and delete commands. The person approves each call.',
     inputSchema: commandInput,
     readOnly: false,
-    // One tool runs the delete commands too, and a hint is for a tool, not for a call.
     destructive: true,
   },
 } satisfies Record<'help' | CommandTool, ToolListing>
 
-/** The CLI's error codes that mean the sign-in is gone or was refused. */
 const SIGN_IN_ERRORS = new Set(['AUTH_REQUIRED', 'AUTH_INVALID', 'REAUTH_REQUIRED', 'AUTH_ENVELOPE_INVALID', 'AUTH_VAULT_BACKEND_MISMATCH'])
 const SIGN_IN_MESSAGE = 'The Atlassian sign-in is not valid any more. The person must sign in again in Settings → MCP.'
 
@@ -116,12 +98,10 @@ const FAILURE_TEXT = {
 
 class Refusal extends Error {}
 
-/** `acme.atlassian.net` for a site given as a host name, a URL, or its first label. */
 function siteName(value: string): string {
   return value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '')
 }
 
-/** The person's site that `value` names, or a refusal that lists their sites. */
 async function chosenSite(calls: AtlassianCliCalls, value: string): Promise<string> {
   const wanted = siteName(value)
   const sites = (await calls.sites()).map(siteName)
@@ -130,17 +110,11 @@ async function chosenSite(calls: AtlassianCliCalls, value: string): Promise<stri
   return site
 }
 
-/** A call's arguments with the site option taken out. */
 interface SiteAndArguments {
   args: string[]
   site: string | null
 }
 
-/**
- * The arguments without a site option, and the site it named. The CLI's own
- * examples use `--site`, so a call copied from its help works as written; the
- * site is still checked against the person's sites before the CLI gets it.
- */
 function withoutSiteOption(args: readonly string[]): SiteAndArguments {
   const rest: string[] = []
   let site: string | null = null
@@ -160,10 +134,8 @@ function withoutSiteOption(args: readonly string[]): SiteAndArguments {
   return { args: rest, site }
 }
 
-/** A help answer of the CLI: an object, which can have a note for agents. */
 const helpAnswerSchema = z.record(z.string(), z.json())
 
-/** The CLI's help tells an agent to set an environment variable. Here the host owns the environment, so the note is removed. */
 function withoutAgentGuidance(json: CliJson): CliJson {
   const answer = helpAnswerSchema.safeParse(json)
   if (!answer.success) return json
@@ -198,13 +170,11 @@ function parsed<Schema extends z.ZodObject>(schema: Schema, raw: ToolArguments):
 async function help(calls: AtlassianCliCalls, deps: AtlassianCliServerDeps, raw: ToolArguments, signal: AbortSignal): Promise<CallToolResult> {
   const input = parsed(helpInput, raw)
   if (input.describe) {
-    // A `skill:` target is a document of the CLI's own agent skills, which the basic command surface does not have.
     const targets = input.describe.filter((target) => !target.startsWith('skill:') && !target.startsWith('-'))
     if (targets.length === 0) throw new Refusal('Give "describe" one or more commands, each as one string: ["jira workitem get"].')
     return resultOf(await calls.run(['help', 'describe'], targets, null, signal), deps, withoutAgentGuidance)
   }
   if (!input.search) throw new Refusal('Give "search" words, or "describe" a list of commands.')
-  // Words only: an option in the search text would be an option of the help command.
   const terms = input.search.split(/\s+/).filter((term) => term && !term.startsWith('-'))
   if (terms.length === 0) throw new Refusal('Give "search" one or more words.')
   const namespace = input.namespace && !input.namespace.startsWith('-') ? ['--namespace', input.namespace] : []
@@ -221,7 +191,6 @@ async function runCommand(tool: CommandTool, calls: AtlassianCliCalls, deps: Atl
   return resultOf(await calls.run(admission.command.path, given.args, site, signal), deps)
 }
 
-/** The MCP server one person's session talks to. */
 export function atlassianCliMcpServer(calls: AtlassianCliCalls, deps: AtlassianCliServerDeps): Server {
   const server = new Server(
     { name: 'solus-atlassian-cli', version: '1.0.0' },

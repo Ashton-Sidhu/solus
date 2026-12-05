@@ -1,7 +1,6 @@
 import type { ProviderStartup } from '@solus/contracts/provider-startup'
 import type { AgentId, WireNormalizedEvent } from '@solus/contracts/types'
 
-/** Startup is live turn state. A session init or turn-open event can precede output. */
 export function providerStartupAfter(
   startup: ProviderStartup | null | undefined,
   event: WireNormalizedEvent,
@@ -9,8 +8,6 @@ export function providerStartupAfter(
   if (event.type === 'provider_startup') return event.startup
   if (!startup || ('parentToolUseId' in event && event.parentToolUseId)) return startup
   switch (event.type) {
-    case 'model_routed':
-      return startup.provider === event.provider ? startup : { ...startup, provider: event.provider }
     case 'text_pending':
     case 'text_chunk':
     case 'assistant_message':
@@ -32,7 +29,6 @@ export function providerStartupAfter(
   }
 }
 
-/** The name a person reads for each provider. */
 export const PROVIDER_NAMES = {
   'claude-code': 'Claude Code',
   codex: 'Codex',

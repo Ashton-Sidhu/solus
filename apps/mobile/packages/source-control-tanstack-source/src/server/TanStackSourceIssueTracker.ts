@@ -28,7 +28,6 @@ const CAPABILITIES: IssueCapabilities = {
   comment: true,
   labels: true,
   assignees: true,
-  // Source documents no REST route for reactions.
   reactions: false,
   templates: false,
   linkedPullRequests: true,
@@ -40,7 +39,6 @@ const OPEN: IssueState = { category: "open", name: "Open" };
 const CLOSED: IssueState = { category: "closed", name: "Closed" };
 const STATES: ReadonlyArray<IssueState> = [OPEN, CLOSED];
 
-/** Source keeps no update time; the newest timeline entry stands in where one was read. */
 const EVENT_KINDS: Readonly<Record<string, IssueEvent["kind"]>> = {
   closed: "closed",
   reopened: "reopened",
@@ -125,7 +123,6 @@ export const make = Effect.gen(function* () {
       : Effect.fail(failure(operation, "TanStack Source issues live in owner/name repositories."));
   };
 
-  /** The key is checked here because it becomes a path segment of the request. */
   const issuePath = (operation: string, input: IssueScopeTarget & { readonly key: string }) =>
     /^[1-9]\d*$/u.test(input.key)
       ? Effect.map(base(operation, input), (path) => `${path}/issues/${input.key}`)
@@ -142,7 +139,6 @@ export const make = Effect.gen(function* () {
           new IssueTrackerError({
             tracker: KIND,
             operation,
-            // A refused write is the request's, not a reason to switch the tracker off.
             reason: error.reason === "forbidden" ? "failed" : error.reason,
             detail: error.detail,
             ...(error.retryAt === undefined ? {} : { retryAt: error.retryAt }),
@@ -182,7 +178,6 @@ export const make = Effect.gen(function* () {
       state: issue.state === "closed" ? CLOSED : OPEN,
       createdAt: created,
       updatedAt: Json.iso(Math.max(updatedAt, issue.createdAt)),
-      // Source reports no close time.
       closedAt: null,
       assignees: (issue.assignees ?? []).flatMap((assignee) => {
         const actor = Json.toActor(assigneeLogin(assignee), input.host);
@@ -242,10 +237,8 @@ export const make = Effect.gen(function* () {
       const path = yield* base("listIssues", input);
       const query = new URLSearchParams();
       if (input.query?.trim()) query.set("query", input.query.trim());
-      // Source narrows by one label; the rest are matched below.
       const [label, ...moreLabels] = input.labels ?? [];
       if (label !== undefined) query.set("label", label);
-      // An explicit assignee narrows on Source; being assigned too is checked on the rows.
       if (input.assignee !== undefined) query.set("assignee", input.assignee);
       else if (input.involvement === "assigned") query.set("assignee", "@me");
       if (input.involvement === "authored") query.set("author", "@me");
@@ -344,7 +337,6 @@ export const make = Effect.gen(function* () {
         Created,
       );
       const key = String(created.number);
-      // Source takes labels and assignees on their own routes.
       if (input.labels.length > 0)
         yield* send("create", input, {
           method: "PUT",
@@ -422,7 +414,6 @@ export const make = Effect.gen(function* () {
           color: label.color,
           description: label.description ?? null,
         })),
-        // Source lists no collaborators, so only the viewer is offered.
         assignees: self === null ? [] : [{ ...self, id: self.login }],
         truncated: true,
       };

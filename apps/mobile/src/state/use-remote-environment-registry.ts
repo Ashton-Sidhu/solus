@@ -53,14 +53,9 @@ export function setPendingConnectionError(message: string | null): void {
 export interface PairingOutcome {
   readonly ok: boolean;
   readonly needsCode?: boolean;
-  /** Shown beside the pairing form; null when the failure got its own dialog. */
   readonly error: string | null;
 }
 
-/**
- * Pairs with the environment behind a pairing link and saves it. `syncSettings` is the
- * Sync settings checkbox; null leaves the host's Sync settings as they are.
- */
 export async function pairEnvironment(
   pairingUrl: string,
   expectedEnvironmentId?: EnvironmentId,

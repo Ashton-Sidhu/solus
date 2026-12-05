@@ -100,9 +100,6 @@
     const hostId = externalHostId;
     return hostId ? new TaskDataStore(taskId, () => serverConnections.apiFor(hostId)) : undefined;
   });
-  // Writes an agent recorded on another host that have not landed here yet
-  // (ADR-0007). While any exist, this page is behind by exactly that much and
-  // says so rather than passing stale state off as current.
   const syncOps = $derived(!externalIssue && taskId ? outbox.pendingOpsFor("tasks", taskId) : []);
   const failedSyncCount = $derived(
     syncOps.filter((op) => op.state === "failed").length,
@@ -124,8 +121,6 @@
   const comments = $derived(providerInspection?.comments?.length
     ? mergeTaskComments(details?.comments ?? [], providerInspection.comments)
     : details?.comments ?? []);
-  // Reactions on the issue and its comments, drawn and written as on a pull
-  // request page. A read-only issue shows them without a way to change them.
   const providerFacts = $derived(providerInspection ?? details?.providerMetadata);
   const issueId = $derived((task && parseIssueKey(task.id)?.id) ?? "");
   const viewerCanReact = $derived(
@@ -145,23 +140,16 @@
   const linkedWorkIds = $derived(
     links.filter((link) => link.kind === "work").map((link) => link.targetKey),
   );
-  /** The artifact this task opens with, when the reader pinned one. `work` is
-   *  the only kind that can carry it, and only an artifact work has a render. */
   const pinnedArtifact = $derived(
     links.find(
       (link) => link.kind === "work" && link.pinned === true && link.liveStatus === "artifact",
     ) ?? null,
   );
   const sessions = $derived(externalIssue ? [] : store.get(taskId).sessions);
-  // Title repair is housekeeping: it waits for the page's own detail read, so
-  // its calls never queue ahead of what the reader opened the page to see.
   $effect(() => {
     if (surfaceVisible && detailsSettled && sessions.length) void store.repairWorkerTitles(taskId, sessions);
   });
 
-  // A task belongs to no project. The page reads files, images and pull
-  // requests in the checkout of a GitHub issue's repository on the task's
-  // host, else in the input bar's project.
   const taskServerId = $derived(externalIssue ? null : store.get(taskId).serverId);
   const draftKey = $derived.by(() => {
     if (!task || !taskServerId) return null;
@@ -175,8 +163,6 @@
     externalIssue ? undefined : (session.projectRootOfTask(taskId) ?? session.tasksProjectCwd ?? undefined),
   );
 
-  // The pinned render is open by default, so its body is fetched as soon as the
-  // page is visible rather than on a disclosure the reader never has to press.
   $effect(() => {
     const link = pinnedArtifact;
     if (!link || !surfaceVisible) return;
@@ -199,20 +185,13 @@
     onClose: () => (onRequestClose ? onRequestClose() : pane.close()),
   });
 
-  // The PR store owns linked identity, saved observations and background reads.
   const prs = pullRequests.projects;
-  // A session of a task runs on a machine. A client with no workspace (a guest
-  // shell) has none to start from.
   const canStartSession = $derived(!!session.workspace);
   $effect(() => {
     const workIds = linkedWorkIds;
     if (!surfaceVisible || workIds.length === 0) return;
-    // The link table carries identity and title, not Folio mirror metadata.
-    // Refresh only when the page has linked works; listWorks returns metadata
-    // without shipping every document body across a remote connection.
     void session.worksStore.loadAll();
   });
-  // Each link owns its repository; PR numbers are not unique across links.
   const prRows = $derived(
     taskPrRows(
       links,
@@ -230,8 +209,6 @@
     ));
   });
 
-  // The provider decides which fields this task takes, and each source that
-  // lists the task owns the columns it can move to.
   const locks = $derived(externalIssue ? taskFieldLocks(externalIssue.details.task, true) : storedTask ? taskFieldLocks(storedTask) : null);
   const placements = $derived(task ? taskPlacementLabels(task, issueSourcesStore.sourceByKey) : []);
   const moveGroups = $derived(task && !externalIssue ? taskMoveGroups(task, issueSourcesStore.sourceByKey, details?.statusOptions) : []);
@@ -242,9 +219,6 @@
   let refreshing = $state(false);
   let scrollViewport = $state<HTMLElement | null>(null);
 
-  // The route param is the request: whenever it names a task we haven't read the
-  // detail of, fetch it. A $derived can't express "go do IO", so this is one of
-  // the cases $effect is actually for.
   let loadedId = $state<string | null>(null);
   let loadingTaskId = $state<string | null>(null);
   $effect(() => {
@@ -258,8 +232,6 @@
       loadedId = id;
       loadingTaskId = id;
       void store.ensureLoaded().catch(() => {});
-      // The columns of the move menu come with the task sources. A page opened
-      // from a link can be the first surface that needs them.
       if (untrack(() => issueSourcesStore.sourceByKey.size === 0)) {
         void issueSourcesStore.load().catch(() => {});
       }
@@ -281,8 +253,6 @@
     }
   });
 
-  // ── Prev/next follow the Tasks page's own ordering, so "next" is the row the
-  // user actually saw underneath this one. ──
   const siblings = $derived(
     externalIssue ? [] : sortTasks(store.tasks, DEFAULT_TASK_SORT),
   );
@@ -318,19 +288,9 @@
   }
 
   function openAssigneeMenu(): void {
-    // The menu shows the error of a failed read.
     void store.loadAssigneeCandidates(assigneeTarget).catch(() => {});
   }
 
-  // ── The stacked rung ──
-  // Wide, the four sections scroll past each other in one column and the
-  // sidebar sits beside them. Below 30rem neither is possible: the sidebar has
-  // no column to be, and a long Activity feed would push the composer off the
-  // bottom. So the sections become a strip, the sidebar opens under the title,
-  // and the composer is pinned.
-  //
-  // Read from the page's own box at the same 30rem the stylesheet uses — the
-  // window would answer for the whole display and be wrong in a companion pane.
   let rootEl = $state<HTMLDivElement | null>(null);
   let paneWidth = $state(0);
   $effect(() => {
@@ -339,13 +299,6 @@
   });
   const stacked = $derived(isStackedPane(paneWidth));
 
-  // ── The folded rung ──
-  // A separate question from `stacked`, and a wider one. `stacked` asks whether
-  // the pane is narrow enough for one section at a time, a record bar, a pinned
-  // composer. This asks only whether the rail still has a column to sit in,
-  // which it loses at 72rem, long before the page stacks. Between the two the
-  // rail used to fold under the content and land beneath the comment composer,
-  // past everything.
   const railFolded = $derived(isTaskRailFolded(paneWidth));
 
   let tab = $state<TaskTabId>("overview");
@@ -355,24 +308,16 @@
     activity: comments.length + (details?.activity?.length ?? 0) + (providerInspection?.events.length ?? 0),
   });
 
-  /** Sections are hidden, never unmounted: a tab that unmounts loses its
-   *  expanded threads and re-fetches its artifact previews on every switch. */
   const hiddenTab = (id: TaskTabId) => stacked && tab !== id;
 
-  // Wait for the measured layout before mounting a hidden Activity tab. Once
-  // opened, keep its expanded comments and artifact state across tab switches.
   let activityMountedFor = $state<string | null>(null);
   const activityVisible = $derived(surfaceVisible && paneWidth > 0 && !hiddenTab("activity"));
   $effect(() => {
     if (activityVisible) activityMountedFor = taskId;
   });
 
-  // The picker reads a machine's docs, plans, automations and PRs through the
-  // workspace index; the console has none to pick from.
   const openPicker = session.workspace ? () => (picking = true) : null;
 
-  // Shares the Tasks scope: `task` and `tasks` are one exclusive page group, so
-  // only ever one of them is mounted and Escape means the same thing in both.
   useScope("tasks", { active: () => !embedded });
   useKeybinding("tasks.close", () => pane.close(), {
     enabled: () => !embedded,
@@ -422,15 +367,9 @@
   aria-label="Issue"
   tabindex="-1"
 >
-  <!-- The sidebar row already holds the record, so the page draws at once;
-       only the detail read (links, comments, activity) is still in flight. -->
   {#if !task && (taskId !== loadedId || loadingTaskId === taskId || !store.loaded)}
     <TaskPageSkeleton />
   {:else if task && locks}
-    <!-- Two heads, one set of decisions. The wide bar and the record bar take
-         the same handlers; what differs is how much of the page's chrome each
-         has room to state, which is why they are two components rather than one
-         with a rung's worth of hidden branches inside it. -->
     {@const chromePrevious = embedded
       ? onRequestPrevious
       : previous
@@ -445,10 +384,9 @@
       ? () => void localApi.openExternal(task.url!)
       : null}
     {@const chromeOpenList = onRequestClose ?? (() => session.openTasks("click"))}
-    <!-- The provider link is the task's only address. A draft has none. -->
     {@const chromeCopyLink = task.url ? () => void commands.copyLink(task.url) : null}
-    <!-- Only a draft can be deleted. An issue is closed or moved on its provider. -->
     {@const chromeDelete = storedTask?.canDelete ? commands.deleteDraft : null}
+    {@const sessionLink = externalIssue ? null : commands.sessionLink()}
     {#if stacked}
       <TaskRecordBar
         {task}
@@ -460,6 +398,7 @@
         onOpenPage={embedded ? onOpenRoute : undefined}
         onCopyLink={chromeCopyLink}
         onDelete={chromeDelete}
+        {sessionLink}
         onOpenList={chromeOpenList}
       />
     {:else}
@@ -473,14 +412,12 @@
         onOpenPage={embedded ? onOpenRoute : undefined}
         onCopyLink={chromeCopyLink}
         onDelete={chromeDelete}
+        {sessionLink}
         onOpenList={chromeOpenList}
         onClose={onRequestClose ?? (() => pane.close())}
       />
     {/if}
 
-    <!-- The strip only exists where the column cannot. Above the rung the four
-         sections are all on screen, so a control for choosing between them
-         would be choosing between things you can already see. -->
     {#if stacked}
       <div class="shrink-0 border-b border-[var(--hairline)] px-[14px]">
         <TaskTabStrip {tab} counts={tabCounts} readOnly={!!externalIssue} onSelect={(next) => (tab = next)} />
@@ -502,9 +439,6 @@
         class="mx-auto flex w-full max-w-[1420px] items-start gap-[34px] px-[52px] pt-3 @max-[60rem]:px-6 @max-[42rem]:px-4"
       >
         <div class="flex min-w-0 flex-1 flex-col">
-          <!-- Overview: the task itself, and the pull requests that close it.
-               Every section below is wrapped rather than branched, so switching
-               tabs hides a subtree instead of destroying it. -->
           <div class="flex flex-col" class:hidden={hiddenTab("overview")}>
             {#if externalIssue}
               <p class="mb-2 text-xs text-muted-foreground">Read-only issue</p>
@@ -540,11 +474,6 @@
             {/if}
           </div>
 
-          <!-- Links, comments and activity come from the detail read. Until it
-               lands the page draws one placeholder in their place rather than
-               empty sections, and they arrive together with the composer below
-               them, so nothing already on screen is pushed down. A failed read
-               ends the wait and shows the sections as they are. -->
           {#if details || detailsSettled}
           {#if !externalIssue}
           <div class="flex flex-col" class:hidden={hiddenTab("linked")}>
@@ -617,14 +546,6 @@
             {/if}
           </div>
 
-          <!-- The composer is outside the tabs on purpose: a comment is about
-               the task, not about whichever section is on screen, and rule one
-               of the redesign is that the input is always reachable. At the
-               stacked rung it sticks to the foot of the scrollport and gains
-               a new run on the right, which is the whole bottom bar.
-
-               Where the rail folds, its fields are the facts under the title,
-               not a button beside the composer. -->
           {#if !stacked}
             {@render bottomBar()}
           {/if}
@@ -633,9 +554,6 @@
           {/if}
         </div>
 
-        <!-- The rail beside the content where there is room for its column.
-             Where there is not, the header draws the task's facts under the
-             title instead (`TaskFacts`). -->
         {#if !railFolded}
           <TaskSidebar
             {task}
@@ -655,11 +573,6 @@
       </div>
     </div>
 
-    <!-- Pinned, not sticky. `position: sticky` only holds a bar down once the
-         content behind it is taller than the scrollport; a short task left the
-         composer floating in the middle of the phone with dead space beneath
-         it. Outside the scroll region it is the page's own foot at every
-         length, which is what the spec draws. -->
     {#if stacked && !externalIssue}
       <div class="shrink-0 px-4 pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]">
         {@render bottomBar()}

@@ -6,7 +6,6 @@
 
   interface Props {
     text: string
-    /** Thread bodies clamp to four lines with a "more"; replies never do. */
     clamp?: boolean
   }
 
@@ -18,8 +17,6 @@
   let bodyEl: HTMLDivElement | null = $state(null)
   let clamped = $state(false)
 
-  // "more" appears only when the clamp is actually cutting something off, so a
-  // three-line comment doesn't grow an affordance it has no use for.
   $effect(() => {
     void blocks
     if (!clamp || !bodyEl || expanded) return
@@ -31,7 +28,6 @@
   <div class="cb__text" class:cb__text--clamp={clamp && !expanded} bind:this={bodyEl}>
     {#each blocks as block, i (i)}
       {#if block.kind === 'quote'}
-        <!-- A one-line code quote: hairline and mono, never a fill. -->
         <div class="cb__quote">{block.text}</div>
       {:else}
         <p class="cb__para">
@@ -45,7 +41,6 @@
             {:else if segment.kind === 'person'}
               <PersonMention mention={segment} />
             {:else if segment.kind === 'mention'}
-              <!-- A mention is a link: terracotta, no pill, no background. -->
               <span class="cb__mention">{segment.text}</span>
             {:else if segment.kind === 'link'}
               {#if segment.href.startsWith('asset://')}
@@ -75,12 +70,7 @@
     gap: 0.25rem;
     min-width: 0;
   }
-  /* Inter, not the document's serif — a thread is chrome that happens to hold
-     sentences, so it never borrows the face that means "this is the page". */
   .cb__text {
-    /* Same size as the reply text below it and the author name above it — the
-       body is the card's baseline register, never a step up from its own
-       chrome. */
     font-size: var(--text-xs);
     line-height: 1.6;
     color: color-mix(in srgb, var(--solus-text-primary) 90%, var(--solus-text-tertiary));
@@ -101,7 +91,6 @@
   .cb__para + .cb__para {
     margin-top: 0.35em;
   }
-  /* The same warm wash as the document's inline code, one step smaller. */
   .cb__code {
     font-family: 'Geist Mono', var(--solus-code-font-family);
     font-size: var(--text-sm);
@@ -160,7 +149,6 @@
     color: var(--solus-text-primary);
   }
 
-  /* Touch clients get one step up for legibility — the same step, not a jump. */
   @media (max-width: 767px) {
     .cb__text {
       font-size: var(--text-sm);

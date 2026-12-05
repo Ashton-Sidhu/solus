@@ -19,7 +19,6 @@ export async function takeDesktopScreenshot(name: string, signal?: AbortSignal):
     const bytes = await readFile(path)
     if (!bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) throw new Error('The desktop returned an invalid or oversized PNG screenshot.')
     const attachment: Attachment = { id: crypto.randomUUID(), type: 'image', name, path: '', mimeType: 'image/png', dataUrl: `data:image/png;base64,${bytes.toString('base64')}`, size: bytes.length }
-    // The renderer uploads inline bytes to the selected host, including the local host.
     await rm(directory, { recursive: true, force: true })
     return attachment
   } catch (error) {

@@ -49,7 +49,6 @@ async function nativeProject(setup: DeviceRunSetup): Promise<void> {
   }
 }
 
-/** Setup runs only in the owned checkout and shares the run's process cancellation. */
 export async function prepareDeviceRun(setup: DeviceRunSetup): Promise<DeviceRunProfile> {
   await dependencies(setup)
   if (setup.cancelled()) return setup.profile

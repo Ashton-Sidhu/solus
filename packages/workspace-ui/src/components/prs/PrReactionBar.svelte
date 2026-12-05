@@ -5,12 +5,6 @@
   import { getPrReactions } from "./lib/pr-reactions.svelte";
   import PrReactionPicker from "./PrReactionPicker.svelte";
 
-  // The reactions under the description (`targetId` null) or a comment: one
-  // pill for each reaction someone made, with its count, and the names of who
-  // made it on hover. A pill the viewer made is tinted; pressing a pill adds
-  // or takes back the viewer's reaction. A comment with no reactions shows
-  // nothing here, since its header holds the add control. Where the viewer
-  // may not react, or outside a pull request page, the pills only show.
   let { targetId, reactions: read }: { targetId: string | null; reactions: PrReactions | undefined } =
     $props();
 

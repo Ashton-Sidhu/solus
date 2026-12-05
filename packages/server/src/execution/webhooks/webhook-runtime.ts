@@ -16,15 +16,9 @@ import type { SessionRuntime } from '../session-runtime'
 import { createWebhookActionRunner, type WebhookActionDeps, type WebhookActionRunner } from './action-runner'
 import { createWebhookReceiver, type WebhookReceiver, type WebhookReceiverDeps } from './receiver'
 
-/**
- * The webhooks of one host process: the receiver and the action runner, bound
- * to the session runtime and the automation runner. `boot-server.ts` makes one.
- */
 
-/** What the host's link and its organization facts say (plan §2.5, §2.7, §3.7). */
 export type WebhookHostFacts = Pick<WebhookReceiverDeps, 'hostId' | 'forwarderSecret' | 'isPausedByAdmin' | 'organizationRefusal'>
 
-/** The person a webhook runs as: its owner (plan §2.7). The host's own user is the owner principal. */
 export function webhookActor(webhook: WebhookRecord): Actor {
   if (!webhook.ownerKey) return HOST_ACTOR
   if (isHostUserKey(webhook.ownerKey)) return HOST_ACTOR

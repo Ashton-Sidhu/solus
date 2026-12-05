@@ -1,8 +1,6 @@
 import type { PullRequest } from '@solus/contracts/providers'
 import type { PrSort } from '@solus/contracts/pr-views'
 
-/** The one pull request order on every client, by time as T3 Code sorts.
- *  Ties are stable by URL. */
 export function comparePrs(a: PullRequest, b: PullRequest, sort: PrSort): number {
   switch (sort) {
     case 'created':

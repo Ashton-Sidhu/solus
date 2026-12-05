@@ -7,7 +7,6 @@
   import type { ProjectFilterChoice } from "./lib/sidebar-rows";
 
   interface Props {
-    /** The project scope, when one is set. */
     scopedProject?: ProjectFilterChoice | null;
     projectChoices?: ProjectFilterChoice[];
     onFilter?: (projectKey: string | null) => void;
@@ -28,9 +27,6 @@
   let menuEl: HTMLElement | null = $state(null);
 </script>
 
-<!-- The task list carries no section label. This bar holds its actions instead:
-     filtering and search are optional work, not a standing heading that competes
-     with the tasks it scopes. -->
 <div
   class="flex h-8 flex-shrink-0 items-center gap-1 px-3.5"
 >
@@ -66,8 +62,6 @@
               </button>
             {/snippet}
           </DropdownMenu.Trigger>
-          <!-- A long project list opens to its find field, the way the list
-               pages' Project group does. -->
           <DropdownMenu.Content
             bind:ref={menuEl}
             side="bottom"

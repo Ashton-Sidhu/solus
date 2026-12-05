@@ -11,11 +11,6 @@
   } from "./lib/rail-filters";
   import type { TurnSort, TurnStatusFilter } from "./lib/turn-rows";
 
-  /** The rail's narrowing row, folded into the crumb line once the rail
-   *  scrolls past it: `Insights / All turns ▾ / Newest first ▾`, then a search
-   *  button that unfolds the row again with the field focused — the pull
-   *  request list's fold. Each crumb is the same radio menu as its menu in the
-   *  row, so the fold never takes a choice away. */
   interface Props {
     sort: TurnSort;
     onSortChange: (sort: TurnSort) => void;

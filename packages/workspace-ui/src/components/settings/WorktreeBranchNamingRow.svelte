@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** One branch naming: the mode, its prefix or template, and an example of
-   *  the name it makes. Used for the host setting and a project's override. */
   import { tick } from "svelte";
   import {
     worktreeBranchNamingError,
@@ -17,9 +15,7 @@
     label: string;
     naming: WorktreeBranchNaming;
     disabled?: boolean;
-    /** The personal default's policy note; a project override has none. */
     managed?: ManagedSettingNote;
-    /** A quiet line under the example, such as where a project overrides this. */
     note?: string;
     onSave: (naming: WorktreeBranchNaming) => void;
   }
@@ -43,7 +39,6 @@
   const error = $derived(worktreeBranchNamingError(draftNaming));
   const preview = $derived(worktreeBranchPreview(draftNaming));
 
-  // Follow the saved value, unless the user is typing over it.
   $effect(() => {
     const value = saved;
     if (value === draftSource) return;

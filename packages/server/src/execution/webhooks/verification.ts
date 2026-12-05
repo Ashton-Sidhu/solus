@@ -10,19 +10,11 @@ import type {
 import type { FetchLike } from '../../admission/access-tokens'
 import type { WebhookRequestData } from './request-data'
 
-/**
- * Verification (docs/plans/webhooks.md §3.7): a check that a request comes from
- * the expected sender, in addition to the URL token. Generic schemes only; no
- * scheme names a sender. A failure names the step that failed, never a secret
- * or a computed signature.
- */
 
 export type VerificationResult = { ok: true } | { ok: false; failure: WebhookVerificationFailure }
 
 export interface VerificationContext {
-  /** The secret bytes of `hmac`, `token`, and `standard_webhooks`; null when none is stored. */
   secret: Buffer | null
-  /** The time a timestamp check compares with: the forwarder's proven receive time, else the arrival time (plan §2.5). */
   now: number
   fetchImpl?: FetchLike
 }
@@ -82,14 +74,12 @@ function verifyToken(verification: Extract<WebhookVerification, { scheme: 'token
   return values.some((value) => safeEqual(Buffer.from(value, 'utf8'), secret)) ? OK : fail('signature_mismatch')
 }
 
-// ─── Value sources ───
 
 export function sourceName(source: WebhookValueSource): string {
   if (source.kind === 'bearer') return 'authorization'
   return source.kind === 'header' ? source.name.toLowerCase() : `${source.name.toLowerCase()}|${source.key}`
 }
 
-/** One header's `key=value` parts with this key. A header can hold the same key more than once (`v1=…,v1=…`). */
 function headerParts(header: string, key: string, separator: string): string[] {
   const values: string[] = []
   for (const part of header.split(separator)) {
@@ -117,7 +107,6 @@ function decodeSignature(value: string, encoding: WebhookSignatureFormat['encodi
   return Buffer.from(text.replace(/-/g, '+').replace(/_/g, '/'), 'base64')
 }
 
-/** Every signature the request offers, decoded; a value without the prefix is not a signature. */
 function signatureCandidates(source: WebhookValueSource, format: WebhookSignatureFormat, data: WebhookRequestData): Buffer[] {
   const candidates: Buffer[] = []
   for (const value of readSource(source, data)) {
@@ -139,15 +128,9 @@ function safeEqual(a: Buffer, b: Buffer): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-// ─── Signed text ───
 
 const SIGNED_PLACEHOLDER = /\{\{\s*([^{}]+?)\s*\}\}/g
 
-/**
- * The signed text as bytes: `{{body}}` is the raw body; `{{headers.name}}` is a
- * header; `{{headers.name|key}}` is one part of a header (`,` or `;` separated).
- * Null when a placeholder has no value.
- */
 export function renderSignedText(template: string, data: WebhookRequestData): Buffer | null {
   const chunks: Buffer[] = []
   let last = 0
@@ -179,9 +162,7 @@ function signedValue(path: string, data: WebhookRequestData): Buffer | null {
   return parts.length ? Buffer.from(parts[0], 'utf8') : null
 }
 
-// ─── Timestamps ───
 
-/** Unix seconds, Unix milliseconds, or an ISO time, as epoch milliseconds. */
 export function parseTimestamp(value: string): number | null {
   const text = value.trim()
   if (/^\d+(\.\d+)?$/.test(text)) {
@@ -201,7 +182,6 @@ function checkTimestamp(check: WebhookTimestampCheck | undefined, data: WebhookR
   return null
 }
 
-// ─── Public keys ───
 
 const ED25519_SPKI_PREFIX = Buffer.from('302a300506032b6570032100', 'hex')
 
@@ -211,7 +191,6 @@ function keyBytes(text: string): Buffer {
   return Buffer.from(trimmed, 'base64')
 }
 
-/** A public key from PEM, or from hex or base64 of a raw key or an SPKI DER key. */
 export function publicKeyOf(algorithm: 'ed25519' | 'ecdsa-p256', text: string): KeyObject {
   if (text.includes('-----BEGIN')) return createPublicKey(text)
   const bytes = keyBytes(text)
@@ -236,7 +215,6 @@ function publicKeyMatches(algorithm: 'ed25519' | 'ecdsa-p256', key: KeyObject, s
   }
 }
 
-// ─── Standard Webhooks (https://www.standardwebhooks.com) ───
 
 const STANDARD_WEBHOOKS_TOLERANCE_MS = 5 * 60 * 1000
 
@@ -261,12 +239,10 @@ function verifyStandardWebhook(data: WebhookRequestData, context: VerificationCo
   return fail('signature_mismatch')
 }
 
-/** A Standard Webhooks secret is `whsec_` and base64; the bytes after the prefix are the key. */
 export function decodeStandardWebhooksSecret(secret: string): Buffer {
   return Buffer.from(secret.trim().replace(/^whsec_/, ''), 'base64')
 }
 
-// ─── JWT ───
 
 const JWKS_REFRESH_MIN_INTERVAL_MS = 60_000
 const JWT_CLOCK_SKEW_MS = 60_000
@@ -287,7 +263,6 @@ interface JwksCache {
   inFlight: Promise<void> | null
 }
 
-/** One key cache for each JWKS URL, as `admission/access-tokens.ts` keeps one: an unknown key refreshes at most once a minute. */
 const jwksCaches = new Map<string, JwksCache>()
 
 async function keysFor(url: string, kid: string | undefined, now: number, fetchImpl: FetchLike): Promise<KeyObject[]> {
@@ -318,12 +293,10 @@ async function refreshJwks(url: string, cache: JwksCache, now: number, fetchImpl
       try {
         keys.push({ kid: jwk.data.kid, key: createPublicKey({ key: jwk.data, format: 'jwk' }) })
       } catch {
-        // A key this host cannot read is not one it can verify with.
       }
     }
     if (keys.length) cache.keys = keys
   } catch {
-    // The cache stands; the interval still applies, so a dead endpoint is not called for each request.
   }
 }
 

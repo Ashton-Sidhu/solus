@@ -6,11 +6,6 @@
   import WorkspaceMark from "@solus/workspace-ui/components/ui/WorkspaceMark.svelte";
   import { guestBoot } from "../lib/guest-boot.svelte";
 
-  /**
-   * Where a share link lands (docs/plans/multiplayer-sharing.md §4.2): the visitor
-   * has no account and needs none. One question — the name other people see —
-   * then the host decides whether the link still opens anything.
-   */
   interface Props {
     onContinue: (displayName: string) => void;
   }
@@ -20,7 +15,6 @@
   let nameInputEl: HTMLInputElement | null = $state(null);
   const busy = $derived(guestBoot.phase === "connecting");
   const name = $derived(nameInput.trim());
-  /** A signed-in visitor connects at once with their account; the form is only the fallback when that fails. */
   const openingAsAccount = $derived(!!guestBoot.signedInAs && guestBoot.phase !== "failed");
 
   onMount(() => {
@@ -34,9 +28,6 @@
   }
 </script>
 
-<!-- The app's own door: the mark and the word above one card, on the same
-     background the workspace has, so the page a guest lands on is already
-     Solus and not a form in front of it. -->
 <div
   class="text-workspace-chrome flex min-h-dvh w-full flex-col items-center justify-center gap-8 overflow-y-auto bg-(--background) px-5 pt-[max(2.5rem,env(safe-area-inset-top,0px))] pb-[max(2.5rem,env(safe-area-inset-bottom,0px))]"
   data-solus-ui
@@ -73,9 +64,6 @@
       >
         <div class="flex flex-col gap-2">
           <Label for="guest-display-name" class="text-(--solus-text-secondary)">Your name</Label>
-          <!-- A plain field, not the Input primitive: that one wires dictation
-               through the app core's voice store, and this page mounts before
-               any app core exists. -->
           <input
             bind:this={nameInputEl}
             bind:value={nameInput}

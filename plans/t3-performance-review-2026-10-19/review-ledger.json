@@ -1107,10 +1107,7 @@
         "packages/server/src/transport/handlers/connections-handlers.ts:150",
         "packages/server/src/transport/ssh-bootstrap.ts:72"
       ],
-      "proof": [
-        "bun test tests/unit/server-registry-uplink.test.ts with six other focused suites: aggregate 78 pass, 0 fail (investigation-existing-tests.log); tests cover paired host route retention and directory-only discovered routes.",
-        "bun test plans/t3-performance-review-2026-10-19/investigation-platform-probes.test.ts plans/t3-performance-review-2026-10-19/investigation-claude-late-child.test.ts: 5 pass, 0 fail; synthetic secure paired host rejects learned plain-HTTP address."
-      ],
+      "proof": [],
       "next_step": "No port for these two upstream behaviors. Preserve paired-address retention tests. A separate proposal to require TLS or change host identity preflight would change the current trust model and needs its own threat model; it is not justified by this PR alone.",
       "effort": "none",
       "risk": "low — no implementation change recommended.",
@@ -1163,7 +1160,7 @@
         "apps/standalone-server/src/index.ts:178"
       ],
       "proof": [
-        "Synthetic password and CSS-mask markers are included in registry.snapshot().elements[].value, while browserSnapshotAgentTool result.text contains neither. Runs without a real browser using FixtureDriver and a small VM DOM fixture. See investigation-platform-probes.test.ts and passing log.",
+        "Synthetic password and CSS-mask markers are included in registry.snapshot().elements[].value, while browserSnapshotAgentTool result.text contains neither. Runs without a real browser using FixtureDriver and a small VM DOM fixture.",
         "Read formatter and owner gate. Narrow search for browserSnapshot consumers in workspace browser regions, mobile browser region and client-core returned no first-party call. No real credentials or live pages were accessed."
       ],
       "next_step": "Decide the snapshot contract: omit values from password/CSS-masked controls at extraction and avoid carrying unnecessary secrets over RPC. If a stronger guarantee against reflected labels is required, implement bounded per-frame capture/redaction as separate work with frame-change and timeout tests. Do not add the whole T3 CDP protocol merely to fix an unused raw property.",
@@ -1261,7 +1258,7 @@
       ],
       "proof": [
         "Existing project-file-mutations suite passes in the 78-test baseline but has only lexical ../ containment coverage.",
-        "Synthetic create/delete probe passes while observing external sibling file creation/deletion through an intermediate symlink; every target is under a temporary directory owned by the probe and removed afterward. See investigation-platform-probes.test.ts and log."
+        "Synthetic create/delete probe passes while observing external sibling file creation/deletion through an intermediate symlink; every target is under a temporary directory owned by the probe and removed afterward."
       ],
       "next_step": "Add resolved-parent containment for project-relative create/rename/delete, including deepest-existing-parent handling. Preserve deletion of a symlink itself without traversing its target. Add tests for intermediate and final symlinks, dangling links, valid within-root links, create/rename destinations and case-only renames. Keep intentional host-destination/general saves unchanged; do not import T3’s registered-workspace-only policy.",
       "effort": "M",
@@ -6247,7 +6244,7 @@
       ],
       "proof": [
         "Existing claude-steering and claude-event-normalizer tests pass within 78-test baseline.",
-        "investigation-claude-late-child.test.ts replays init → task start → root result → nested Agent launch → parent settle → nested progress → nested settle → notification result. Assertions confirm immediate correctly parented events and stream lifetime. Included in 5 pass, 0 fail probe run."
+        "The recorded probe replayed init → task start → root result → nested Agent launch → parent settle → nested progress → nested settle → notification result. Assertions confirm immediate correctly parented events and stream lifetime. Included in 5 pass, 0 fail probe run."
       ],
       "next_step": "No upstream adapter port. Keep the synthetic late-child scenario as regression coverage if future Claude lifetime changes are made. Investigate only if an actual provider/UI trace shows loss beyond the proved adapter boundary.",
       "effort": "none",

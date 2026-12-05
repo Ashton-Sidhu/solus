@@ -4,10 +4,6 @@
   import { Input } from '../../ui/input'
   import type { InsightsTableFeatures } from './data-table-features'
 
-  // The search field, and how much of the answer it is currently hiding. It
-  // sits at the header band's leading edge and takes only the width it needs,
-  // so each grain decides which of its own controls follow it and which are
-  // pushed to the trailing edge.
 
   let {
     table,
@@ -21,7 +17,6 @@
     onValueChange?: (value: string) => void
   } = $props()
 
-  // SAFETY: Insights registers the global-filter feature with a string value, and this toolbar is its only writer.
   const filter = $derived(value ?? (table.atoms.globalFilter.get() as string | undefined) ?? '')
   const filteredRows = $derived(table.getFilteredRowModel().rows.length)
   const allRows = $derived(table.getPreFilteredRowModel().rows.length)

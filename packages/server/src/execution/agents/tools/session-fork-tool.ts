@@ -9,18 +9,10 @@ import { forkSessionFromResponse, latestForkPoint, mayFork, mergeBackPrompt, typ
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool'
 import { getSessionController, getSessionOrchestration, sessionLink } from './session-tools'
 
-/**
- * `fork_session`: an agent forks a session from a completed response, or brings
- * a fork's findings back to its source, as a person does from a client. It
- * acts for the person the calling session works for, on this host only.
- */
 
-/** What the tool needs from the host: `SessionController.fork`, wired when the host boots (`boot-server.ts`). */
 export interface SessionForkHost {
   runtime: SessionRuntime
-  /** Session reads with the access of one person. */
   readsFor(principal: Principal): SessionReads
-  /** Tells the clients about a new fork. */
   announce(sessionId: string): void
 }
 
@@ -35,7 +27,6 @@ const fields = {
 const inputSchema = z.object(fields)
 type ForkInput = z.output<typeof inputSchema>
 
-/** A client opens a session by its id; the working directory only helps it open faster. */
 function linkOf(meta: SessionMeta | null, record: Pick<SessionRecord, 'sessionId' | 'provider'>): string {
   return sessionLink(meta ?? { provider: record.provider, sessionId: record.sessionId, slug: null, cwd: '', serverId: undefined })
 }
@@ -46,7 +37,6 @@ export async function runSessionFork(input: ForkInput, context: Pick<AgentToolCo
   const sessionId = input.session_id ?? context.callerSessionId
   if (!sessionId) return { ok: false, text: 'fork_session needs a session_id: this session has no id yet.' }
   if (input.action === 'merge_back' && input.point_id) return { ok: false, text: 'point_id is for fork only.' }
-  // Each admitted turn runs its tools as its person (`credentialScopedAgentTools`); with none, the tool does not act.
   const principal = workspaceToolAuthority()
   if (!principal) return { ok: false, text: 'fork_session needs the person this session works for.' }
   const actor = actorFor(principal)
@@ -71,7 +61,6 @@ async function fork(
   if (!mayFork(actor)) return { ok: false, text: 'The person this session works for may not start a session on this host.' }
   const source = await reads.sessionInfo(sessionId)
   if (!source) return { ok: false, text: `Session ${sessionId} not found on this host.` }
-  // A person forks a session they may prompt; so does the agent that works for them.
   await assertToolMay('forkSessionFromResponse', source.sessionId)
   const point = pointId ? { pointId, sourceThreadId: source.sessionId } : await latestForkPoint(source, reads)
   if (!point) return { ok: false, text: `${sessionLink(source)} has no completed response to fork from yet.` }
@@ -91,7 +80,6 @@ async function mergeBack(host: SessionForkHost, sessionId: string, actor: Actor,
   if (merge.target.runnerHostId) {
     return { ok: false, text: `The fork source "${merge.target.title}" runs on another host. fork_session merges back on this host only.` }
   }
-  // A session cannot send a message to itself, so the caller gets the findings.
   if (merge.target.sessionId === callerSessionId) {
     return { ok: true, text: `This session is the fork source. The findings of the fork follow; use them in your work.\n\n${merge.prompt}` }
   }
@@ -111,7 +99,6 @@ export const forkSessionAgentTool: AgentTool<typeof fields> = {
   description: DESCRIPTION,
   inputFields: fields,
   requiresApproval: false,
-  // An unknown field must fail: dropped, it could leave no session_id, and the tool would act on this session.
   strictInput: true,
   execute: async (args, context) => runSessionFork(inputSchema.parse(args), { provider: context.provider, callerSessionId: context.sessionId() }),
 }

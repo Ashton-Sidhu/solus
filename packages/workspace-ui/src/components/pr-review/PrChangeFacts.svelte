@@ -14,28 +14,6 @@
   import * as TooltipUI from "../ui/tooltip";
   import { changeBlocks } from "./lib/change-blocks";
 
-  /**
-   * The facts about the change, under the author: which branch is landing
-   * where and how much churn. The file count is not here: it heads the
-   * Changed files section, beside the files it counts. Captioned rows in one
-   * two-column list, each caption led by its glyph, so the eye reads down one
-   * edge of labels and across to the facts.
-   *
-   * `leading` is a row the host adds ahead of these — the reviewers, once the
-   * pane is too narrow to keep them in a rail — rendered inside this list so
-   * it shares the caption column rather than starting a second one.
-   *
-   * Metadata, so it reads at the meta rung (`text-xs`) rather than at the
-   * chrome rung the rail's rows take. The head ref is a literal a reader may
-   * need to type, so the whole branch row is the copy target. Long refs stay on
-   * one line and truncate in the middle, so both the owner prefix and the
-   * identifying suffix survive. The receipt shows in place of the copy glyph.
-   *
-   * `breakdown` splits the churn into code, tests, mocks, generated files, and
-   * docs, so a reviewer sees how much of the change is logic. It shows in the
-   * counts' tooltip; it is empty when the change is one kind, and then the
-   * counts have no tooltip.
-   */
   let {
     headBranch,
     baseRef,
@@ -51,7 +29,6 @@
     additions: number;
     deletions: number;
     breakdown: ChangeBreakdownPart[];
-    /** A `dt` + `dd` pair rendered as the list's first row. */
     leading?: Snippet;
   } = $props();
 
@@ -74,7 +51,6 @@
   $effect(() => () => clearTimeout(copyTimer));
 </script>
 
-<!-- Captions take a fixed column so the facts share one left edge. -->
 <dl
   class="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-7 gap-y-1.5 text-xs text-muted-foreground"
 >
@@ -125,9 +101,6 @@
     {#if filesLoading}
       <Skeleton class="h-3 w-16 rounded bg-muted" />
     {:else if hasChurn}
-      <!-- The counts, then the same ratio as a short row of squares. The
-           split by kind is in the counts' tooltip, as T3 Code shows it; the
-           counts take focus only when there is a split to show. -->
       <TooltipUI.Root>
         <TooltipUI.Trigger>
           {#snippet child({ props: tooltipProps })}

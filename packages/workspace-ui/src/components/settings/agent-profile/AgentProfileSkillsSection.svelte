@@ -1,12 +1,4 @@
 <script lang="ts">
-  /**
-   * Settings → Agent profile → Skills: registry skills (a reference the host
-   * installs with the skills CLI) and hand-written skills (their files, by
-   * name). Adding searches skills.sh, or reads a GitHub repository or a
-   * website, through a host this client talks to.
-   * Removing a skill takes it off every host; a hand-written skill's files
-   * go together. A long list shows a page, then "Show more".
-   */
   import { tick } from "svelte";
   import { Package, PenLine, Plus, Trash2 } from "@lucide/svelte";
   import { agentProfileKeyOf, type AgentProfileKey } from "@solus/contracts/agent-profile";
@@ -26,7 +18,6 @@
   interface Props {
     registrySkills: AgentProfileSections["registrySkills"];
     writtenSkills: AgentProfileSections["writtenSkills"];
-    /** The host that searches skills.sh and reads sources for this client; null with no host connected. */
     searchHostId: string | null;
   }
 
@@ -36,11 +27,9 @@
   let isAdding = $state(false);
   let addFlowEl = $state<{ focus(): void } | null>(null);
   const canReadSources = $derived(searchHostId ? hosts.get(searchHostId).capabilityRecord?.skillsFromSource === true : false);
-  // A hand-written skill counts too: a host refuses a registry skill and a hand-written one of the same name.
   const inProfile = $derived(new Set([...registrySkills, ...writtenSkills].map((skill) => skill.name)));
   const skillCount = $derived(registrySkills.length + writtenSkills.length);
   let expanded = $state(false);
-  // One list: registry skills first, then hand-written, paged together.
   const page = $derived(pageOf([...registrySkills.map((skill) => ({ kind: "registry" as const, skill })), ...writtenSkills.map((skill) => ({ kind: "written" as const, skill }))], expanded));
 
   async function openAdd() {
@@ -55,7 +44,6 @@
     requestInputFocus();
   }
 
-  /** Adds the reference at once; each host installs it when it next applies the profile. */
   async function addOne(skill: RemoteSkill): Promise<string | null> {
     const entry = skillEntryOf(skill);
     if (!entry) return "This skill cannot be added to a profile.";

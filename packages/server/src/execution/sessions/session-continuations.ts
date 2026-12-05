@@ -15,23 +15,17 @@ import type { SessionRuntime } from '../session-runtime'
 
 const log = createLogger('SessionContinuations', 'session-continuations.ts')
 
-/** How long the run follows the target's sync before it gives up. */
 const SYNC_FOLLOW_MS = 30 * 60_000
-/** How long the target list waits for one host's readiness. */
 const READINESS_MS = 3_000
 
-/** What holds the session now: a continuation starts only at `idle` (decision 6). */
 export type SessionActivity = 'idle' | 'turn' | 'background'
 
-/** What holds a session on this host now, from its run, its status, and its queue. */
 export function continuationActivity(rt: Pick<SessionRuntime, 'activeRunRequests' | 'activeSessions' | 'launcher' | 'scheduler'>, sessionId: string): SessionActivity {
   if (rt.activeRunRequests.has(sessionId) || rt.launcher.pendingSetupControllers.has(sessionId)) return 'turn'
-  // A queued prompt that the scheduler took runs before its run is registered (a turn a restart continues, a queue drain).
   if (rt.scheduler.requestQueue.isRunning(sessionId)) return 'turn'
   const status = rt.activeSessions.get(sessionId)?.status
   if (status === 'background') return 'background'
   if (status && isSessionBusyStatus(status)) return 'turn'
-  // A queued prompt starts the next turn at once.
   return rt.scheduler.queuedPromptsForSession(sessionId).length > 0 ? 'turn' : 'idle'
 }
 
@@ -39,19 +33,13 @@ export interface SessionContinuationDeps {
   database?: () => DatabaseSync
   now?: () => number
   activity(sessionId: string): SessionActivity
-  /** Writes the live code state of the session to its repository (decision 10). */
   checkpoint(sessionId: string): Promise<void>
-  /** The local session repository; null when this host has none. */
   repository(sessionId: string): { repository: string; head: string | null } | null
   bundles: Pick<SessionBundleTransfers, 'start' | 'download'>
-  /** The connection to `targetHostId`, dialed as `actor` (decision 5). */
   connect(actor: Actor, targetHostId: string): Promise<RemoteHost | { error: string }>
-  /** What the target runs `nextPrompt` with: the session as its last run had it. */
   runInput(sessionId: string): Promise<SessionRunInput>
-  /** The note that `hostId` holds a newer copy (decision 14). */
   markNewerCopy(sessionId: string, hostId: string): void
   publish(sessionId: string, continuation: SessionContinuation | null): void
-  /** This host's installation id: the target names it as the source. */
   selfHostId(): string
   fetchImpl?: typeof fetch
   syncFollowMs?: number
@@ -73,18 +61,9 @@ interface Row {
   nextPrompt?: string
 }
 
-/**
- * The continuation of each session on its source host (docs/plans/continue-on-another-host.md
- * decisions 4 to 9): one durable row per session. A request while a turn or background
- * work holds the session is `pending` and starts at idle; a prompt after it cancels it.
- * The run takes a checkpoint, pushes the session repository to the target, starts the
- * target's sync, follows it to its end, and writes `continued` or `failed`. A failure
- * leaves the session here, unchanged.
- */
 export class SessionContinuations {
   private readonly database: () => DatabaseSync
   private readonly now: () => number
-  /** The runs in this process. A row in `continuing` with no run here is one a restart stopped. */
   private readonly running = new Map<string, Promise<void>>()
 
   constructor(private readonly deps: SessionContinuationDeps) {
@@ -96,10 +75,6 @@ export class SessionContinuations {
     return this.read(sessionId)?.continuation ?? null
   }
 
-  /**
-   * Starts a continuation now when the session is idle, else makes it `pending`.
-   * Refused while one is `pending` or `continuing`.
-   */
   async continue(request: SessionContinueRequest, actor: Actor): Promise<SessionContinuation> {
     const { sessionId, targetHostId } = request
     const existing = this.current(sessionId)
@@ -120,7 +95,6 @@ export class SessionContinuations {
     return this.current(sessionId) ?? continuation
   }
 
-  /** Keep it here: cancels a `pending` continuation. */
   cancel(sessionId: string): void {
     const existing = this.current(sessionId)
     if (existing?.state === 'continuing') throw new Error('The session is continuing now. It cannot be kept here.')
@@ -129,33 +103,25 @@ export class SessionContinuations {
     log.info('continuation_cancelled', { sessionId })
   }
 
-  /** Clears a `failed` or `continued` row. */
   dismiss(sessionId: string): void {
     const existing = this.current(sessionId)
     if (existing?.state !== 'failed' && existing?.state !== 'continued') return
     this.clear(sessionId)
   }
 
-  /**
-   * A prompt for the session arrived here: new instructions win over a `pending`
-   * continuation. A prompt while the session is continuing is refused: its turn
-   * would split the histories.
-   */
   admitPrompt(sessionId: string): void {
     const existing = this.current(sessionId)
     if (existing?.state === 'continuing') throw new Error(`This session is continuing on ${existing.targetLabel}. Send the prompt there.`)
+    if (existing?.state === 'failed') { this.clear(sessionId); return }
     if (existing?.state !== 'pending') return
     this.clear(sessionId)
     log.info('continuation_cancelled_by_prompt', { sessionId })
   }
 
-  /** The session's status or its queue changed. A `pending` continuation starts when the session is idle. */
   sessionStatusChanged(sessionId: string): void {
-    // After the status, the turn's own work goes: its run request, then the next queued prompt.
     setTimeout(() => this.startIfIdle(sessionId), 0).unref?.()
   }
 
-  /** After a restart: a `pending` row of an idle session starts; a `continuing` row starts again. */
   recover(): void {
     const rows = z.object({ session_id: z.string() }).array().parse(this.database().prepare('SELECT session_id FROM session_continuations').all())
     for (const { session_id: sessionId } of rows) {
@@ -165,7 +131,6 @@ export class SessionContinuations {
     }
   }
 
-  /** Settles when the run of `sessionId` in this process ends. */
   async settled(sessionId: string): Promise<void> {
     await this.running.get(sessionId)
   }
@@ -210,7 +175,6 @@ export class SessionContinuations {
     }
   }
 
-  /** Sends the commits that the target does not have. No `transferId` when it has them all. */
   private async push(sessionId: string, remote: RemoteHost): Promise<{ head: string; transferId?: string }> {
     const storage = this.deps.repository(sessionId)
     if (!storage?.head) throw new ContinuationFailure('no-repository', 'This host has no session repository for the session.')
@@ -227,11 +191,9 @@ export class SessionContinuations {
     const url = `${remote.httpUrl().replace(/\/+$/, '')}${SESSION_BUNDLE_ROUTE_PREFIX}${encodeURIComponent(receipt.transferId)}`
     let response: Response
     try {
-      // SAFETY: `duplex` is a field of Node's fetch that the DOM `RequestInit` type does not list; a stream body needs it.
       response = await (this.deps.fetchImpl ?? fetch)(url, {
         method: 'PUT',
         headers: { authorization: `Bearer ${receipt.uploadSecret}`, 'content-type': SESSION_BUNDLE_CONTENT_TYPE, 'content-length': String(bundle.size) },
-        // SAFETY: a file read stream gives only bytes, so its web stream is a stream of Uint8Array.
         body: Readable.toWeb(download.stream) as ReadableStream<Uint8Array>,
         duplex: 'half',
       } as RequestInit)
@@ -244,10 +206,6 @@ export class SessionContinuations {
     return { head: bundle.head, transferId: receipt.transferId }
   }
 
-  /**
-   * Starts the target's sync, as a prompt when the agent named the next step, else
-   * as a prepare, and follows it through the target's events to its end (decision 4).
-   */
   private async syncTarget(sessionId: string, remote: RemoteHost, pushed: { head: string; transferId?: string }, nextPrompt: string | undefined): Promise<void> {
     const sync = { knownHead: pushed.head, sourceHostId: this.deps.selfHostId(), ...(pushed.transferId && { receivedTransferId: pushed.transferId }) }
     let settle: (outcome: SyncOutcome) => void = () => {}
@@ -261,7 +219,6 @@ export class SessionContinuations {
     const timer = setTimeout(() => settle({ kind: 'failed', reason: 'failed', message: `${remote.label} did not finish its sync in time.` }), this.deps.syncFollowMs ?? SYNC_FOLLOW_MS)
     timer.unref?.()
     try {
-      // The watch comes first, so an event of a sync that ends at once is not lost.
       await this.call(remote, 'the session watch', () => remote.api.watchSession({ sessionId }))
       if (nextPrompt) {
         const ctx = promptContextOf(sessionId, await this.deps.runInput(sessionId))
@@ -290,9 +247,7 @@ export class SessionContinuations {
     if (!raw) return null
     const row = rowSchema.parse(raw)
     return {
-      // SAFETY: only `write` puts this column, from a `SessionContinuation`.
       continuation: JSON.parse(row.continuation) as SessionContinuation,
-      // SAFETY: only `write` puts this column, from an `Actor`.
       actor: JSON.parse(row.actor) as Actor,
       ...(row.next_prompt !== null && { nextPrompt: row.next_prompt }),
     }
@@ -313,13 +268,10 @@ export class SessionContinuations {
 
 type SyncOutcome = { kind: 'done' } | { kind: 'failed'; reason: SessionContinuationFailure; message: string }
 
-/** The end of the target's sync in one of its events; null while it runs. */
 function syncOutcomeOf(sessionId: string, event: WireNormalizedEvent): SyncOutcome | null {
-  // A provider that starts means the sync setup before it ended.
   if (event.type === 'status_change' && event.status === 'running') return { kind: 'done' }
   if (event.type !== 'status_card') return null
   const card: StatusCardState = event.card
-  // The `session-sync-<id>` card of a prepare, or the `sync` setup step of the turn that `nextPrompt` started (decision 13).
   const end = sessionSyncEnd(card, sessionId)
   if (end === 'done') return { kind: 'done' }
   if (end !== 'error') return null
@@ -331,7 +283,6 @@ function failedDetail(card: StatusCardState): string {
   return card.steps?.find((entry) => entry.status === 'error')?.detail ?? card.title
 }
 
-/** The context that the target runs `nextPrompt` with. Its sync setup gives the turn its folder there. */
 export function promptContextOf(sessionId: string, input: SessionRunInput): IpcContext {
   return {
     session: {
@@ -352,7 +303,6 @@ export function promptContextOf(sessionId: string, input: SessionRunInput): IpcC
 
 const OS_OF_PLATFORM = new Map<string, SessionContinuationTarget['os']>([['darwin', 'macos'], ['win32', 'windows'], ['linux', 'linux']])
 
-/** A disabled target's reason, in the words every client shows on its row: "Offline", "Not reachable", or "{Agent} not signed in". */
 const REASON_OF_STATUS = {
   'unreachable': 'Offline',
   'auth-required': 'Not reachable',
@@ -360,11 +310,6 @@ const REASON_OF_STATUS = {
   'not-paired': 'Not reachable',
 } as const satisfies Record<Exclude<ListedRemoteHost['status'], 'online'>, string>
 
-/**
- * The hosts the session can continue on, as this host reaches them for the caller
- * (decision 5): each with its operating system and, when it cannot take the
- * session, the reason in words.
- */
 export async function continuationTargets(
   hosts: Pick<RemoteHosts, 'summaries' | 'connectTo'>,
   reach: ReachRequest,

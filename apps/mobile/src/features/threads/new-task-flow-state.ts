@@ -12,10 +12,8 @@ import {
   type NewTaskDraftRouteParams,
 } from "./thread-route-state";
 
-/** The flow a provider serves while no draft route is on the stack. */
 export const INACTIVE_FLOW_KEY = "inactive";
 
-/** The flow key for a draft Thread route: its key plus the draft it opened. */
 export function newTaskFlowKey(route: {
   readonly key: string;
   readonly params?: object;
@@ -40,9 +38,7 @@ export const INITIAL_NEW_TASK_FLOW_STATE: NewTaskFlowState = {
   expandedProvider: null,
 };
 
-// Every draft route on the stack keeps its flow, not just the one the provider
-// currently serves: a draft Thread pushed above draft A must not drop A's
-// selection. Entries live exactly as long as their route (see prune below).
+
 const flowStatesAtom = Atom.make<Readonly<Record<string, NewTaskFlowState>>>({}).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:new-task-flows"),
@@ -66,16 +62,10 @@ export function updateNewTaskFlowState(flowKey: string, patch: Partial<NewTaskFl
   });
 }
 
-/**
- * What a draft route's `draftId` means for a flow that has not bound a draft
- * yet. Drafts hydrate from disk and projects arrive with the shell snapshot,
- * so on a cold launch or deep link the answer can be "pending" for a while.
- */
 export type RouteDraftResolution =
   | { readonly kind: "none" }
   | { readonly kind: "pending" }
   | { readonly kind: "missing" }
-  /** The draft survives but its project is gone: pick another for it. */
   | { readonly kind: "pickProject" }
   | { readonly kind: "open"; readonly flow: NewTaskFlowState };
 
@@ -90,16 +80,12 @@ export function resolveRouteDraft(input: {
     readonly environmentId: EnvironmentId;
     readonly id: ProjectId;
   }>;
-  /** See `stampedEnvironmentProjectsLoading`. */
   readonly stampedEnvironmentLoading: boolean;
 }): RouteDraftResolution {
   const { routeDraftId, stamp } = input;
   if (routeDraftId === undefined || input.flow.draftKey !== null) return { kind: "none" };
   if (!input.draftsLoaded) return { kind: "pending" };
   if (!isNewTaskDraftKey(routeDraftId) || stamp === undefined) return { kind: "missing" };
-  // The stamped project must be loaded: the composer falls back to the
-  // environment's first project otherwise, and the draft would be sent
-  // somewhere the user never chose.
   const loaded = input.projects.some(
     (project) => project.environmentId === stamp.environmentId && project.id === stamp.projectId,
   );
@@ -116,11 +102,6 @@ export function resolveRouteDraft(input: {
   };
 }
 
-/**
- * Whether the stamped environment may still deliver its project list. An
- * unknown, offline, or failed environment is settled, so a project it lacks
- * sends the route back to the picker. Mirrors `threadRouteIsHydrating`.
- */
 export function stampedEnvironmentProjectsLoading(input: {
   readonly connectionsReady: boolean;
   readonly connectionState: EnvironmentConnectionPhase | null;
@@ -132,8 +113,6 @@ export function stampedEnvironmentProjectsLoading(input: {
   if (!input.connectionsReady) return true;
   if (input.connectionState === null) return false;
   if (!input.shellCacheRead) return true;
-  // Only a first attempt is worth waiting out; a reconnecting environment's
-  // retries leave its shell synchronizing.
   if (input.connectionState === "connecting") return true;
   if (input.connectionState !== "connected") return false;
   return input.shellStatus === "synchronizing" || input.shellStatus === "empty";
@@ -147,7 +126,6 @@ interface NavigationRoutes {
   }>;
 }
 
-/** Flow keys of the draft routes on the stack. */
 export function liveNewTaskFlowKeys(state: NavigationRoutes): ReadonlySet<string> {
   return new Set(
     state.routes.flatMap((route) => {
@@ -157,10 +135,6 @@ export function liveNewTaskFlowKeys(state: NavigationRoutes): ReadonlySet<string
   );
 }
 
-/**
- * Drops the flow of every draft route that left the stack: popped (discarded)
- * or promoted to a live thread, whose params no longer carry the draft.
- */
 export function pruneNewTaskFlowStates(state: NavigationRoutes): void {
   const flows = appAtomRegistry.get(flowStatesAtom);
   const live = liveNewTaskFlowKeys(state);

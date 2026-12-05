@@ -6,10 +6,6 @@ import { ListToggleRow } from "../components/ui/ListToggleRow";
 import { SettingsSection } from "../features/settings/components/SettingsSection";
 import { solus } from "./runtime";
 
-/**
- * Sync settings on the phone (docs/plans/settings-sync-hosts.md). Signed in, the
- * account keeps every host the same, so neither row shows.
- */
 
 const subscribe = (listener: () => void) => {
   const stops = [solus.settingsSync.changes.subscribe(listener), solus.personal.changes.subscribe(listener)];
@@ -20,7 +16,6 @@ const subscribe = (listener: () => void) => {
 
 const isShown = () => solus.settingsSync.isShown;
 
-/** The checkbox of the pairing form: on, the new host takes this person's server settings. */
 export function SyncSettingsChoice(props: {
   readonly value: boolean;
   readonly onValueChange: (value: boolean) => void;
@@ -45,7 +40,6 @@ export function SyncSettingsChoice(props: {
   );
 }
 
-/** The switch of one host, on its environment page. */
 export function HostSyncSettingsSection(props: { readonly hostId: string }) {
   const gt = useGT();
   const shown = useSyncExternalStore(subscribe, isShown);

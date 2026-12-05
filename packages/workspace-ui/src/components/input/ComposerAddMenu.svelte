@@ -15,18 +15,12 @@
     onAttachFile: () => void;
     onAttachFolder?: (() => void) | null;
     onScreenshot?: (() => void) | null;
-    /** Only a chat that has not started offers this: a chat has no project
-     *  strip, so its project list opens from here, anchored to this button. */
     onAddProject?: ((anchor: HTMLElement) => void) | null;
-    /** A chat's host choice, offered when there is more than one host. The
-     *  Run on list opens from here; `runOnLabel` names the current host. */
     onRunOn?: ((anchor: HTMLElement) => void) | null;
     runOnLabel?: string | null;
-    /** The workspace's own composer: closing the menu returns the caret to it. */
     isPrimary?: boolean;
     disabled?: boolean;
     attachDisabled?: boolean;
-    /** Why attaching is off on this host, shown under the item. */
     attachNote?: string | null;
   }
   let {
@@ -44,9 +38,7 @@
 
   let open = $state(false);
   let triggerEl = $state<HTMLButtonElement | null>(null);
-  /** Set when an item takes over: it owns focus next, not the composer. */
   let handedOff = false;
-  /** A row that opens another list; that list opens once this menu has closed. */
   let pendingList: ((anchor: HTMLElement) => void) | null = null;
 
   function choose(action: () => void) {
@@ -67,9 +59,6 @@
     if (!tookFocus && isPrimary) requestInputFocus();
   }
 
-  /** The next list opens only once this menu is gone. While the menu fades
-   *  out it still traps focus, so it pulled focus back from a list opened any
-   *  sooner, and the list closed in the same frame. */
   function handleOpenChangeComplete(isOpen: boolean) {
     if (isOpen || !pendingList) return;
     const openList = pendingList;
@@ -78,12 +67,6 @@
   }
 </script>
 
-<!--
-  One quiet button that opens a menu, the same 30px borderless shell as the
-  mode and model pickers. It does not grow on hover: a control that widens
-  pushes its neighbours sideways, and a touch screen has no hover to reveal
-  what was hidden. Every action is a menu row instead, with its shortcut.
--->
 <DropdownMenu.Root bind:open onOpenChangeComplete={handleOpenChangeComplete}>
   <DropdownMenu.Trigger {disabled} bind:ref={triggerEl}>
     {#snippet child({ props })}

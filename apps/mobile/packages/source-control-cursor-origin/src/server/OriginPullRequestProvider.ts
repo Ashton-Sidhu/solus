@@ -54,7 +54,6 @@ const CAPABILITIES: PullRequestCapabilities = {
   diff: true,
   comment: true,
   actions: ["merge", "ready", "draft", "close", "reopen"],
-  // Origin merges with a merge commit or a squash; it has no rebase merge.
   mergeMethods: ["merge", "squash"],
   search: false,
   reactions: false,
@@ -64,15 +63,10 @@ const CAPABILITIES: PullRequestCapabilities = {
     resolve: true,
     verdicts: ["comment", "approve", "request-changes"],
   },
-  // Origin can request reviewers, but lists no candidates to pick from.
   reviewers: { request: false, listCandidates: false },
   edit: { changeRequest: true, comment: true },
 };
 
-/**
- * Origin reports no per-viewer permission on a pull request, so everything the host can do is
- * offered and Origin explains any refusal itself.
- */
 const VIEWER_PERMISSIONS: PullRequestViewerPermissions = {
   actions: CAPABILITIES.actions,
   comment: true,
@@ -83,7 +77,6 @@ const VIEWER_PERMISSIONS: PullRequestViewerPermissions = {
 
 const PAGE_SIZE = 100;
 const EXPIRED_LIST_POSITION = "listChangeRequests.resume";
-/** Bounds each paged read, so one very long pull request cannot stall its detail. */
 const MAX_PAGES = 10;
 
 const unsupported = (operation: string, detail: string) =>
@@ -106,7 +99,6 @@ function toProviderChangeRequest(pullRequest: OriginPullRequest, avatars?: Origi
     baseBranch: pullRequest.base.ref,
     state: originState(pullRequest),
     isDraft: pullRequest.draft === true,
-    // A listing cannot afford the base comparison the detail makes, so it does not guess.
     mergeability: "unknown",
     additions: pullRequest.additions ?? 0,
     deletions: pullRequest.deletions ?? 0,
@@ -143,7 +135,6 @@ function toThreads(
       line: line !== null && line > 0 ? line : null,
       side: thread.side === "left" ? ("left" as const) : ("right" as const),
       isResolved: Boolean(thread.resolvedAt),
-      // Origin anchors a thread to the version it was left on and does not move it forward.
       isOutdated: Boolean(headSha && thread.version?.headSha && thread.version.headSha !== headSha),
       comments: [],
     };
@@ -179,7 +170,6 @@ export const make = Effect.gen(function* () {
       cause: error,
     });
 
-  // A repository's merge settings change rarely, and every detail read asks for them.
   const repositorySettings = yield* Cache.makeWith(
     (key: string) => {
       const [cwd = "", repository = ""] = key.split("\n");
@@ -202,9 +192,6 @@ export const make = Effect.gen(function* () {
   const pullPath = (repository: string, number: number, suffix = "") =>
     `${OriginCli.originRepositoryPath(repository)}/pulls/${number}${suffix}`;
 
-  // The last version of each pull request a listing or a read returned, most recent last. Reads
-  // that hang off its head and base start from it alongside the fresh read of the pull request,
-  // and are redone only when it has moved since.
   const lastSeen = new Map<string, OriginPullRequest>();
   const remember = (key: string, pullRequest: OriginPullRequest) => {
     lastSeen.delete(key);
@@ -223,8 +210,6 @@ export const make = Effect.gen(function* () {
     seen.draft === current.draft &&
     originState(seen) === originState(current);
 
-  // Opening a pull request reads its detail and its checks at once, and both start from the pull
-  // request itself. Reads within a second share one request; this package's own writes drop it.
   const pullKey = (input: ProviderRepositoryRef & { readonly number: number }) =>
     `${input.cwd}\n${input.repository}\n${input.number}`;
   const pulls = yield* Cache.makeWith(
@@ -246,7 +231,6 @@ export const make = Effect.gen(function* () {
       Effect.andThen(Effect.sync(() => lastSeen.delete(pullKey(input)))),
     );
 
-  /** `dependents` of the fresh pull request, started early from the last-seen version. */
   const withPull = Effect.fn("OriginPullRequestProvider.withPull")(function* <A>(
     input: ProviderRepositoryRef & { readonly number: number },
     dependents: (pullRequest: OriginPullRequest) => Effect.Effect<A, OriginCli.OriginCliError>,
@@ -261,20 +245,17 @@ export const make = Effect.gen(function* () {
     );
     if (seen !== undefined && Option.isSome(early)) {
       const guess = early.value;
-      // A refused or rate-limited account fails the fresh read too; asking again spends quota.
       if (
         Result.isFailure(guess) &&
         (guess.failure.reason === "rate-limited" || guess.failure.reason === "unauthenticated")
       )
         return yield* guess.failure;
-      // A guess that fails, say for a head since force-pushed away, is only a missed head start.
       if (sameBasis(seen, pullRequest))
         return [pullRequest, yield* Effect.fromResult(guess)] as const;
     }
     return [pullRequest, yield* dependents(pullRequest)] as const;
   });
 
-  /** Reads every page of a list endpoint, up to `MAX_PAGES`. */
   const readPages = Effect.fn("OriginPullRequestProvider.readPages")(function* <
     S extends Schema.Codec<
       { readonly nextPageToken?: string | null | undefined },
@@ -300,14 +281,12 @@ export const make = Effect.gen(function* () {
       all.push(...(items(result) ?? []));
       token = result.nextPageToken;
       if (!token) return { items: all, truncated: false };
-      // A page token seen before would only read the same pages again.
       if (tokens.has(token)) return { items: all, truncated: true };
       tokens.add(token);
     }
     return { items: all, truncated: true };
   });
 
-  // The detail and the checks tab both list the head commit's check runs, usually together.
   const checkRuns = yield* Cache.makeWith(
     (key: string) => {
       const [cwd = "", repository = "", sha = ""] = key.split("\n");
@@ -336,7 +315,6 @@ export const make = Effect.gen(function* () {
     readPages({ cwd, operation: "getDiff", path }, OriginFileListSchema, (page) => page.files).pipe(
       Effect.map((page) => ({
         patch: originFilesPatch(page.items),
-        // Origin leaves out the hunks of files too large to show.
         truncated: page.truncated || page.items.some((file) => file.patch == null),
         nextCursor: null,
       })),
@@ -346,8 +324,6 @@ export const make = Effect.gen(function* () {
     const base = pullRequest.version?.baseSha ?? pullRequest.base.sha;
     return head && base ? `${base}...${head}` : null;
   };
-  // Keyed by `cwd, repository, number, base...head` for a pull request's patch, or by
-  // `cwd, repository, , commit` for one commit's.
   const patches = yield* Cache.makeWith(
     (key: string) => {
       const [cwd = "", repository = "", number = "", commits = ""] = key.split("\n");
@@ -356,8 +332,6 @@ export const make = Effect.gen(function* () {
           cwd,
           `${OriginCli.originRepositoryPath(repository)}/commits/${encodeURIComponent(commits)}/files`,
         ).pipe(Effect.map((patch) => ({ ...patch, pinned: true })));
-      // `/files` always answers for the newest version, so a push during the read must not be
-      // kept under the version the key names.
       return readPatch(cwd, pullPath(repository, Number(number), "/files")).pipe(
         Effect.flatMap((patch) =>
           recover(
@@ -378,7 +352,6 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  // Every pull request into a branch compares against the same tip, so it is read once a moment.
   const baseTips = yield* Cache.makeWith(
     (key: string) => {
       const [cwd = "", repository = "", branch = ""] = key.split("\n");
@@ -396,8 +369,6 @@ export const make = Effect.gen(function* () {
     { capacity: 64, timeToLive: (exit) => (Exit.isSuccess(exit) ? "2 seconds" : 0) },
   );
 
-  // Whether a head merges cleanly into a base never changes, and `/mergeability` counts ten times
-  // against the rate limit, so a definite answer is kept for that pair of commits.
   const mergeabilities = yield* Cache.makeWith(
     (key: string) => {
       const [cwd = "", repository = "", number = "", head = ""] = key.split("\n");
@@ -416,7 +387,6 @@ export const make = Effect.gen(function* () {
         )
         .pipe(
           Effect.map((answer): PullRequestMergeability =>
-            // A head pushed since the key was made answers for other commits.
             answer.headSha && answer.headSha !== head
               ? "unknown"
               : (answer.blockers ?? []).some((blocker) => blocker.kind === "merge_conflict")
@@ -433,11 +403,6 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  /**
-   * Origin prepares a merge for every version, against the base as it stood then. While that is
-   * still the base's tip, the prepared merge is the answer, for one ref read; once the base has
-   * moved, only `/mergeability` knows.
-   */
   const mergeabilityOf = (
     input: ProviderRepositoryRef & { readonly number: number },
     pullRequest: OriginPullRequest,
@@ -448,7 +413,6 @@ export const make = Effect.gen(function* () {
       Cache.get(baseTips, `${input.cwd}\n${input.repository}\n${pullRequest.base.ref}`),
       null,
     ).pipe(
-      // Without the base's tip there is nothing to judge a merge against.
       Effect.flatMap((tip) =>
         tip === null
           ? Effect.succeed("unknown" as const)
@@ -466,8 +430,6 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  // Avatars only change when someone replaces their picture, so each actor's is read once per
-  // server. An actor the CLI reports without one is cached as "" so it is not asked about again.
   const avatarCache = new Map<string, string>();
   let avatarRead: Fiber.Fiber<OriginAvatars> | null = null;
   const avatarsFor = Effect.fn("OriginPullRequestProvider.avatarsFor")(function* (
@@ -500,7 +462,6 @@ export const make = Effect.gen(function* () {
         for (const id of ids) if (!avatarCache.has(id)) avatarCache.set(id, "");
         return avatarCache;
       }),
-      // A picture is decoration: a failed read leaves initials rather than failing the page.
       Effect.orElseSucceed(() => avatarCache),
     );
   const initialAvatars = Effect.fnUntraced(function* (cwd: string, args: ReadonlyArray<string>) {
@@ -519,14 +480,11 @@ export const make = Effect.gen(function* () {
     return yield* Fiber.join(avatarRead);
   });
 
-  /** `origin pr view` arguments that print `fields` for one pull request, avatars included. */
   const viewArgs = (
     input: { readonly repository: string; readonly number: number },
     fields: string,
   ) => ["pr", "view", String(input.number), "-R", input.repository, "--json", fields];
 
-  // Nothing reads a write's answer, so it is not decoded: a body this version cannot read must not
-  // turn a write that landed into a failure the user retries.
   const write = (
     input: { readonly cwd: string },
     operation: string,
@@ -553,8 +511,6 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  // Origin pages by a token longer than the service's cursor can carry, so the cursor names it by
-  // hash. A cursor from before a restart, or one evicted since, fails and asks for a refresh.
   const pageTokens = new Map<string, string>();
   const pageTokenKey = (token: string) => {
     const key = `${(Hash.string(token) >>> 0).toString(36)}-${token.length}`;
@@ -564,8 +520,6 @@ export const make = Effect.gen(function* () {
     return key;
   };
 
-  // Origin merges a stacked pull request together with every open one below it, which the panel
-  // does not show, so those merges are left to Origin.
   const refuseStackedMerge = Effect.fn("OriginPullRequestProvider.refuseStackedMerge")(function* (
     input: ProviderRepositoryRef & { readonly number: number },
   ) {
@@ -587,7 +541,6 @@ export const make = Effect.gen(function* () {
     getViewer: Effect.fn("OriginPullRequestProvider.getViewer")(
       function* (input) {
         if (avatarCache.size === 0 && avatarRead === null) {
-          // The first list follows sign-in, so its pictures can be read while sign-in is checked.
           yield* Effect.forkIn(
             cli.resolveRepository({ cwd: input.cwd }).pipe(
               Effect.flatMap((repository) =>
@@ -645,7 +598,6 @@ export const make = Effect.gen(function* () {
           "--json",
           "author",
         ];
-        // Share a sign-in's read, or start the pictures alongside the first list.
         const [page] = yield* Effect.all(
           [
             cli.api(
@@ -663,7 +615,6 @@ export const make = Effect.gen(function* () {
         const pullRequests = page.pullRequests ?? [];
         for (const pullRequest of pullRequests)
           remember(pullKey({ ...input, number: pullRequest.number }), pullRequest);
-        // `origin pr list` only reads the first page, so later pages use the pictures already read.
         const avatars =
           input.cursor === undefined
             ? yield* avatarsFor(
@@ -681,7 +632,6 @@ export const make = Effect.gen(function* () {
         };
       },
       Effect.mapError((error) =>
-        // The list shows only a failure's access hint, and this one needs its refresh advice.
         error.operation === EXPIRED_LIST_POSITION
           ? new PullRequestProviderError({
               provider: SourceControlProviderKind.make("cursor-origin"),
@@ -695,7 +645,6 @@ export const make = Effect.gen(function* () {
       ),
     ),
 
-    // One read: linked threads poll this, and the full detail costs four.
     getChangeRequestSummary: (input) =>
       getPull(input).pipe(
         Effect.map((pullRequest) => {
@@ -752,7 +701,6 @@ export const make = Effect.gen(function* () {
         const detail: ProviderChangeRequestDetail = {
           ...toProviderChangeRequest(pullRequest, avatars),
           mergeability,
-          // Checks past the last page read are unknown, so all-green ones read are not a pass.
           checksState: truncated && rollup === "passing" ? "pending" : rollup,
           headSha: pullRequest.head.sha ?? null,
           body: pullRequest.body ?? "",
@@ -772,7 +720,6 @@ export const make = Effect.gen(function* () {
     ),
 
     getChangeRequestActivity: (input) => {
-      // A part that cannot be read shows as empty and truncated rather than failing the rest.
       const part = (operation: string, suffix: string) => ({
         cwd: input.cwd,
         operation,
@@ -808,7 +755,6 @@ export const make = Effect.gen(function* () {
             unread,
             true,
           ),
-          // The detail is read alongside, so this is usually its cached answer.
           recover(getPull(input), null),
         ],
         { concurrency: 4 },
@@ -885,9 +831,6 @@ export const make = Effect.gen(function* () {
 
     getViewerPermissions: () => Effect.succeed(VIEWER_PERMISSIONS),
 
-    // A version's patch never changes, and the files read counts five times against the rate limit, so
-    // a patch is kept by the commits it compares; the pull request read that names them is the
-    // one the detail is already making.
     getDiff: (input) =>
       (input.commit === undefined
         ? getPull(input).pipe(
@@ -945,7 +888,6 @@ export const make = Effect.gen(function* () {
         ? unsupported("runAction", `Cursor Origin does not support ${input.action}.`)
         : action.pipe(
             Effect.ensuring(forgetPull(input)),
-            // A merge moves its base, which every other pull request into it compares against.
             Effect.ensuring(input.action === "merge" ? Cache.invalidateAll(baseTips) : Effect.void),
           );
     },

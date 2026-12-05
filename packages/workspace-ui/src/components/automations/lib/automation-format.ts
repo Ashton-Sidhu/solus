@@ -2,13 +2,8 @@ import { SOLUS_WORKTREE_DIR, type AutomationRun, type AutomationRunPoint, type A
 import { hostPathBaseName, joinHostPath } from '@solus/contracts/host-path'
 import { RUN_GRAPH_WINDOW } from '../../../contexts/automations/run-graph-window'
 
-// Pure formatting + trigger <-> builder-preset mapping for the Automations UI.
-// Kept out of the .svelte files so the cron math and human summaries are easy to
-// read and reuse across the list, the builder, and the run views.
 
-/** The trigger kinds the builder form offers. `daily`/`weekly`/`monthly` are
- *  ergonomic presets that compile down to a `cron` AutomationTrigger; `cron` is
- *  the raw-expression escape hatch for power users. */
+
 export type BuilderTriggerKind = 'manual' | 'once' | 'interval' | 'daily' | 'weekly' | 'monthly' | 'cron'
 
 export const WEEKDAYS: { value: number; label: string; short: string }[] = [
@@ -23,7 +18,6 @@ export const WEEKDAYS: { value: number; label: string; short: string }[] = [
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-// ── Preset → cron expression (5-field: min hour dom month dow) ──
 export function dailyCron(hh: number, mm: number): string {
   return `${mm} ${hh} * * *`
 }
@@ -34,8 +28,6 @@ export function monthlyCron(hh: number, mm: number, dom: number): string {
   return `${mm} ${hh} ${dom} * *`
 }
 
-/** Parse a simple `min hour dom month dow` expression into fields, or null if it
- *  isn't the plain 5-number/star shape the presets produce. */
 function parseSimpleCron(expr: string): { mm: number; hh: number; dom: string; mon: string; dow: string } | null {
   const parts = expr.trim().split(/\s+/)
   if (parts.length !== 5) return null
@@ -46,8 +38,6 @@ function parseSimpleCron(expr: string): { mm: number; hh: number; dom: string; m
   return { mm, hh, dom, mon, dow }
 }
 
-/** Reverse-map a stored trigger to the builder kind so editing re-opens on the
- *  right preset tab (a daily cron shows as "Daily", not raw cron). */
 export function builderKindFor(trigger: AutomationTrigger): BuilderTriggerKind {
   if (trigger.type !== 'cron') return trigger.type
   const f = parseSimpleCron(trigger.expr)
@@ -62,7 +52,6 @@ export function builderKindFor(trigger: AutomationTrigger): BuilderTriggerKind {
   return 'cron'
 }
 
-/** Extract HH:MM from a cron trigger for pre-filling the builder time field. */
 function cronTime(expr: string): { hh: number; mm: number } {
   const f = parseSimpleCron(expr)
   return f ? { hh: f.hh, mm: f.mm } : { hh: 9, mm: 0 }
@@ -76,12 +65,7 @@ export function cronMonthDay(expr: string): number {
   return f && /^\d+$/.test(f.dom) ? Number(f.dom) : 1
 }
 
-// ── Human-readable summaries ──
 
-/** Clock time as "8:00 AM". Pinned to en-US rather than the system locale: these
- *  times are read inside hardcoded English sentences ("Daily at …", "Mondays at
- *  …"), and a locale that renders "8:00 a.m." makes the sentence read as two
- *  voices at once. */
 export function clockTime(d: Date): string {
   return d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 }
@@ -117,8 +101,6 @@ function cronSummary(expr: string): string {
   if (f.dom === '*' && f.dow === '*') return `Daily at ${t}`
   if (f.dom === '*' && /^[0-6]$/.test(f.dow)) {
     const day = WEEKDAYS.find((w) => w.value === Number(f.dow))?.label
-    // "Mondays at 8:00 AM" — the plural already says weekly, so "Weekly on
-    // Monday" only adds a word.
     return day ? `${day}s at ${t}` : `Weekly at ${t}`
   }
   if (/^\d+$/.test(f.dom) && f.dow === '*') return `Monthly on the ${ordinal(Number(f.dom))} at ${t}`
@@ -150,7 +132,6 @@ function repeatSummary(trigger: AutomationTrigger): string {
   }
 }
 
-/** Whole calendar days from today to `d` — 0 today, 1 tomorrow, -1 yesterday. */
 function dayOffset(d: Date, nowMs: number): number {
   const now = new Date(nowMs)
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
@@ -158,10 +139,6 @@ function dayOffset(d: Date, nowMs: number): number {
   return Math.round((startOfDay - startOfToday) / 86_400_000)
 }
 
-/** Absolute, human-friendly instant for the detail view's Status block, e.g.
- *  "Today at 10:28 PM", "Tomorrow at 9:00 AM", "Friday at 2:27 AM", "Mar 4 at …".
- *  Used where relativeTime reads too vaguely (next/last run timestamps).
- *  `nowMs` is injectable so callers on a ticker re-derive as time passes. */
 export function absoluteTime(iso: string | undefined, nowMs = Date.now()): string {
   if (!iso) return ''
   const d = new Date(iso)
@@ -175,9 +152,6 @@ export function absoluteTime(iso: string | undefined, nowMs = Date.now()): strin
   return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} at ${time}`
 }
 
-/** The calendar day of an instant on its own — "Today", "Yesterday", "Friday",
- *  "Jul 21". For lines that pair a day with an outcome ("Yesterday · finished in
- *  23s"), where the clock time would crowd the sentence out. */
 export function dayLabel(iso: string | undefined, nowMs = Date.now()): string {
   if (!iso) return ''
   const d = new Date(iso)
@@ -190,9 +164,6 @@ export function dayLabel(iso: string | undefined, nowMs = Date.now()): string {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' })
 }
 
-/** Time left until a future instant, as a compact two-unit countdown: "4h 12m",
- *  "12m", "2d 3h". Empty once the instant has passed — a countdown that has run
- *  out is not news, the next scheduled time is. */
 export function countdown(iso: string | undefined, nowMs = Date.now()): string {
   if (!iso) return ''
   const t = new Date(iso).getTime()
@@ -207,7 +178,6 @@ export function countdown(iso: string | undefined, nowMs = Date.now()): string {
   return hours % 24 ? `${days}d ${hours % 24}h` : `${days}d`
 }
 
-/** Compact calendar date a run started on, e.g. "Jun 25". Empty for a bad date. */
 export function runDate(iso: string | undefined): string {
   if (!iso) return ''
   const d = new Date(iso)
@@ -215,16 +185,12 @@ export function runDate(iso: string | undefined): string {
   return d.toLocaleDateString([], { month: 'short', day: 'numeric' })
 }
 
-/** Wall-clock milliseconds a finished run took, or null while it's still in
- *  flight (or its timestamps don't make sense). */
 export function runDurationMs(run: { startedAt: string; finishedAt?: string }): number | null {
   if (!run.finishedAt) return null
   const ms = new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime()
   return Number.isFinite(ms) && ms >= 0 ? ms : null
 }
 
-/** Compact wall-clock duration of a finished run, e.g. "45s", "3m", "1h 2m".
- *  Empty while the run is still in flight (no finishedAt). */
 export function runDuration(run: { startedAt: string; finishedAt?: string }): string {
   const ms = runDurationMs(run)
   if (ms === null) return ''
@@ -237,8 +203,6 @@ export function runDuration(run: { startedAt: string; finishedAt?: string }): st
   return rem ? `${hrs}h ${rem}m` : `${hrs}h`
 }
 
-/** Relative time for both past (last run) and future (next run). `nowMs` is
- *  injectable so callers on a ticker re-derive as time passes. */
 export function relativeTime(iso: string | undefined, nowMs = Date.now()): string {
   if (!iso) return ''
   const t = new Date(iso).getTime()
@@ -254,20 +218,17 @@ export function relativeTime(iso: string | undefined, nowMs = Date.now()): strin
   return future ? `in ${body}` : `${body} ago`
 }
 
-/** A datetime-local input value (no timezone suffix) for an ISO instant. */
 export function toLocalInputValue(iso: string | undefined): string {
   const d = iso ? new Date(iso) : new Date(Date.now() + 60 * 60 * 1000)
   if (Number.isNaN(d.getTime())) return ''
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-/** "HH:MM" (24h, zero-padded) from a cron trigger, for the builder time field. */
 export function cronHHMM(expr: string): string {
   const { hh, mm } = cronTime(expr)
   return `${pad(hh)}:${pad(mm)}`
 }
 
-/** Split a minute count into the largest clean {value, unit} for the builder. */
 export interface IntervalParts {
   value: number
   unit: 'minutes' | 'hours' | 'days'
@@ -285,44 +246,34 @@ export const INTERVAL_UNIT_MINUTES = {
   days: 1440,
 } satisfies Record<IntervalParts['unit'], number>
 
-/** One bar of the detail view's run graph: how long that run took relative to
- *  the longest in the window, coloured by how the run ended. */
 export type HealthBar = {
   id: string
   heightPct: number
   tone: RunStatusMeta['tone']
   latest: boolean
-  /** The hover answer for one bar: when it ran, for how long, and how it ended. */
   startedLabel: string
   durationLabel: string
   statusLabel: string
 }
 
-/** How the window's success rate reads: healthy, wobbling, or broken. */
 export type SuccessRateTone = 'good' | 'mixed' | 'poor'
 
 export interface RunHealth {
   bars: HealthBar[]
   clean: number
   total: number
-  /** Whole-number percentage of the window that came back clean. */
   successRate: number
   rateTone: SuccessRateTone
 }
 
-/** A run that did what it was asked. */
 const CLEAN_STATUSES: AutomationRunStatus[] = ['succeeded']
 
-/** One failure in ten is noise; one in three is a pattern worth fixing. */
 export function successRateTone(rate: number): SuccessRateTone {
   if (rate >= 90) return 'good'
   if (rate >= 66) return 'mixed'
   return 'poor'
 }
 
-/** The recent runs as a duration graph (oldest → newest) plus how many of
- *  them came back clean — the automation's reliability at a glance. `runs` is
- *  newest-first, the order the store keeps them in. */
 export function runHealth(runs: readonly AutomationRunPoint[], nowMs = Date.now()): RunHealth {
   const recent = runs.slice(0, RUN_GRAPH_WINDOW).reverse()
   const longest = recent.reduce((max, r) => Math.max(max, runDurationMs(r) ?? 0), 0)
@@ -331,7 +282,6 @@ export function runHealth(runs: readonly AutomationRunPoint[], nowMs = Date.now(
   return {
     bars: recent.map((r, i) => ({
       id: r.id,
-      // Floored so a sub-second run still reads as a bar rather than a gap.
       heightPct: Math.max(18, longest > 0 ? Math.round(((runDurationMs(r) ?? 0) / longest) * 100) : 18),
       tone: RUN_STATUS_META[r.status].tone,
       latest: i === recent.length - 1,
@@ -358,15 +308,10 @@ export const RUN_STATUS_META = {
   cancelled: { label: 'Cancelled', tone: 'cancelled' },
 } satisfies Record<AutomationRunStatus, RunStatusMeta>
 
-/** The folder an automation runs in, as the trailing path segment — the list
- *  row's secondary label, and what the page's search matches against. */
 export function folderLabel(cwd: string): string {
   return hostPathBaseName(cwd) || cwd
 }
 
-/** Resolve the provider transcript directory for an automation run. Older run
- *  records only stored the branch, so retain the worktree manager's deterministic
- *  path convention as a compatibility fallback. */
 export function automationRunCwd(run: AutomationRun, automationCwd: string, homePath?: string): string {
   if (run.worktreePath) return run.worktreePath
   if (!run.branch) return automationCwd

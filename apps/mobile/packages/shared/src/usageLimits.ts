@@ -61,7 +61,6 @@ export function exhaustedUsageWindow(
       });
     }
     case "codex": {
-      // Seat-based plans spend credits only past their plan windows, so the credit cap blocks only plans without them.
       const hasPlanWindows = windows.some(
         (window) => window.id === "primary" || window.id === "secondary",
       );
@@ -117,10 +116,8 @@ export function resolveNewThreadModelSelection(input: {
 
 export const CHATGPT_USAGE_URL = "https://chatgpt.com/#settings/Usage";
 export const CHATGPT_USAGE_LIMIT_CODE = "subscription_sharing_usage_limit_exceeded";
-/** A ChatGPT Business admin caps plan use in other apps; only the admin can raise it. */
 export const CHATGPT_WORKSPACE_USAGE_LIMIT_CODE =
   "subscription_sharing_workplace_individual_usage_limit_exceeded";
-/** OpenAI's partner guidelines fix this wording; the user sends it to their admin themselves. */
 export const CHATGPT_WORKSPACE_ADMIN_REQUEST =
   "I've reached the limit for using my ChatGPT plan in T3 Code. Could you increase our workspace's usage limits so I can continue?\n\nGo to admin.openai.com → Workspace → Usage limits. Thank you!";
 
@@ -240,7 +237,6 @@ const nativeReport = (provider: ServerProvider): AccountReport => ({
   usageLimits: provider.usageLimits,
 });
 
-// Include every enabled login, even unreadable workspaces.
 function accountKeyResolver(reports: Iterable<AccountReport>) {
   const workspaces = new Map<string, Set<string>>();
   for (const report of reports) {
@@ -287,16 +283,13 @@ const hubRowKey = (
   resolveKey(account) ??
   `${hubIdentity(environmentId, source)}:${account.id}${account.workspaceId ? `:${account.workspaceId}` : ""}`;
 
-// Source ids are environment-local, so only a remote endpoint names the same hub across environments.
 function hubIdentity(environmentId: EnvironmentId, source: UsageLimitSourceSnapshot): string {
-  // The server supplies canonical endpoints; native URL polyfills can misparse IPv6 hosts.
   const endpoint = source.endpoint;
   const host = endpoint?.match(/^https?:\/\/(\[[\da-f:.]+\]|[^:/?#@]+)(?::\d+)?(?:\/|$)/)?.[1];
   const local =
     !host ||
     isLocalLoopbackHost(host) ||
     isWildcardHost(host) ||
-    // Each machine resolves these to itself too; shared host classification leaves them out.
     /\.localhost\.*$|^\[::ffff:(?:127\.|7f[\da-f]{2}:)/i.test(host);
   return endpoint && !local ? endpoint : `${environmentId}:${source.id}`;
 }
@@ -326,7 +319,6 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
   const hubRedeems = new Map<string, LimitAccount>();
   const planSources = new Map<string, LimitAccount>();
   const merge = (key: string, next: LimitAccount) => {
-    // Prefer hub redemption to clear its routing cooldown too; displayed balance still follows the freshest read.
     const previousHub = hubRedeems.get(key);
     if (
       next.redeem &&
@@ -366,7 +358,6 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
     ];
     const winner = fresher ? next : previous;
     const creditSource = creditSources.get(key);
-    // A hub e-mail names the account better than the driver's default instance name.
     const hubEmail = [previous, next].some(
       (account) => account.environments.length === 0 && account.email,
     );
@@ -421,7 +412,6 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
       for (const account of source.accounts) {
         if (limitsNotice(account.usageLimits) !== null) continue;
         const resolved = resolveKey(account);
-        // A resolved account already has an identity; its public key must stay distinct from others'.
         const hub = resolved ? `${environmentId}:${source.id}` : hubIdentity(environmentId, source);
         const key = `${hub}:${account.id}${account.workspaceId ? `:${account.workspaceId}` : ""}`;
         merge(hubRowKey(resolveKey, environmentId, source, account), {
@@ -451,7 +441,6 @@ export function collectLimitAccounts(presentations: LimitPresentations): readonl
   return [...accounts.values()];
 }
 
-/** Hub accounts whose read failed and that no other report shows as a row, with their names. */
 export function unshownFailedHubAccounts(
   presentations: LimitPresentations,
 ): ReadonlyMap<UsageLimitSourceAccount, string> {
@@ -603,7 +592,6 @@ const CODEX_PLAN_CAPACITY: Record<string, number> = {
   "ChatGPT Pro 100 Subscription": 5,
   "ChatGPT Pro 200 Subscription": 20,
 };
-// Claude's published plan multipliers describe the session allowance only.
 const CLAUDE_SESSION_CAPACITY: Record<string, number> = { Pro: 1, Max: 5, Ultra: 20 };
 
 function planCapacity(account: LimitAccount, kind: ServerProviderUsageWindow["kind"]) {
@@ -617,7 +605,6 @@ function planCapacity(account: LimitAccount, kind: ServerProviderUsageWindow["ki
   return undefined;
 }
 
-// Codex ids name slots, so pool by kind; other drivers' ids identify distinct allowances.
 function poolKey(driver: ServerProvider["driver"], window: ServerProviderUsageWindow): string {
   return driver === "codex" ? window.kind : `${window.kind}:${window.id}`;
 }
@@ -640,7 +627,6 @@ function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, 
   const cutoff = Math.max(now, Date.parse(account.limits.checkedAt));
   let resetsAt: string | undefined;
   let refillPercent = 0;
-  // A stale or missing clock cannot tell us when blocked quota becomes usable.
   if (
     weeklyReset !== null &&
     sessionReset !== null &&
@@ -660,7 +646,6 @@ function poolMember(account: LimitAccount, reported: ServerProviderUsageWindow, 
   }
   return {
     account,
-    // Suppression is not session spending, so it has no session pace clock.
     window: { ...reported, usedPercent: 100, resetsAt, windowDurationMins: undefined },
     refillPercent,
   };
@@ -685,7 +670,6 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
     const memberByAccount = new Map(members.map((member) => [member.account.key, member]));
     const first = members[0]!.window;
     const id = members[0]!.account.driver === "codex" ? key : first.id;
-    // One unknown plan makes the pool incomparable by plan, so every member then counts once.
     const capacities = members.map((m) => planCapacity(m.account, first.kind));
     const weights = capacities.every((capacity) => capacity !== undefined)
       ? capacities
@@ -694,7 +678,6 @@ function poolWindows(accounts: readonly LimitAccount[], now: number): readonly L
     const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
     const usedPercent =
       members.reduce((sum, m) => sum + m.window.usedPercent * weightOf.get(m)!, 0) / totalWeight;
-    // Judge pace only for windows with reset clocks; others add spend without elapsed time.
     const timed = members.flatMap((m) => {
       const share = elapsedShare(m.window, now);
       return share === null
@@ -768,7 +751,6 @@ export function elapsedShare(window: ServerProviderUsageWindow, now: number): nu
   return Math.max(0, Math.min(1, (length - (resetsAt - now)) / length));
 }
 
-// Bars show quota remaining, so even pace tracks time remaining.
 export function paceRemainingPercent(
   window: ServerProviderUsageWindow,
   now: number,
@@ -791,7 +773,6 @@ function paceOfShares(usedPercent: number, elapsed: number): LimitPace {
   return "on";
 }
 
-/** One redeemable reset as clients offer it; `input` already names the chosen credit. */
 export interface ResetCreditChoice {
   readonly key: string;
   readonly summary: string;
@@ -858,7 +839,6 @@ export function sameUsageLimitCommandCoverage(
   return before.size === after.size && [...before].every((driver) => after.has(driver));
 }
 
-/** Advertise on workspace catalogs too, which replace the global command list. */
 export function withUsageLimitsCommands(
   providers: readonly ServerProvider[],
   sources: UsageLimitSourceSnapshots,
@@ -891,7 +871,6 @@ export function withUsageLimitsCommands(
   });
 }
 
-/** The hubs an instance sends its requests through: those whose address is its endpoint. */
 export function instanceHubs(
   provider: ServerProvider,
   sources: UsageLimitSourceSnapshots,
@@ -900,33 +879,26 @@ export function instanceHubs(
   return endpoint === undefined ? [] : sources.filter((source) => source.origin === endpoint);
 }
 
-// Antigravity meters Gemini Argon, Gemini Carbon, other Gemini, and Claude/GPT models apart.
 function antigravityQuotaFamily(id: string) {
   if (!id.startsWith("gemini")) return "shared";
   return id.includes("argon") ? "argon" : id.includes("carbon") ? "carbon" : "gemini";
 }
 
-/** Each Antigravity quota blocks only the models it meters. */
 export function antigravityWindowLimitsModel(
   window: Pick<ServerProviderUsageWindow, "id">,
   model: string | null,
 ): boolean {
-  // A hub can prefix model ids, such as "ag/gemini-3.1-pro".
   const base = model?.slice(model.lastIndexOf("/") + 1);
-  // An alias such as "fast" may route to either quota, so both hold it back.
   if (base === undefined || !/^(gemini|claude|gpt)/.test(base)) return true;
   return antigravityQuotaFamily(window.id) === antigravityQuotaFamily(base);
 }
 
-/** The hub accounts that serve a model: those that list it, else every account of the driver. */
 export function hubRoutes(
   sources: UsageLimitSourceSnapshots,
   driver: ServerProvider["driver"],
   model: string | null,
 ): (account: UsageLimitSourceAccount) => boolean {
-  // Claude Code's 1M-context suffix is not part of the model id a hub routes.
   const full = model?.replace(/\[1m\]$/i, "");
-  // The hub routes a thinking suffix such as "gpt-5.2(high)" by its base model when one lists it.
   const base = full?.replace(/\([^)]*\)$/, "");
   const lists = (id: string | undefined) =>
     sources.some((source) => source.accounts.some((account) => account.models?.includes(id ?? "")));
@@ -936,10 +908,8 @@ export function hubRoutes(
   const serving = new Set(
     sources.flatMap((source) => source.accounts.filter(listed).map((account) => account.driver)),
   );
-  // Model ids such as "opus" are aliases no hub lists, so no listing falls back to the driver.
   if (serving.size === 0)
     return (account) => account.driver === driver && account.models?.length !== 0;
-  // An account whose model list was unreadable may serve the model too.
   return (account) =>
     account.models ? listed(account) : serving.has(account.driver) || account.driver === driver;
 }
@@ -953,7 +923,6 @@ export function collectProviderUsageLimits(
 ): UsageLimitsReport | null {
   const selected = providers.find((provider) => provider.instanceId === instanceId);
   if (!selected) return null;
-  // Only an instance sent to a hub is known to reach the accounts that hub routes its model to.
   const hubs = instanceHubs(selected, sources);
   const routes =
     hubs.length > 0
@@ -971,7 +940,6 @@ export function collectProviderUsageLimits(
     ...providers.filter((provider) => provider.enabled).map(nativeReport),
     ...sources.flatMap((source) => source.accounts),
   ]);
-  // Behind a hub, a local login counts only when it is one of the accounts the hub routes to.
   const routedKeys =
     hubs.length > 0
       ? new Set(hubs.flatMap((source) => source.accounts.filter(routes).map(resolveKey)))
@@ -1021,7 +989,6 @@ export function collectProviderUsageLimits(
     credits,
   } of native) {
     const key = resolveKey(nativeReport(provider));
-    // Only a hub this instance reaches may redeem a credit for its thread.
     const hubCredits = shownHubs
       .flatMap((source) => source.accounts.map((account) => ({ source, account })))
       .filter(

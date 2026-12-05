@@ -895,10 +895,9 @@
 				<h3 class="text-[13px] font-semibold tracking-[0.05em] uppercase text-[#A09488] mb-1 mt-8">Network &amp; security</h3>
 				<ul class="mt-3 flex flex-col gap-3 list-none p-0">
 					{#each [
-						['Local by default', 'Pairing keeps traffic on your network. Nothing routes through external servers unless you link the host to Solus cloud.'],
+						['Local by default', 'Paired devices connect directly to your host on your network.'],
 						['Session tokens', 'Each device holds its own token; revoking one affects nothing else.'],
 						['Tailscale / VPN', 'Use a Tailscale pairing link to reach your desktop from outside your LAN.'],
-						['Solus cloud', `Sign in to your Solus account and click <strong class="text-[#1A1714] font-medium">Link to Solus cloud</strong> under <strong class="text-[#1A1714] font-medium">Settings → Connections → Access</strong> to reach the host from anywhere through your account. Tunnel traffic passes through Cloudflare. Linking and unlinking are only offered on the machine itself; a linked host lists cloud sessions beside paired devices, and revoking one refuses that session.`],
 						['Loopback (same machine)', `<code class="text-[12px] font-mono bg-[rgba(0,0,0,0.04)] px-1.5 py-0.5 rounded">http://localhost:3000</code> skips pairing in development mode only; production builds always pair.`],
 					] as [title, desc]}
 						<li class="flex gap-3">

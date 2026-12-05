@@ -2,6 +2,7 @@
   import FileIcon from "../../ui/file-icon/FileIcon.svelte";
   import {
     AppWindow as ArtifactIcon,
+    CircleDot as IssueIcon,
     FileText as DocIcon,
     Image as ImageIcon,
     LayoutGrid as AppIcon,
@@ -15,35 +16,22 @@
   import type { ArtifactChipTone, PullRequestChipState } from "@solus/client-core/session-artifact-chips";
   import { prStatusBadge } from "../../prs/lib/pr-utils";
 
-  /**
-   * One thing a session linked, as a chip on its card, or one kind's total on
-   * a folded group. The tint is the type; a pull request's chip is plain and
-   * its icon takes the colour of its state, as the PR list draws it.
-   */
   interface Props {
     tone: ArtifactChipTone;
     label: string;
-    /** Muted text after the label: a pull request's state. */
     note?: string | null;
     pullRequestState?: PullRequestChipState | null;
-    /** A work's own icon; a total of several works shows the tone's. */
     workType?: WorkType;
     filePath?: string;
-    /** The full name, when the label is cut. */
     title?: string;
-    /** Small on an agent card; a turn's chips follow the person's setting. */
     size?: ArtifactChipSize;
     onclick: () => void;
   }
   let { tone, label, note = null, pullRequestState = null, workType, filePath, title, size = "small", onclick }: Props = $props();
 
-  // Works take the WorkspaceCard hues: teal is written, purple drawn. An app
-  // takes sky, which no other kind has. Amber and sage are left out; they mean
-  // "needs you" and "done". The ink mixes in oklab,
-  // as `.solus-token` does: in oklch the hue turns on its way to the warm
-  // foreground, so purple reads as magenta and teal as green.
   const HUE = {
     "pull-request": "var(--muted-foreground)",
+    issue: "var(--muted-foreground)",
     written: "var(--solus-art-4)",
     drawn: "var(--solus-art-6)",
     file: "var(--solus-art-5)",
@@ -71,6 +59,8 @@
   const Icon = $derived(
     tone === "pull-request"
       ? (badge?.Icon ?? GitPullRequestIcon)
+      : tone === "issue"
+        ? IssueIcon
       : tone === "written" || tone === "drawn"
         ? WORK_ICONS[workType ?? (tone === "written" ? "doc" : "artifact")]
         : tone === "image"

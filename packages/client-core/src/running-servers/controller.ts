@@ -4,7 +4,6 @@ import type { HostApi } from '../host-api'
 import type { HostEventSubscriber } from '../host-event-subscriber'
 import { RunningServers, type RunningServersForwarding, type RunningServersRow, type RunningServersCommands } from './running-servers'
 
-/** A forward's tunnel ticket lasts two minutes on the host; the client renews it well before that. */
 const FORWARD_RENEWAL_MS = 60_000
 
 type ServerApi = Pick<HostApi, 'runningServersWatch' | 'runningServersUnwatch' | 'runningServersCheckoutRoots' | 'runningServerStop' | 'runningServerTunnel' | 'projectConfigLoad' | 'projectConfigSave'>
@@ -34,9 +33,6 @@ export interface RunningServersScope {
   sessionId?: string
 }
 
-/** Shared by Svelte and React. Each host owns one instance, regardless of how
- *  many rows or panes read it. The host keeps the watch until this client
- *  unwatches or disconnects, and pushes each change as an event. */
 export class RunningServersController {
   private static readonly empty: StoreState = { status: 'loading', servers: [], error: null }
   private view: StoreState = RunningServersController.empty
@@ -55,7 +51,6 @@ export class RunningServersController {
   private readonly checkoutRoots = new Map<string, string | null>()
   private refreshPending = false
   private refreshQueued = false
-  /** The last holder left this tick: the watch stops at the end of it unless another holder comes. */
   private stopQueued = false
   private readonly models = new Map<string, RunningServers>()
   private renewing = false
@@ -118,8 +113,6 @@ export class RunningServersController {
   retain(): () => void {
     if (this.holders++ === 0) {
       if (this.stopQueued) {
-        // A tab switch: the old surface left and this one came in the same
-        // tick. The watch stays; its paths may have changed.
         this.stopQueued = false
         this.queueRefresh()
       } else {
@@ -142,7 +135,6 @@ export class RunningServersController {
     }
   }
 
-  /** The last holder left: stop the host's watch and the forward renewals. */
   private stop(): void {
     this.epoch++
     if (this.forwardRenewalTimer) clearInterval(this.forwardRenewalTimer)
@@ -172,7 +164,6 @@ export class RunningServersController {
       if (!count) changed = true
     }
     const release = this.retain()
-    // The first holder's connect already watches all of these paths.
     if (changed && wasHeld) this.queueRefresh()
     let released = false
     return () => {
@@ -235,7 +226,6 @@ export class RunningServersController {
     void this.refresh()
   }
 
-  /** One watch for every path change in the same tick: rows mount and unmount together. */
   private queueRefresh(): void {
     if (this.refreshQueued) return
     this.refreshQueued = true
@@ -263,7 +253,6 @@ export class RunningServersController {
         if (!this.holders) void source.api.runningServersUnwatch().catch(() => {})
         return
       }
-      // An event delivered during the RPC is newer than its initial list.
       for (const { path, root } of roots) if (this.checkoutPaths.has(path)) this.checkoutRoots.set(path, root)
       if (eventVersion === this.eventVersion) this.set({ status: 'ready', servers, error: null })
       if (roots.length) { this.view = { ...this.view }; this.changed() }
@@ -324,6 +313,6 @@ export class RunningServersController {
         for (const server of this.servers) if (await server.restoreForward(forward)) { restored = true; break }
         if (!restored) await forwarding.stop(forward.forwardId)
       }
-    } catch { /* Unrenewed native ports expire with their last ticket. */ }
+    } catch {  }
   }
 }

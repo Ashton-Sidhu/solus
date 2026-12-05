@@ -88,7 +88,6 @@ export const Arguments = Context.Reference<ReadonlyArray<string>>(
   },
 );
 
-/** Original shell command spelling; argv[0] and execPath instead identify the resolved binary. */
 export const InvokedAs = Context.Reference<string>("@t3tools/shared/HostProcess/InvokedAs", {
   defaultValue: () => process.argv0,
 });
@@ -106,11 +105,9 @@ export class HostnameLookupError extends Schema.TaggedError<HostnameLookupError>
   }
 }
 
-/** Includes hostname-resolved addresses absent from interfaces, such as Debian's 127.0.1.1 used by Firefox locks. */
 export const Addresses = Context.Reference<Effect.Effect<ReadonlySet<string>>>(
   "@t3tools/shared/HostProcess/Addresses",
   {
-    // The enclosing operation owns the span for this inline handler.
     defaultValue: Effect.fnUntraced(function* () {
       const interfaces = Object.values(NodeOS.networkInterfaces())
         .flat()

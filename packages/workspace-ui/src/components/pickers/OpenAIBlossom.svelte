@@ -1,10 +1,6 @@
 <script lang="ts">
   interface Props {
     size?: number;
-    /** The mark is solid black by default, which is why every call site that
-     *  puts it on a dark surface gives it a white plate. Pass `currentColor` to
-     *  take the surrounding ink instead, where the plate would be heavier than
-     *  the glyph it protects. */
     fill?: string;
   }
 

@@ -5,7 +5,6 @@ import * as Schema from "effect/Schema";
 
 const isFilesystemBrowseError = Schema.is(FilesystemBrowseError);
 
-/** Clone destinations may name folders that do not exist yet; cloning creates them. */
 export function isMissingCloneParentBrowseFailure(input: {
   readonly cloning: boolean;
   readonly failure: unknown;

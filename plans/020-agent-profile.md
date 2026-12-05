@@ -352,7 +352,7 @@ five-minute refresh finds changes without reading documents.
 
 ## 8. Tests
 
-Host (`tests/unit/`):
+Host:
 
 - `agent-profile`: a document with a registry skill installs through the CLI
   into the target's homes and never into the host's; a removed entry is
@@ -371,7 +371,7 @@ Host (`tests/unit/`):
 - `oauth-protocol`: the moved functions behave as `oauth.ts` did, against the
   fake MCP server the integration tests already use.
 
-Client (`tests/unit/`): the profile sync engine instance merges per entry and
+Client: the profile sync engine instance merges per entry and
 shows a conflict per entry; a confirmed write nudges every host the profile
 applies to; the first-copy offer appears only for an empty account document.
 
@@ -379,8 +379,7 @@ applies to; the first-copy offer appears only for an empty account document.
 
 1. **An owner's delegation on a personal host.** Token exchange today names an
    organization (plan 010). A personal VM linked to an account has the owner's
-   token through `ownerAccessToken` while a client is connected. (Resolved: ADR 0001
-   stages 4 and 6 give the owner a `personal` delegation, made from the token that a
+   token through `ownerAccessToken` while a client is connected. (Resolved: the host gives the owner a `personal` delegation, made from the token that a
    client presents, the desktop's main process included; `ownerAccessToken` is gone.) The cloud
    credential read and the pull need a token when no client is connected. The
    proposal: the owner's access token on a linked personal host carries
@@ -702,7 +701,7 @@ person on every host, the owner included.
 
 ### The source of the profile: the host or the account (2026-11-24)
 
-[ADR 0007](../docs/adr/0007-personal-settings-source.md) puts the profile under the
+The personal settings model puts the profile under the
 rule of the settings ([the plan](../docs/plans/personal-settings-source.md)).
 
 - **Signed out**, the home host keeps the person's profile list in its database

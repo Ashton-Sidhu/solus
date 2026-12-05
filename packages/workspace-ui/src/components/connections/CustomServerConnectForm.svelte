@@ -1,13 +1,4 @@
 <script lang="ts">
-  /**
-   * The connect card's row for a server that is not in the catalog
-   * (docs/integrations.md): one field, as in Settings, that takes an address
-   * or the JSON of a setup page. An address is added the same way the MCP page
-   * adds it, with the static OAuth client or the headers the JSON names. A
-   * command runs as code on the host, so the card hands it to Settings, where
-   * an administrator adds it with its values. An agent can prefill the field,
-   * but only this form adds it. After that the row is the server's sign-in.
-   */
   import { untrack } from "svelte";
   import { SetupHandoff } from "@solus/contracts/integrations/setup-handoff";
   import { INTEGRATION_OAUTH_LOOPBACK_URL } from "@solus/contracts/integrations/oauth-callback";
@@ -33,10 +24,8 @@
 
   const workspace = getWorkspaceContext();
   const serverId = $derived(request.serverId);
-  // The row mounts one form per request, so one run serves it for its whole life.
   const adds = new McpInstalls(untrack(() => request.serverId));
   let field = $state(untrack(() => request.url ?? ""));
-  /** The JSON the person pasted, while the field still shows what it named: Settings reads it again for a command. */
   let pasted = $state<{ text: string; source: ServerSource } | null>(null);
 
   const source = $derived(pasted?.source ?? readServerSource(field));
@@ -60,7 +49,6 @@
       : null,
   );
 
-  /** Pasted JSON shows as the address or the line it names; typing over it forgets it. */
   function onInput(text: string) {
     const read = readServerSource(text);
     const isConfig = /^\s*[{"]/.test(text) && (read.kind === "url" || read.kind === "command");
@@ -68,7 +56,6 @@
     field = isConfig && read.kind === "url" ? read.url : isConfig && read.kind === "command" ? read.line : text;
   }
 
-  /** A command is added in Settings: the add dialog opens on this host with the field filled. */
   function openInSettings() {
     settingsHost.pick(serverId);
     mcpPageRequest.askAddServer(pasted?.text ?? field);
@@ -83,7 +70,6 @@
     const add = urlSourceAdd(source);
     const integration = installed ?? (await adds.install(name, url, add.auth));
     if (!integration) return;
-    // A failed save leaves the values flow open with the reason, in the row's sign-in.
     if (!installed && add.values.length > 0) await mcpStore.integrations.submitValues(serverId, integration.id, add.values);
     connectRequestStore.customServerAdded(request, integration);
   }
@@ -98,7 +84,6 @@
 {/snippet}
 
 <form class="flex flex-col gap-2" onsubmit={submit}>
-  <!-- The step's title says what to enter; the label names the field for a screen reader. -->
   <label for="custom-server-address-{request.sessionId}" class="sr-only">URL, command, or config</label>
   <div class="flex flex-wrap items-center gap-2">
     <div class="relative min-w-0 flex-1">

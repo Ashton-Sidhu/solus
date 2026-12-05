@@ -7,8 +7,6 @@
   import { MenuSearch } from "../../ui/menu";
   import * as Popover from "../../ui/popover";
 
-  /** Who the task is assigned to, as a menu: the same surface every other
-   *  picker in the app opens, over the host's assignable people. */
   interface Props {
     assignee?: string;
     assignees?: IssueAssigneeCandidate[];
@@ -17,7 +15,6 @@
     candidates: IssueAssigneeCandidate[];
     loading: boolean;
     error: string | null;
-    /** Why the provider does not take a change of the assignee. Null enables the menu. */
     lock: string | null;
     align?: "start" | "end";
     triggerClass: string;

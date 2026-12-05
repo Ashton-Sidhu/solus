@@ -20,7 +20,6 @@ export const CLOUD_SPEECH_PROVIDER_NAMES = {
   xai: "xAI",
   openrouter: "OpenRouter",
 } as const;
-/** Servers that predate OpenRouter report only the first two providers. */
 export const CloudSpeechKeys = Schema.Struct({
   openai: Schema.Boolean,
   xai: Schema.Boolean,
@@ -28,7 +27,6 @@ export const CloudSpeechKeys = Schema.Struct({
 });
 export type CloudSpeechKeys = typeof CloudSpeechKeys.Type;
 
-/** An exact `author/model` slug. Router shortcuts such as `:nitro` or `openrouter/auto` are not models. */
 export const CloudSpeechModelId = Schema.String.check(
   Schema.isMinLength(3),
   Schema.isMaxLength(160),
@@ -132,7 +130,6 @@ export const EnvironmentSpeechModelState = Schema.Literals([
 ]);
 export type EnvironmentSpeechModelState = typeof EnvironmentSpeechModelState.Type;
 
-// A missing CPU field identifies a legacy server; null means a current catalog has no measurement.
 const SpeechBenchmarkTimes = Schema.Struct({
   cpu: Schema.optionalKey(Schema.NullOr(Schema.Finite)),
   accelerated: Schema.NullOr(Schema.Finite),
@@ -177,7 +174,6 @@ export const EnvironmentSpeechModel = Schema.Struct({
                   }
                 : secondsPer30s,
           }),
-          // Older clients require the scalar; newer clients normalize both wire representations.
           encode: ({ accuracy, secondsPer30s }) => ({
             accuracy,
             secondsPer30s: secondsPer30s.accelerated,
@@ -194,7 +190,6 @@ export const EnvironmentSpeechModel = Schema.Struct({
   active: Schema.Boolean,
   state: EnvironmentSpeechModelState,
   downloaded: Schema.optionalKey(Schema.Finite),
-  /** The file outside T3 Code's model folder this model is used from. */
   linkedFrom: Schema.optionalKey(Schema.String),
 });
 export type EnvironmentSpeechModel = typeof EnvironmentSpeechModel.Type;
@@ -206,13 +201,11 @@ export type EnvironmentSpeechModels = typeof EnvironmentSpeechModels.Type;
 
 export const EnvironmentSpeechModelDownload = Schema.Struct({
   ...EnvironmentSpeechModels.fields,
-  // Older environments return only the catalog.
   cancelled: Schema.optionalKey(Schema.Boolean),
 });
 export type EnvironmentSpeechModelDownload = typeof EnvironmentSpeechModelDownload.Type;
 
 export const EnvironmentSpeechModelRequest = Schema.Struct({ modelId: SpeechModelId });
-/** A model file, or a folder to search for them, on the environment's own disk. */
 export const EnvironmentSpeechModelLinkRequest = Schema.Struct({
   path: TrimmedNonEmptyString.check(Schema.isMaxLength(4096)),
 });
@@ -285,18 +278,14 @@ export const SpeechPostProcessingPromptSettings = Schema.Struct({
 });
 export type SpeechPostProcessingPromptSettings = typeof SpeechPostProcessingPromptSettings.Type;
 
-/** A word the person says to flag a spoken correction, such as "sorry" or "err". */
 export const SpeechCorrectionCue = Schema.String.check(Schema.isMaxLength(50));
 
-/** Recognition preferences that travel with every recording. */
 export const SpeechTranscriptionOptions = Schema.Struct({
   speechLanguage: SpeechLanguage,
   speechTranslateToEnglish: Schema.Boolean,
   speechCustomWords: SpeechCustomWords,
-  /** Recognition-only terms, such as the project name; never rewrite the transcript. */
   speechHints: Schema.optionalKey(Schema.Array(SpeechCustomWord).check(Schema.isMaxLength(8))),
   speechRemoveFillerWords: Schema.Boolean,
-  /** Preserve this cue for separately consented transcript cleanup. */
   speechCorrectionWord: Schema.optionalKey(SpeechCorrectionCue),
   speechSilenceFiltering: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });

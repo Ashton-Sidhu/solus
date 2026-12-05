@@ -5,35 +5,13 @@ import type { HostEventMap } from '@solus/contracts/host-events'
 import { uuid } from '@solus/contracts/uuid'
 import { base64ToBytes, bytesToBase64, type WorkLiveLock } from '@solus/contracts/work-live'
 
-/**
- * One work open live on this client (docs/plans/work-review-and-live-editing.md,
- * phases 3b and 3c): its `Y.Doc` and awareness, the offline copy on the device,
- * the edits the host has not confirmed, and the connection state the header
- * shows. Editors bind to `doc` and `awareness`; they never call the host.
- *
- * Every local change is kept on the device first, then pushed. A push is
- * dropped from the queue only when the host answers that it is stored. While
- * the connection is down, or the agent holds the work, edits wait; when the
- * connection returns, the client and the host exchange what each lacks.
- */
 
-/** The origin of changes that came from the host, so they are not pushed back. */
 export const REMOTE_ORIGIN = 'remote'
 
-/** How often this client's cursor is sent, at most. */
 const AWARENESS_INTERVAL_MS = 100
-/** Reconnect backoff after a failed open or push. */
 const RETRY_BASE_MS = 1_000
 const RETRY_MAX_MS = 30_000
 
-/**
- * Whether `missing` — this doc's update against the host's state vector —
- * holds anything the host lacks. A state vector names content, never
- * deletions, so `missing` always carries every deletion the doc has ever had.
- * Pushing that on each open made every open an edit. The host's answer to the
- * open carries its own full delete set, so a deletion the host already holds is
- * not sent again; one made offline is.
- */
 function holdsMoreThanHost(missing: Uint8Array, hostUpdate: Uint8Array): boolean {
   const ours = Y.decodeUpdate(missing)
   if (ours.structs.length > 0) return true
@@ -46,7 +24,6 @@ function holdsMoreThanHost(missing: Uint8Array, hostUpdate: Uint8Array): boolean
   return false
 }
 
-/** Whether one of `ranges` (sorted, merged, as an update encodes them) contains [start, end). */
 function withinOne(ranges: readonly { clock: number; len: number }[], start: number, end: number): boolean {
   let low = 0
   let high = ranges.length - 1
@@ -62,21 +39,16 @@ function withinOne(ranges: readonly { clock: number; len: number }[], start: num
 
 export type LiveConnection = 'connecting' | 'live' | 'offline' | 'unsupported'
 
-/** Who made a change to the doc: a name like `REMOTE_ORIGIN`, or an undo manager. */
 type UpdateOrigin = string | Y.UndoManager | null
 
-/** What the provider needs from the work's host. */
 export interface LiveHost {
   api(): HostApi
   subscribe<K extends 'workLive.update' | 'workLive.awareness' | 'workLive.state'>(type: K, listener: (payload: HostEventMap[K]) => void): () => void
-  /** Called with true when the connection to the host comes back, false when it drops. */
   onConnection(listener: (connected: boolean) => void): () => void
   isConnected(): boolean
 }
 
-/** The device copy of a live doc: kept across restarts until the host has the edits. */
 export interface LiveOfflineStore {
-  /** Loaded before the doc is watched, so what it loads is never taken for an edit. */
   readonly whenLoaded: Promise<void>
   get(key: 'clientKey' | 'seq' | 'unsent'): Promise<string | number | undefined>
   set(key: 'clientKey' | 'seq' | 'unsent', value: string | number): Promise<void>
@@ -87,11 +59,8 @@ export interface WorkLiveDocOptions {
   workId: string
   schemaVersion: number
   host: LiveHost
-  /** The device copy; absent in a client with no storage, where edits live in memory. */
   offline?: (doc: Y.Doc) => LiveOfflineStore
-  /** A local edit happened: the presence roster says the reader is editing. */
   onLocalEdit?: () => void
-  /** The unsent count changed, for the device's list of works with unsent edits. */
   onUnsentChange?: (unsent: number) => void
   schedule?: (run: () => void, delayMs: number) => () => void
 }
@@ -105,18 +74,12 @@ export class WorkLiveDoc {
   readonly doc = new Y.Doc()
   readonly awareness = new Awareness(this.doc)
   connection = $state<LiveConnection>('connecting')
-  /** `read` for a viewer or a commenter, and for a client whose schema is not the host's. */
   mode = $state<'edit' | 'read'>('read')
   readReason = $state<'role' | 'schema' | null>(null)
-  /** The agent edit lock: the editor is read-only until it ends. */
   lock = $state<WorkLiveLock | null>(null)
-  /** Local edits the host has not confirmed yet. */
   unsent = $state(0)
-  /** The first content arrived, from the device copy or the host. */
   ready = $state(false)
-  /** Runs before a host update is applied (a raw markdown editor writes its pending text first). */
   beforeRemote: (() => void) | null = null
-  /** Runs after a host update was applied. */
   afterRemote: (() => void) | null = null
 
   private readonly options: WorkLiveDocOptions
@@ -143,7 +106,6 @@ export class WorkLiveDoc {
     return this.options.workId
   }
 
-  /** Whether the reader may type now. */
   get canEdit(): boolean {
     return this.mode === 'edit' && !this.lock && this.connection !== 'unsupported'
   }
@@ -156,7 +118,6 @@ export class WorkLiveDoc {
       this.clientKey = String((await this.offline.get('clientKey')) ?? '')
       this.seq = Number((await this.offline.get('seq')) ?? 0)
       this.setUnsent(Number((await this.offline.get('unsent')) ?? 0))
-      // Edits a previous run could not send are on the device: show them now.
       if (this.doc.store.clients.size > 0) this.ready = true
     }
     if (!this.clientKey) {
@@ -197,7 +158,6 @@ export class WorkLiveDoc {
     else this.goOffline()
   }
 
-  /** Leave the room and stop listening. The device copy stays for the next open. */
   async destroy(): Promise<void> {
     if (this.destroyed) return
     this.destroyed = true
@@ -212,7 +172,6 @@ export class WorkLiveDoc {
     this.doc.destroy()
   }
 
-  /** Join the room: take what the host has, and queue what it lacks. */
   private async connect(): Promise<void> {
     if (this.destroyed) return
     this.cancelRetry?.()
@@ -237,8 +196,6 @@ export class WorkLiveDoc {
       this.lock = result.lock
       this.seq = Math.max(this.seq, result.lastSeq)
       for (const entry of result.awareness) this.applyRemoteAwareness(entry.clientId, entry.update)
-      // Everything the host lacks, including edits made offline or before a
-      // restart, is one update; it replaces the queue, which it contains.
       const missing = Y.encodeStateAsUpdate(this.doc, base64ToBytes(result.stateVector))
       this.pending = holdsMoreThanHost(missing, hostUpdate) ? [missing] : []
       this.inFlight = null
@@ -260,7 +217,6 @@ export class WorkLiveDoc {
     }
   }
 
-  /** Send the queued edits as one merged update, one push at a time. */
   private async pump(): Promise<void> {
     if (this.destroyed || this.inFlight || this.pending.length === 0 || this.connection !== 'live' || this.mode !== 'edit' || this.lock) return
     const batch = this.pending
@@ -280,7 +236,6 @@ export class WorkLiveDoc {
           await this.pump()
           return
         case 'locked':
-          // Kept, and sent when the lock ends (`workLive.state`).
           this.pending = [...batch, ...this.pending]
           return
         case 'read-only':
@@ -302,7 +257,6 @@ export class WorkLiveDoc {
   }
 
   private readonly onLocalUpdate = (update: Uint8Array, origin: UpdateOrigin): void => {
-    // The host's changes, and the device copy loading, are not the reader's edits.
     if (origin === REMOTE_ORIGIN) return
     this.pending.push(update)
     this.setUnsent(this.unsent + 1)
@@ -331,7 +285,6 @@ export class WorkLiveDoc {
     }, delay)
   }
 
-  // ── Awareness ─────────────────────────────────────────────────────────────
 
   private readonly onAwarenessUpdate = (_change: { added: number[]; updated: number[]; removed: number[] }, origin: string | null): void => {
     if (origin !== 'local') return

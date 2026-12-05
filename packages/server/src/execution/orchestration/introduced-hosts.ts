@@ -12,7 +12,6 @@ import { verifyHostProof } from '@solus/contracts/host-proof'
 
 const log = createLogger('orchestration', 'introduced-hosts.ts')
 
-/** A token older than this is refreshed at the next dial, so a host in use never reaches the 30-day expiry. */
 const REFRESH_AFTER_MS = 24 * 60 * 60 * 1000
 const PROBE_TIMEOUT_MS = 5_000
 interface IntroducedHost {
@@ -30,11 +29,9 @@ interface Stored {
   refused: Array<{ installationId: string; label: string }>
 }
 
-/** This host, as an introduction needs it. */
 export interface IntroductionSelf {
   installationId(): string
   name(): string
-  /** The addresses another host may reach this one at, the widest reach first. */
   urls(): Promise<string[]>
   issueToken(deviceLabel: string): { token: string; deviceId: string }
   revokeDevice(deviceId: string): void
@@ -50,13 +47,6 @@ const thisHost: IntroductionSelf = {
   identityKey: () => hostIdentity().publicKey(),
 }
 
-/**
- * The hosts this host was introduced to (docs/plans/host-reach.md §4): local reach,
- * with no Solus account. A client that holds owner pairings for two hosts asks each
- * one for a token for the other (`issue`) and hands it over (`accept`), so a person's
- * hosts reach each other without anyone pairing them. The tokens stay in the secret
- * store and never reach a client after the hand-over.
- */
 export class IntroducedHosts {
   constructor(
     private readonly fetchImpl: typeof fetch = fetch,
@@ -80,7 +70,6 @@ export class IntroducedHosts {
     }
   }
 
-  /** A token for the host `forHost` names, to be handed to it. Refused for a host the person forgot here. */
   async issue(forHost: { installationId: string; label: string }): Promise<HostIntroduction> {
     if (forHost.installationId === this.self.installationId()) throw new Error('A host is not introduced to itself.')
     if (this.isRefused(forHost.installationId)) throw new Error(`${forHost.label} was forgotten on this host. Allow it again first.`)
@@ -95,11 +84,6 @@ export class IntroducedHosts {
     }
   }
 
-  /**
-   * Keeps the token another host issued for this one. It is kept only at an address
-   * that answers as that host, and only after that host accepts the token, exchanged
-   * for this host's own copy. `grantedDeviceId` is the device this host issued for it.
-   */
   async accept(introduction: HostIntroduction, grantedDeviceId: string): Promise<void> {
     if (introduction.installationId === this.self.installationId()) throw new Error('A host is not introduced to itself.')
     if (this.isRefused(introduction.installationId)) throw new Error(`${introduction.label} was forgotten on this host. Allow it again first.`)
@@ -116,32 +100,23 @@ export class IntroducedHosts {
       log.info('host_introduced', { installationId: introduction.installationId })
       return
     }
-    // The device issued for that host is never used: it goes now.
     this.self.revokeDevice(grantedDeviceId)
     throw new Error(`This host cannot reach ${introduction.label} at ${introduction.urls.join(', ') || 'any address'}.`)
   }
 
-  /** Forgets an introduced host here, revokes its device, and refuses it until `allow`. */
   forget(installationId: string): boolean {
     const forgotten = removeHostListing(installationId)
     if (forgotten) log.info('introduced_host_forgotten', { installationId })
     return forgotten
   }
 
-  /** Lets clients introduce a forgotten host again. */
   allow(installationId: string): boolean {
     const record = findHostRecord(installationId)
     if (!record?.forgotten) return false
-    // Allow removes the refusal; it does not restore a credential or a forward.
     saveHostRecord({ ...record, forgotten: false })
     return true
   }
 
-  /**
-   * The token for one dial, or null. The token goes only to an address that still
-   * answers as the introduced host, and is refreshed when it is a day old. A host
-   * that refuses the token revoked this one: it is removed here too.
-   */
   async credential(installationId: string): Promise<string | null> {
     const host = this.load().hosts.find((candidate) => candidate.installationId === installationId)
     if (!host) return null
@@ -173,7 +148,6 @@ export class IntroducedHosts {
     return findHostRecord(installationId)?.forgotten ?? false
   }
 
-  /** Removes one introduced host and revokes its device here, unless it is `keepDeviceId`. */
   private remove(installationId: string, keepDeviceId?: string): IntroducedHost | null {
     const stored = this.load()
     const host = stored.hosts.find((candidate) => candidate.installationId === installationId)
@@ -183,7 +157,6 @@ export class IntroducedHosts {
     return host
   }
 
-  /** A fresh token for `sessionToken` from the host at `url`; `refused` when the host refuses it, null when it does not answer. */
   private async exchange(url: string, sessionToken: string): Promise<string | 'refused' | null> {
     const refreshed = await refreshHostSession(this.fetchImpl, url, sessionToken, PROBE_TIMEOUT_MS)
     if (refreshed.result === 'refreshed') return refreshed.sessionToken
@@ -192,7 +165,6 @@ export class IntroducedHosts {
     return null
   }
 
-  /** The health at `url` when it answers as `installationId` and, on an `http:` route, signs a fresh nonce with `identityKey`. */
   private async probe(url: string, installationId: string, identityKey: string): Promise<HostHealth | null> {
     const nonce = newHealthNonce()
     const health = await readHostHealth(this.fetchImpl, url, AbortSignal.timeout(PROBE_TIMEOUT_MS), nonce)

@@ -13,16 +13,6 @@ function pairingVersion(candidate: PairingCandidate): string {
   return 'pairedAt' in candidate ? `paired:${candidate.pairedAt}` : `introduced:${candidate.introducedAt}`
 }
 
-/**
- * Owner clients keep their own credentials for hosts added from chat or the CLI
- * and hosts a connected machine was introduced to.
- * A client pairs a host its owner host paired when it holds no token for it, or when
- * the host refuses its token and the owner paired that host again after this token
- * came (`HostPairing.pairedAt`). So it pairs at most once for each owner pairing, and
- * a refusal or a failed pairing cannot start a loop. Introductions only pair a new
- * device and can retry on resume. A new owner pairing or Pair again can retry a failure.
- * Reads coalesce, failed reads remove nothing, and a disposed connection saves nothing.
- */
 export class HostPairingFollower {
   private dirty = false
   private running: Promise<void> | null = null
@@ -35,18 +25,14 @@ export class HostPairingFollower {
 
   constructor(private readonly options: {
     api: Pick<HostApi, 'hostsListPaired' | 'hostsPairClient'>
-    /** This host's server info, from the read the connection shares (`HostFacts`). */
     serverInfo(): Promise<Pick<ConnectionsServerInfo, 'principal' | 'permissions' | 'installationId'>>
     events: Pick<HostEventSubscriber, 'subscribe'>
     hosts(): readonly KnownHost[]
     save(host: KnownHost): Promise<{ listError: Error | null }>
     forget(hostId: string): Promise<void>
-    /** The host refuses this device's token. */
     isRefused(hostId: string): boolean
-    /** Shared by this client's connections, so two sources do not pair the same host at once. */
     pairingInProgress?: Set<string>
     allowsAutomaticIntroduction?(hostId: string): boolean
-    /** What this device calls itself, read when it pairs. */
     deviceLabel(): string
     onError?(message: string): void
     fetchImpl?: typeof fetch
@@ -56,7 +42,6 @@ export class HostPairingFollower {
   }
 
   snapshot = (): HostPairingsSnapshot | null => this.current
-  /** The last read of the links failed; the next read that works clears it. */
 
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
@@ -88,7 +73,6 @@ export class HostPairingFollower {
     return this.running
   }
 
-  /** Pairs this device through a host that holds an owner pairing or introduction. */
   async pairAgain(installationId: string): Promise<boolean> {
     await this.running
     if (this.disposed) return false
@@ -127,7 +111,6 @@ export class HostPairingFollower {
     }
   }
 
-  /** The installation id of this host when this client is its owner with local reach; null otherwise. */
   private async ownerInstallationId(): Promise<string | null> {
     const info = await this.options.serverInfo()
     return info.principal === 'local-owner' && permissionsAllow(info.permissions, 'host.local.reach') ? info.installationId : null
@@ -147,8 +130,6 @@ export class HostPairingFollower {
   private needsPairing(pairing: PairingCandidate): boolean {
     const saved = this.savedHost(pairing.listing.installationId)
     if (!saved?.sessionToken) return true
-    // New introductions can come from a reconnect. Only an explicit owner pairing
-    // can replace a device token the target refused without an action on this device.
     return 'pairedAt' in pairing && this.options.isRefused(saved.id) && (saved.ownerPairedAt ?? 0) < pairing.pairedAt
   }
 
@@ -166,7 +147,6 @@ export class HostPairingFollower {
     try {
       const paired = await this.redeemCode(listing, canRedeem)
       if (!paired || !isCurrent()) return false
-      // A remove while the HTTP request was in flight must not restore access.
       const current = await this.options.api.hostsListPaired()
       const candidates = 'pairedAt' in pairing ? current.hosts : current.introductions ?? []
       if (!canRedeem() || !candidates.some((host) => host.listing.installationId === id && pairingVersion(host) === pairingVersion(pairing))) return false

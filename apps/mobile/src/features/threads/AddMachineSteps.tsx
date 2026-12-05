@@ -5,9 +5,7 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { SymbolView, type AppSymbolName } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 
-// One add of the Add machine card as setup steps (docs/plans/add-machine-card.md),
-// the rows a worktree setup draws: the same steps desktop and web show, from
-// `addMachineStatusCard` in client-core.
+
 
 const ICONS = {
   pending: "circle",

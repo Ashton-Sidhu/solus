@@ -38,11 +38,6 @@ export function useOpenLinkedThread() {
   };
 }
 
-/**
- * Opens a linked environment's thread read-only, read through `linked.viaEnvironmentId`: in the
- * inspector where the layout has one, as subagents and side chats do, else as its own screen.
- * `source` is the thread it opens from when the caller is not that thread's own screen.
- */
 export function useOpenLinkedThreadRead() {
   const navigation = useNavigation();
   const route = useRoute<Route<string, { environmentId?: string; threadId?: string }>>();
@@ -54,7 +49,6 @@ export function useOpenLinkedThreadRead() {
     title: string | null,
     options?: {
       readonly source?: { readonly environmentId: string; readonly threadId: string };
-      /** Replaces the calling sheet instead of stacking on it. */
       readonly replace?: boolean;
     },
   ) => {

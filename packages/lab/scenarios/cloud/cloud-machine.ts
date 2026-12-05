@@ -9,17 +9,6 @@ import { accountApi, directory, hostKeyOf, type DirectoryEntry } from '../../src
 import { hostClient, type SignedIn } from '../../src/cloud-sign-in'
 import { accountCall } from '../../src/local-cloud'
 
-/**
- * A cloud machine with managed compute, in cloud mode (docs/adr/0001-standard-authentication.md
- * §5 stage 5 "Managed hosts"; plans/034-one-cloud-machine-kind.md §3): bob, a member of a
- * new organization of alice's, creates a machine through the cloud's own route. The
- * cloud's development provider (in memory) prints the link code it gives the machine
- * (`SOLUS_LINK_CODE`), as the console mailer prints mail; the Lab boots a host with the
- * code in its environment, as the machine's boot would. The host enrolls with the code
- * before it listens, as every machine joins, and then links itself. Members get
- * host tokens of the standard lifetime that list the organization and pass its ticket door as
- * members; a person of another organization gets no token.
- */
 
 const hostTokenClaimsSchema = z.object({
   aud: z.union([z.string(), z.array(z.string())]),
@@ -34,11 +23,6 @@ const tokenErrorSchema = z.object({ error: z.string(), solus_refusal: z.string()
 const registrationRecordSchema = z.object({ registration: hostRegistrationSchema })
 const linkRecordSchema = z.object({ desired: z.string(), reach: z.string().optional() })
 
-/**
- * The link code the development provider printed for this machine's first boot: the
- * line `[memory hosts] service solus booted on machine <name>`, then
- * `{ SOLUS_LINK_CODE: '<code>' }`. The provider names the machine with its host id.
- */
 function bootLinkCode(cloudLog: string, hostId: string): string | null {
   const log = readFileSync(cloudLog, 'utf8')
   const start = log.lastIndexOf(`[memory hosts] service solus booted on machine solus-h-${hostId}`)
@@ -46,13 +30,11 @@ function bootLinkCode(cloudLog: string, hostId: string): string | null {
   return /SOLUS_LINK_CODE: '([^']+)'/.exec(log.slice(start))?.[1] ?? null
 }
 
-/** A record of the machine's data directory, or null when it is absent or not of this shape. */
 function recordOf<T>(dataDir: string, file: string, schema: z.ZodType<T>): T | null {
   const path = join(dataDir, file)
   return existsSync(path) ? schema.safeParse(JSON.parse(readFileSync(path, 'utf8'))).data ?? null : null
 }
 
-/** How the directory lists a machine the cloud made for an organization: a cloud machine of it, whose compute the cloud operates. */
 function isManagedCloudMachineOf(entry: DirectoryEntry | undefined, organizationId: string): boolean {
   return entry?.kind === 'cloud' && entry.hasManagedCompute === true && entry.organizationIds.includes(organizationId)
 }
@@ -64,7 +46,6 @@ export default cloudModeScenario('cloud machine: a managed host of an organizati
   const cloudLog = ctx.stack.processes.find((entry) => entry.name === 'cloud')?.log ?? ''
 
   ctx.step('alice founds an organization for the machine and bob joins it')
-  // One organization per run: an organization holds one managed host, and only its owner deletes one on the website.
   const stamp = randomBytes(4).toString('hex')
   const created = await accountCall(ctx.stack.origin, '/api/auth/organization/create', { cookie: alice.websiteCookie, body: { name: `Machines ${stamp}`, slug: `machines-${stamp}` } })
   const organizationId = z.object({ id: z.string() }).parse(await created.json()).id
@@ -84,7 +65,6 @@ export default cloudModeScenario('cloud machine: a managed host of an organizati
   const code = await ctx.until(async () => bootLinkCode(cloudLog, hostId), (value) => value !== null, 20_000)
   ctx.check('the development provider gave the machine a link code', code !== null)
   if (!code) return
-  // The code names its Solus cloud: a machine that enrolls at boot has no other way to know it.
   const parsed = code.includes('@') ? parseLinkCode(code, ctx.stack.origin) : null
   ctx.check('the code is an organization ticket and names this Solus cloud', parsed !== null && isOrganizationTicket(parsed.ticket) && parsed.directoryUrl === new URL(ctx.stack.origin).origin, JSON.stringify(parsed && { ticket: parsed.ticket.slice(0, 4), directoryUrl: parsed.directoryUrl }))
   const machine = await ctx.bootHost({ flavor: 'cloud', environment: { [LINK_CODE_ENV]: code } })
@@ -94,7 +74,6 @@ export default cloudModeScenario('cloud machine: a managed host of an organizati
   const registration = recordOf(machine.dataDir, 'host-registration.json', registrationRecordSchema)?.registration
   ctx.check('the registration names the machine and its organization', registration?.hostId === hostId && registration.organizationId === organizationId, JSON.stringify(registration && { hostId: registration.hostId, organizationId: registration.organizationId }))
   ctx.check('the registration says the cloud operates the machine\'s compute', registration?.hasManagedCompute === true, JSON.stringify(registration?.hasManagedCompute))
-  // Nobody turns the link of a cloud machine on: it asks by itself, and the cloud has its address from the provider.
   const link = await ctx.until(() => recordOf(machine.dataDir, 'host-link.json', linkRecordSchema), (record) => record !== null, 15_000)
   ctx.check('the machine linked itself at the address the cloud has: no tunnel', link?.desired === 'linked' && link.reach === 'direct', JSON.stringify(link))
 
@@ -120,7 +99,6 @@ export default cloudModeScenario('cloud machine: a managed host of an organizati
     if (!dialed.ok) return
     const info = serverInfoSchema.parse(await client.rpc('connectionsGetServerInfo'))
     ctx.check(`the machine sees ${member.persona.name} as an organization member`, info.principal === 'org-member', info.principal)
-    // A cloud machine trusts no caller by position, so its status is read over a member's socket.
     const status = uplinkStatusSchema.parse(await client.rpc('uplinkStatus'))
     ctx.check(`uplinkStatus to ${member.persona.name}: registered as the machine, for the organization`, status.registration.registered && status.registration.registration.hostId === hostId && status.registration.registration.organizationId === organizationId)
   }

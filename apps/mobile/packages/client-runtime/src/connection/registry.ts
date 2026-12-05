@@ -101,19 +101,10 @@ export class EnvironmentRegistry extends Context.Service<
     >;
     readonly networkStatus: SubscriptionRef.SubscriptionRef<NetworkStatus>;
     readonly start: Effect.Effect<void>;
-    /**
-     * Succeeds with `false` and changes nothing when the environment is
-     * platform-managed, since the host owns that entry. With `knownAddressOnly`, it fails like
-     * `assertKnownAddress`, checked under the environment's lease.
-     */
     readonly register: (
       registration: ConnectionRegistration,
       options?: { readonly knownAddressOnly?: boolean },
     ) => Effect.Effect<boolean, Persistence.ConnectionPersistenceError | ConnectionBlockedError>;
-    /**
-     * Fails when the route would add a new address to a saved user environment. Pairing that does
-     * not target an environment checks this, because the server reports its own environment id.
-     */
     readonly assertKnownAddress: (
       route: ConnectionRoute,
     ) => Effect.Effect<void, ConnectionBlockedError>;
@@ -129,10 +120,6 @@ export class EnvironmentRegistry extends Context.Service<
       | EnvironmentNotRegisteredError
       | PlatformEnvironmentRemovalError
     >;
-    /**
-     * Removing an environment's last route removes the environment, the same as
-     * `remove`.
-     */
     readonly removeRoute: (
       environmentId: EnvironmentId,
       routeId: string,
@@ -208,7 +195,6 @@ interface EnvironmentServiceScope {
   readonly scope: Scope.Closeable;
 }
 
-/** @public */
 export const make = Effect.gen(function* () {
   const registryScope = yield* Scope.Scope;
   const storage = yield* Persistence.ConnectionTargetStore;
@@ -366,8 +352,6 @@ export const make = Effect.gen(function* () {
           const environmentId = entry.target.environmentId;
           const scope = yield* Scope.fork(registryScope);
           const supervisor = yield* EnvironmentSupervisor.make(entry, {
-            // Seed the intent to avoid publishing a false switched-off state
-            // before an enabled, compatible environment starts connecting.
             initiallyDesired: entry.enabled && entry.unsupportedReason === undefined,
             learnRoutes: (input) => learnRoutes({ environmentId, ...input }),
           }).pipe(
@@ -530,10 +514,6 @@ export const make = Effect.gen(function* () {
   const persistedRoutes = (entry: ConnectionCatalogEntry) =>
     connectionRoutes(entry).map((route) => route.target as PersistedConnectionTarget);
 
-  /**
-   * Pull request routing trust and an unsupported verdict both belong to the saved addresses: a changed set may
-   * reach a different server, so both are dropped and the next connection decides.
-   */
   const withRoutes = (previous: ConnectionCatalogEntry, routes: ReadonlyArray<ConnectionRoute>) => {
     const next = entryWithRoutes(previous, routes);
     if (pullRequestRoutingConnectionKey(previous) === pullRequestRoutingConnectionKey(next)) {
@@ -670,10 +650,6 @@ export const make = Effect.gen(function* () {
             return next;
           });
 
-          // Secondary desktop-local backends (e.g. a parallel WSL backend) live
-          // on their own loopback origin, so they authenticate with a bearer
-          // token instead of the primary's same-origin cookie. Stash it where
-          // the resolver's bearer broker looks it up.
           let bearerChanged = false;
           if (registration._tag === "BearerConnectionRegistration") {
             const stored = yield* credentials
@@ -719,8 +695,6 @@ export const make = Effect.gen(function* () {
                   }).pipe(Effect.as(false)),
                 ),
               );
-            // Only a bearer that was actually stored can be retried with; a
-            // failed write leaves the rejected one in place.
             bearerReplaced = written && bearerChanged;
             applied &&= written;
           }
@@ -829,7 +803,6 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  /** Succeeds with `false` when a best-effort write failed, so an identical repeat retries it. */
   const applyPlatformRegistrations = Effect.fn("EnvironmentRegistry.reconcilePlatform")(function* (
     platformRegistrations: ReadonlyArray<PlatformConnectionRegistration>,
   ) {
@@ -848,8 +821,6 @@ export const make = Effect.gen(function* () {
 
   const reconcileLock = yield* Semaphore.make(1);
   let appliedPlatformRegistrations: ReadonlyArray<PlatformConnectionRegistration> | undefined;
-  // Untraced: platforms repeat unchanged registrations every few seconds, and a
-  // span per poll would make idle clients export traces continuously.
   const reconcilePlatform = Effect.fnUntraced(function* (
     platformRegistrations: ReadonlyArray<PlatformConnectionRegistration>,
   ) {
@@ -860,7 +831,6 @@ export const make = Effect.gen(function* () {
     }
   }, reconcileLock.withPermits(1));
 
-  /** Callers hold its lease lock. */
   const removeLocked = Effect.fn("EnvironmentRegistry.removeLocked")(function* (
     environmentId: EnvironmentId,
   ) {
@@ -922,14 +892,9 @@ export const make = Effect.gen(function* () {
       Effect.ignore,
     );
 
-  // Plain HTTP routes are unusable from an HTTPS page, which blocks mixed content.
   const allowInsecureRoutes =
     typeof globalThis.location === "undefined" || globalThis.location.protocol !== "https:";
 
-  /**
-   * Learned routes reuse the active route's credential, so they do not revoke pull request routing
-   * trust the way a newly paired address does.
-   */
   const learnRoutes = Effect.fn("EnvironmentRegistry.learnRoutes")(function* (input: {
     readonly environmentId: EnvironmentId;
     readonly activeRoute: ConnectionRoute;
@@ -993,8 +958,6 @@ export const make = Effect.gen(function* () {
     environmentId: EnvironmentId,
     routeId: string,
   ) {
-    // One lock for the whole decision: a route registered between "this was
-    // the last route" and the removal must not be deleted with it.
     yield* withLeaseLock(
       environmentId,
       Effect.gen(function* () {
@@ -1085,11 +1048,8 @@ export const make = Effect.gen(function* () {
         if (!(yield* Ref.get(platformEnvironmentIds)).has(environmentId)) {
           yield* registrations.setEnabled(environmentId, enabled);
         }
-        // A cached rejection can outlive a server update.
         const { unsupportedReason: _reason, serverUpdateRequired: _update, ...rest } = entry;
         const next: ConnectionCatalogEntry = { ...(retryUnsupported ? rest : entry), enabled };
-        // Update the lease in place so the supervisor keeps its generation and
-        // durable streams; `installEntryLocked` would tear it down instead.
         const lease = (yield* SubscriptionRef.get(serviceScopes)).get(environmentId);
         if (lease !== undefined) {
           yield* SubscriptionRef.update(serviceScopes, (current) => {
@@ -1108,8 +1068,6 @@ export const make = Effect.gen(function* () {
         } else if (enabled) {
           yield* createServiceScope(next);
         }
-        // The supervisor only owns the RPC session. A managed SSH backend and
-        // its tunnel outlive it, so switching off tears those down as well.
         if (!enabled) {
           for (const route of connectionRoutes(entry)) {
             const profile = Option.getOrNull(route.profile);
@@ -1170,7 +1128,6 @@ export const make = Effect.gen(function* () {
           serverUpdateRequired: _previousUpdateRequired,
           ...rest
         } = entry;
-        // Compatibility pauses connections without changing the user's saved on/off choice.
         const next: ConnectionCatalogEntry =
           error === null
             ? rest

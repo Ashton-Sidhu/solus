@@ -9,11 +9,9 @@ import org.json.JSONObject
 import org.json.JSONArray
 
 internal object T3ComposerClipboard {
-  // Pasted thread links become chips in JS; packages/shared/src/threadLinks.ts parses them.
   fun hasThreadLink(text: String): Boolean =
     text.contains("t3-thread://v2/") || text.contains("https://app.t3.codes/threads/")
 
-  // Clipboard bridges can echo our text back without its HTML context metadata.
   private var copiedContext: Pair<String, String>? = null
 
   private val htmlOpenTagRegex = Regex("<html(?=[\\s>])", RegexOption.IGNORE_CASE)
@@ -131,7 +129,7 @@ internal object T3ComposerClipboard {
 }
 
 class T3ComposerEditorModule : Module() {
-  @Suppress("LongMethod") // A flat list of the view's props and events.
+  @Suppress("LongMethod")
   override fun definition() = ModuleDefinition {
     Name("T3ComposerEditor")
 

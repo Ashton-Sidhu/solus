@@ -52,7 +52,6 @@ export function withUploadedMobileAttachmentReferences(input: {
 }): ReadonlyArray<DraftComposerAttachment> {
   return input.attachments.map((attachment, index) => {
     const uploaded = input.uploadedAttachments[index];
-    // Files-picked images upload as images; compare wire types to retain uploaded ids and avoid re-uploading.
     const uploadedAs = isComposerImageAttachment(attachment) ? "image" : attachment.type;
     if (
       !uploaded ||
@@ -126,7 +125,6 @@ export type PrepareTurnAttachmentsResult =
   | PreparedTurnAttachments
   | { readonly status: "abandoned" };
 
-/** Promote Files-picked images consistently in headers, payloads and references or ChatImageAttachment rejects them. */
 function composerAttachmentWireMimeType(attachment: DraftComposerAttachment): string {
   if (!isComposerImageAttachment(attachment)) return attachment.mimeType;
   return supportedImageWireMimeType(attachment);
@@ -261,11 +259,6 @@ function requireUploadAccess(environmentId: EnvironmentId): void {
   }
 }
 
-/**
- * Uploads one attachment and returns its uploaded id, reusing an earlier upload the server
- * still has. Interrupting it aborts the native transfer and deletes the pending upload it minted;
- * a failed transfer deletes it too.
- */
 export const uploadComposerAttachment = Effect.fn("uploadComposerAttachment")(function* (
   environmentId: EnvironmentId,
   attachment: DraftComposerAttachment,
@@ -307,7 +300,6 @@ export const uploadComposerAttachment = Effect.fn("uploadComposerAttachment")(fu
     remove: attachmentEnvironment.remove,
     environmentId,
     upload: attachmentUploadInput(attachment),
-    // Resolve at transfer time; reconnects may change the base URL.
     resolveUploadUrl: (relativeUrl) => {
       if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return null;
       const connection = appAtomRegistry.get(
@@ -339,12 +331,6 @@ export const uploadComposerAttachment = Effect.fn("uploadComposerAttachment")(fu
   );
 });
 
-/**
- * Turns a message's attachments into wire references. `uploadAttachment` is the shared upload
- * registry, so a send joins an upload the composer already started; interrupting this stops
- * waiting without cancelling that shared upload. persistUploadedReferences runs only for new
- * uploaded ids; save them to their owner so crash retries reuse bytes.
- */
 export const prepareTurnAttachments = Effect.fn("prepareTurnAttachments")(function* (input: {
   readonly environmentId: EnvironmentId;
   readonly attachments: ReadonlyArray<DraftComposerAttachment>;

@@ -11,20 +11,10 @@ export type GithubConnectionView =
   | { kind: "loading" }
   | { kind: "connected"; login: string | null }
   | { kind: "disconnected" }
-  /** The host is signing in: the person enters `prompt.userCode` at its page. */
   | { kind: "connecting"; prompt: DeviceCodePrompt | null }
   | { kind: "error"; message: string }
-  /** The connection is in the person's Solus account; `status` is null when the phone has no account to read. */
   | { kind: "account"; url: string; status: AccountConnectionStatus | null };
 
-/**
- * The GitHub connection the host uses for pull requests. A signed-in person's
- * connection is in their Solus account (docs/plans/cloud-vault.md §2.5): the
- * host then names the account's Connections page, and the phone reads the
- * status from the account and opens that page. Otherwise the host holds the
- * token; the phone only starts GitHub's device sign-in on the host and shows
- * the code it streams (`provider.deviceCodeReceived`).
- */
 export function useGithubConnection(hostId: string) {
   const readiness = useListened(
     app.connections.changes,
@@ -35,7 +25,6 @@ export function useGithubConnection(hostId: string) {
   const connecting = useRef(false);
   const context = () => projectContext("", app.account.organizationId);
 
-  /** Bumped by every read; an older answer does not land. */
   const reads = useRef(0);
 
   const refresh = useCallback(() => {
@@ -64,14 +53,12 @@ export function useGithubConnection(hostId: string) {
             ),
           fail,
         );
-    // An older host has no server info: it keeps the connection itself.
     connection.api
       .connectionsGetServerInfo()
       .then(
         async ({ accountConnectionsUrl: url }) => {
           if (!url) return readHost();
           if (!app.account.isSignedIn) return land({ kind: "account", url, status: null });
-          // A read again keeps the last answer on screen until the new one arrives.
           if (read === reads.current)
             setView((current) =>
               current.kind === "account" && current.status?.kind !== "failed"
@@ -98,7 +85,6 @@ export function useGithubConnection(hostId: string) {
 
   useFocusEffect(refresh);
 
-  // People connect on the account's website: read again when the app comes back.
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") refresh();
@@ -115,8 +101,6 @@ export function useGithubConnection(hostId: string) {
       setView({ kind: "connecting", prompt });
       void app.platform.openBrowser(prompt.verificationUri);
     });
-    // The React Compiler cannot compile try/finally. The async wrapper turns a
-    // synchronous throw into a rejection, so catch and finally see both.
     await (async () => {
       const status = await connection.api.providerConnect(context());
       setView(
@@ -126,7 +110,6 @@ export function useGithubConnection(hostId: string) {
       );
     })()
       .catch((cause) => {
-        // A cancelled sign-in is the person's choice, not a failure to report.
         const message = cause instanceof Error ? cause.message : String(cause);
         setView(/cancel/i.test(message) ? { kind: "disconnected" } : { kind: "error", message });
       })

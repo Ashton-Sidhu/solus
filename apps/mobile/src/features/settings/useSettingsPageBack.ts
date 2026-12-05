@@ -5,10 +5,6 @@ import { resetAndroidWorkspace } from "../../lib/android-workspace-navigation";
 import { useHardwareBack } from "../../lib/backHandler";
 import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
 
-/**
- * The page's Back action, or undefined for the first page beside the Settings list on wide
- * Android: that page roots the detail column, so Back leaves Settings rather than emptying it.
- */
 export function useSettingsPageBack() {
   const navigation = useNavigation();
   const route = useRoute();

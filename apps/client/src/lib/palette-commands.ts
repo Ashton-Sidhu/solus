@@ -14,8 +14,9 @@ import { fleetPaletteCommands } from "@solus/workspace-ui/components/fleet/fleet
 import { sharingAccessRoute } from "@solus/workspace-ui/components/connections/lib/sharing-access";
 import { deviceCommands } from "@solus/workspace-ui/components/devices/lib/device-entry";
 import { sidebarViewCommand } from "@solus/workspace-ui/components/session/lib/sidebar-view-command";
-import { codebaseCommands, mcpCommands, settingsOwnerCommands, sharingAccessCommands, vaultCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
+import { mcpCommands, settingsOwnerCommands, sharingAccessCommands, vaultCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
 import { repositoryCommands } from "@solus/workspace-ui/components/project-panel/lib/repository-commands";
+import { projectCommands } from "@solus/workspace-ui/components/projects/lib/project-commands";
 import { continueOnHostCommands } from "@solus/workspace-ui/components/servers/lib/continue-on-host-commands";
 import { browserRecordingCommands } from "@solus/workspace-ui/components/browser/lib/recording-actions";
 import type { createProjectPicker } from "@solus/workspace-ui/components/servers/project-picker.svelte";
@@ -23,7 +24,6 @@ import { hostUpdatesStore } from "@solus/workspace-ui/contexts/updates/host-upda
 import { comboHint } from "@solus/workspace-ui/lib/keybindings/manifest";
 import { serversStore, sharesStore, type ShareDialogTarget, type WorkspaceContext } from "@solus/workspace-ui/contexts";
 
-/** What the web palette's commands act on. Getters, so the palette reads them live. */
 export interface WebPaletteDeps {
   session: WorkspaceContext;
   settings: Parameters<typeof sidebarViewCommand>[0];
@@ -32,13 +32,6 @@ export interface WebPaletteDeps {
   shareTarget: () => ShareDialogTarget | null;
 }
 
-/**
- * The web shell's application commands. They load with the command palette,
- * after the first paint, not with the workspace: their modules reach SSH, WSL,
- * device, and settings code the first screen does not use. The web shell owns
- * its commands just as it owns its keybindings; desktop-only commands remain in
- * the desktop shell's richer palette.
- */
 export function webPaletteCommands(deps: WebPaletteDeps): Command[] {
   const { session } = deps;
   const shareTarget = deps.shareTarget();
@@ -154,7 +147,7 @@ export function webPaletteCommands(deps: WebPaletteDeps): Command[] {
   ...webhookCommands(session),
   ...vaultCommands(session),
   ...sharingAccessCommands(session),
-  ...codebaseCommands(session),
+  ...projectCommands(session),
   ...repositoryCommands(session),
   ...mcpCommands(session),
   ...mcpPlaceCommands(session),

@@ -6,40 +6,22 @@ import { githubCredentials } from '../providers/github/credentials'
 import { runGithubRequest } from '../providers/github/request'
 import type { StoredValue } from './app-storage'
 
-/**
- * The built-in connections as an app's roles (docs/plans/apps.md §5): GitHub and
- * Atlassian, each with one tool, `request`, that sends one REST
- * call with the acting person's own credential. The host adds the credential,
- * so the app's code never holds it, and a path can only reach that provider's
- * API.
- */
 
-/** The one tool of a built-in connection. */
 export const CONNECTION_TOOL = 'request'
 
-/** What an app reaches on the built-in connections; `hostConnections` on a host. */
 export interface AppConnections {
-  /** Whether the acting person can reach this provider now. */
   connected(provider: ConnectionProvider): Promise<boolean>
-  /** One `request` call as the acting person. */
   request(provider: ConnectionProvider, input: StoredValue): Promise<StoredValue>
 }
 
 const GITHUB_HOST = 'github.com'
 
-/** A path on the provider's API: one leading `/`, so it cannot name another host. */
 const pathSchema = z.string().regex(/^\/(?!\/)/, 'A path starts with one /, for example /user.')
 const queryScalarSchema = z.union([z.string(), z.number(), z.boolean()]).transform(String)
-/**
- * A URL takes text: a number or a boolean such as `per_page: 100` is sent as
- * its text, a list such as `fields: ['summary', 'status']` as one
- * comma-separated value, and a null is left out.
- */
 const querySchema = z.record(z.string(), z.union([queryScalarSchema, z.array(queryScalarSchema).transform((values) => values.join(',')), z.null()]))
   .transform((query): { [key: string]: string } => Object.fromEntries(Object.entries(query).filter((entry): entry is [string, string] => entry[1] !== null)))
   .optional()
 
-/** `get` and `GET` are the same method. */
 function methodSchema<const Methods extends readonly [string, ...string[]]>(methods: Methods) {
   return z.string().transform((method) => method.toUpperCase()).pipe(z.enum(methods)).default(methods[0])
 }
@@ -51,7 +33,6 @@ const requestSchema = z.object({
   body: z.json().optional(),
 })
 
-/** A request to Jira. */
 const atlassianRequestSchema = z.object({
   product: z.literal('jira').optional(),
   method: methodSchema(['GET', 'POST', 'PUT', 'DELETE']),
@@ -60,7 +41,6 @@ const atlassianRequestSchema = z.object({
   body: z.json().optional(),
 }).transform((request) => ({ ...request, product: 'jira' as const }))
 
-/** The request, or an error that says in one line what is wrong with it. */
 function parsed<Schema extends z.ZodType>(schema: Schema, input: StoredValue): z.output<Schema> {
   const result = schema.safeParse(input)
   if (result.success) return result.data

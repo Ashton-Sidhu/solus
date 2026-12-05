@@ -6,34 +6,20 @@
   import AgentAvatar from "./AgentAvatar.svelte";
   import AgentStateMark from "./AgentStateMark.svelte";
 
-  /**
-   * One agent in the transcript, as a flat row (T3 Code's subagent link): the
-   * avatar, the title, one detail line, the state mark and the elapsed time,
-   * and a chevron when there is something to open. A sub-agent and a session
-   * another agent started both use it.
-   */
   interface Props {
     provider: string;
-    /** The standing, state mark, and accessible status label. */
     link: AgentLinkStatus;
     title: string;
-    /** What the agent is on, or what it came back with. Plain text, one line. */
     detail?: string;
     elapsed?: string;
-    /** Shown on hover: the model and effort. */
     hint?: string;
-    /** The agent is open in the companion pane. */
     open?: boolean;
     ariaLabel?: string;
     "data-testid"?: string;
     "data-state"?: string;
     onOpen?: () => void;
-    /** Cmd-click: open beside this conversation. */
     onOpenSecondary?: () => void;
-    /** Extra controls before the time, such as ⋯. */
     trailing?: Snippet;
-    /** Under the line, indented to the title, inside the row: what the agent
-     *  linked. A click on a control in it does not open the row. */
     below?: Snippet;
   }
   let {
@@ -103,14 +89,9 @@
     {#if trailing || link.mark || showsElapsed || onOpen}
       <span class="flex shrink-0 items-center gap-1.5">
         {#if trailing}{@render trailing()}{/if}
-        <!-- The sidebar's grammar: the time, then the mark at the edge, so marks
-             line up in one column. A live clock is in full ink, a settled one
-             steps back. -->
         {#if link.mark || showsElapsed}
           <span class="flex shrink-0 items-center gap-2">
             {#if showsElapsed}
-              <!-- A working agent's clock takes the tone of its dots, so the two
-                   read as one unit; a settled one steps back. -->
               <span
                 class="shrink-0 font-mono text-[0.625rem] font-medium tabular-nums {link.mark?.kind === 'dot'
                   ? 'text-(--solus-status-working)'

@@ -10,7 +10,6 @@ export type SessionRemoteResult =
   | { status: 'ready'; remote: SessionRepositoryTokenResponse }
   | { status: 'unavailable' }
 
-/** Who asks the Solus API about a session repository: the cloud scope that holds it, and the person whose delegation the host uses. */
 export interface SessionCloudIdentity {
   cloudScope: SessionCloudScope
   actorUserId: string
@@ -19,14 +18,9 @@ export interface SessionCloudIdentity {
 export interface SessionRemoteAccess {
   remote(sessionId: string, identity: SessionCloudIdentity, access: 'read' | 'write'): Promise<SessionRemoteResult>
   report(request: SessionRepositoryHeadRequest, identity: SessionCloudIdentity): Promise<'accepted' | 'unavailable' | 'conflict'>
-  /**
-   * A URL for one code bundle, valid for 15 minutes. A PUT to a `write` URL sends `content-length: bytes`
-   * and `SESSION_CODE_CHECKSUM_HEADER` with the base64 SHA-256; the store refuses other bytes.
-   */
   codeUrl(request: { sessionId: string; sha256: string; bytes: number; access: 'read' | 'write' }, identity: SessionCloudIdentity): Promise<{ status: 'ready'; url: string } | { status: 'unavailable' }>
 }
 
-/** The API names the repository. The host only selects the person's delegation. */
 export class DelegatedSessionRemoteAccess implements SessionRemoteAccess {
   constructor(
     private readonly registration: () => HostRegistration | null,
@@ -62,7 +56,6 @@ export class DelegatedSessionRemoteAccess implements SessionRemoteAccess {
     const response = await this.request(identity, SESSION_CODE_URL_PATH, { hostId: registration.hostId, ...request })
     if (response.status === 404 || response.status === 503) return { status: 'unavailable' }
     if (!response.ok) throw new Error(`Session code URL request failed (${response.status}).`)
-    // A local store answers a path on the Solus API; R2 answers a full URL.
     return { status: 'ready', url: new URL(sessionCodeUrlResponseSchema.parse(await response.json()).url, registration.apiUrl).toString() }
   }
 

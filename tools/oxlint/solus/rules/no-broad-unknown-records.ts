@@ -1,6 +1,5 @@
 import { defineRule } from '@oxlint/plugins'
 
-/** Disallow the broad built-in Record<string, unknown> type. */
 export const noBroadUnknownRecordsRule = defineRule({
   meta: {
     type: 'problem',

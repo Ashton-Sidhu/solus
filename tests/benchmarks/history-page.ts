@@ -1,25 +1,3 @@
-/**
- * History page build: what one page of an older session costs, on the host and
- * in the client, stage by stage. Answers one question: does building a page
- * block the client's main thread long enough to need yielding?
- *
- * Run with: bun tests/benchmarks/history-page.ts [--runs 15]
- *
- * Fixtures are the session-open Claude transcripts (`session-open-fixtures.ts`)
- * in a disposable HOME, plus one long agentic session. The host stages are the
- * real `loadSessionPage` pipeline; the client stages are the real
- * `materializeSessionTranscript`, the prepend into a `$state` transcript, and
- * the work after it (agent-conversation index, changed files, turns). The
- * Svelte stages run on Svelte's real client runtime. No benchmark touches live
- * Solus data or starts the app.
- *
- * Times are the median of the runs. CPU is process CPU time for the stage
- * (user + system); the work is single-threaded, so CPU close to wall means the
- * stage holds the thread the whole time. Retained is the heap growth the page
- * leaves behind after a full GC. Peak allocation is not reported: JSC's heap
- * size moves only at a collection, and the allocator reuses memory it already
- * holds, so neither shows a stage's transient garbage.
- */
 import { heapSize } from 'bun:jsc'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -35,13 +13,12 @@ import { materializeSessionTranscript } from '@solus/workspace-ui/contexts/works
 import { TranscriptAgentConversations } from '@solus/workspace-ui/contexts/workspace/agent-conversation-cards'
 import { extractChangedFilePaths } from '@solus/workspace-ui/lib/changedFiles'
 import type { WorkspaceContext } from '@solus/workspace-ui/contexts/workspace/workspace.context.svelte'
-import { SvelteRunes } from '../unit/helpers/svelte-runes'
+import { SvelteRunes } from './helpers/svelte-runes'
 import { SHAPES, writeFixtures } from './session-open-fixtures'
 
 const argv = process.argv.slice(2)
 const RUNS = Number(argv[argv.indexOf('--runs') + 1] || 15)
 
-// The worst older page: an agentic session long enough for a full 20-turn page behind its first one.
 SHAPES.push({ key: 'agentic-long', title: 'Bench long agentic session', turns: 40, toolsPerTurn: 75 })
 
 const runes = new SvelteRunes()
@@ -51,8 +28,7 @@ const navigation = runes.source('navigation', 'packages/workspace-ui/src/compone
 const transcriptTurns = runes.source('transcript-turns', 'packages/workspace-ui/src/components/conversation/lib/transcript-turns.svelte.ts', {
   './turns': turns, './transcript-navigation': navigation, './artifact-revisions': artifacts,
 })
-// A mounted conversation: the transcript in `$state`, its turns read from an
-// effect the way the view's template reads them.
+
 const chains = runes.module('history-chains', `
   import { flushSync } from 'svelte'
   import { TranscriptTurns } from ${JSON.stringify(transcriptTurns)}
@@ -72,15 +48,12 @@ const { conversation } = await import(chains) as {
   conversation(messages: Message[]): { state: { messages: Message[] }; flush(): void; dispose(): void }
 }
 
-// ---------------------------------------------------------------------------
-// measurement
-// ---------------------------------------------------------------------------
+
 
 interface Sample { wallMs: number; cpuMs: number }
 const mb = (bytes: number): number => bytes / 1024 / 1024
 const median = (values: number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]
 
-/** One run of a stage. `prepare` runs outside the measurement. */
 async function sample<T, R>(prepare: () => T | Promise<T>, stage: (input: T) => R | Promise<R>): Promise<{ sample: Sample; result: R }> {
   const input = await prepare()
   Bun.gc(true)
@@ -103,7 +76,6 @@ async function stageStats<T, R>(prepare: () => T | Promise<T>, stage: (input: T)
   }
 }
 
-/** Heap a value keeps alive once built, after a full GC. */
 async function retainedMb<R>(build: () => R | Promise<R>): Promise<number> {
   Bun.gc(true)
   const before = heapSize()
@@ -114,9 +86,7 @@ async function retainedMb<R>(build: () => R | Promise<R>): Promise<number> {
   return mb(after - before)
 }
 
-// ---------------------------------------------------------------------------
-// the pipeline
-// ---------------------------------------------------------------------------
+
 
 const ctx = {
   apiForSession: () => ({}),
@@ -125,7 +95,6 @@ const ctx = {
   planStore: { upsertFromHistory: () => 'plan' },
 } as unknown as WorkspaceContext
 
-/** The host side of `loadSessionPage`: read, project, defer inputs, encode. */
 async function hostPage(file: string, turnLimit: number, before?: string): Promise<string> {
   const loaded = await loadClaudeHistoryPage(file, turnLimit, before)
   return JSON.stringify({ messages: deferSessionToolInputs(projectSessionHistory(loaded.messages)), before: loaded.before })
@@ -139,7 +108,6 @@ function materialize(page: SessionHistoryPage, before?: string) {
   }, page)
 }
 
-/** What `prependHistoryPage` does after the page arrives, on a mounted conversation. */
 function prepend(view: ReturnType<typeof conversation>, older: Message[]): void {
   for (let end = older.length; end > 0; end -= 1000) {
     view.state.messages.unshift(...older.slice(Math.max(0, end - 1000), end))
@@ -149,9 +117,7 @@ function prepend(view: ReturnType<typeof conversation>, older: Message[]): void 
   view.flush()
 }
 
-// ---------------------------------------------------------------------------
-// run
-// ---------------------------------------------------------------------------
+
 
 const home = mkdtempSync(join(tmpdir(), 'solus-history-bench-'))
 const projectDir = join(home, 'repo')

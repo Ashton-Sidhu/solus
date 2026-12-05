@@ -94,8 +94,6 @@ The `issues.invalidated` event stays; an open issue re-reads the host's copy.
 
 ## Verification
 
-Each step has a test that counts provider calls against the fake providers in
-`tests/unit/helpers/task-fixtures.ts`, and fails when a step adds a call back.
 The GitHub, Jira and Linear changes also need one pass against a real account
 of each before they ship, because the fakes do not check query syntax or
 permissions.

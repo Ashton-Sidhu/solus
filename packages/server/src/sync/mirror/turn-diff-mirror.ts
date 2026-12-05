@@ -10,28 +10,14 @@ import { turnDiffDestination } from './transcript-mirror'
 
 const log = createLogger('main', 'turn-diff-mirror')
 
-/** One ended turn of a session, as its turn commit records it. */
 export interface EndedTurn {
   sessionId: string
-  /** The turn's index in the session repository of this host. */
   turnIndex: number
   endedAt: number
-  /** The checkout whose snapshot trees the turn changed. */
   repoRoot: string
-  /** The snapshots of the session that the turn commit covers. */
   snapshots: ReadonlyArray<Pick<TurnSnapshot, 'fromTreeSha' | 'toTreeSha' | 'filesChanged' | 'additions' | 'deletions'>>
 }
 
-/**
- * The turn diff producer of the mirror (docs/plans/portable-sessions-cloud.md,
- * "The mirror for readers"). The mirror holds the code changes of each ended
- * turn for a reader with no host online; the session repository holds none.
- * A turn goes where its session's rows go, and only when the cloud sync
- * decision allows the session a cloud copy (`turnDiffDestination`): a patch
- * holds code that is not committed. A patch over
- * `TURN_DIFF_PATCH_BYTES` sends its counts only. The item's key is the turn,
- * and the sink writes by key, so a turn that is given again changes nothing.
- */
 export async function mirrorTurnDiff(turn: EndedTurn): Promise<void> {
   const first = turn.snapshots[0]
   const last = turn.snapshots.at(-1)

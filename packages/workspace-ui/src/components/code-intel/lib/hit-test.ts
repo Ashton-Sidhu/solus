@@ -1,21 +1,15 @@
-// Turns a pointer position inside a @pierre/diffs render into the identifier
-// under it. Both the diff stream and the file editor draw code the same way —
-// one `[data-line]` content cell per line inside a shadow root — so one
-// resolver serves both surfaces.
+
+
 
 import type { CodeSymbolAvailability } from './symbol-card'
 
-/** Word characters as the indexers see them; `$` for JavaScript. */
 const IDENTIFIER_CHAR = /[\p{L}\p{N}_$]/u
-/** A minified line is not a navigation target, and measuring it is not free. */
 const MAX_LINE_CHARS = 2_000
 const LONG_PRESS_MS = 450
 const LONG_PRESS_SLOP_PX = 8
 const HOVER_INTENT_MS = 100
 const HOVER_HIGHLIGHT_NAME = 'solus-code-symbol'
 
-/** Injected into each code surface's shadow root. The highlight uses a DOM
- *  range, so the renderer does not need extra token wrappers. */
 export const CODE_SYMBOL_HOVER_CSS = `
 ::highlight(${HOVER_HIGHLIGHT_NAME}) {
   text-decoration: underline;
@@ -26,17 +20,12 @@ export const CODE_SYMBOL_HOVER_CSS = `
 `
 
 export interface CodeSymbolHit {
-  /** 1-based, as the surface numbers its lines. */
   line: number
   side: 'old' | 'new'
-  /** 0-based UTF-16 offset of the identifier's first character. */
   character: number
   token: string
-  /** Where the identifier is painted; the card anchors to it. */
   anchor: DOMRect
-  /** The `[data-line]` cell the hit landed in, so the caller can find its file. */
   lineElement: HTMLElement
-  /** The identifier's text, for the hover underline. */
   range: Range
 }
 
@@ -86,8 +75,6 @@ interface CharacterAtPoint {
   rect: DOMRect
 }
 
-/** The character painted at (x, y), or null when the point is in the gutter,
- *  past the end of the line, or between wrapped rows. */
 function characterAtPoint(runs: TextRun[], x: number, y: number): CharacterAtPoint | null {
   const range = document.createRange()
   for (const run of runs) {
@@ -162,8 +149,6 @@ export function resolveCodeSymbolHit(lineElement: HTMLElement, x: number, y: num
   return locateCodeSymbol(lineElement, x, y).hit
 }
 
-/** One registry entry for the whole document. Only the symbol under the active
- *  pointer is highlighted. Older WebKit versions simply omit this affordance. */
 function hoverHighlight(): Highlight | null {
   const HighlightConstructor = globalThis.Highlight
   const registry = globalThis.CSS?.highlights
@@ -180,13 +165,6 @@ function isModifierHeld(event: { metaKey: boolean; ctrlKey: boolean }): boolean 
   return event.metaKey || event.ctrlKey
 }
 
-/**
- * Cmd/Ctrl-click (keyboard pointers) or a long press (touch) on an identifier.
- * Plain clicks stay with the surface. A resting pointer underlines only a
- * symbol that SCIP confirms, so the interface shows that it is interactive.
- * The explicit gesture also opens the card when the index has a status to
- * report, so a deliberate click is never a dead end.
- */
 interface CodeSymbolGestureOptions {
   onHit: (hit: CodeSymbolHit) => void
   availability: (hit: CodeSymbolHit) => Promise<CodeSymbolAvailability>

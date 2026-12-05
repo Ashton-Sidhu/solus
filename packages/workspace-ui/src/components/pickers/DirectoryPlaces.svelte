@@ -7,24 +7,21 @@
     HardDrive as RootIcon,
     House as HouseIcon,
     Monitor as DesktopIcon,
+    UserRound as MemberIcon,
   } from "@lucide/svelte";
   import type { Place, PlaceIcon } from "./lib/picker-places";
 
   interface Props {
     locations: Place[];
-    /** Recent projects on the browsed host, already in its path form. */
+    members: Place[];
     recents: Array<{ label: string; path: string }>;
-    /** The typed path; the place it equals reads as current. */
     activePath: string;
     onNavigate: (path: string) => void;
   }
 
-  let { locations, recents, activePath, onNavigate }: Props = $props();
+  let { locations, members, recents, activePath, onNavigate }: Props = $props();
 </script>
 
-<!-- The sidebar of a file manager: fixed places on top, recent projects under
-     them, each group under its own heading. It is the one tinted surface of
-     the dialog, an inset panel, so no rule is necessary between it and the list. -->
 <nav
   class="m-2 flex w-48 shrink-0 flex-col gap-0.5 overflow-y-auto rounded-xl bg-[var(--wash-1)] p-2"
   aria-label="Places"
@@ -56,6 +53,8 @@
           <DocumentsIcon size={16} />
         {:else if icon === "downloads"}
           <DownloadsIcon size={16} />
+        {:else if icon === "member"}
+          <MemberIcon size={16} />
         {:else}
           <FolderIcon size={16} />
         {/if}
@@ -64,12 +63,18 @@
     </button>
   {/snippet}
 
-  <!-- Empty while the host is read on open: a heading over no places is a
-       state that is not true. -->
   {#if locations.length > 0}
     {@render heading("Places")}
     {#each locations as loc (loc.path)}
       {@render place(loc.label, loc.path, loc.icon)}
+    {/each}
+  {/if}
+
+  {#if members.length > 0}
+    <div class="h-4 shrink-0"></div>
+    {@render heading("Members")}
+    {#each members as member (member.path)}
+      {@render place(member.label, member.path, member.icon)}
     {/each}
   {/if}
 

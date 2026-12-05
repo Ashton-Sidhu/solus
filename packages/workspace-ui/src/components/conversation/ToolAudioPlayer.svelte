@@ -6,11 +6,6 @@
   import { getMarkdownImageContext } from "./lib/markdown-image";
   import { audioPlayedFraction, audioSeekForKey, audioSeekForPointer, formatAudioTime } from "@solus/client-core/tool-audio";
 
-  /**
-   * One audio clip of a tool result, in the Solus style: play and pause, the
-   * time, and a seek bar like the tool row's progress bar. The element plays
-   * it and has no controls of its own.
-   */
   let { audio, label }: { audio: ToolResultAudio; label: string } = $props();
   const context = getMarkdownImageContext();
   const media = new HostMediaUrl(() => {
@@ -26,7 +21,6 @@
   let isSeeking = false;
   const fraction = $derived(audioPlayedFraction(current, duration));
 
-  /** A signed URL can expire while the row is open: mint one new URL, then give up. */
   async function recover() {
     if (hasRetried) {
       playbackFailed = true;

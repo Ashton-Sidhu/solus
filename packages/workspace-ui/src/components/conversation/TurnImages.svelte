@@ -11,7 +11,6 @@
 
   let { message, serverId, tabId, snapshots, getGallery }: { message: Message; serverId?: string; tabId: string; snapshots: readonly BrowserSnapshotRef[]; getGallery: () => string[] } = $props();
   const context = getMarkdownImageContext();
-  /** A capture is one more picture in the gallery, with its page's name. */
   const tiles = $derived(message.browserSnapshot
     ? [{ href: snapshotHref(message.browserSnapshot), label: browserSnapshotLabel(message.browserSnapshot), format: "PNG" }]
     : messageImages(message));

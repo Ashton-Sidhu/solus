@@ -24,11 +24,6 @@ export interface McpSignInTarget {
   readonly server: string;
 }
 
-/**
- * Signs an agent's MCP server in from the notice that says it needs one. The
- * agent keeps the credential; the user approves in a browser, then pastes back
- * the address it lands on, which is often a localhost page on another machine.
- */
 export function McpSignInSheet(props: {
   readonly environmentId: EnvironmentId;
   readonly target: McpSignInTarget;
@@ -52,7 +47,6 @@ export function McpSignInSheet(props: {
   const [callbackUrl, setCallbackUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // A result that lands after the sheet closed must not open a browser or report anything.
   const closed = useRef(false);
   const close = () => {
     closed.current = true;
@@ -66,7 +60,6 @@ export function McpSignInSheet(props: {
         m(msg("The sign-in couldn't continue. Try again.")),
     );
   };
-  // The command marks the server signed in for the thread, which every notice about it shows.
   const signedIn = () => {
     void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     close();

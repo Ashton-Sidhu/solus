@@ -2,18 +2,6 @@
   import { settingVisible } from "@solus/client-core/settings-search";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { telemetrySettings as settingItems } from "./lib/settings-search-data";
-  /**
-   * Where this host sends its own telemetry.
-   *
-   * A host setting, not a device one: the exporter runs beside the server, so a
-   * phone on this page is configuring the machine it is connected to. That is
-   * also why nothing here is desktop-only.
-   *
-   * Standard `OTEL_EXPORTER_OTLP_*` environment variables still win. When they
-   * are set the form goes read-only and says so, rather than offering controls
-   * that would not take effect — a switch that lies about what it does is worse
-   * than a switch that is honestly unavailable.
-   */
   import { untrack } from "svelte";
   import type { HostApi } from "@solus/client-core/host-api";
   import { getOtelSettingsStore } from "../../contexts";
@@ -38,15 +26,9 @@
   const settings = $derived(snapshot?.settings ?? null);
   const error = $derived(store.errorFor(serverId));
   const managed = $derived(snapshot?.managedByEnvironment === true);
-  /** Nothing is editable before the host has answered, or once its environment
-   *  has taken the decision away from this page. */
-  // A host policy that holds `otel` decides the export for everyone (plans/030 §4.4).
   const otelLock = $derived(hostLock(serverId, "otel"));
   const locked = $derived(!snapshot || managed || otelLock !== undefined);
 
-  // Endpoint and headers are typed, so they are drafts until saved rather than
-  // firing an RPC per keystroke. Every other control is a switch and saves on
-  // change, which is what a switch promises.
   let endpointDraft = $state("");
   let headersDraft = $state("");
   let savedEndpoint = $state<string | null>(null);

@@ -4,11 +4,6 @@
   import PresenceStack from "../presence/PresenceStack.svelte";
   import type { PresencePerson } from "../presence/lib/presence-people";
 
-  /**
-   * Who else has this work open, for its header (docs/plans/work-review-and-live-editing.md,
-   * phase 3a): the people whose focused pane shows it, from the host room, with
-   * "editing…" under whoever changes it now. Absent when the reader is alone.
-   */
   interface Props {
     serverId: string | null;
     workId: string;

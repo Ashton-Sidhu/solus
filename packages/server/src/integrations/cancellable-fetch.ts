@@ -2,7 +2,6 @@ import { z } from 'zod'
 import type { FetchLike } from '@modelcontextprotocol/client'
 
 const requestIdSchema = z.union([z.string(), z.number()])
-/** The parts of a JSON-RPC message this fetch reads: a request's id, and the id a cancel names. */
 const messageSchema = z.object({
   id: requestIdSchema.optional(),
   method: z.string(),
@@ -21,14 +20,6 @@ function messageOf(body: RequestInit['body']): RpcMessage | null {
   }
 }
 
-/**
- * The fetch for an MCP HTTP transport, which ends a request's POST when the
- * client cancels the request. The MCP SDK (1.29) sends every POST on the
- * transport's one abort signal, so a stopped tool call kept its connection open
- * until the server answered. A cancelled request is one the SDK sends
- * `notifications/cancelled` for; its POST is aborted while it waits for the
- * response headers. A response that has started streams on as before.
- */
 export function cancellableFetch(baseFetch: FetchLike = fetch): FetchLike {
   const waiting = new Map<string | number, AbortController>()
   return async (url, init) => {

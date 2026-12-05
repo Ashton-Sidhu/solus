@@ -2,9 +2,6 @@
 	import BrandMark from "./BrandMark.svelte";
 	import SolusMark from "./SolusMark.svelte";
 
-	// The three steps of running work in Solus, each with a small drawing of the
-	// part of the app that does it. A line joins the step numbers: across the
-	// top on a wide screen, down the left on a narrow one.
 
 	const steps = [
 		{ title: "Pick where it runs", body: "Your Mac, a server you own, or a host Solus runs for your organization." },
@@ -18,10 +15,8 @@
 		{ mark: "Solus", name: "agents-01", detail: "Run by Solus" },
 	];
 
-	// Where each step's panel crops the painting, so the three read as one scene.
 	const stageCrops = ["object-[10%_40%]", "object-[50%_40%]", "object-[90%_40%]"];
 
-	// Sources in the context drawing; the lit ones are the ones the prompt uses.
 	const sources = ["GitHub", "Jira", "Confluence", "Google Drive", "Linear", "Notion", "Sentry", "Postgres"];
 	const used = new Set(["Jira", "Confluence", "Sentry"]);
 </script>
@@ -51,7 +46,6 @@
 	</div>
 {/snippet}
 
-<!-- Sources on top; the ones in use run down into the prompt as mentions. -->
 {#snippet contextFlow()}
 	<div class="flex flex-col p-1">
 		<div class="grid grid-cols-4 gap-2">
@@ -86,7 +80,6 @@
 	</span>
 {/snippet}
 
-<!-- One session on a MacBook and an iPhone at once: real captures in device frames. -->
 {#snippet followAnywhere()}
 	<div class="relative px-1 pt-10 pb-1">
 		<span class="absolute top-0 left-1 flex items-center gap-1.5 rounded-full bg-raised/90 px-2.5 py-1 text-[11.5px] font-medium text-ink shadow-[0_6px_16px_-8px_rgba(42,38,24,0.5)]">
@@ -114,7 +107,6 @@
 {/snippet}
 
 <ol class="relative m-0 grid list-none gap-12 p-0 lg:grid-cols-3 lg:gap-8">
-	<!-- The line that joins the step numbers. -->
 	<span class="absolute top-4 bottom-4 left-4 w-px bg-gradient-to-b from-brand via-brand-soft to-line lg:top-4 lg:right-[16%] lg:bottom-auto lg:left-4 lg:h-px lg:w-auto lg:bg-gradient-to-r" aria-hidden="true"></span>
 
 	{#each steps as step, index (step.title)}
@@ -124,7 +116,6 @@
 				<h2 class="font-[family-name:var(--font-display)] text-[22px] font-semibold tracking-[-0.025em] text-ink">{step.title}</h2>
 				<p class="max-w-[36ch] text-[15.5px] leading-[1.6] text-ink-2 text-pretty lg:min-h-[4.8em]">{step.body}</p>
 			</div>
-			<!-- Each drawing floats on a crop of the hero's painting, as the app window does. -->
 			<div class="relative flex flex-col justify-center overflow-hidden rounded-2xl px-[7%] py-[8%] lg:flex-1">
 				<picture>
 					<source srcset="/stage/seine-morning.avif" type="image/avif" />

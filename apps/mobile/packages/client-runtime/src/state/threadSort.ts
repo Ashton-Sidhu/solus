@@ -70,7 +70,6 @@ export function sortSettledThreads<T extends SettledThreadTimestampInput & { rea
     .sort(
       (left, right) =>
         right.timestampMs - left.timestampMs ||
-        // Plain order, as the server pages ties (ids mix upper and lower case).
         (left.thread.id < right.thread.id ? -1 : left.thread.id > right.thread.id ? 1 : 0),
     )
     .map(({ thread }) => thread);
@@ -88,8 +87,6 @@ function getFirstSortableTimestamp(...values: Array<string | null | undefined>):
 }
 
 function getLatestUserMessageTimestamp(thread: ThreadSortInput): number {
-  // Agents also post in the user role; only what the user wrote counts. A thread
-  // the user never wrote in counts from its creation; older servers omit the field.
   if (thread.latestUserAuthoredMessageAt !== undefined) {
     return (
       getFirstSortableTimestamp(
@@ -189,7 +186,6 @@ export function getLatestThreadForProject<
 
 export function planPinnedReorder(input: {
   readonly orderedIds: readonly string[];
-  /** Include retained keys from hidden rows; only orderedIds receive writes. */
   readonly keysById: ReadonlyMap<string, string | null | undefined>;
   readonly movedId: string;
 }): ReadonlyArray<{ readonly id: string; readonly orderKey: string }> {
@@ -225,9 +221,6 @@ export function sortPinnedThreadsByOrderKey<
     readonly id: string;
     readonly createdAt: string;
     readonly pinOrderKey?: string | null | undefined;
-    /** Thread ids are only unique within an environment, and the pinned
-        block merges environments — the tiebreak needs both parts or two
-        clients could render equal-key threads in stream-arrival order. */
     readonly environmentId?: string | undefined;
   },
 >(threads: readonly T[]): T[] {
@@ -258,11 +251,6 @@ export function sortPinnedThreadsByOrderKey<
 const IMPLIED_KEY_WIDTH = 10;
 const IMPLIED_KEY_MAX_MS = 26 ** IMPLIED_KEY_WIDTH - 1;
 
-/**
- * Sort key for the Active section. A thread nobody arranged takes an implied key from its
- * anchor time, newest first, in a tier ahead of every arranged key. A move then only writes
- * the moved thread, even beside threads whose server is offline.
- */
 export function activeThreadSortKey(thread: {
   readonly createdAt: string;
   readonly unsettledAt?: string | null | undefined;
@@ -277,7 +265,6 @@ export function activeThreadSortKey(thread: {
     digits = String.fromCharCode(97 + (value % 26)) + digits;
     value = Math.floor(value / 26);
   }
-  // A trailing "a" leaves no room to place a thread directly above this one.
   return `${LEADING_ORDER_TIER}${digits}n`;
 }
 

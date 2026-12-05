@@ -34,7 +34,6 @@ function promptLinkErrorMessage(error: PromptLinkError, resolve: MFunctionType):
   }
 }
 
-/** @public */
 export function parseNewThreadLink(
   search: string,
   resolve: MFunctionType = mFallback,
@@ -42,7 +41,6 @@ export function parseNewThreadLink(
   return parseNewThreadLinkWith(search, (error) => promptLinkErrorMessage(error, resolve));
 }
 
-/** @public */
 export function parseThreadLinkPrompt(
   search: string,
   resolve: MFunctionType = mFallback,

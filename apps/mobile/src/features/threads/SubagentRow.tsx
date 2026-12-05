@@ -43,7 +43,6 @@ export function SubagentRow(props: {
   readonly environmentId: EnvironmentId;
   readonly subagent: SubagentRowSubagent;
   readonly elapsed: ReactNode;
-  /** The task runs in a linked environment this app is connected to. */
   readonly canOpenRemote?: boolean;
   readonly canReadTranscript?: boolean;
 }) {
@@ -105,7 +104,6 @@ function SubagentMetadata(props: {
 }) {
   const { environmentId, subagent } = props;
   const messages = useMessages();
-  // A task in a linked environment runs a provider instance of that environment.
   const config = useEnvironmentServerConfig(subagent.remoteChild?.environmentId ?? environmentId);
   const providers = (config?.providers ?? []).map((candidate) => {
     const rawConfig = config?.settings.providerInstances[candidate.instanceId]?.config;
@@ -125,7 +123,6 @@ function SubagentMetadata(props: {
     (candidate) => candidate.instanceId === subagent.providerInstanceId,
   );
   const showBadge = provider !== undefined && shouldShowInstanceBadge(provider, providers);
-  // A remote task's own driver is only a "remote" label.
   const driver =
     provider?.driver ?? (subagent.remoteChild === undefined ? subagent.driver : undefined);
   const parent = useThreadShell(scopeThreadRef(environmentId, subagent.threadId))?.source;
@@ -176,7 +173,6 @@ function SubagentMetadata(props: {
         </Text>
       ) : null}
       {workspace.map(({ label, value }) => (
-        // Preserve the label against flattening without making it a separate accessibility stop.
         <View
           key={label}
           collapsable={false}

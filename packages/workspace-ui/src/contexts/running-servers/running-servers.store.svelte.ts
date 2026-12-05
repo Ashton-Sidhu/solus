@@ -4,7 +4,6 @@ import { localApi } from '@solus/client-core/local-api'
 import { SvelteMap } from 'svelte/reactivity'
 import { untrack } from 'svelte'
 
-/** Rune-backed state for one host. Surfaces explicitly retain its discovery lease. */
 export class RunningServersStore {
   status = $state<RunningServersStoreState['status']>('loading')
   error = $state<string | null>(null)
@@ -46,7 +45,6 @@ export class RunningServersStore {
 }
 
 
-/** The feature owns its reactive registry. Hosts and the application own no server collections. */
 class RunningServersRegistry {
   readonly #stores = new SvelteMap<string, RunningServersStore>()
   get stores(): readonly RunningServersStore[] { return [...this.#stores.values()] }

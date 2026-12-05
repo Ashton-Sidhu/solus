@@ -4,15 +4,12 @@ import type { HostEventSubscriber } from '@solus/client-core/host-event-subscrib
 import { parseSkillSource, type InstalledSkill, type SkillProgressEvent, type SkillScope, type SourceSkillsFailure, type SourceSkillsResult } from '@solus/contracts/skill-types'
 import type { RemoteSkill } from '@solus/contracts/types'
 
-/** Where a skills call hears its own progress: the events of the host it calls. */
 export type SkillProgressEvents = Pick<HostEventSubscriber, 'subscribe'>
 
-/** A new name for one call, so its client reads only its own `skills.progressed` events. */
 function newOperationId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
-/** Follows one call's progress until the returned stop runs. */
 function followProgress(events: SkillProgressEvents | undefined, operationId: string, onProgress: (event: SkillProgressEvent) => void): () => void {
   if (!events) return () => {}
   return events.subscribe('skills.progressed', (event: SkillProgressEvent) => {
@@ -20,16 +17,13 @@ function followProgress(events: SkillProgressEvents | undefined, operationId: st
   })
 }
 
-/** One inventory per host, shared by mounted Settings pages. */
 export class SkillsStore {
   skills = $state<InstalledSkill[]>([])
-  /** Whose skills these are: the host's, or the caller's own in their seats there. */
   scope = $state<SkillScope>('host')
   loading = $state(false)
   loaded = $state(false)
   error = $state('')
   busy = $state<string | null>(null)
-  /** The stage of the install in `busy`, as the host reports it; null before its first report or on an older host. */
   installProgress = $state<SkillProgressEvent | null>(null)
   readonly errors = new SvelteMap<string, string>()
   private readonly installedIds = new SvelteMap<string, string>()
@@ -64,7 +58,6 @@ export class SkillsStore {
     return this.installedIds.has(skill.id) || this.skills.some((installed) => installed.name === skill.name && installed.source === skill.repo)
   }
 
-  /** `githubToken` reaches the host for this install only, for a skill in a private repository. */
   async install(api: Pick<HostApi, 'skillsInstall' | 'skillsList'>, skill: RemoteSkill, canManage: boolean, events?: SkillProgressEvents, githubToken?: string): Promise<boolean> {
     if (this.busy) return false
     this.busy = skill.id
@@ -116,7 +109,6 @@ export class SkillsStore {
   }
 }
 
-// Stable host lookup cache; only the state inside each store is reactive.
 const stores = new Map<string, SkillsStore>()
 export function skillsForHost(serverId: string): SkillsStore {
   let store = stores.get(serverId)
@@ -127,9 +119,6 @@ export function skillsForHost(serverId: string): SkillsStore {
   return store
 }
 
-/** A settings card scrolls with the page, so a long list is paged rather than
- *  virtualized: mount one page, grow by one page on request. Build a fresh
- *  window whenever the underlying list changes so paging restarts at the top. */
 export class ListWindow {
   static readonly PAGE = 25
   shown = $state(ListWindow.PAGE)
@@ -147,28 +136,19 @@ export class ListWindow {
   }
 }
 
-/** How one search reads: whether the host reads sources, where its progress arrives, and a token for a private GitHub repository. */
 export interface SkillSearchOptions {
   canReadSources: boolean
   events?: SkillProgressEvents
   githubToken?: string
 }
 
-/**
- * Search state is local to one page; invalidate as soon as the query changes.
- * A query that names a source (a GitHub repository, a website, or a pasted
- * `npx skills add …`) lists that source's skills instead of searching skills.sh.
- */
 export class SkillSearch {
   results = $state<RemoteSkill[]>([])
   searching = $state(false)
   hasSearched = $state(false)
   error = $state('')
-  /** Why the last source read failed, so the client can offer a token for `no-access`. */
   failure = $state<SourceSkillsFailure | null>(null)
-  /** The source the results come from (`owner/repo` or a host), or null for a skills.sh search. */
   source = $state<string | null>(null)
-  /** The host's progress while it reads the source: a clone's percentage, then the read. */
   progress = $state<SkillProgressEvent | null>(null)
   private sequence = 0
 
@@ -183,7 +163,6 @@ export class SkillSearch {
     this.progress = null
   }
 
-  /** True when the query names a source rather than search terms. */
   static namesSource(query: string): boolean {
     return parseSkillSource(query) !== null || /^https?:\/\//i.test(query.trim())
   }

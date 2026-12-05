@@ -34,7 +34,6 @@ export function persistMarkdownFileViewMode(mode: MarkdownFileViewMode): void {
   try {
     localStorage.setItem(MARKDOWN_FILE_VIEW_MODE_KEY, mode);
   } catch {
-    // The view still works when storage is unavailable.
   }
 }
 
@@ -50,12 +49,6 @@ export function markdownFileDirectory(filePath: string, cwd: string): string {
   return directory ? joinHostPath(cwd, directory) : cwd;
 }
 
-/**
- * The title a markdown file gets when it is saved as a work: its first
- * top-level heading, else its file name without the extension. The heading is
- * what a reader calls the document; the file name is the fallback a draft
- * without one still deserves.
- */
 export function workTitleForMarkdownFile(filePath: string, content: string): string {
   const heading = content.match(/^#\s+(.+?)\s*#*\s*$/m)?.[1]?.trim();
   if (heading) return heading;

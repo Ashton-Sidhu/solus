@@ -40,19 +40,10 @@ import type { z } from 'zod'
 import { couldBeForgedByWebPage, isProxiedRequest } from './web-page-requests'
 
 const log = createLogger('main', 'ws-transport')
-/** How long a client's event stream and receipts outlive its last socket, so a short drop resumes without a reload. */
 const STREAM_TTL_MS = 6 * 60_000
-/**
- * The close code a browser sends when its page unloads or reloads (RFC 6455 §7.4.1).
- * Solus clients never send it, and a reloaded page dials as a new client, so nothing
- * can resume the old stream: the client ends now instead of after `STREAM_TTL_MS`.
- */
 const PAGE_GONE_CLOSE_CODE = 1001
-/** The most events kept for a resume. A client that missed more reloads instead. */
 const MAX_REPLAY_EVENTS = 5_000
-/** A socket that does not say `hello` in this time is closed. The credential can come from a slow account plane. */
 const HELLO_TIMEOUT_MS = 30_000
-/** How long a socket closed for a restart may take to answer the close before it is cut. */
 const RESTART_CLOSE_TIMEOUT_MS = 1_000
 export const FRAME_COMPRESSION_OPTIONS = { threshold: 1024 } as const
 
@@ -68,24 +59,14 @@ interface WsResponse {
 }
 
 interface WebSocketTransport {
-  /**
-   * Ends every socket and stops taking upgrades. `isRestarting`: another process
-   * answers soon, so each open socket gets the restart close (`HOST_SOCKET_CLOSE.restarting`)
-   * and its client dials again at once; without it, sockets are cut.
-   */
   close: (options?: { isRestarting?: boolean }) => void
   sessions: Map<string, ClientSession>
-  /** Lets a second listener (the tunnel's proxied port) hand its `/ws` upgrades to the same socket server. */
   handleUpgrade: (request: IncomingMessage, socket: Duplex, head: Buffer) => void
-  /** Ends every socket whose principal matches: a revoked guest link is gone within the second (§3.4). */
   disconnectWhere: (predicate: (principal: Principal) => boolean, reason: string) => number
-  /** The principal behind a client id, for event audiences. */
   principalOf: (clientId: string) => Principal | null
-  /** Sends one request to a client's newest socket and resolves with its parsed answer; rejects when it has none, the answer is late, or unreadable. */
   request: <Payload, Answer>(clientId: string, event: string, payload: Payload, answer: z.ZodType<Answer>, timeoutMs: number) => Promise<Answer>
 }
 
-/** Set from the listener the request arrived on; never by a client. */
 const VIA_TUNNEL_HEADER = 'x-solus-via-tunnel'
 
 interface ClientSession {
@@ -95,44 +76,30 @@ interface ClientSession {
   deviceId: string | null
   deviceLabel: string
   principal: Principal
-  /** The device is a host that presented a person's token for them (`act`); Revoke records it as a host. */
   isActingHost: boolean
   connectedAt: number
-  /** Ends this socket from the host's side. */
   end: (reason: string) => void
 }
 
-/** What admission reads from the upgrade request. The request itself is not kept. */
 interface UpgradeFacts {
   address: string | undefined
   viaTunnel: boolean
-  /** Whether a page on another site could have opened this socket (`web-page-requests.ts`). */
   couldBeForgedByWebPage: boolean
 }
 
-/** One raw socket, from its upgrade until it closes. */
 interface Connection {
   ws: WebSocket
   facts: UpgradeFacts
   state: 'awaiting-hello' | 'admitting' | 'admitted' | 'closed'
   lastInboundAt: number
-  /** The client said it joins parts of a text frame. */
   joinsFrameParts: boolean
-  /** The caller of every RPC on this socket, once admitted. */
   ctx: CallerCtx | null
-  /** The host's requests this socket has not answered yet. An answer is wire input; `request` parses it. */
   // oxlint-disable-next-line anti-slop/no-unknown-parameters
   pending: Map<string, { resolve: (answer: unknown) => void; reject: (error: Error) => void }>
-  /** Runs once when the socket closes. */
   onClosed: Array<(reason: string, code: number) => void>
   connectedAt: number
 }
 
-/**
- * The events sent to one client, kept so that a client whose socket dropped gets what
- * it missed on its next socket (`resume` in its hello) instead of a reload. The epoch
- * names this log: a client never resumes from the numbers of another log.
- */
 class ClientEventLog {
   readonly epoch = randomBytes(8).toString('hex')
   private seq = 0
@@ -142,7 +109,6 @@ class ClientEventLog {
     return this.seq
   }
 
-  /** Numbers and keeps one event, and returns its frame. */
   append(event: HostEvent): string {
     const seq = ++this.seq
     const frame = JSON.stringify({ t: 'event', seq, event } satisfies ServerFrameInput)
@@ -152,7 +118,6 @@ class ClientEventLog {
     return frame
   }
 
-  /** The frames after `seq`, or null when some of them are gone (or `seq` is not from this log). */
   since(seq: number): string[] | null {
     if (seq > this.seq) return null
     if (seq === this.seq) return []
@@ -162,33 +127,19 @@ class ClientEventLog {
   }
 }
 
-/** Mounts the host socket at `/ws` on the shared HTTP server (`@solus/contracts/host-socket`). */
 export function attachWebSocketTransport(
   http: HttpServer,
   server: SolusServer,
   opts: {
     clientEvents: ClientEventRegistry
-    /** The binary browser-frame side-channel. A per-client delivery is registered
-     *  alongside the host-event one, so streamed JPEG frames reach the same
-     *  sockets host events do — just as raw binary frames rather than JSON. */
     browserFrames?: BrowserFrameChannel
     requireAuth?: boolean | (() => boolean)
-    /** Requester addresses allowed past a require-auth bind without a token
-     *  (the machine itself, the host's own tailnet). Untrusted when absent. */
     isTrustedRequester?: (address: string | undefined) => Promise<boolean>
-    /** Admission by the socket's remote address, before a WebSocket upgrade. */
     allowRemoteAddress?: (address: string | undefined) => boolean
-    /** True for a request that arrived through the tunnel's proxied listener.
-     *  Such a request is loopback on the wire and must never be trusted for it. */
     isTunnelRequest?: (request: IncomingMessage) => boolean
     responseBudget?: ResponseReceiptBudget
-    /** True while a new version starts and its supervisor has not confirmed it. Such a
-     *  host answers only `hostUpdateStatus`, so a socket admitted now would read every
-     *  other fact as missing for its whole session. Upgrades get 503, as HTTP does. */
     isVerifyingUpdate?: () => boolean
-    /** Verifies the next access token a token-admitted socket sends (`authRenew`). Absent: a socket ends at its token's expiry. */
     verifyAccessToken?: (token: string) => Promise<TokenVerdict>
-    /** Admits the one credential a handshake presents (`admission/doors.ts`). Absent: no credential admits a socket. */
     doors?: Doors
     onClientConnected?: (client: { clientId: string; deviceId: string | null }) => void
     onClientDisconnected?: (client: { clientId: string; deviceId: string | null }) => void
@@ -200,15 +151,11 @@ export function attachWebSocketTransport(
     if (opts.requireAuth === true || opts.requireAuth === undefined) return true
     return opts.requireAuth()
   }
-  // RPC requests are not size-bounded at the transport (`maxPayload: 0`).
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: FRAME_COMPRESSION_OPTIONS, maxPayload: 0 })
-  // The receipt cache makes a resent RPC run once: a dropped socket loses the
-  // answer, and the client sends the request again on its next socket.
   const sessions = new Map<string, ClientSession>()
   const connections = new Set<Connection>()
   const responseCaches = new Map<string, ResponseReceiptCache<WsResponse>>()
   const responseBudget = opts.responseBudget ?? new ResponseReceiptBudget()
-  /** The admitted sockets of each client. */
   const clientSockets = new Map<string, Set<Connection>>()
   const eventLogs = new Map<string, ClientEventLog>()
   const eventUnregisters = new Map<string, () => void>()
@@ -216,7 +163,6 @@ export function attachWebSocketTransport(
   const cleanupTimers = new Map<string, ReturnType<typeof setTimeout>>()
   let closing = false
 
-  /** Sends a frame already serialized (an event, kept in its log as text). */
   const sendText = (connection: Connection, text: string): void => {
     if (connection.ws.readyState !== WebSocket.OPEN) return
     if (!connection.joinsFrameParts) {
@@ -227,7 +173,6 @@ export function attachWebSocketTransport(
   }
   const sendFrame = (connection: Connection, frame: ServerFrameInput): void => sendText(connection, JSON.stringify(frame))
 
-  // One timer for every socket: a ping each interval, and an end for a socket silent past the timeout.
   const heartbeat = setInterval(() => {
     const now = Date.now()
     for (const connection of connections) {
@@ -246,13 +191,8 @@ export function attachWebSocketTransport(
       socket.end('HTTP/1.1 503 Service Unavailable\r\nRetry-After: 1\r\nConnection: close\r\n\r\n')
       return
     }
-    // The listener a request came in on is the only trustworthy origin marker:
-    // whatever a client sent under this header is replaced before admission reads it.
     if (opts.isTunnelRequest?.(request)) request.headers[VIA_TUNNEL_HEADER] = '1'
     else delete request.headers[VIA_TUNNEL_HEADER]
-    // A local desktop renderer uses the same socket as a remote client. Remove the
-    // extension offer on loopback before ws negotiates it, so host events and RPC
-    // answers avoid local zlib work.
     if (isLoopbackAddress(request.socket.remoteAddress)) delete request.headers['sec-websocket-extensions']
     const facts: UpgradeFacts = {
       address: request.socket.remoteAddress,
@@ -266,8 +206,6 @@ export function attachWebSocketTransport(
     if (isHostSocketPath(request.url)) handleUpgrade(request, socket, head)
   }
   http.on('upgrade', onHttpUpgrade)
-  // `/ws` is the socket's before any request handler: a plain request there gets
-  // 426, never a page or a record route. The handlers that exist now run after this check.
   const requestListeners = http.listeners('request')
   const onHttpRequest = (request: IncomingMessage, response: ServerResponse): void => {
     if (opts.allowRemoteAddress?.(request.socket.remoteAddress) === false) {
@@ -310,7 +248,6 @@ export function attachWebSocketTransport(
     ws.on('error', (error) => log.info('ws_socket_error', { error: error.message }))
   }
 
-  /** Refuses a socket that is not admitted: the frame says why, then the socket ends. */
   function refuse(connection: Connection, code: HostSocketRefusalCode, message: string): void {
     connection.state = 'closed'
     sendFrame(connection, { t: 'refused', code, message })
@@ -322,7 +259,6 @@ export function attachWebSocketTransport(
     const frame = isBinary ? null : parseClientFrame(data)
     if (frame?.t === 'pong') return
     if (connection.state === 'admitted') {
-      // An admitted socket ignores a frame it cannot read, as a request it cannot answer.
       if (frame?.t === 'rpc') void answerRpc(connection, frame.id, frame.method, frame.args)
       else if (frame?.t === 'reply') {
         const request = connection.pending.get(frame.id)
@@ -331,7 +267,6 @@ export function attachWebSocketTransport(
       }
       return
     }
-    // The first frame is the hello, and nothing comes beside it until the welcome.
     if (connection.state !== 'awaiting-hello' || frame?.t !== 'hello') {
       refuse(connection, 'PROTOCOL', 'hello first')
       return
@@ -348,12 +283,10 @@ export function attachWebSocketTransport(
   async function admitHello(connection: Connection, hello: HelloFrame): Promise<void> {
     const admitted = await admissionOf(hello, connection.facts)
     if (connection.state !== 'admitting') return
-    // A host's delegated token opens the runner HTTP routes, never a socket.
     if (!admitted || admitted.principal.kind === 'runner') {
       refuse(connection, 'UNAUTHORIZED', 'unauthorized')
       return
     }
-    // Each socket reads and renews its own copy of the principal.
     const principal = principalSchema.safeParse(admitted.principal)
     if (!principal.success) {
       refuse(connection, 'UNAUTHORIZED', 'unauthorized')
@@ -362,25 +295,16 @@ export function attachWebSocketTransport(
     admit(connection, principal.data, admitted.actingHostId, hello.clientInstanceId ?? randomBytes(16).toString('hex'), hello.resume)
   }
 
-  /** The principal the hello admits, or null for a refusal. The rules apply in this order. */
   async function admissionOf(hello: HelloFrame, facts: UpgradeFacts): Promise<{ principal: Principal; actingHostId?: string } | null> {
-    // The one credential the handshake presents is the whole admission (plan §3 rule 4).
     if (hello.credential) {
       const admission = opts.doors ? await opts.doors.admitCredential(hello.credential).catch(() => null) : null
       if (admission?.ok) return admission
       log.info('ws_credential_refused', { credential: hello.credential.kind, reason: admission ? admission.reason : 'no-door' })
       return null
     }
-    // Tunnel traffic is loopback on the wire and the bind policy may be open on
-    // loopback; neither may admit it. Only a credential does (the proxied-listener rule).
     if (facts.viaTunnel) return null
-    // A page on another site, or a DNS-rebound name, may open a socket to loopback
-    // too; network position and an open bind policy admit only what no page could forge.
     if (facts.couldBeForgedByWebPage) return null
     if (!requireAuth()) return { principal: CREDENTIAL_FREE_PRINCIPAL }
-    // The bind policy relaxes for trusted requesters — the same relaxation
-    // /health advertises to them, so a client told it may connect tokenless
-    // must actually be admitted here.
     const trusted = await Promise.resolve(opts.isTrustedRequester?.(facts.address) ?? false).catch(() => false)
     return trusted ? { principal: CREDENTIAL_FREE_PRINCIPAL } : null
   }
@@ -403,7 +327,6 @@ export function attachWebSocketTransport(
 
     const replay = resume && resume.epoch === eventLog.epoch ? eventLog.since(resume.seq) : null
     const recovered = replay !== null
-    // The welcome goes before any event, and the replay before any new one.
     sendFrame(connection, { t: 'welcome', epoch: eventLog.epoch, seq: replay && resume ? resume.seq : eventLog.lastSeq, recovered })
     for (const frame of replay ?? []) sendText(connection, frame)
 
@@ -418,7 +341,6 @@ export function attachWebSocketTransport(
     log.info('ws_session_opened', { id, clientId, deviceLabel, deviceId, principal: principal.kind, recovered })
   }
 
-  /** Adds an admitted socket to its client: the client's events and frames reach it from now on. */
   function joinClient(clientId: string, connection: Connection): ClientEventLog {
     const cleanupTimer = cleanupTimers.get(clientId)
     if (cleanupTimer) clearTimeout(cleanupTimer)
@@ -431,14 +353,10 @@ export function attachWebSocketTransport(
     eventLogs.set(clientId, eventLog)
     if (!eventUnregisters.has(clientId)) {
       eventUnregisters.set(clientId, opts.clientEvents.register(clientId, (event) => {
-        // Kept while no socket is up as well, so the next socket resumes from it.
         const frame = eventLog.append(event)
         for (const socket of clientSockets.get(clientId) ?? []) sendText(socket, frame)
       }))
     }
-    // The JPEG rides as one binary frame with its header. No per-message deflate on
-    // loopback, so a desktop renderer's frames cost no local zlib. Frames are not kept
-    // for a resume: a stale picture is worse than a dropped one.
     if (opts.browserFrames && !frameUnregisters.has(clientId)) {
       frameUnregisters.set(clientId, opts.browserFrames.register(clientId, (header, data) => {
         const targets = clientSockets.get(clientId)
@@ -450,10 +368,6 @@ export function attachWebSocketTransport(
     return eventLog
   }
 
-  /**
-   * Removes a closed socket from its client. A client with no socket keeps its stream
-   * for a resume until the TTL ends, unless its page is gone and can never resume it.
-   */
   function leaveClient(clientId: string, deviceId: string | null, connection: Connection, isPageGone: boolean): void {
     const sockets = clientSockets.get(clientId)
     sockets?.delete(connection)
@@ -474,7 +388,6 @@ export function attachWebSocketTransport(
     cleanupTimers.set(clientId, timer)
   }
 
-  /** Ends a client that has no socket: its stream, receipts, and everything the host keeps for it. */
   function expireClient(clientId: string, deviceId: string | null): void {
     eventUnregisters.get(clientId)?.()
     eventUnregisters.delete(clientId)
@@ -489,7 +402,6 @@ export function attachWebSocketTransport(
   async function answerRpc(connection: Connection, id: string, method: string, args: unknown[]): Promise<void> {
     const ctx = connection.ctx
     if (!ctx) return
-    // SAFETY: RPC method validation below pairs this wire array with the registered method's exact tuple.
     const request: WsRequest = { id, method, args: args as RpcInvocationArgs }
     const response = await getCachedResponse(responseCaches, responseBudget, ctx.clientId, request, server, ctx)
     sendFrame(connection, { t: 'result', id, ...response })
@@ -539,8 +451,6 @@ export function attachWebSocketTransport(
       http.off('upgrade', onHttpUpgrade)
       http.off('request', onHttpRequest)
       for (const listener of requestListeners) http.on('request', listener)
-      // A listener rebind keeps the presence manager alive. End each client's
-      // presence before discarding the sockets, once even with several sockets.
       const disconnectedClients = new Map<string, string | null>()
       for (const session of sessions.values()) disconnectedClients.set(session.clientId, session.deviceId)
       for (const [clientId, deviceId] of disconnectedClients) opts.onClientDisconnected?.({ clientId, deviceId })
@@ -566,27 +476,17 @@ export function attachWebSocketTransport(
   }
 }
 
-/**
- * Says the host is restarting, then cuts the socket if its client does not answer
- * the close in time: an upgraded socket would otherwise hold the HTTP server open.
- */
 function closeForRestart(ws: WebSocket): void {
   ws.close(HOST_SOCKET_CLOSE.restarting, 'service restart')
   const cut = setTimeout(() => ws.terminate(), RESTART_CLOSE_TIMEOUT_MS)
   ws.once('close', () => clearTimeout(cut))
 }
 
-/** How long one socket lives: the RPC that moves its end, and the stop for its timer. */
 interface GrantLifetime {
   renewAccess: CallerCtx['renewAccess']
   stop: () => void
 }
 
-/**
- * A grant admits a socket for the grant's lifetime and no longer: the socket ends at
- * expiry, and the re-dial needs a grant a revoked device cannot get. The client's next
- * access token moves the end (`authRenew`; ADR 0001 rule 4).
- */
 function grantLifetime(
   principal: Principal,
   verifyAccessToken: ((token: string) => Promise<TokenVerdict>) | undefined,
@@ -615,7 +515,6 @@ function grantLifetime(
       log.info('ws_session_renewal_refused', { ...logFields, reason: verdict.ok ? 'other-standing' : verdict.reason })
       throw new Error('This token does not continue this connection.')
     }
-    // The principal object is the one every call on this socket reads.
     principal.expiresAt = renewedAt
     endAt(renewedAt)
     return renewedAt
@@ -623,13 +522,11 @@ function grantLifetime(
   return { renewAccess, stop }
 }
 
-/** True for the host socket's path, with or without a trailing slash or query. */
 export function isHostSocketPath(url: string | undefined): boolean {
   const path = (url ?? '').split('?')[0]
   return path === HOST_SOCKET_PATH || path === `${HOST_SOCKET_PATH}/`
 }
 
-/** One client frame, or null when the data is not one. */
 function parseClientFrame(data: RawData): ClientFrame | null {
   try {
     const parsed = clientFrameSchema.safeParse(JSON.parse(data.toString()))
@@ -672,26 +569,16 @@ function getCachedResponse(
       return { result: await server.handle(request.method, request.args ?? [], ctx) }
     } catch (err) {
       if (err instanceof RpcAccessError) {
-        // A client surface that calls what its principal may not: the answer is the
-        // refusal, the log is how a guest shell is audited for host-wide reach.
         log.info('rpc_access_refused', { clientId, method: request.method, principal: err.principalKind })
         return { error: { message: err.message, code: err.code } }
       }
-      // No seat, no turn: the code is what lets the client raise the connect card.
       if (err instanceof SeatRequiredError) return { error: { message: err.message, code: err.code } }
-      // A member the host has not made a user for yet: the client shows that it is setting up (member-isolation §8.1).
       if (err instanceof WorkspacePreparingError) return { error: { message: err.message, code: err.code } }
-      // A turn the organization model refused: the client keeps the draft and says why (organization-vms §4).
       if (err instanceof TurnRefusedError || err instanceof PolicyRefusedError) return { error: { message: err.message, code: err.code } }
-      // A plane this host does not serve: the client asks the host that does.
       if (err instanceof PlaneDisabledError) return { error: { message: err.message, code: err.code } }
-      // No GitHub on the account: the client offers its Connections page.
       if (err instanceof GithubConnectionRequiredError) return { error: { message: err.message, code: err.code } }
-      // A shared work: the client asks the host that has it now (cloud-sharing.md §3a).
       if (err instanceof WorkMovedError) return { error: { message: err.message, code: err.code } }
-      // A permission or question the host no longer holds: the client closes the card.
       if (err instanceof RequestNotAnswerableError) return { error: { message: err.message, code: err.code } }
-      // A share rule refused the caller: the code tells a refusal from a failure, as an access-policy refusal does.
       if (err instanceof ShareAccessError) return { error: { message: err.message, code: err.code } }
       const message = err instanceof Error ? err.message : String(err)
       log.warn('rpc_handler_error', { clientId, method: request.method, error: message })

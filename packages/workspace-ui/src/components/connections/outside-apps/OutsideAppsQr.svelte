@@ -1,5 +1,4 @@
 <script lang="ts">
-  /** A QR code of a link, drawn as PairCodePanel draws its pairing link. Nothing shows when the value is too long for a QR code. */
   import { qrDrawing } from "../lib/outside-apps-share";
 
   interface Props {

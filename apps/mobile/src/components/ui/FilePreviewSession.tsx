@@ -29,7 +29,6 @@ import type {
 } from "./FilePreviewModal.types";
 
 interface FilePreviewSessionOptions {
-  /** Opens before every image resolves; the viewer takes later URLs as they arrive. */
   readonly progressiveGallery: boolean;
   readonly Viewer: ComponentType<FilePreviewViewerProps>;
 }
@@ -74,7 +73,6 @@ async function resolvePreviewUri(
       });
     });
   }
-  // Refresh expired URLs before handing them to Quick Look or ACTION_VIEW, which retain them.
   const url = await (
     item.resolveUrl
       ? item.resolveUrl(true)
@@ -93,7 +91,6 @@ async function resolvePreviewUri(
   return { uri: url + (item.srcFragment ?? "") };
 }
 
-// Shares from the unresolved item so remote URLs refresh and draft files take their own lease.
 function pdfActionsSource(item: FilePreviewItem): MediaActionsSource {
   const metadata = {
     name: filePreviewName(item),
@@ -115,11 +112,9 @@ function ResolvedFilePreview(
 ) {
   const gt = useGT();
   const { progressiveGallery, Viewer } = props;
-  // Freeze the group at opening; streaming messages and URL refreshes must not reopen the viewer.
   const [items] = useState(() => filePreviewGallery(props.source, []));
   const selectedKey = filePreviewKey(props.source);
   const selectedIndex = items.findIndex((item) => filePreviewKey(item) === selectedKey);
-  // Undefined while resolving, null once it cannot be.
   const [uris, setUris] = useState<readonly (string | null | undefined)[]>(() =>
     items.map((item) => ("uri" in item ? item.uri : undefined)),
   );
@@ -128,7 +123,6 @@ function ResolvedFilePreview(
     else Dialog.alert(gt("Could not open preview"), error.fallbackMessage);
     props.onRequestClose();
   });
-  // Resolves once per presentation and holds local file leases until it closes.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- resolves preview files and holds their local file leases until the preview closes
   useEffect(() => {
     const controller = new AbortController();
@@ -162,7 +156,6 @@ function ResolvedFilePreview(
   }, [items, selectedIndex]);
   const selected = { ...items[selectedIndex]!, name: filePreviewName(items[selectedIndex]!) };
   if (selected.kind === "image") {
-    // A viewer that resets image gestures when its sources change waits for every image.
     if (!progressiveGallery && uris.some((uri) => uri === undefined)) return null;
     const images = items.map((item, index) => {
       const uri = uris[index];
@@ -229,10 +222,6 @@ function ResolvedFilePreview(
   );
 }
 
-/**
- * The part of FilePreviewModal both platforms share: it resolves sources, freezes the gallery
- * at opening and closes with its screen. Each platform's FilePreviewModal passes its viewer.
- */
 export function FilePreviewSession(props: FilePreviewModalProps & FilePreviewSessionOptions) {
   const group = useContext(FilePreviewGallery);
   const source =
@@ -240,9 +229,6 @@ export function FilePreviewSession(props: FilePreviewModalProps & FilePreviewSes
       ? null
       : { ...props.source, gallery: filePreviewGallery(props.source, group) };
   usePreviewPresentation(source && filePreviewKey(source), props.onRequestClose);
-  // A tap can land after the native viewer closed but before its close reached the caller, which
-  // still holds the same item; that tap only opens a new viewer under a new key.
-  // Only a viewer that presented and has since closed reopens; one still resolving never does.
   const [opening, setOpening] = useState<{
     readonly source: FilePreviewModalProps["source"];
     readonly count: number;

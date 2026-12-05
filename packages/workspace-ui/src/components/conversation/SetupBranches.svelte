@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * The part of each repository in a setup step, drawn as branches: each
-   * repository forks off the step's rail, in the tone of its state. The one
-   * that runs has the session sidebar's working dots where its time will go;
-   * the one that failed has
-   * an error note under it, and the host's output when the output belongs to it.
-   */
   import type { StatusCardSubstep } from "@solus/contracts/types";
   import DotMatrix from "../ui/DotMatrix.svelte";
   import { TerminalOutput } from "../ui/terminal-output";
@@ -15,16 +8,12 @@
 
   interface Props {
     substeps: StatusCardSubstep[];
-    /** The id of the sub-step that holds the host's output. */
     outputSubstepId?: string;
-    /** The end of the host's output, for the sub-step that holds it. */
     output?: string;
   }
 
   let { substeps, outputSubstepId, output }: Props = $props();
 
-  // A running repository's time ticks once a second, only while one runs and
-  // the conversation is on screen.
   let now = $state(Date.now());
   const onScreen = conversationIsVisible();
   const hasRunning = $derived(substeps.some((substep) => substep.status === "active"));
@@ -36,8 +25,6 @@
   });
 </script>
 
-<!-- The list starts on the step's rail: 30px is the content column, 10px the
-     rail's centre in the marker column. -->
 <ul class="m-0 mt-1 -ml-5 flex list-none flex-col p-0" role="list">
   {#each substeps as substep (substep.id)}
     {@const note = substepNote(substep)}
@@ -68,7 +55,6 @@
               </svg>
             </span>
           {:else if substep.status === "active"}
-            <!-- The repository in progress: a dark ring, as the current step has a dark number. -->
             <span class="size-4 shrink-0 rounded-full border-[1.5px] border-(--solus-text-primary)" aria-hidden="true"></span>
           {:else if substep.status === "error" || substep.status === "warning"}
             <span
@@ -95,7 +81,6 @@
                 : 'font-medium text-(--solus-text-tertiary)'}">{substep.label}</span
           >
           {#if substep.status === "active"}
-            <!-- The session sidebar's working mark, beside the time so far. -->
             {@const elapsed = substepElapsedNote(substep, now)}
             <span class="flex shrink-0 items-center gap-1.5">
               <span class="inline-flex size-4 items-center justify-center text-(--solus-status-working)">
@@ -108,7 +93,6 @@
           {/if}
         </div>
         {#if showsStepDetail(substep)}
-          <!-- An error note, not a card: the line under the repository, in its tone. -->
           <p class="m-0 pb-2 pl-6.5 text-transcript-meta text-pretty {substep.status === 'error' ? 'text-destructive' : 'text-[color:color-mix(in_oklch,var(--warning)_70%,var(--foreground))]'}">
             {substep.detail}
           </p>

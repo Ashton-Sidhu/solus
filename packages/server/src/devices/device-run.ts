@@ -38,15 +38,6 @@ import { explainSigningFailure } from './device-signing'
 
 const log = createLogger('devices', 'device-run.ts')
 
-/**
- * Run app has two paths. A production build runs Release in an owned
- * checkout at a recorded commit for a target type; the client then installs
- * that one output on as many devices as it likes. A dev run builds nothing:
- * it joins or starts this project's Metro, and each request opens the debug
- * app already on one more simulator against it.
- * Stop signals only the process group this host started for that run.
- * Repository commands require approval, remembered by their exact hash.
- */
 
 const BUILD_TIMEOUT_MS = 30 * 60_000
 const MAX_LOG_CHARS = 200_000
@@ -60,13 +51,10 @@ interface RunRecord {
   truncated: boolean
   child: ChildProcess | null
   cancelled: boolean
-  /** `adb reverse` mappings this run made for a dev server it owns. */
   connections: DeviceDevConnection[]
-  /** A dev run's app, for each simulator it opens. */
   dev: { appFolder: string; usesExpo: boolean } | null
 }
 
-/** What a target stands for when build profiles are matched. The build installs nothing. */
 function targetDevice(target: DeviceRunTarget): DeviceSummary {
   return { deviceHostId: LOCAL_DEVICE_HOST_ID, deviceId: target, platform: target === 'android' ? 'android' : 'ios', name: DEVICE_RUN_TARGET_LABELS[target], version: '', booted: true, physical: target === 'ios-device' }
 }
@@ -75,12 +63,9 @@ export type BuildSpawner = (command: string, args: string[], options: { cwd: str
 
 export interface DeviceRunsDeps {
   manager: DeviceManager
-  /** Commands a person confirmed, by hash. 0600 under the device root. */
   approvalsPath: string
-  /** A state change to publish with the device snapshot. */
   changed: () => void
   spawn?: BuildSpawner
-  /** Signals the build's process group. Tests pass a fake; nothing else is ever signalled. */
   killGroup?: (pid: number, signal: NodeJS.Signals) => void
   run?: DeviceCommandRunner
   env?: NodeJS.ProcessEnv
@@ -92,16 +77,13 @@ export interface DeviceRunsDeps {
 
 const approvalsSchema = z.array(z.string().regex(/^[a-f0-9]{64}$/)).max(1_000)
 
-// A process group of its own, so Cancel reaches xcodebuild's and Gradle's children.
-// Exported for its test.
+
 export const defaultSpawn: BuildSpawner = (command, args, options) => spawn(command, withBareRepositoryGuard(command, args), { ...options, detached: true, stdio: ['ignore', 'pipe', 'pipe'], shell: false })
 
-/** The command as a person reads it in a confirmation. */
 export function commandLine(command: readonly string[]): string {
   return command.map((word) => (/^[\w./:=@+-]+$/.test(word) ? word : `'${word.replaceAll("'", `'"'"'`)}'`)).join(' ')
 }
 
-/** Files matching a profile's artifact pattern; `*` matches within one segment. */
 export async function findArtifact(base: string, pattern: string): Promise<string | null> {
   let candidates = [base]
   for (const segment of pattern.split('/').filter((part) => part && part !== '.')) {
@@ -146,7 +128,6 @@ export class DeviceRuns {
     this.killGroup = deps.killGroup ?? ((pid, signal) => process.kill(-pid, signal))
     this.run = deps.run ?? runDeviceCommand
     const baseEnv = deps.env ?? process.env
-    // The same tools the device host finds: Xcode's and the Android SDK's.
     this.env = { ...deviceHostEnvironment(baseEnv, findAndroidSdk({ env: baseEnv, hostPlatform: process.platform }).root), CI: '1', FORCE_COLOR: '0' }
     this.now = deps.now ?? Date.now
     this.fetch = deps.fetch ?? fetch
@@ -233,13 +214,11 @@ export class DeviceRuns {
     return { ...record.run }
   }
 
-  /** The project as it is on disk, not an owned checkout: the dev server reloads what the person and agents edit. */
   private async startDev(request: DeviceRunStartRequest, holder: DeviceControlHolder & { kind: 'user' }): Promise<DeviceRun> {
     const device = await this.installTarget(request)
     if (device.physical) throw new DeviceDomainError('action_unsupported', 'A dev run uses a simulator or emulator. Use a production build for a phone.')
     const { checkoutPath, projectRoot } = await this.projectRoot(request.checkoutPath)
     const busy = this.records.find((record) => record.run.projectPath === projectRoot && isDeviceRunActive(record.run))
-    // The dev server this host runs for the project takes one more simulator.
     if (busy?.dev) {
       if (busy.run.stage !== 'running') throw new DeviceDomainError('invalid_request', 'The dev server is still starting. Open the app on this simulator when it runs.')
       await this.openOnSimulator(busy, busy.dev, device, request.sessionId, holder)
@@ -252,7 +231,6 @@ export class DeviceRuns {
     if (!(info.usesExpo || info.usesReactNative) || manifest === undefined) {
       throw new DeviceDomainError('action_unsupported', 'A dev run needs an Expo or React Native app. Use a production build for this project.')
     }
-    // The scan goes by depth, so the last manifest is the app's, not a monorepo root's.
     const appFolder = join(checkoutPath, dirname(manifest))
     const command = await this.devServerCommand(checkoutPath, info.usesExpo ?? false)
     if (command) {
@@ -298,7 +276,6 @@ export class DeviceRuns {
     return { ...record.run }
   }
 
-  /** The command that starts Metro when the port is free; null when this project's Metro already runs there. */
   private async devServerCommand(checkoutPath: string, usesExpo: boolean): Promise<string[] | null> {
     const server = await this.probeDevServer()
     if (server.state === 'other') throw new DeviceDomainError('command_failed', `Another process uses port ${DEV_SERVER_PORT}. Stop it, or start this project's dev server there.`)
@@ -316,7 +293,6 @@ export class DeviceRuns {
       if (record.cancelled) return this.finish(record, 'cancelled', null)
       await this.openOnSimulator(record, dev, device, sessionId, holder)
       if (record.cancelled) return this.finish(record, 'cancelled', null)
-      // A joined server is not this host's to stop, so the run ends once the app opens.
       if (command) { record.run.stage = 'running'; this.changed() }
       else this.finish(record, 'done', null)
     } catch (error) {
@@ -325,12 +301,10 @@ export class DeviceRuns {
     }
   }
 
-  /** Open the debug app already on a simulator against the dev server. Throws when it is not there. */
   private async openOnSimulator(record: RunRecord, dev: { appFolder: string; usesExpo: boolean }, initial: DeviceSummary, sessionId: string | undefined, holder: DeviceControlHolder & { kind: 'user' }): Promise<void> {
     const { target, device } = await this.openTarget(record, { deviceHostId: initial.deviceHostId, deviceId: initial.deviceId }, sessionId, holder)
     if (record.cancelled) return
     const connection = await connectDevelopmentDevice(device, this.run, this.env)
-    // A joined server outlives this run, so its connection stays too.
     if (connection && record.child) record.connections.push(connection)
     const app = await devApp(dev.appFolder, device.platform, dev.usesExpo, this.fetch)
     if (!(await this.isInstalled(device, app.appId))) {
@@ -347,7 +321,6 @@ export class DeviceRuns {
     return result.code === 0 && result.stdout.includes('package:')
   }
 
-  /** A dev client opens its URL; a plain debug build loads from Metro on launch, so it restarts. */
   private async openDevApp(target: { deviceHostId: string; deviceId: string }, device: DeviceSummary, app: DevApp, holder: DeviceControlHolder & { kind: 'user' }): Promise<void> {
     const { manager } = this.deps
     const control = this.availableControl(target, device.name, holder)
@@ -364,7 +337,6 @@ export class DeviceRuns {
     }
   }
 
-  /** A second click on the same build watches it; anything else waits for it. */
   private runningForProject(projectRoot: string, request: DeviceRunStartRequest): DeviceRun | null {
     const busy = this.records.find((record) => record.run.projectPath === projectRoot && isDeviceRunActive(record.run))
     if (busy) {
@@ -388,7 +360,6 @@ export class DeviceRuns {
   private remember(record: RunRecord): void {
     const { checkoutPath, source, mode, branch, target } = record.run
     const same = (candidate: RunRecord) => candidate.run.checkoutPath === checkoutPath && candidate.run.source === source && candidate.run.branch === branch && candidate.run.mode === mode && candidate.run.target === target
-    // The latest useful output stays available when a retry fails.
     const previous = this.records.find(same)
     record.run.buildId = previous?.run.buildId ?? null
     if (previous?.run.outputCommit) record.run.outputCommit = previous.run.outputCommit
@@ -397,13 +368,11 @@ export class DeviceRuns {
       if (same(candidate) && !isDeviceRunActive(candidate.run)) this.records.splice(index, 1)
     }
     this.records.unshift(record)
-    // Keep running processes reachable by Stop, even when other projects run.
     for (let index = this.records.length - 1; index >= MAX_RUNS; index--) {
       if (!isDeviceRunActive(this.records[index]!.run)) this.records.splice(index, 1)
     }
   }
 
-  /** A dev run uses a simulator on the selected Solus host. */
   private async installTarget(request: { deviceHostId?: string | undefined; deviceId?: string | undefined }): Promise<DeviceSummary> {
     if (!request.deviceId) throw new DeviceDomainError('invalid_request', 'Choose a simulator before running the app.')
     const deviceHostId = request.deviceHostId ?? LOCAL_DEVICE_HOST_ID
@@ -421,7 +390,6 @@ export class DeviceRuns {
     this.changed()
     const child = record.child
     if (!child?.pid) return
-    // Only the process group this host started.
     const pid = child.pid
     try { this.killGroup(pid, 'SIGTERM') } catch { child.kill('SIGTERM') }
     setTimeout(() => {
@@ -431,7 +399,6 @@ export class DeviceRuns {
     log.info('device_run_cancelled', { runId, pid: child.pid })
   }
 
-  /** Stop every build this host started; the host is going away. */
   dispose(): void {
     if (this.publishTimer) { clearTimeout(this.publishTimer); this.publishTimer = null }
     for (const record of this.records) if (isDeviceRunActive(record.run)) this.cancel(record.run.runId)
@@ -513,7 +480,6 @@ export class DeviceRuns {
     return { target, device }
   }
 
-  /** Resolves once Metro accepts connections. A later exit fails the run. */
   private serve(record: RunRecord, command: string[], cwd: string): Promise<void> {
     const [executable, ...args] = command
     const child = this.spawn(executable!, args, { cwd: resolveHomePath(cwd), env: this.env })
@@ -600,7 +566,6 @@ export class DeviceRuns {
     }
     const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
     if (lines.length) record.run.lastLine = lines.at(-1)!.slice(0, 200)
-    // Log lines arrive many times a second; the snapshot goes out once a second.
     this.publishTimer ??= setTimeout(() => {
       this.publishTimer = null
       this.changed(false)

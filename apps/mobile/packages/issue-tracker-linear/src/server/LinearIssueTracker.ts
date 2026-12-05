@@ -1,8 +1,3 @@
-/**
- * Linear as an issue tracker. A scope is a team key (`ENG`) and an issue key its identifier
- * (`ENG-123`). A workflow state is closed when its type is `completed` or `canceled`, so closing
- * picks the team's first state of that type, as Linear's own "Done" and "Canceled" do.
- */
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
@@ -40,12 +35,6 @@ const DESCRIPTOR: StandaloneIssueTrackerDescriptor = {
   },
 };
 
-/**
- * Only the two categories here: Linear's actual columns differ per team and are offered to the
- * detail page through `getIssue`'s state, while the service's `setState` guard needs a fixed list.
- * The driver maps `open` to the team's default state and `closed` to its first completed state,
- * with `canceled` as the close reason for its first canceled state.
- */
 const CAPABILITIES: IssueCapabilities = {
   create: true,
   edit: true,
@@ -59,7 +48,6 @@ const CAPABILITIES: IssueCapabilities = {
   search: true,
 };
 
-/** Everything granted: Linear's API reports no per-issue permissions and refuses with a message. */
 const VIEWER_PERMISSIONS: IssueViewerPermissions = {
   setState: true,
   comment: true,
@@ -70,7 +58,6 @@ const VIEWER_PERMISSIONS: IssueViewerPermissions = {
 
 const COMMENTS_PAGE = 50;
 const CLOSED_STATE_TYPES = ["completed", "canceled", "duplicate"];
-/** The order Linear lists a workflow in; within a type, its own `position` decides. */
 const STATE_TYPE_ORDER = [
   "triage",
   "backlog",
@@ -91,7 +78,6 @@ function inWorkflowOrder(
   );
 }
 
-/** Linear reacts with the emoji itself; GitHub's names are the contract's vocabulary. */
 const EMOJI_BY_CONTENT: Record<IssueReactionContent, string> = {
   "thumbs-up": "👍",
   "thumbs-down": "👎",
@@ -102,7 +88,6 @@ const EMOJI_BY_CONTENT: Record<IssueReactionContent, string> = {
   rocket: "🚀",
   eyes: "👀",
 };
-/** Linear takes the emoji on a write and answers with its short name, so a read knows both. */
 const EMOJI_NAME_BY_CONTENT: Record<IssueReactionContent, string> = {
   "thumbs-up": "+1",
   "thumbs-down": "-1",
@@ -121,7 +106,6 @@ const CONTENT_BY_EMOJI = new Map(
   ),
 );
 
-/** `ENG-123`, or null for anything that is not a Linear identifier. */
 function parseIdentifier(key: string): string | null {
   return /^[A-Za-z][A-Za-z0-9]*-[1-9]\d*$/.test(key.trim()) ? key.trim().toUpperCase() : null;
 }
@@ -132,10 +116,6 @@ function toState(state: LinearApi.LinearWorkflowState): IssueState {
     : { category: "open", name: state.name };
 }
 
-/**
- * The login is Linear's handle (its `displayName`, unique in a workspace), which is what people
- * see and what filters and writes are named by; the id stays inside this adapter.
- */
 function toActor(user: LinearApi.LinearUser): IssueActor {
   return {
     login: user.displayName || user.id,
@@ -146,10 +126,6 @@ function toActor(user: LinearApi.LinearUser): IssueActor {
 
 type LinearBot = NonNullable<LinearApi.LinearIssue["botActor"]>;
 
-/**
- * Who did it: the person, else the integration that acted (GitHub moving an issue, a form filing
- * one), which Linear reports beside an empty user.
- */
 function actorOf(user: LinearApi.LinearUser | null, bot: LinearBot | null): IssueActor | null {
   if (user !== null) return toActor(user);
   const name = bot?.userDisplayName ?? bot?.name;
@@ -157,12 +133,10 @@ function actorOf(user: LinearApi.LinearUser | null, bot: LinearBot | null): Issu
   return { isBot: true, login: bot.name ?? name, name, avatarUrl: bot.avatarUrl ?? null };
 }
 
-/** How a user shows in a picker and an event: display name first, falling back to the id. */
 function userName(user: LinearApi.LinearUser): string {
   return user.displayName ?? user.name ?? user.email ?? user.id;
 }
 
-/** Linear's connections report no totals, so a listing shows no comment count. */
 function toSummary(issue: LinearApi.LinearIssue, commentCount = 0): TrackerIssueSummary {
   return {
     key: issue.identifier,
@@ -251,7 +225,6 @@ const PULL_REQUEST_URL =
 
 const isJsonObject = Schema.is(Schema.Record(Schema.String, Schema.Json));
 
-/** Linear's GitHub and GitLab integrations record change requests as attachments. */
 function toLinkedPullRequests(
   attachments: ReadonlyArray<LinearApi.LinearAttachment>,
 ): IssueLinkedPullRequest[] {
@@ -276,10 +249,6 @@ function toLinkedPullRequests(
   });
 }
 
-/**
- * A template the composer can hold: markdown content, no form fields. Anything else is offered
- * as a link into Linear, where the exact template renders.
- */
 export function toTemplate(
   template: LinearApi.LinearTemplate,
   teamKey: string,
@@ -341,16 +310,11 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
       return identifier === null ? Effect.fail(notFound(operation)) : Effect.succeed(identifier);
     };
 
-    /**
-     * The issue a write names, refused unless it sits in the bound team: an identifier from
-     * another team, or one that moved away, still resolves in Linear.
-     */
     const requireTeamIssue = Effect.fn("LinearIssueTracker.requireTeamIssue")(function* (
       operation: string,
       input: { readonly scope: string; readonly key: string },
     ) {
       const identifier = yield* requireIdentifier(operation, input.key);
-      // One comment, not none: Linear refuses a page of zero.
       const issue = yield* linear.getIssue(identifier, 1);
       if (issue === null) return yield* notFound(operation);
       const team = input.scope.trim().toUpperCase();
@@ -371,7 +335,6 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
         ),
       );
 
-    /** Names to label ids, within the team's and the workspace's labels. */
     const labelIds = (
       operation: string,
       scope: LinearApi.LinearTeamScope,
@@ -386,7 +349,6 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
           : Effect.succeed(match.id);
       });
 
-    /** One assignee at most: Linear issues have a single assignee. */
     const assigneeId = (
       operation: string,
       scope: LinearApi.LinearTeamScope,
@@ -427,12 +389,10 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
           })),
         ),
 
-      // The id, not the display name: it is what the involvement filters compare against.
       getViewer: () => linear.viewer().pipe(Effect.map((data) => toActor(data.viewer).login)),
 
       listIssues: Effect.fn("LinearIssueTracker.listIssues")((input) => {
         const team = input.scope.trim().toUpperCase();
-        // A qualified issue number applies only to its own team. Text can match anywhere.
         const reference =
           input.query === undefined
             ? null
@@ -441,7 +401,6 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
           reference !== null && (reference[1] === undefined || reference[1].toUpperCase() === team)
             ? Number(reference[2])
             : undefined;
-        // Each is its own clause: an assignee filter must narrow "assigned to me", not replace it.
         const clauses: LinearApi.IssueFilter[] = [
           ...(input.assignee === undefined
             ? []
@@ -489,8 +448,6 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
 
       getIssue: Effect.fn("LinearIssueTracker.getIssue")(function* (input) {
         const identifier = yield* requireIdentifier("getIssue", input.key);
-        // One read of the viewer: the id matches reactions, the handle is what the client sees.
-        // A missing issue interrupts it rather than waiting for it.
         const [issue, me] = yield* Effect.all(
           [
             linear.getIssue(identifier, COMMENTS_PAGE).pipe(
@@ -590,7 +547,6 @@ export const make: Effect.Effect<StandaloneIssueTrackerApi, never, LinearApi.Lin
         const emoji = EMOJI_BY_CONTENT[input.content];
         const target =
           input.subjectId === undefined ? { issueId: issue.id } : { commentId: input.subjectId };
-        // Comment ids are global: prove the comment belongs to this issue before writing.
         const subject =
           input.subjectId === undefined && input.reacted
             ? null

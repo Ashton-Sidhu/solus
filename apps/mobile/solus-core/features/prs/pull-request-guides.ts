@@ -1,4 +1,3 @@
-// Adapted from T3 Code apps/mobile/src/features/pull-requests/guide/useReviewGuide.ts (MIT, see UPSTREAM.md).
 import type { PullRequest } from '@solus/contracts/providers'
 import type { ReviewGuideStatusEvent } from '@solus/contracts/review'
 import { Listeners } from '../../lib/listeners'
@@ -9,12 +8,6 @@ import { memoryOfflineCacheDatabase, OfflineCache } from '@solus/client-core/off
 import { detailKey, type PullRequestRef } from './pull-request-directory'
 import { connectedHost, HostReads, IDLE, shownValue, type LoadState } from './pull-request-reads'
 
-/**
- * The review guide of one pull request: the host's saved-guide status, the
- * guide when there is one, and a request to write it. The host tells every
- * client when a guide changes status (`review.guideStatusChanged`), so a
- * shown pull request follows its job by those events, not by polling.
- */
 
 type GuidePr = Pick<PullRequest, 'baseRepo' | 'number' | 'url' | 'baseSha' | 'headSha'>
 
@@ -39,13 +32,10 @@ export class PullRequestGuides {
 
   guideOf = (ref: PullRequestRef): LoadState<PullRequestGuide> => this.guides.get(detailKey(ref)) ?? IDLE
 
-  /** True while a request to write the guide waits for the host. */
   isStarting = (ref: PullRequestRef): boolean => this.starting.has(detailKey(ref))
 
-  /** Why the last request to write the guide failed; null after a new one. */
   startErrorOf = (ref: PullRequestRef): string | null => this.startErrors.get(detailKey(ref)) ?? null
 
-  /** The host's status for the pull request, and the saved guide when it has one. */
   async load(ref: PullRequestRef, pr: GuidePr): Promise<void> {
     const target = prGuideTarget(pr)
     await this.reads.read(this.guides, detailKey(ref), ref.hostId, guideCacheKey(ref), async (connection, previous) => {
@@ -59,8 +49,6 @@ export class PullRequestGuides {
     })
   }
 
-  /** Asks the host to write the guide for the pull request's current head.
-   *  A failure is kept for `startErrorOf`; it does not throw. */
   async request(ref: PullRequestRef, pr: GuidePr): Promise<void> {
     const key = detailKey(ref)
     if (this.starting.has(key)) return
@@ -81,11 +69,6 @@ export class PullRequestGuides {
     }
   }
 
-  /**
-   * Follows the pull request's guide while its screen is shown: status
-   * events update it, a guide that becomes ready is read, and a new
-   * connection reads it again. Call the answer when the screen is not shown.
-   */
   watch(ref: PullRequestRef, pr: GuidePr): () => void {
     const connection = this.connectionFor(ref.hostId)
     if (!connection) return () => undefined
@@ -95,7 +78,6 @@ export class PullRequestGuides {
         if (!isGuideEventFor(event, target)) return
         const before = shownValue(this.guideOf(ref))?.status ?? null
         if (!this.apply(ref, event.target ? event : { ...event, target })) return
-        // A finished run is read: a ready guide, or one kept after a push during the run.
         const finished = event.status === 'ready' || (event.status === 'outdated' && !!event.generatedAt)
         const written = finished && (before?.status !== event.status || before.generatedAt !== event.generatedAt)
         if (written) void this.load(ref, pr)
@@ -112,15 +94,12 @@ export class PullRequestGuides {
     this.changes.notify()
   }
 
-  /** Puts a status event on the pull request's guide. An event older than the
-   *  status shown, or a job step that goes back, is dropped. */
   private apply(ref: PullRequestRef, event: ReviewGuideStatusEvent): boolean {
     const key = detailKey(ref)
     const value = shownValue(this.guideOf(ref))
     const previous = value?.status ?? null
     if (previous && previous.updatedAt > event.updatedAt) return false
     if (previous && previous.updatedAt === event.updatedAt && previous.generationId === event.generationId && rank(previous) > rank(event)) return false
-    // A new job does not remove the saved guide.
     const status = !event.generatedAt && previous?.generatedAt ? { ...event, generatedAt: previous.generatedAt } : event
     const next: PullRequestGuide = { status, guide: value?.guide ?? null }
     this.guides.set(key, { kind: 'loaded', value: next })

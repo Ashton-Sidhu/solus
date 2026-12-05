@@ -1,26 +1,14 @@
 import type { MetricsFieldType, MetricsQuerySpec, MetricsResultColumn } from '@solus/contracts/observability-types'
 import { rangeCondition, type ResolvedRange, type TimeRange } from './time-range'
 
-// Shipped queries and the canonical explore query.
-//
-// A preset is a QuerySpec or SQL shipped in code and shown as a one-click chip;
-// it is never a database row. A saved query is the user's, lives in solus.db,
-// and arrives through the store.
-//
-// Every statement written here is a function of the selected time range. A
-// preset that kept its own baked window would answer a different question from
-// the histogram above it, which is the one thing a time filter must never
-// allow.
 
-/** Bounded context rows used by non-paged fallback queries. The normal turn
- * listing uses `metricsTurnPage` and does not truncate its selected dataset. */
+
+
+
+
+
 export const EXPLORE_ROW_LIMIT = 500
 
-/**
- * The turn columns the explore list renders. Selected by name so the list keeps
- * working when a saved query returns the same shape, and so an attr promoted to
- * a real column later does not change the client.
- */
 export const TURN_SELECT_COLUMNS = [
   'span_id',
   'trace_id',
@@ -40,10 +28,6 @@ export const TURN_SELECT_COLUMNS = [
   'tool_call_count',
 ] as const
 
-/** The type the `turns` view declares for each selected column. A live result
- *  carries these from the field registry; stating them here is what lets the
- *  demo serve a listing identical to a real one. `satisfies` makes a newly
- *  selected column without a declared type a compile error. */
 const TURN_COLUMN_TYPES = {
   span_id: 'string',
   trace_id: 'string',
@@ -63,14 +47,11 @@ const TURN_COLUMN_TYPES = {
   tool_call_count: 'number',
 } satisfies Record<(typeof TURN_SELECT_COLUMNS)[number], MetricsFieldType>
 
-/** The default explore query's result columns, typed as the server types them. */
 export const TURN_LISTING_COLUMNS: MetricsResultColumn[] = TURN_SELECT_COLUMNS.map((name) => ({
   name,
   type: TURN_COLUMN_TYPES[name],
 }))
 
-/** The query the explore page runs when nothing else is asked for, and the
- *  text the SQL editor opens with, so what runs is always what is shown. */
 export function defaultExploreSql(range: TimeRange): string {
   return [
     `select ${TURN_SELECT_COLUMNS.join(', ')}`,
@@ -90,8 +71,6 @@ export function sessionTurnsSql(sessionId: string, range: TimeRange): string {
   ].join('\n')
 }
 
-/** Every turn a task's work produced, across every session that ran it — the
- *  task is the unit of work, and one task is often several attempts. */
 export function taskTurnsSql(taskId: string, range: TimeRange): string {
   return [
     `select ${TURN_SELECT_COLUMNS.join(', ')}`,
@@ -102,9 +81,6 @@ export function taskTurnsSql(taskId: string, range: TimeRange): string {
   ].join('\n')
 }
 
-/** The histogram's own query: turn volume split by provider. Independent
- *  of whatever the user is asking, because it is the context the answer sits
- *  in — narrowing it with the question would flatten the shape being explained. */
 export function turnVolumeSpec(window: ResolvedRange): MetricsQuerySpec {
   return {
     timeRange: { from: window.from, to: window.to },
@@ -117,15 +93,11 @@ export function turnVolumeSpec(window: ResolvedRange): MetricsQuerySpec {
 export interface InsightsPreset {
   id: string
   label: string
-  /** What the chip means, shown on hover and in the mobile preset list. */
   description: string
   form: 'sql' | 'nl'
   text: string
 }
 
-/** The default view's preset pack — the session namespace only, plus agent
- *  spend by service, which names internal services because it is the user's
- *  money. */
 export function sqlPresets(range: TimeRange): InsightsPreset[] {
   const within = rangeCondition(range)
   return [
@@ -182,9 +154,6 @@ export function sqlPresets(range: TimeRange): InsightsPreset[] {
       description:
         'Time each model spends in tools — read straight off turns, no join needed',
       form: 'sql',
-      // Was the one join preset. tool_time_ms is pre-summed on turns now, so
-      // the same question is a plain GROUP BY — and its result stays a rollup
-      // grid because it aggregates, exactly as before.
       text: [
         'select model,',
         '       count(*) as turns,',
@@ -230,10 +199,6 @@ export function sqlPresets(range: TimeRange): InsightsPreset[] {
   ]
 }
 
-/** Shipped questions for the natural-language tab. They exist to show the shape
- *  of a question that compiles well, not to hide the SQL — the compiled query
- *  always lands in the editor. A question names no period: the selected range
- *  is what the compile is told to constrain to. */
 export const NL_PRESETS: InsightsPreset[] = [
   {
     id: 'nl-slowest',
@@ -265,21 +230,12 @@ export function presetsFor(
   return form === 'sql' ? sqlPresets(range) : NL_PRESETS
 }
 
-/**
- * A statement Solus wrote, named by what it asks rather than by its text.
- *
- * Changing the range must rewrite these — they are the surface's own queries —
- * while leaving SQL the user typed or saved exactly as written. Keeping the
- * description rather than the string is what makes that distinction possible.
- */
 export type GeneratedQuery =
   | { kind: 'explore' }
   | { kind: 'session'; sessionId: string }
   | { kind: 'task'; taskId: string }
   | { kind: 'preset'; presetId: string }
 
-/** Re-emits a generated statement at the given range. Returns null when a
- *  preset id no longer exists, so a stale descriptor cannot blank the editor. */
 export function generatedSql(query: GeneratedQuery, range: TimeRange): string | null {
   if (query.kind === 'explore') return defaultExploreSql(range)
   if (query.kind === 'session') return sessionTurnsSql(query.sessionId, range)

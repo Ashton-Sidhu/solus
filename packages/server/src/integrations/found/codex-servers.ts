@@ -3,37 +3,25 @@ import { z } from 'zod'
 import type { FoundPlace } from '@solus/contracts/integration-types'
 import { invalidEntry, stdioEntry, urlEntry, type ConfigEntry, type NamedValue } from './config-entry'
 
-/**
- * The Codex config files (docs/plans/mcp-first-class.md §8.1),
- * `~/.codex/config.toml` and `<project>/.codex/config.toml`, read through the
- * Codex app-server (`config/read` with its layers). So Solus parses no TOML,
- * and a project layer that Codex turns off, such as one of a project Codex
- * does not trust, adds nothing. A server is a `[mcp_servers.<name>]` table:
- * `command` for a command, `url` for Streamable HTTP. Codex has no `sse`.
- */
 
 const MAX_SERVERS_PER_LAYER = 200
 
 const valueSchema = z.union([z.string(), z.number().transform(String)])
 
-/** One `mcp_servers.<name>` entry of the Codex config: the one schema of the found list and the CLI skip. */
 export const codexMcpServerSchema = z.object({
   command: z.string().optional(),
   args: z.array(z.string()).optional(),
   env: z.record(z.string(), valueSchema).optional(),
-  // Variables Codex forwards from its own environment: a name with no value in the file.
   env_vars: z.array(z.union([z.string(), z.object({ name: z.string() }).transform((item) => item.name)])).optional(),
   cwd: z.string().optional(),
   url: z.string().optional(),
   http_headers: z.record(z.string(), valueSchema).optional(),
   env_http_headers: z.record(z.string(), z.string()).optional(),
   bearer_token_env_var: z.string().optional(),
-  // A server the person turned off. Codex does not load it, so the CLI skip leaves it alone.
   enabled: z.boolean().optional(),
 })
 type CodexEntry = z.infer<typeof codexMcpServerSchema>
 
-/** One layer of `config/read`, as far as Solus reads it. An entry that does not parse is null. */
 const codexLayerSchema = z.object({
   name: z.union([
     z.object({ type: z.literal('user'), file: z.string().min(1) }),
@@ -46,7 +34,6 @@ const codexLayerSchema = z.object({
   disabledReason: z.string().nullable().optional(),
 })
 
-/** The servers of the user and project layers that Codex has on; `displayPath` gives a file as the person reads it. */
 export function codexServers(layers: unknown[], displayPath: (path: string) => string): Array<{ scope: 'user' | 'project'; path: string; entries: ConfigEntry[] }> {
   const read: Array<{ scope: 'user' | 'project'; path: string; entries: ConfigEntry[] }> = []
   for (const raw of layers) {
@@ -85,7 +72,6 @@ function codexEntry(place: FoundPlace, entry: CodexEntry): ConfigEntry {
   return invalidEntry(place)
 }
 
-/** One header for each name, whatever its case; the first wins, as a fixed value comes first. */
 function dedupeHeaders(headers: NamedValue[]): NamedValue[] {
   const seen = new Set<string>()
   return headers.filter(([name]) => {

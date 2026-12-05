@@ -8,12 +8,6 @@ import {
 import type { ShareManager } from '../../sharing/share-manager'
 import type { SolusServer } from '../server'
 
-/**
- * The notifications hub over IPC and WebSocket (plans/015-notifications-hub.md §3).
- * The same handlers serve a host and the Solus API: the recipient is the
- * admitted person and the scope is their record scope, so no call names a user
- * and no read spans an organization the principal is not admitted to.
- */
 export function registerNotificationHubHandlers(server: SolusServer, deps: { shares?: ShareManager } = {}): void {
   const readerFor = (principal: Principal): NotificationReader => {
     const reader = notificationReaderFor(principal, async (resource) => {
@@ -25,7 +19,6 @@ export function registerNotificationHubHandlers(server: SolusServer, deps: { sha
   }
 
   server.register('notificationsCapability', () => ({ version: NOTIFICATION_HUB_VERSION }))
-  // The reader's session shares are written as they read (docs/plans/shared-with-you.md §4.4).
   server.register('notificationsList', async ([request], ctx) => {
     const reader = readerFor(ctx.principal)
     await recordSharedSessions(reader)

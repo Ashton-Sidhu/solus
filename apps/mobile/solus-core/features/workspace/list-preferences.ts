@@ -1,5 +1,4 @@
 import { prSortSchema } from '@solus/contracts/pr-views'
-// Adapted from T3 Code apps/mobile/src/persistence/mobile-preferences.ts (MIT, see UPSTREAM.md).
 import { z } from 'zod'
 import type { KeyValueStore } from '../../platform/ports'
 import type { PullRequestListFilter } from '../prs/pull-request-directory'
@@ -11,19 +10,10 @@ import {
   type PullRequestListSort,
 } from '../prs/lib/pull-request-list'
 
-/**
- * The list filters of the two workspace tabs, kept on the device for the next
- * launch (T3 Code #18476). A saved value is checked when it is read; a value
- * that does not match is dropped as a whole and the defaults apply. A saved
- * host or project is kept while its host is offline: it is resolved against
- * the paired hosts, not the connected ones, and it is never cleared because
- * a list has not loaded yet.
- */
 
 export const THREAD_LIST_FILTERS_KEY = 'solus.mobile.threadListFilters'
 export const PULL_REQUEST_LIST_FILTERS_KEY = 'solus.mobile.pullRequestListFilters'
 
-/** The Chats tab's host and project filter. */
 export interface ThreadListFilters {
   environmentId: string | null
   projectKey: string | null
@@ -36,17 +26,13 @@ const ThreadListFiltersSchema = z.object({
 
 export const DEFAULT_THREAD_LIST_FILTERS: ThreadListFilters = { environmentId: null, projectKey: null }
 
-/** The project a pull request list is narrowed to: a folder on one host. */
 export interface PullRequestListProject {
   hostId: string
   projectPath: string
 }
 
-/** The Pull Requests tab's controls: the state the hosts list, and what the
- *  device narrows. The search text is not kept. */
 export interface PullRequestListPreferences {
   state: PullRequestListFilter['state']
-  /** Only this host; null for every host. */
   hostId: string | null
   project: PullRequestListProject | null
   involvement: PullRequestInvolvement
@@ -100,8 +86,6 @@ export function readPullRequestListPreferences(storage: KeyValueStore): PullRequ
   return readSaved(storage, PULL_REQUEST_LIST_FILTERS_KEY, PullRequestListPreferencesSchema, DEFAULT_PULL_REQUEST_LIST_PREFERENCES)
 }
 
-/** The list for one host, as a host's "Open pull requests" asks. A project of
- *  another host no longer applies. */
 export function pullRequestPreferencesForHost(preferences: PullRequestListPreferences, hostId: string): PullRequestListPreferences {
   return {
     ...preferences,
@@ -110,8 +94,6 @@ export function pullRequestPreferencesForHost(preferences: PullRequestListPrefer
   }
 }
 
-/** What the saved preferences mean now: the hosts to read, the controls that
- *  narrow their rows, and the host and project the menus show as chosen. */
 export interface PullRequestListScope {
   hostIds: string[]
   controls: PullRequestListControls
@@ -119,11 +101,6 @@ export interface PullRequestListScope {
   project: PullRequestListProject | null
 }
 
-/**
- * The saved preferences resolved with the hosts this device has paired. A
- * host that is no longer paired reads as every host; its project then no
- * longer applies.
- */
 export function resolvePullRequestListScope(preferences: PullRequestListPreferences, pairedHostIds: readonly string[]): PullRequestListScope {
   const hostId = preferences.hostId !== null && pairedHostIds.includes(preferences.hostId) ? preferences.hostId : null
   const project = preferences.project && pairedHostIds.includes(preferences.project.hostId) && (hostId === null || hostId === preferences.project.hostId)
@@ -136,8 +113,6 @@ export function resolvePullRequestListScope(preferences: PullRequestListPreferen
   return { hostIds: scopeHostId ? [scopeHostId] : [...pairedHostIds], controls, hostId, project }
 }
 
-/** How many controls differ from the defaults, for the filter button. The
- *  host is not counted: it has its own menu. */
 export function activePullRequestFilterCount(preferences: PullRequestListPreferences): number {
   const { filters } = preferences
   return Number(preferences.state !== 'open')

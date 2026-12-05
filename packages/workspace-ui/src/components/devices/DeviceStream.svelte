@@ -10,27 +10,17 @@
   import { downloadBlob } from "../work/lib/work-export";
   import DevicePhoneView from "./DevicePhoneView.svelte";
 
-  /**
-   * One device's live screen. It reads the hub stream only while `active`, so a
-   * hidden pane decodes nothing and the hub sends nothing. Pointer, wheel and
-   * key input go to the device through this client's control lease; the
-   * text field forwards a touch keyboard's typing. With `showPhone` the
-   * picture is drawn on a 3D body (`DevicePhoneView`); the flat canvas still
-   * decodes it and is the 3D view's texture.
-   */
 
   interface Props {
     serverId: string;
     deviceHostId: string;
     deviceId: string;
     platform: DevicePlatform;
-    /** The simulator's name: it picks a phone or a tablet body. */
     deviceName: string;
     showPhone: boolean;
     sourceKind?: "local" | "ssh" | "simlock";
     onPhoneUnavailable: () => void;
     active: boolean;
-    /** Input is refused while someone else controls the device. */
     canInteract: boolean;
     onRecordingError: (error: Error) => void;
     onInputError: (message: string) => void;
@@ -49,10 +39,8 @@
     name: deviceName,
     portraitAspect: frame ? Math.min(frame.width, frame.height) / Math.max(frame.width, frame.height) : 0.46,
   }));
-  /** iOS falls back to JPEG when this client cannot decode the H.264 profile. */
   let format = $state<"h264" | "jpeg">(browserVideoCodecs() || platform === "android" || sourceKind === "simlock" ? "h264" : "jpeg");
   let pointerDown = false;
-  /** The open hub stream; input goes over its socket. */
   let stream: DeviceHubStream | null = null;
 
   const recordingType = deviceRecordingType();
@@ -100,7 +88,6 @@
             node.height = placement.height;
           }
           context.setTransform(...placement.transform);
-          // SAFETY: in a browser the decoder only presents VideoFrames and ImageBitmaps, both drawable.
           context.drawImage(source as CanvasImageSource, 0, 0, width, height);
           context.resetTransform();
           phoneView?.frameUpdated();
@@ -140,7 +127,6 @@
     };
   });
 
-  /** Take control if this client needs it, then send over the hub socket. Toolbar buttons call it too. */
   export async function sendInputs(inputs: DeviceInput[]) {
     await devicesStore.ensureControl(serverId, target);
     if (!stream) throw new Error("The device is not shown.");
@@ -166,7 +152,6 @@
 
   function onPointerDown(event: PointerEvent) {
     const rect = picture();
-    // A finger is the primary button. A wheel press or a right click would hold a touch down and drag it.
     if (!rect || !canInteract || event.button !== 0) return;
     const point = normalizedPoint(event.clientX, event.clientY, rect);
     if (!point) return;
@@ -229,7 +214,6 @@
     send({ kind: "pointer", phase, ...point });
   }
 
-  /** Turn the 3D device back to face the user. */
   export function resetPose() {
     phoneView?.resetPose();
   }

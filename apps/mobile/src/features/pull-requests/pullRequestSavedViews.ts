@@ -30,7 +30,6 @@ export function pullRequestViewMatches(
   return key(view) === key(scope);
 }
 
-/** Apply environment and controls in one preference write, retaining other environments' controls. */
 export function pullRequestSavedViewPreferences(current: Preferences, view: PullRequestSavedView) {
   return {
     pullRequestListFilters: {

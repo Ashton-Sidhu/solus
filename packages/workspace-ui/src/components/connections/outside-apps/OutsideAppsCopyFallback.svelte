@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** The value to copy by hand when the clipboard does not work: in a read-only
-   *  field, selected, with a QR code when another device can open it. */
   import { onMount } from "svelte";
   import { X as CloseIcon } from "@lucide/svelte";
   import { useScope } from "../../../lib/keybindings/use-keybinding.svelte";

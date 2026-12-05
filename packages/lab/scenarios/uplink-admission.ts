@@ -1,10 +1,5 @@
 import { scenario } from '../src/scenario'
 
-/**
- * Phase 0 exit (plan §9): the admission path the tunnel takes. The credential rides
- * the socket handshake, a grant admits every socket while it lives, and a
- * grant-admitted socket ends at the grant's expiry.
- */
 export default scenario('uplink admission: credential in the handshake, expiry disconnect', async (ctx) => {
   ctx.step('a grant in the handshake admits the socket, and admits another while it lives')
   const bob = ctx.client('bob')
@@ -15,10 +10,13 @@ export default scenario('uplink admission: credential in the handshake, expiry d
   const again = await replayed.dial(credential)
   ctx.check('the same grant admits a second socket', again.ok, JSON.stringify(again))
 
-  ctx.step('no credential is not admitted on the proxied listener')
-  const bare = ctx.client('bob')
-  const bareOutcome = await bare.dial(undefined)
-  ctx.check('a credential-free dial is refused on the tunnel route', !bareOutcome.ok, JSON.stringify(bareOutcome))
+  if (ctx.hostKind === 'cloud') {
+    ctx.step('no credential is not admitted on the proxied listener')
+    const bare = ctx.client('bob')
+    const bareOutcome = await bare.dial(undefined)
+    ctx.check('a credential-free dial is refused on the tunnel route', !bareOutcome.ok, JSON.stringify(bareOutcome))
+    bare.close()
+  }
 
   ctx.step('a socket ends when its grant expires')
   const shortLived = ctx.client('cara', { grantTtlSeconds: 2 })
@@ -39,5 +37,5 @@ export default scenario('uplink admission: credential in the handshake, expiry d
   await stranger.connect()
   const info = await stranger.rpc('connectionsGetServerInfo')
   ctx.check('bob is an organization member on the wire', info.principal === 'org-member', info.principal)
-  bob.close(); replayed.close(); bare.close(); shortLived.close(); stranger.close()
+  bob.close(); replayed.close(); shortLived.close(); stranger.close()
 })

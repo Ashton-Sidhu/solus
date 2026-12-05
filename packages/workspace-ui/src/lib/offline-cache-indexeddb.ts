@@ -1,28 +1,12 @@
-/**
- * The offline cache in this browser's IndexedDB, for desktop and web.
- * The pull request cache and the session history cache each open their own database.
- *
- * The rules are not here: `OfflineCache` (client-core) names the records
- * to remove, so desktop, web and mobile keep the same bounds. A record's size
- * and age live apart from its payload, so the bounds read small rows only.
- *
- * Where IndexedDB is missing, the memory database stands in. Where it will not
- * open (blocked site data), each read finds nothing and each write is lost:
- * `OfflineCache` never fails a read or a command, so the app works as
- * before and only paints later.
- */
 import {
   type OfflineCacheDatabase,
   type OfflineCacheEntry,
   type OfflineCacheKind,
 } from '@solus/client-core/offline-cache'
 
-/** The pull request cache's database. It keeps its first name, so copies saved before the rename still read. */
 const DATABASE_NAME = 'solus-pull-requests'
 const DATABASE_VERSION = 1
-/** `[hostId, kind, key]` → size and age. */
 const META = 'meta'
-/** `[hostId, kind, key]` → the stored answer. */
 const PAYLOAD = 'payload'
 const BY_HOST_KIND = 'byHostKind'
 const BY_HOST = 'byHost'
@@ -66,7 +50,6 @@ function openDatabase(factory: IDBFactory, databaseName: string): Promise<IDBDat
     }
     request.onsuccess = () => {
       const db = request.result
-      // A newer tab upgrading the schema must not wait on this one.
       db.onversionchange = () => db.close()
       resolve(db)
     }
@@ -75,8 +58,6 @@ function openDatabase(factory: IDBFactory, databaseName: string): Promise<IDBDat
   })
 }
 
-/** The IndexedDB database behind the cache. Opened on first use; a failed
- *  open is not kept, so a later call tries again. */
 export function indexedDbOfflineCacheDatabase(factory: IDBFactory, databaseName = DATABASE_NAME): OfflineCacheDatabase {
   let opened: Promise<IDBDatabase> | null = null
   const database = () => {
@@ -89,10 +70,8 @@ export function indexedDbOfflineCacheDatabase(factory: IDBFactory, databaseName 
   return {
     get: async (kind, hostId, key) => {
       const transaction = (await database()).transaction([META, PAYLOAD], 'readonly')
-      // SAFETY: only this module writes these stores, and each holds one record shape.
       const [meta, payload] = await Promise.all([
         done(transaction.objectStore(META).get([hostId, kind, key])) as Promise<MetaRecord | undefined>,
-        // SAFETY: as above.
         done(transaction.objectStore(PAYLOAD).get([hostId, kind, key])) as Promise<PayloadRecord | undefined>,
       ])
       return meta && payload ? { payload: payload.payload, updatedAt: meta.updatedAt } : null
@@ -113,13 +92,11 @@ export function indexedDbOfflineCacheDatabase(factory: IDBFactory, databaseName 
     },
     entries: async (kind, hostId) => {
       const transaction = (await database()).transaction(META, 'readonly')
-      // SAFETY: only this module writes the meta store, and it holds `MetaRecord`s alone.
       const rows = await done(transaction.objectStore(META).index(BY_HOST_KIND).getAll([hostId, kind])) as MetaRecord[]
       return rows.map(({ key, bytes, updatedAt }) => ({ key, bytes, updatedAt }))
     },
     deleteHost: async (hostId) => {
       const transaction = (await database()).transaction([META, PAYLOAD], 'readwrite')
-      // SAFETY: only this module writes the meta store, and it holds `MetaRecord`s alone.
       const rows = await done(transaction.objectStore(META).index(BY_HOST).getAll(hostId)) as MetaRecord[]
       for (const row of rows) {
         transaction.objectStore(META).delete([row.hostId, row.kind, row.key])

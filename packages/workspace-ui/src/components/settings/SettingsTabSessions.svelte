@@ -12,9 +12,8 @@
   import { managedSetting } from "./policy/managed-setting.svelte";
   import RateLimitSetting from "./RateLimitSetting.svelte";
   import CompletedRetentionSetting from "./CompletedRetentionSetting.svelte";
-  import ModelRoutingSection from "./ModelRoutingSection.svelte";
   import DelegationSettingsSection from "./DelegationSettingsSection.svelte";
-  let { searchQuery = "", serverId }: { searchQuery?: string; serverId?: string } = $props();
+  let { searchQuery = "" }: { searchQuery?: string } = $props();
   const theme = getSettingsContext();
   const session = getWorkspaceContext();
   const permissionModes = PERMISSION_MODES.map((value) => ({ value, label: PERMISSION_MODE_DISPLAY[value].label }));
@@ -47,7 +46,6 @@
   </SettingsRow>
 </SettingsSection>
 
-{#if serverId}<ModelRoutingSection {serverId} visible={isVisible("model-routing")} />{/if}
 
 <DelegationSettingsSection {isVisible} />
 

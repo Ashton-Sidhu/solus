@@ -109,7 +109,6 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
     (detail.data ?? route.params.initialSummary)?.provider,
   ).changeRequest;
   const result = usePullRequestDiff(route.params, terminology, detail.data?.headSha);
-  // Other screens open files with the link's params spread in; only the link's own entry follows it.
   const linkAnchor =
     route.params.path === "" &&
     (route.params.commit ?? null) === pullRequestLinkCommit(route.params.navigationUrl)
@@ -253,7 +252,6 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
   }
   const requestedFileId =
     (jumpPath ? data.files.find((file) => file.path === jumpPath)?.id : null) ?? null;
-  // A linked file must stay open if its Viewed response arrives after the first native draw.
   if (requestedFileId !== revealedFileId) {
     setRevealedFileId(requestedFileId);
     if (requestedFileId)
@@ -265,9 +263,6 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
     .map((file) => file.id);
   const [visibleFileId, setVisibleFileId] = useState<string | null>(null);
   const nativeView = useRef<NativeReviewDiffViewHandle>(null);
-  // The filters the current jump was made under. Hiding or showing files replaces the rows,
-  // so a jump made under other filters has to run again. Native applies the entry
-  // destination before its first viewport, so the first one counts as made.
   const filterChoice = {
     hideTestFiles: filter.hideTestFiles,
     hideViewedFiles: filter.hideViewedFiles,
@@ -297,8 +292,6 @@ function PullRequestFileRouteContent({ route }: PullRequestFileRouteProps) {
     setFoldChoices((current) => withFileDiffFold(current, file.id, false));
     scrollToFile(file.id);
   });
-  // Subscribed for the whole screen, so a pick made while the diff is still loading is kept for
-  // the first draw.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to pull request file jump requests for the screen's lifetime
   useEffect(() => subscribePullRequestFileJump(routeKey, (path) => jumpToFile(path)), [routeKey]);
   const { nativeReviewDiffStyle } = useAppearanceCodeSurface();

@@ -55,7 +55,6 @@ export async function fuseProof(binary: string, outdir: string, cloudRemote?: Gi
     }
     await takeSample('mount-ready')
     defaultTagPresent = (await git(mount, ['rev-parse', '--verify', 'v1.0.0'], { allowFailure: true })).code === 0
-    // Solus requires all branches and tags. ArtifactFS's default acquisition selects one ref.
     await git(mount, ['fetch', 'origin', '+refs/heads/*:refs/remotes/origin/*', '--tags'], { remote })
     await report.check('FUSE: selected commit, full history, tags, executable files and source reads', async () => {
       assert.equal((await git(mount, ['rev-parse', 'HEAD'])).stdout.trim(), fixture.head)

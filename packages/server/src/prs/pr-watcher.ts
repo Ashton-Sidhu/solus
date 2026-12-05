@@ -21,43 +21,24 @@ import { NO_CHECKS_GRACE_MS, evaluateWatch, wakeText, type WatchEndReason, type 
 
 const log = createLogger('main', 'pr-watcher')
 
-/** How often watched pull requests are looked at (docs/plans/pr-watch.md §11). */
 const SWEEP_MS = 2 * 60_000
-/** Edits inside review threads are not in the fingerprint, so remarks are
- *  read again this often while nothing else moved. */
 const REMARKS_REREAD_MS = 30 * 60_000
-/** Reads in a row that failed, for a reason other than a rate limit, before
- *  the watch ends and says so. */
 const READ_FAILURE_LIMIT = 8
-/** A code host that gave no reset time is asked again after this long. */
 const RATE_LIMIT_FALLBACK_MS = 5 * 60_000
 
 export interface PrWatcherDeps {
-  /** Starts the session's agent again, as the person the watch reads for. */
   sessionWake: Pick<SessionWake, 'send'>
   codeHost?: (repository: string) => Promise<CodeHost | null>
   now?: () => number
 }
 
-/** What the last read of one pull request saw, shared by every watch of it. */
 interface LastRead {
   fingerprint: PullRequestWatchFingerprint | null
   readAt: number
   remarksReadAt: number
-  /** A check was running, or mergeability was not known yet: the counts by
-   *  state in the fingerprint cannot say which check finished. */
   unsettled: boolean
 }
 
-/**
- * Reads watched pull requests in the background and wakes the sessions that
- * watch them when there is news.
- *
- * The watches live in memory: they are read from the database at start and
- * when a change names a session, never on a sweep. A sweep reads the
- * fingerprints of every repository one account watches in shared documents,
- * and reads a pull request in full only when its fingerprint moved. Sessions that watch one pull request share its read.
- */
 export class PrWatcher {
   private readonly watches = new Map<string, PullRequestWatch>()
   private readonly lastReads = new Map<string, LastRead>()
@@ -93,7 +74,6 @@ export class PrWatcher {
     this.timer = null
   }
 
-  /** Look at every watched pull request. A call during a sweep runs once more after it. */
   sweep(): Promise<void> {
     if (this.running) {
       this.rerun = true
@@ -111,8 +91,6 @@ export class PrWatcher {
     return run
   }
 
-  /** The one session the change named: its watches as stored now. A new
-   *  watch is read at once rather than at the next sweep. */
   private async reloadSession(sessionId: string): Promise<void> {
     const stored = await readPullRequestWatches([sessionId])
     const started = stored.some((watch) => this.watches.get(watchKey(watch))?.watchId !== watch.watchId)
@@ -122,7 +100,6 @@ export class PrWatcher {
     if (started) void this.sweep()
   }
 
-  /** The clock runs only while something is watched. */
   private updateClock(): void {
     if (this.watches.size && !this.timer) {
       this.timer = setInterval(() => void this.sweep(), SWEEP_MS)
@@ -134,8 +111,6 @@ export class PrWatcher {
   }
 
   private async runSweep(): Promise<void> {
-    // A repository is read once per person who watches in it: each reads with
-    // their own account, which can see what another cannot.
     const groups = new Map<string, { group: ReadGroup; numbers: Map<number, PullRequestWatch[]> }>()
     for (const watch of this.watches.values()) {
       const group = { actingUserKey: watch.actingUserKey, repository: watch.repository }
@@ -146,11 +121,6 @@ export class PrWatcher {
     const watched = new Set([...groups.values()].flatMap(({ group, numbers }) => [...numbers.keys()].map((number) => pullRequestKey(group, number))))
     for (const key of this.lastReads.keys()) if (!watched.has(key)) this.lastReads.delete(key)
     for (const key of this.readFailures.keys()) if (!watched.has(key)) this.readFailures.delete(key)
-    // A timer acts for whoever the work is for (plans/019-acting-identity.md).
-    // The fingerprints of every group go at once, so the groups of one account
-    // share one document (docs/plans/pr-watch.md §11). The full reads that
-    // follow go one group at a time, each when its own fingerprints land: a
-    // slow host holds back only its own groups.
     let reads: Promise<void> = Promise.resolve()
     const sweeps = await Promise.allSettled([...groups.values()].map(async ({ group, numbers }) => {
       const look = await withUserScope(group.actingUserKey, () => this.readFingerprints(group, numbers))
@@ -163,7 +133,6 @@ export class PrWatcher {
     if (failed) throw failed.reason
   }
 
-  /** The fingerprints of one group, or null when there is nothing to read. */
   private async readFingerprints(
     group: ReadGroup,
     numbers: Map<number, PullRequestWatch[]>,
@@ -198,8 +167,6 @@ export class PrWatcher {
     }
   }
 
-  /** Read one pull request when its fingerprint says so, and evaluate each
-   *  of its watches. 'paused' when the code host rate limited the read. */
   private async readPullRequest(
     host: CodeHost,
     group: ReadGroup,
@@ -225,7 +192,6 @@ export class PrWatcher {
     const { read, pullRequest } = answer
     this.readFailures.delete(key)
     if (!read) {
-      // A failed claim must be retried even if the merged fingerprint stays the same.
       this.lastReads.delete(key)
       for (const watch of watches) await this.evaluate(watch, null, pullRequest)
       return
@@ -240,16 +206,11 @@ export class PrWatcher {
     for (const watch of watches) await this.evaluate(watch, read, pullRequest)
   }
 
-  /** Which parts of a pull request this sweep reads, or null for none. */
   private planRead(key: string, fingerprint: PullRequestWatchFingerprint | null, watches: PullRequestWatch[]): { remarks: boolean } | null {
     const last = this.lastReads.get(key)
-    // A first look, a watch newer than the last read, or a pull request the
-    // fingerprint did not answer for: read everything.
     if (!last || !fingerprint || !last.fingerprint || watches.some((watch) => watch.startedAt > last.readAt)) return { remarks: true }
     const remarks = fingerprint.remarks !== last.fingerprint.remarks || this.now() - last.remarksReadAt >= REMARKS_REREAD_MS
     if (remarks || fingerprint.status !== last.fingerprint.status || last.unsettled) return { remarks }
-    // A head with no check is told so at the end of its grace period, which
-    // the fingerprint does not show: it does not move when nothing reports.
     if (watches.some((watch) => this.noChecksGraceOver(watch))) return { remarks: false }
     return null
   }
@@ -259,16 +220,6 @@ export class PrWatcher {
     return since !== null && this.now() - Date.parse(since) >= NO_CHECKS_GRACE_MS
   }
 
-  /**
-   * A watch read goes through the index PR sync and the clients share
-   * (`prIndex`): what it reads reaches every surface that shows the pull
-   * request, and a conversation a surface just read is joined, not read again.
-   * It is forced, because the fingerprint only moves when the host has news.
-   * The pull request itself is read only when the row the server holds does
-   * not agree with the fingerprint: PR sync keeps a watched pull request
-   * fresh, because its session links it, and a moved check or a new comment
-   * does not change the row the rules read.
-   */
   private async read(
     host: CodeHost,
     number: number,
@@ -314,19 +265,14 @@ export class PrWatcher {
       return
     }
     if (!evaluation.news.length) {
-      // A new head or a resolved conflict: nothing to tell, but the next
-      // read compares with it.
       if (!sameState(evaluation.next, watch.state)) await this.record(watch, evaluation.next)
       return
     }
-    // Stored before the wake, so a restart between them cannot tell it twice.
     if (!await this.record(watch, evaluation.next)) return
     log.info('pr_watch_woke', { sessionId: watch.sessionId, repository: watch.repository, number: watch.number, news: evaluation.news.map(({ kind }) => kind) })
     await this.wake(watch, wakeText(pullRequest, evaluation.news, null))
   }
 
-  /** Store the state the agent now knows; false when the watch was stopped
-   *  or started over while it was read. */
   private async record(watch: PullRequestWatch, state: PullRequestWatchState): Promise<boolean> {
     if (!await recordPullRequestWatchState(watch, state)) return false
     watch.state = state
@@ -347,8 +293,6 @@ export class PrWatcher {
     try {
       await this.deps.sessionWake.send({ sessionId: watch.sessionId, personKey: watch.actingUserKey, ...(completionWatchId && { completionWatchId }) }, 'pull-request-watch', text)
     } catch (error) {
-      // A session that cannot take a prompt cannot act on news either, and a
-      // guest's watch cannot wake an agent (docs/plans/pr-watch.md §13).
       log.warn('pr_watch_wake_failed', { sessionId: watch.sessionId, number: watch.number, error: (error instanceof Error ? error.message : String(error)) })
       await this.end(watch, 'unwatched', null)
     }
@@ -367,8 +311,6 @@ export class PrWatcher {
     }
   }
 
-  /** A rate limit pauses the repository until the reset; it never counts as
-   *  a failed read. */
   private pause(group: ReadGroup, limited: GitHubRateLimitedError): void {
     const until = limited.retryAt ?? this.now() + RATE_LIMIT_FALLBACK_MS
     this.pausedUntil.set(groupKey(group), until)
@@ -376,7 +318,6 @@ export class PrWatcher {
   }
 }
 
-/** Comments, review bodies and review thread comments, as the rules read them. */
 function remarksOf(conversation: PrConversationItem[], threads: ReviewThread[]): WatchRemark[] {
   const remarks: WatchRemark[] = []
   for (const item of conversation) {
@@ -400,9 +341,7 @@ function watchKey(watch: Pick<PullRequestWatch, 'sessionId' | 'repository' | 'nu
   return `${watch.sessionId}\0${watch.repository}\0${watch.number}`
 }
 
-/** The watches of one repository read with one person's account. */
 interface ReadGroup {
-  /** Null reads as the host. */
   actingUserKey: string | null
   repository: string
 }
@@ -415,8 +354,6 @@ function pullRequestKey(group: ReadGroup, number: number): string {
   return `${groupKey(group)}\0${number}`
 }
 
-/** Whether a held row says what the fingerprint says about the fields the
- *  watch rules read. */
 function agrees(held: PullRequest, { pullRequest }: PullRequestWatchFingerprint): boolean {
   return held.state === pullRequest.state && held.mergeable === pullRequest.mergeable && held.headSha === pullRequest.headSha
 }

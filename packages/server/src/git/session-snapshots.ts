@@ -25,18 +25,10 @@ const SNAPSHOT_AUTHOR_EMAIL = 'snapshot@solus.local'
 interface Sidecar {
   baseSha: string
   turns: TurnSnapshot[]
-  /** Tree captured by the latest turn (or the session base before turn 0). */
   latestTreeSha?: string
-  /** Authoritative net paths from the base to the latest captured tree. */
   sessionChangedFiles?: string[]
-  /** Live worktree tree captured immediately before the current turn starts. */
   pendingTurnTreeSha?: string
-  /** Every path that changed inside one of this session's turn ranges. In a
-   *  shared checkout these are the session's own paths. Absent in a sidecar
-   *  written before it existed; `turnPathsOf` derives it from the turn ranges. */
   turnPaths?: string[]
-  /** The checkout the session works in. Two sessions in one linked worktree
-   *  tell their paths apart by it (`pathsOfSessionsSharing`). */
   workTree?: string
 }
 
@@ -86,22 +78,16 @@ function ensureSolusDirs(repoRoot: string): void {
 function readSidecar(repoRoot: string, sessionId: string): Sidecar | null {
   try {
     const raw = readFileSync(sidecarPath(repoRoot, sessionId), 'utf-8')
-    // SAFETY: this sidecar is written only by this module from the Sidecar contract.
     return JSON.parse(raw) as Sidecar
   } catch {
     return null
   }
 }
 
-/** The episode base SHA captured at session start — stable across commits
- *  within the session, so safe to key a review episode on. */
 export function getSessionBaseSha(repoRoot: string, sessionId: string): string | null {
   return readSidecar(repoRoot, sessionId)?.baseSha ?? null
 }
 
-/** Stable endpoints for the latest completed session snapshot. Review guides
- * use this range instead of comparing the session base with the shared live
- * worktree, which may contain changes from other sessions. */
 export function getSessionSnapshotRange(
   repoRoot: string,
   sessionId: string,
@@ -114,29 +100,20 @@ export function getSessionSnapshotRange(
   }
 }
 
-/** The path facts a second host needs to restore a shared checkout. */
 export async function getSessionPaths(repoRoot: string, sessionId: string): Promise<{ turnPaths: string[]; sessionChangedFiles: string[] } | null> {
   const sidecar = readSidecar(repoRoot, sessionId)
   if (!sidecar) return null
   return { turnPaths: await turnPathsOf(repoRoot, sidecar), sessionChangedFiles: sidecar.sessionChangedFiles ?? [] }
 }
 
-/** True when a turn of the session changed a path in the repository. */
 export function hasSessionTurnChanges(repoRoot: string, sessionId: string): boolean {
   const sidecar = readSidecar(repoRoot, sessionId)
   if (!sidecar) return false
   return (sidecar.turnPaths?.length ?? 0) > 0 || sidecar.turns.some((turn) => turn.filesChanged > 0)
 }
 
-/**
- * The commit of each checkout that was clean when the open turn of a session
- * started there (`folder-turn-snapshots.ts`). Such a turn start has no tree and
- * no sidecar entry, so the session scope reads the live change of the open turn
- * against this commit. Live state of this host, kept in memory.
- */
 const cleanTurnStarts = new Map<string, string>()
 
-/** Note the commit a clean checkout is at when a turn starts; null removes the note. */
 export function noteCleanTurnStart(repoRoot: string, sessionId: string, head: string | null): void {
   const key = `${repoRoot}\0${sessionId}`
   if (head) cleanTurnStarts.set(key, head)
@@ -149,9 +126,6 @@ export function cleanTurnStartOf(repoRoot: string, sessionId: string): string | 
 
 function writeSidecar(repoRoot: string, sessionId: string, data: Sidecar): void {
   ensureSolusDirs(repoRoot)
-  // Machine-written, machine-read, and rewritten at every turn boundary — the
-  // sidecar grows with session length, so serialize compact to keep the
-  // event-loop cost of a turn snapshot flat.
   writeFileSync(sidecarPath(repoRoot, sessionId), JSON.stringify(data))
 }
 
@@ -166,7 +140,6 @@ async function initSessionBaseQueued(repoRoot: string, sessionId: string, baseSh
     const existing = await runAsync('git', ['rev-parse', '--verify', '--quiet', ref], repoRoot)
     if (existing) return
   } catch {
-    /* ref missing — proceed */
   }
   await runAsync('git', ['update-ref', ref, baseSha], repoRoot)
   ensureSolusDirs(repoRoot)
@@ -210,23 +183,18 @@ async function diffStats(repoRoot: string, fromTreeish: string, toTreeish: strin
 export interface SnapshotOpts {
   partial?: boolean
   userMessagePreview?: string
-  /** The Insights trace of the turn being closed. */
   traceId?: string
 }
 
 export interface SnapshotTurnResult {
   snapshot: TurnSnapshot
-  /** Files with a net change across the whole session after this snapshot. */
   sessionChangedFiles: string[] | null
 }
 
-/** Capture the live worktree immediately before a provider turn starts. The
- *  checkpoint is a Git tree, not a commit, and never touches the user's index. */
 export async function prepareTurnSnapshot(
   workTree: string,
   repoRoot: string,
   sessionId: string,
-  /** When it stops before the tree is ready, nothing is written: a late tree can hold the first writes of the turn. */
   signal?: AbortSignal,
 ): Promise<boolean> {
   return inSnapshotQueue(repoRoot, async () => {
@@ -240,22 +208,12 @@ export async function prepareTurnSnapshot(
   })
 }
 
-/**
- * The whole live worktree as a Git tree: `HEAD` plus every dirty and untracked
- * path. Both ends of every turn are captured this way, in a shared checkout as
- * in the session's own worktree. A narrower tree can only report the changes a
- * path list already knew about, so an edit through the shell, a subagent's
- * write, or a revert back to `HEAD` would diff to nothing. In a shared checkout
- * the tree also holds what other authors changed; see "Which changes in a
- * checkout are the session's" below.
- */
 export async function snapshotLiveTree(workTree: string, repoRoot: string): Promise<string> {
   const head = await headCommit(workTree) ?? await writeEmptyTree(workTree, repoRoot)
   const dirtyPaths = await listLiveChangedPaths(workTree, head)
   return writeTreeForPaths(workTree, repoRoot, head, dirtyPaths)
 }
 
-/** Install imported checkpoints after their objects and worktree tree have been checked. */
 export async function writeRestoredSessionSnapshots(
   repoRoot: string, sessionId: string, baseSha: string, turns: TurnSnapshot[], sessionPaths: string[], latestTreeSha: string,
 ): Promise<void> {
@@ -273,11 +231,6 @@ export async function writeRestoredSessionSnapshots(
   })
 }
 
-/**
- * The commit a session's changes are read against: `HEAD`, or before the first
- * commit, a root commit of the empty tree. That commit has fixed dates, so each
- * turn of an unborn branch gets the same one.
- */
 export async function sessionBaseCommit(workTree: string, repoRoot: string): Promise<string> {
   const head = await headCommit(workTree)
   if (head) return head
@@ -294,8 +247,6 @@ export async function sessionBaseCommit(workTree: string, repoRoot: string): Pro
   })
 }
 
-/** The commit `HEAD` names, or null on a branch with no commit yet. A broken
- *  existing ref still throws. */
 async function headCommit(workTree: string): Promise<string | null> {
   try {
     return await runAsync('git', ['rev-parse', '--verify', 'HEAD'], workTree)
@@ -311,14 +262,12 @@ async function writeEmptyTree(workTree: string, repoRoot: string): Promise<strin
   const env: NodeJS.ProcessEnv = { GIT_INDEX_FILE: indexPath }
   try {
     await runAsync('git', ['read-tree', '--empty'], workTree, { env })
-    // Git computes the tree ID in the repository's object format (SHA-1 or SHA-256).
     return await runAsync('git', ['write-tree'], workTree, { env })
   } finally {
-    try { unlinkSync(indexPath) } catch { /* best-effort */ }
+    try { unlinkSync(indexPath) } catch {  }
   }
 }
 
-/** True when `HEAD` names a branch that has no commit yet. */
 async function isUnbornHead(workTree: string): Promise<boolean> {
   const branchRef = await runAsync('git', ['symbolic-ref', '-q', 'HEAD'], workTree)
   return runAsync('git', ['show-ref', '--verify', '--quiet', branchRef], workTree)
@@ -328,11 +277,6 @@ async function isUnbornHead(workTree: string): Promise<boolean> {
     })
 }
 
-/**
- * The start of a turn in a checkout that got no tree when the turn started
- * (`folder-turn-snapshots.ts`): the tree the turn started from, and the commit
- * that becomes the session's base when the session has none in the repository.
- */
 export interface LateTurnStart {
   baseSha: string
   treeSha: string
@@ -378,7 +322,6 @@ async function snapshotTurnQueued(
   try {
     const turnFrom = turnStartTree
     const liveTo = await snapshotLiveTree(workTree, repoRoot)
-    // Another session's writes during this turn stay out of it.
     const othersPaths = await pathsOfOtherSessions(sessionId, workTree,
       await changedPathsBetween(repoRoot, turnFrom, liveTo))
     const turnTo = othersPaths.length ? await restorePaths(repoRoot, liveTo, turnFrom, othersPaths) : liveTo
@@ -475,14 +418,12 @@ async function reconcileSessionPaths(
   }
 }
 
-/** Every path, old and new names alike, that differs between two trees. */
 export async function changedPathsBetween(repoRoot: string, from: string, to: string): Promise<string[]> {
   if (from === to) return []
   const out = await runAsync('git', ['diff', '--name-only', '--no-renames', '-z', from, to], repoRoot, { raw: true })
   return out.split('\0').filter(Boolean)
 }
 
-/** The paths changed inside this session's completed turns. */
 async function turnPathsOf(repoRoot: string, sidecar: Sidecar): Promise<string[]> {
   if (sidecar.turnPaths) return sidecar.turnPaths
   const paths = new Set<string>()
@@ -493,47 +434,27 @@ async function turnPathsOf(repoRoot: string, sidecar: Sidecar): Promise<string[]
   return [...paths]
 }
 
-// ─── Which changes in a checkout are the session's ───
-//
-// A turn's diff compares whole-checkout snapshots, so it holds every change,
-// whoever made it. In the session's own linked worktree that is the session's
-// work. In a checkout that other authors also edit:
-//
-// - Between turns, a path counts only when one of the session's turns changed
-//   it (`keepOwnPaths`, `ownLivePaths`).
-// - During a turn, when another Solus session had a turn in the same checkout
-//   at the same time, a path whose last write fell inside one of that
-//   session's tool calls, and inside none of this session's, is the other
-//   session's (`pathsOfOtherSessions`, with times from `turn-activity.ts`).
-//
-// In a linked worktree that two sessions share (a child started in its
-// parent's worktree), each session leaves out the paths only the other's turns
-// changed (`pathsOfSessionsSharing`); a path both changed stays with both.
-//
-// Some limits remain. An edit by a person, or by a tool that writes after its
-// call ends (a background shell), has no tool call, so it stays in the turn.
-// When both sessions changed one file, the last write decides.
 
-/**
- * True when the session works in its own linked worktree rather than the shared
- * checkout. There it owns every change in the tree. In the shared checkout the
- * developer and other sessions edit the same tree.
- */
+
+
+
+
+
+
+
+
+
+
 function ownsCheckout(workTree: string, repoRoot: string): boolean {
   return resolve(workTree) !== resolve(repoRoot)
 }
 
-/** A shared checkout has other authors, so the session's net paths keep only
- *  the ones its own turns changed. */
 function keepOwnPaths(workTree: string, repoRoot: string, turnPaths: string[] | undefined, paths: string[] | null): string[] | null {
   if (!paths || ownsCheckout(workTree, repoRoot)) return paths
   const own = new Set(turnPaths)
   return paths.filter((path) => own.has(path))
 }
 
-/** Of `paths`, changed in `workTree` during the session's open turn, the ones
- *  another session wrote. Empty unless another session had a turn there at
- *  the same time. */
 async function pathsOfOtherSessions(sessionId: string, workTree: string, paths: string[]): Promise<string[]> {
   const turn = paths.length ? turnActivity.concurrentTurn(sessionId, workTree) : null
   if (!turn) return []
@@ -546,7 +467,6 @@ async function pathsOfOtherSessions(sessionId: string, workTree: string, paths: 
   return foreign
 }
 
-/** The last write time of a path, or null when it is gone (a deletion). */
 async function lastWriteOf(workTree: string, path: string): Promise<number | null> {
   try {
     return (await lstat(join(workTree, path))).mtimeMs
@@ -555,12 +475,6 @@ async function lastWriteOf(workTree: string, path: string): Promise<number | nul
   }
 }
 
-/**
- * The paths the session scope reads in a shared checkout: every path its turns
- * changed, and every path changed since the current turn started that another
- * session did not write. Each turn reads the whole checkout, so a shell edit
- * counts.
- */
 async function ownLivePaths(
   workTree: string,
   repoRoot: string,
@@ -568,7 +482,6 @@ async function ownLivePaths(
   env: NodeJS.ProcessEnv,
 ): Promise<string[]> {
   const sidecar = readSidecar(repoRoot, sessionId)
-  // The start of the open turn: the commit of a checkout that was clean then, else the tree captured then.
   const turnStart = cleanTurnStartOf(repoRoot, sessionId) ?? sidecar?.pendingTurnTreeSha
   const paths = new Set(sidecar ? await turnPathsOf(repoRoot, sidecar) : [])
   if (turnStart) {
@@ -583,8 +496,6 @@ async function ownLivePaths(
   return [...paths]
 }
 
-/** `tree` with `paths` put back as they were in `from`, through a temporary
- *  index, so a turn's end tree leaves out what another session wrote. */
 export async function restorePaths(repoRoot: string, tree: string, from: string, paths: string[]): Promise<string> {
   ensureSolusDirs(repoRoot)
   const indexPath = tmpIndexPath(repoRoot)
@@ -596,7 +507,7 @@ export async function restorePaths(repoRoot: string, tree: string, from: string,
     }
     return await runAsync('git', ['write-tree'], repoRoot, { env })
   } finally {
-    try { unlinkSync(indexPath) } catch { /* best-effort */ }
+    try { unlinkSync(indexPath) } catch {  }
   }
 }
 
@@ -615,8 +526,7 @@ async function resolveScope(repoRoot: string, sessionId: string, scope: DiffScop
   return { from: turn.fromTreeSha, to: turn.toTreeSha }
 }
 
-// Keep each batched `git add` argv comfortably under the OS arg-length limit —
-// a single turn can touch thousands of paths.
+
 const PATHSPEC_CHUNK_CHARS = 100_000
 
 function chunkPathspecs(paths: string[]): string[][] {
@@ -636,22 +546,9 @@ function chunkPathspecs(paths: string[]): string[][] {
   return chunks
 }
 
-// Each add writes a disposable index, so a path outside the sparse cone and an
-// LF file core.safecrlf refuses are recorded instead of failing the add. The
-// user's index stays as it was, and line-ending conversion still applies.
+
 const DISPOSABLE_ADD_CONFIG = ['-c', 'core.sparseCheckout=false', '-c', 'core.safecrlf=false']
 
-/**
- * Stage each path's current worktree state into the temp index. One batched
- * `git add` (chunked under the arg-length limit) replaces the per-path spawn that
- * dominated live-refresh latency. A path that no longer matches — created then
- * deleted within the session, or gitignored — makes a batched add abort *before*
- * it writes the index, so we fall back to the original resilient per-path loop,
- * which re-derives the identical index from the still-intact base tree (add
- * stages edits/deletions of matched paths; rm --cached drops paths that vanished).
- * The env — carrying the temp GIT_INDEX_FILE — is passed through exactly as the
- * per-path calls did.
- */
 async function stagePaths(
   treeArgs: string[],
   paths: string[],
@@ -664,7 +561,6 @@ async function stagePaths(
     }
     return
   } catch {
-    /* fall through to the per-path loop below */
   }
   for (const file of paths) {
     try {
@@ -673,7 +569,6 @@ async function stagePaths(
       try {
         await runAsync('git', [...treeArgs, 'rm', '--cached', '--ignore-unmatch', '--', file], repoRoot, { env: indexEnv })
       } catch {
-        /* best-effort */
       }
     }
   }
@@ -681,8 +576,6 @@ async function stagePaths(
 
 async function listLiveChangedPaths(workTree: string, head: string): Promise<string[]> {
   const [tracked, untracked] = await Promise.all([
-    // Plumbing: porcelain `git diff` rewrites the index under index.lock, even
-    // with GIT_OPTIONAL_LOCKS=0, and races the user's own git commands.
     runAsync('git', ['diff-index', '--name-only', '-z', head, '--'], workTree, { raw: true }),
     runAsync('git', ['ls-files', '--others', '--exclude-standard', '-z'], workTree, { raw: true }),
   ])
@@ -704,15 +597,10 @@ async function writeTreeForPaths(
     await stagePaths(treeArgs, paths, repoRoot, indexEnv)
     return await runAsync('git', [...treeArgs, 'write-tree'], repoRoot, { env: indexEnv })
   } finally {
-    try { unlinkSync(indexPath) } catch { /* best-effort */ }
+    try { unlinkSync(indexPath) } catch {  }
   }
 }
 
-/**
- * The paths that another session working in the same linked worktree changed
- * in its turns, and this session's turns did not. Read from the sidecars of the
- * repository's sessions, which name their checkout.
- */
 async function pathsOfSessionsSharing(workTree: string, repoRoot: string, sessionId: string): Promise<Set<string>> {
   const checkout = resolve(workTree)
   const others = new Set<string>()
@@ -734,12 +622,6 @@ async function pathsOfSessionsSharing(workTree: string, repoRoot: string, sessio
   return others
 }
 
-/**
- * Run one `git diff <base>` against the live checkout for the session scope. In
- * the session's own worktree it reads the whole tree, less what only another
- * session in that worktree changed. In a shared checkout it reads only the
- * session's paths, so other sessions' work stays out.
- */
 async function diffSessionCheckout(
   workTree: string,
   repoRoot: string,
@@ -768,47 +650,29 @@ async function diffSessionCheckout(
   })
 }
 
-/** The session base read through its ref, so a rewritten or collected base
- *  commit cannot strand the scope. */
 async function resolveSessionBase(repoRoot: string, sessionId: string): Promise<string | null> {
   try {
     return await runAsync('git', ['rev-parse', '--verify', refForBase(sessionId)], repoRoot)
   } catch {
-    // No base yet: the session's first change in a checkout that was clean when the open turn started.
     return cleanTurnStartOf(repoRoot, sessionId)
   }
 }
 
-// A whole-working-tree diff can be many MB — well past Node's 1 MiB stdout
-// default. Sized generously so a large diff never silently truncates.
+
 const COMBINED_DIFF_MAX_BUFFER = 256 * 1024 * 1024
 
-// Explicit prefixes + quotepath off keep renderer-side @pierre/diffs parsing
-// stable against the user's gitconfig. So does --submodule=short: under
-// diff.submodule=log or diff, a moved submodule has no `diff --git` entry.
+
 function diffFormatArgs(): string[] {
   return ['--no-ext-diff', '--unified=3', '--src-prefix=a/', '--dst-prefix=b/', '--submodule=short']
 }
 
 const EMPTY_DIFF: DiffResult = { patch: '' }
 
-/**
- * Seed the throwaway index with a copy of the checkout's own index, so its stat
- * cache stays: `git diff` then reads only the files that changed. An index that
- * `read-tree` makes has no stat data, and `git diff` hashes every tracked file
- * against it (about 1 s on a checkout of 11,000 files). The tracked files of
- * the copy can differ from HEAD only by what is staged, and a diff against a
- * commit compares that commit with the working tree, so the answer is the same.
- * The copy keeps the time of the source: an entry that Git must check again
- * because it changed while the index was written stays so. False before the
- * first commit, or when the checkout has no index: the caller reads HEAD.
- */
 async function copyCheckoutIndex(workTree: string, tmpIndex: string): Promise<boolean> {
   try {
     const [indexPath] = (await runAsync('git', ['rev-parse', '--git-path', 'index', 'HEAD'], workTree)).split('\n')
     if (!indexPath) return false
     const source = gitOutputPath(workTree, indexPath)
-    // Read the time first: a newer index that replaces it during the copy only makes more entries checked again.
     const { atime, mtime } = await stat(source)
     await copyFile(source, tmpIndex)
     await utimes(tmpIndex, atime, mtime)
@@ -818,14 +682,6 @@ async function copyCheckoutIndex(workTree: string, tmpIndex: string): Promise<bo
   }
 }
 
-/**
- * Seed a throwaway index from the checkout (`copyCheckoutIndex`), else from
- * HEAD, and intent-to-add every untracked file, so a single `git diff HEAD`
- * surfaces tracked edits AND untracked files (as new files with full content)
- * without touching the user's real index. Runs in the
- * worktree's own git context so HEAD resolves to its checked-out branch. Before
- * the first commit, use an empty tree for both the index and the diff base.
- */
 async function withWorkingTreeIndex<T>(
   workTree: string,
   repoRoot: string,
@@ -840,30 +696,18 @@ async function withWorkingTreeIndex<T>(
       try {
         await runAsync('git', ['read-tree', head], workTree, { env })
       } catch (error) {
-        // Only an unborn branch has an empty base. A broken existing ref or an
-        // index failure must still fail instead of reporting every file as new.
         if (!await isUnbornHead(workTree)) throw error
         await runAsync('git', ['read-tree', '--empty'], workTree, { env })
-        // Git computes the tree ID in the repository's object format (SHA-1 or SHA-256).
         head = await runAsync('git', ['write-tree'], workTree, { env })
       }
     }
-    // A split index would write a new shared index into the repository.
     await runAsync('git', [...DISPOSABLE_ADD_CONFIG, '-c', 'core.splitIndex=false', 'add', '-N', '--', '.'], workTree, { env })
     return await fn(env, head)
   } finally {
-    try { unlinkSync(tmpIndex) } catch { /* best-effort */ }
+    try { unlinkSync(tmpIndex) } catch {  }
   }
 }
 
-/**
- * Whole-episode diff: `baseSha` (branch divergence point) vs the live working
- * tree — so it captures committed-on-branch work AND uncommitted edits AND
- * untracked files in one patch. Reuses the working-tree intent-to-add index so
- * untracked files surface as additions, exactly like the working-tree scope.
- * Used by the review companion, which reviews the full branch change, not just
- * the uncommitted delta.
- */
 export async function getEpisodeDiff(
   workTree: string,
   repoRoot: string,
@@ -879,26 +723,15 @@ export async function getEpisodeDiff(
   return { patch: combined }
 }
 
-/**
- * The changed-files tally for the whole-episode diff (`baseSha` vs the live
- * working tree), via `--numstat` so we never materialize the full patch just to
- * count per-file lines. Same intent-to-add index as `getEpisodeDiff`, so
- * untracked files surface as additions. Renamed paths arrive as
- * `prefix{old => new}suffix`; we resolve them to the new path for display.
- */
 export async function getEpisodeNumstat(
   workTree: string,
   repoRoot: string,
-  /** A pending base resolves while the index is prepared; it must not reject. */
   baseSha: string | Promise<string>,
 ): Promise<ChangedFileStat[]> {
   const [files] = await getEpisodeNumstats(workTree, repoRoot, [baseSha])
   return files
 }
 
-/** `getEpisodeNumstat` against several bases, in order, over one intent-to-add
- *  index: the index file is per repository, so two concurrent reads would
- *  replace each other's index. */
 export async function getEpisodeNumstats(
   workTree: string,
   repoRoot: string,
@@ -917,18 +750,11 @@ export async function getEpisodeNumstats(
   return outputs.map(parseChangedFileStats)
 }
 
-/**
- * Parse `git diff --numstat --summary` output into the renderer's compact file
- * model. The numstat block carries the counts; the trailing summary block is the
- * only thing that says whether a file was created, deleted or renamed — anything
- * it does not name is a modification.
- */
 export function parseChangedFileStats(out: string): ChangedFileStat[] {
   const files: ChangedFileStat[] = []
   const statuses = new Map<string, ChangedFileStat['status']>()
   for (const line of out.split('\n')) {
     if (!line) continue
-    // Summary lines are the indented tail of the output; numstat lines are not.
     if (line.startsWith(' ')) {
       const summary = line.match(/^ (create|delete) mode \d+ (.*)$/)
       if (summary) {
@@ -941,7 +767,6 @@ export function parseChangedFileStats(out: string): ChangedFileStat[] {
     }
     const parts = line.split('\t')
     if (parts.length < 3) continue
-    // Binary files report `-` for both counts; parseInt → NaN → 0.
     const additions = parseInt(parts[0], 10) || 0
     const deletions = parseInt(parts[1], 10) || 0
     files.push({ path: resolveNumstatPath(parts[2]), additions, deletions, status: 'M' })
@@ -953,8 +778,6 @@ export function parseChangedFileStats(out: string): ChangedFileStat[] {
   return files
 }
 
-/** Resolve a numstat rename path to the destination: `a/{b => c}/d` → `a/c/d`,
- *  `old.ts => new.ts` → `new.ts`; plain paths pass through. */
 function resolveNumstatPath(raw: string): string {
   const brace = raw.match(/^(.*)\{.* => (.*)\}(.*)$/)
   if (brace) return `${brace[1]}${brace[2]}${brace[3]}`
@@ -962,15 +785,6 @@ function resolveNumstatPath(raw: string): string {
   return arrow.length === 2 ? arrow[1] : raw
 }
 
-/**
- * The single diff entry point for every scope. Resolves the scope to one
- * combined raw `git diff` patch:
- *  - branch: checkout merge base vs the live filesystem
- *  - working-tree: HEAD vs the live filesystem (untracked included via add -N)
- *  - session owned: base vs the whole worktree the session works alone in
- *  - session shared: base vs the live checkout, limited to the session's paths
- *  - session/turn: base/prev snapshot vs the turn snapshot (committed trees)
- */
 export async function getDiff(
   workTree: string | null,
   repoRoot: string,
@@ -983,8 +797,6 @@ export async function getDiff(
     return getEpisodeDiff(workTree, repoRoot, base)
   }
 
-  // PR review: the worktree IS the PR head; diff it against the merge-base so the
-  // patch is exactly the PR's change set (same engine as the review companion).
   if (scope.kind === 'pr') {
     if (!workTree) return null
     return getEpisodeDiff(workTree, repoRoot, scope.baseSha)
@@ -992,8 +804,6 @@ export async function getDiff(
 
   if (!sessionId) return null
 
-  // The session diff is the session base against the live checkout. A surface
-  // with no checkout reads the latest snapshot.
   if (scope.kind === 'session' && workTree) {
     const base = await resolveSessionBase(repoRoot, sessionId)
     if (base) return { patch: await diffSessionCheckout(workTree, repoRoot, sessionId, base, diffFormatArgs()) }
@@ -1011,9 +821,6 @@ export async function getDiff(
   }
 }
 
-/** A blob that no longer matches the object id the rendered patch carried — the
- *  working tree moved under the request, so the content must not be returned.
- *  An absent or all-zero expectation (a new or deleted side) never goes stale. */
 function isStaleFile(file: DiffFileContent | null, expected?: string): boolean {
   if (!file || !expected || /^0+$/.test(expected)) return false
   return !file.cacheKey.startsWith(expected)
@@ -1056,9 +863,6 @@ async function readWorktreeFile(
       return { name: path, contents, cacheKey: objectId }
     }
 
-    // `--path` applies the repository's clean filters (including autocrlf), so
-    // the returned text and object id match the patch rather than raw disk bytes.
-    // Writing the unreferenced blob lets cat-file return that canonical content.
     const objectId = await runAsync('git', ['hash-object', '-w', `--path=${path}`, '--', path], workTree)
     const contents = await runAsync('git', ['cat-file', 'blob', objectId], workTree, {
       maxBuffer: COMBINED_DIFF_MAX_BUFFER,
@@ -1070,12 +874,6 @@ async function readWorktreeFile(
   }
 }
 
-/**
- * Load just the two blobs needed to hydrate one partial diff. The comparison
- * endpoints mirror `getDiff` exactly, including session-isolated live trees.
- * Object ids from the displayed patch reject a response if the working tree
- * changed between rendering the patch and requesting expansion.
- */
 export async function getDiffFileContents(
   workTree: string | null,
   repoRoot: string,
@@ -1098,7 +896,6 @@ export async function getDiffFileContents(
   } else if (!sessionId) {
     return null
   } else if (request.scope.kind === 'session' && workTree) {
-    // Read the live file against the session base, exactly as `getDiff` renders it.
     const base = await resolveSessionBase(repoRoot, sessionId)
     if (!base) return null
     ;[oldFile, newFile] = await Promise.all([
@@ -1106,7 +903,6 @@ export async function getDiffFileContents(
       readWorktreeFile(workTree, request.path),
     ])
   } else {
-    // A turn, or a session with no checkout: both sides are blobs in captured trees.
     const range = await resolveScope(repoRoot, sessionId, request.scope)
     if (!range) return null
     ;[oldFile, newFile] = await Promise.all([
@@ -1121,10 +917,6 @@ export async function getDiffFileContents(
   return { oldFile, newFile }
 }
 
-/**
- * Per-file statistics for the same scopes as `getDiff`, without constructing or
- * transferring patch text.
- */
 export async function getDiffStats(
   workTree: string | null,
   repoRoot: string,

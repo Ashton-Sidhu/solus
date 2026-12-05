@@ -22,7 +22,6 @@ export interface RunningServersRow { server: RunningServers; endpoint: ServerEnd
 
 export interface RunningServersState { data: RunningServer; revision: number }
 
-/** One discovered process. Its commands and forwarded ports live and end with this identity. */
 export class RunningServers {
   #present = true
   #generation = 0
@@ -108,7 +107,6 @@ export class RunningServers {
       if (!this.#attempts.has(endpointId)) this.#tokens.delete(endpointId)
     }
   }
-  /** A host on this computer needs no forward: its endpoint URL already reaches the port. */
   async openExternal(endpoint: ServerEndpoint, { isLocalHost = false }: { isLocalHost?: boolean } = {}): Promise<void> {
     if (!this.commands.forwarding) throw new Error('Use the host browser, or the desktop app to forward this port.')
     const url = isLocalHost ? endpoint.url : (await this.forward(endpoint)).url
@@ -143,7 +141,6 @@ export class RunningServers {
   private forwardKey(endpoint: ServerEndpoint): string { return `${this.commands.forwarding?.keyPrefix}:${this.serverId}:${endpoint.endpointId}` }
 }
 
-/** Only the connected host receives the capability it issued. */
 export function runningServerTunnelUrl(origin: string, path: string): string {
   if (!isRunningServerTunnelPath(path)) throw new Error('The host returned an invalid preview tunnel path.')
   const url = new URL(path, origin)

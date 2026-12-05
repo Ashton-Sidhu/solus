@@ -7,7 +7,6 @@ import { createLogger } from '../logger'
 
 const log = createLogger('notifications', 'review-job-results.ts')
 
-/** The person who asked for a generation, and the organization their hub reads it in. */
 export interface ReviewJobRequester {
   recipientKey: string
   organizationId: string
@@ -21,12 +20,6 @@ export interface ReviewJobRun {
   title: string
 }
 
-/**
- * Tell the person who asked for a guide or a lens that it finished
- * (plans/015-notifications-hub.md §5). Answers a status listener for one request:
- * the first `ready` or `failed` of the run records one row; a cancellation or a
- * newer revision records none. The result stays on this host; the row names it.
- */
 export function notifyOnReviewJobResult<T extends { status: ReviewGuideStatus; error?: string }>(
   requester: ReviewJobRequester | null,
   run: ReviewJobRun,
@@ -35,7 +28,6 @@ export function notifyOnReviewJobResult<T extends { status: ReviewGuideStatus; e
   if (!requester) return forward
   const runId = ulid()
   let isRecorded = false
-  // Answers the write, so a caller that must know it committed can wait; a status listener ignores it.
   return (event) => {
     forward(event)
     if (isRecorded || (event.status !== 'ready' && event.status !== 'failed')) return

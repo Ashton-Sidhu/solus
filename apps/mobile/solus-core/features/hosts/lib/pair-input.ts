@@ -3,11 +3,6 @@ import { normalizeServerUrl, parsePairLink, urlHost } from '@solus/client-core/p
 import { failureText, unreachableCause, type UnreachableCause } from '@solus/client-core/host-unreachable'
 import type { HostOperatingSystem } from '@solus/contracts/types'
 
-/**
- * What the user gave us to reach a host: a scanned pairing QR code or a pasted
- * pairing link (`http://host:port/pair#token=…`), or an address with the
- * six-character code the host shows. The QR code encodes the same link.
- */
 export type PairInput =
   | { kind: 'link'; url: string; pairToken: string }
   | { kind: 'address'; url: string; pairToken: string | null }
@@ -18,7 +13,6 @@ export function decodePairInput(address: string, code = ''): PairInput {
   if (!trimmed) return { kind: 'invalid', message: 'Enter the host address or scan its pairing code.' }
   const link = parsePairLink(trimmed)
   if (link) return { kind: 'link', url: link.url, pairToken: link.pairToken }
-  // A scanned code that is a URL but carries no token is a host page, not a pairing code.
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) && !/^https?:\/\//i.test(trimmed)) {
     return { kind: 'invalid', message: 'This is not a Solus pairing code.' }
   }
@@ -32,7 +26,6 @@ export function decodePairInput(address: string, code = ''): PairInput {
   return { kind: 'address', url, pairToken: pairToken || null }
 }
 
-/** A scanned QR payload must be a pairing link; an address alone is not enough. */
 export function decodeScannedCode(data: string): PairInput {
   const decoded = decodePairInput(data)
   if (decoded.kind === 'address') return { kind: 'invalid', message: 'This QR code is not a Solus pairing code.' }
@@ -45,9 +38,7 @@ export interface HostPreview {
   name: string
   installationId: string
   os?: HostOperatingSystem
-  /** The host trusts this device by network position, so it pairs without a code. */
   trusted: boolean
-  /** Discovery found the host on the tailnet: pairing saves its address as a `tailnet` route (docs/plans/tailscale-support.md D8). */
   onTailnet?: boolean
 }
 
@@ -62,10 +53,8 @@ const healthSchema = z.object({
 export type PreviewResult =
   | { kind: 'found'; preview: HostPreview }
   | { kind: 'not-solus' }
-  /** `error` is the platform's own text, shown when the cause names nothing better. */
   | { kind: 'unreachable'; cause: UnreachableCause; error: string }
 
-/** One `/health` read: the target the user confirms before pairing. */
 export async function previewHost(fetchImpl: typeof fetch, url: string, timeoutMs = 5_000): Promise<PreviewResult> {
   const signal = AbortSignal.timeout(timeoutMs)
   let response: Response
@@ -84,7 +73,6 @@ export async function previewHost(fetchImpl: typeof fetch, url: string, timeoutM
   }
 }
 
-/** What the add-host screen says when an address did not answer; `detail` is the error text, in small type. */
 export interface UnreachableMessage {
   message: string
   detail: string | null
@@ -106,7 +94,6 @@ export function unreachableMessage(result: Extract<PreviewResult, { kind: 'unrea
   }
 }
 
-/** The user-facing reason a `/pair` exchange failed. */
 export function pairFailureMessage(error: Error): string {
   if (/expired|invalid/i.test(error.message)) return 'This pairing code is not valid or has expired. Ask the host for a new code.'
   if (/too many/i.test(error.message)) return 'Too many pairing attempts. Wait a minute and try again.'

@@ -73,7 +73,6 @@ async function resolvedPayloadsForFiles(): Promise<ReadonlyArray<ResolvedSharePa
   try {
     return await getResolvedSharedPayloadsAsync();
   } catch (error) {
-    // Raw iOS copied file URLs remain usable; Android's File API can read content URIs when resolution fails.
     console.warn("[incoming-share] could not resolve shared file metadata", error);
     return [];
   }
@@ -101,14 +100,12 @@ async function readFileSize(uri: string): Promise<number | null> {
   return new File(uri).size ?? null;
 }
 
-/** `persisted` marks a copy this app saved itself, which needs no ownership check. */
 async function removeOwnedFile(uri: string, persisted = false): Promise<void> {
   if (!uri.startsWith("file:")) {
     return;
   }
   try {
     const { File, Paths } = await import("expo-file-system");
-    // Delete only app-owned files; iOS open-in-place shares can reference the sender's original.
     const owned =
       persisted ||
       isOwnedShareFileUri(uri, {
@@ -154,7 +151,6 @@ async function removeReplayedPayloadFiles(payloads: ReadonlyArray<SharePayload>)
   await Promise.all([...uris].map((uri) => removeOwnedFile(uri)));
 }
 
-// Share the queue across remounts so lifecycle notifications cannot ingest one handoff twice.
 const incomingShareInbox = new IncomingShareInbox({
   loadDrafts: loadIncomingShareDrafts,
   writeDraft: writeIncomingShareDraft,
@@ -225,13 +221,11 @@ let snapshot: IncomingShareSnapshot = { drafts: [], isLoading: true };
 const snapshotListeners = new Set<() => void>();
 let presentation = EMPTY_INCOMING_SHARE_PRESENTATION_STATE;
 
-// A share that arrives while a new-task draft is on screen goes into that draft, by its flow key.
 const handedSharesAtom = Atom.make<Readonly<Record<string, string>>>({}).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:incoming-share-handed"),
 );
 
-/** The share handed to the open draft of `flowKey`, if any. */
 export const handedShareIdAtom = Atom.family((flowKey: string) =>
   Atom.make((get) => get(handedSharesAtom)[flowKey] ?? null).pipe(
     Atom.withLabel("mobile:incoming-share-handed:flow"),
@@ -246,7 +240,6 @@ function isPendingShare(shareId: string | undefined): boolean {
   return shareId !== undefined && snapshot.drafts.some((draft) => draft.id === shareId);
 }
 
-/** Hands the oldest pending share to the draft on screen once that draft's own imports finished. */
 function handPendingShareToOpenDraft(route: { readonly key: string; readonly params?: object }) {
   const pendingShareId = snapshot.drafts[0]?.id;
   const flowKey = newTaskFlowKey(route);
@@ -292,8 +285,7 @@ function reportRefreshFailure(cause: unknown) {
   ]);
 }
 
-// A resume while a refresh runs may carry a native handoff that refresh already
-// passed, so it queues one more refresh instead of joining the running one.
+
 const refreshIncomingShares = coalescedRun(async () => {
   const enabled = receiveSharingEnabled();
   try {
@@ -305,10 +297,6 @@ const refreshIncomingShares = coalescedRun(async () => {
   }
 });
 
-/**
- * Opens the oldest pending share as a new-task draft unless the user already
- * dismissed it. Runs whenever the inbox or the root navigation state changes.
- */
 export function presentPendingIncomingShare(): void {
   if (!rootNavigationRef.isReady()) return;
   const state = rootNavigationRef.getRootState();
@@ -329,7 +317,6 @@ export function presentPendingIncomingShare(): void {
   );
 }
 
-/** App-lifetime: loads the inbox and re-ingests native handoffs on every resume. */
 export function startIncomingShareInbox(): () => void {
   void refreshIncomingShares();
   return receiveSharingEnabled()
@@ -352,7 +339,6 @@ async function releaseShareReservation(
   publish(await incomingShareInbox.releaseReservation(shareId, expectedDestination));
 }
 
-/** Moves shares into new-task drafts; see makeIncomingShareImports. */
 export const incomingShareImports = makeIncomingShareImports({
   registry: appAtomRegistry,
   isCurrent: ({ accountScope }) => accountScope === undefined || accountScope === solus.sessionCache.scope(),
@@ -416,7 +402,6 @@ export const incomingShareImports = makeIncomingShareImports({
   },
 });
 
-/** Abandons the share imports of draft routes that left the stack. */
 export function pruneIncomingShareImports(state: Parameters<typeof liveNewTaskFlowKeys>[0]) {
   const live = liveNewTaskFlowKeys(state);
   void incomingShareImports.prune(live);

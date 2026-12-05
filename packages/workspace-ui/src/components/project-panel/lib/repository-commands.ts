@@ -5,15 +5,11 @@ import { canDriveSession } from '../../../contexts/sharing/resource-roles'
 import { codebaseOf, runHost } from '../../../contexts/workspace/run-location'
 import { hasSessionStarted } from '../../../lib/sessionUtils'
 import { addSessionFolder } from './repository-actions'
+import { codebasesStore } from '../../../contexts/codebases/codebases.store.svelte'
+import { projectIdOfCodebase } from '../../../contexts/project-list/project-list'
 
-type CommandWorkspace = Pick<WorkspaceContext, 'focusedSourceId' | 'activeTabId' | 'sessionFor' | 'runFor' | 'apiFor' | 'router'>
+type CommandWorkspace = Pick<WorkspaceContext, 'focusedSourceId' | 'activeTabId' | 'sessionFor' | 'runFor' | 'apiFor' | 'router' | 'openProjectPage'>
 
-/**
- * Palette entries for the folders of the session in focus
- * (docs/plans/codebases.md §9), shared by desktop and web. Each one is in the
- * list only while it can act: a session that has not started has no folders on
- * its host, and a run with no codebase has no codebase page.
- */
 export function repositoryCommands(workspace: CommandWorkspace): Command[] {
   const sourceId = workspace.focusedSourceId ?? workspace.activeTabId
   if (!sourceId) return []
@@ -35,11 +31,11 @@ export function repositoryCommands(workspace: CommandWorkspace): Command[] {
   if (codebaseId) {
     commands.push({
       id: 'open-session-codebase',
-      label: 'Open codebase settings',
+      label: 'Open the project of this session',
       group: 'General',
       icon: FolderGit2,
-      keywords: ['codebase', 'folders', 'repositories', 'roots', 'settings'],
-      run: () => workspace.router.navigate({ name: 'settings', params: { tab: 'codebases', codebase: codebaseId } }),
+      keywords: ['project', 'codebase', 'folders', 'repositories', 'roots'],
+      run: () => workspace.openProjectPage(projectIdOfCodebase(codebasesStore.codebaseOf(codebaseId) ?? { id: codebaseId }), 'palette'),
     })
   }
   return commands

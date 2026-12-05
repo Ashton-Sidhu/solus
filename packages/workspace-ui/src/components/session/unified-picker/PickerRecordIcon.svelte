@@ -9,10 +9,6 @@
   } from "@lucide/svelte";
   import type { PickerRecord } from "./lib/picker-records";
 
-  /** The mark of a record's kind: the icon its own page gives it, so a row in
-   *  the search reads as the same thing it is in the Workspace, the pull
-   *  requests page or the places column. A pull request has no mark here: its
-   *  row is the row of the pull requests page (`PickerPullRequestRow`). */
   interface Props {
     record: Exclude<PickerRecord, { type: "pullRequest" }>;
     size: number;

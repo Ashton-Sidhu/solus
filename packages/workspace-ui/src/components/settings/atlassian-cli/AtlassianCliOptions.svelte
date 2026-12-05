@@ -1,9 +1,4 @@
 <script lang="ts">
-  /**
-   * A list to pick one of: the connection method of the Atlassian entry, or
-   * the site of an account (docs/plans/atlassian-cli-server.md §3 and §6).
-   * Native radio buttons, so the arrow keys move the choice.
-   */
   interface Option {
     value: string;
     title: string;
@@ -11,9 +6,7 @@
   }
 
   interface Props {
-    /** What the list asks, for a screen reader. */
     legend: string;
-    /** The name of the radio group; one for each list on screen. */
     name: string;
     options: Option[];
     value: string;

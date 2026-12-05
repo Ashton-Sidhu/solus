@@ -1,14 +1,11 @@
 <script lang="ts">
-  /** The marker of one timeline step, shared by the vertical and the row layouts so the two never draw a state differently. */
   import { LoaderCircle as SpinnerIcon } from "@lucide/svelte";
   import type { TimelineStepState } from "./timeline";
 
   interface Props {
     entry: TimelineStepState;
     compact: boolean;
-    /** The marker's own name for assistive technology; absent when the step's title says it. */
     label?: string;
-    /** Hidden from assistive technology, as the setup layout's markers are. */
     hidden: boolean;
   }
 

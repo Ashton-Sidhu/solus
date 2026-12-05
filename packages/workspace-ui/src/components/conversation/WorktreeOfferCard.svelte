@@ -7,11 +7,6 @@
   import { worktreeOfferView, type WorktreeOffer } from "./lib/worktree-offer";
   import { runHost } from "../../contexts/workspace/run-location";
 
-  /**
-   * The agent works in a worktree this session is not bound to
-   * (docs/worktree-names.md, "Agent worktrees"). The host records the offer and
-   * its answer, so the state here is the host's, after a reload too.
-   */
   interface Props {
     offer: WorktreeOffer;
     tabId: string;
@@ -20,7 +15,6 @@
   const session = getWorkspaceContext();
   const sess = $derived(session.sessionFor(tabId));
   const view = $derived(worktreeOfferView(offer));
-  // The answer is an editor's; a member who may only read sees the offer.
   const canDrive = $derived(canDriveSession(runHost(sess?.run), sess?.id));
   let isDeciding = $state(false);
 

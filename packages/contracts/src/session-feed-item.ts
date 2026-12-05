@@ -1,7 +1,6 @@
 import type { PromptSender } from './types'
 import { z } from 'zod'
 
-/** History fields used by the T3 conversation feed on every page. */
 export const sessionFeedHistoryOptions = { turnItems: true, promptFiles: true, replyLayout: true, deferArtifactHtml: true } as const
 
 type ToolInput = z.infer<ReturnType<typeof z.json>>
@@ -42,7 +41,7 @@ export function commandText(parsed: { command?: string | string[] | undefined; c
 export function toolFeedBody(toolName: string, raw: string | null) {
   let input: ToolInput = raw
   if (raw) {
-    try { input = JSON.parse(raw) } catch { /* A provider can send plain text. */ }
+    try { input = JSON.parse(raw) } catch {  }
   }
   if (isCommandTool(toolName)) {
     const parsed = commandInput.safeParse(input)

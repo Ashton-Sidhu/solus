@@ -7,12 +7,8 @@
     type WorktreeRepositoryChoice,
   } from "./lib/worktree-repositories";
 
-  /** The repositories of the run's codebase that get a worktree with the new
-   *  worktree of the run. Rendered inside the start control's `Command.List`,
-   *  so the arrow keys reach each row and Enter changes it. */
   interface Props {
     choice: WorktreeRepositoryChoice;
-    /** The search text of the menu: the rows filter themselves. */
     query: string;
     onChoose: (paths: string[]) => void;
   }
@@ -29,7 +25,6 @@
 {#if showsWorking || shownRows.length > 0}
   <Command.Group heading="Repositories with a worktree">
     {#if showsWorking}
-      <!-- The run starts in this repository, so it always gets its worktree. -->
       <Command.Item
         value="worktree repository {choice.working.name} {choice.working.path}"
         disabled

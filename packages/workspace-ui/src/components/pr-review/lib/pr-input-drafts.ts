@@ -13,13 +13,10 @@ export function buildPrQuestionDraft(
   return `Answer my question about PR #${pr.number}: ${promptField(pr.title)}.\n\nQuestion: `
 }
 
-/** A question about one section of the PR's review guide: the agent gets the
- *  section's claim and files, and the reader writes the question. */
 export function buildPrGuideSectionQuestionDraft(
   pr: { number: number; title: string },
   section: Pick<GuideSection, 'title' | 'attention' | 'files'>,
 ): string {
-  // A catch-all section can hold thousands of files; the agent can list the rest.
   const shown = section.files.slice(0, 20).map((file) => `- \`${file.path}\``)
   if (section.files.length > shown.length) shown.push(`- and ${section.files.length - shown.length} more`)
   const files = shown.join('\n')
@@ -61,10 +58,6 @@ function promptField(value: string, limit = 500): string {
 
 export type PrFailingCheck = Pick<CheckItem, 'name' | 'conclusion' | 'detailsUrl'>
 
-/**
- * One handoff for every failing check named. With none named, the agent is
- * told to read the pull request and find them rather than guess.
- */
 export function buildPrChecksFixPrompt(
   pr: { number: number; title: string },
   checks: PrFailingCheck[],

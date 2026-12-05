@@ -1,19 +1,3 @@
-/** Session search quality on this machine's own Claude transcripts, read only.
- *
- * bun tests/benchmarks/session-search-real.ts --output /tmp/search-real.json
- *
- * Each transcript under ~/.claude/projects is read with the indexer's own
- * reader into a disposable SOLUS_DATA_DIR; the transcripts are never written.
- * Queries are drawn with a fixed seed, as a person who remembers a session
- * would type them: two neighbouring words they wrote in it, or two words of
- * its title. The session they came from is the answer. Targets are drawn
- * twice: weighted to recent sessions (half-life 14 days), as people mostly
- * look for recent work, and uniformly, so older work is not traded away.
- * Transcripts written after `--until` (ms; default 2026-10-26 00:00 EDT) are
- * left out, so live sessions do not change the corpus between runs.
- *
- * The report holds counts and ranks only, never transcript text: it is safe
- * to keep, the corpus is not. */
 import { plugin } from 'bun'
 import { Database } from 'bun:sqlite'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -52,7 +36,6 @@ try {
       const { size, mtimeMs } = statSync(file)
       if (size < 100 || mtimeMs > until) continue
       const sessionId = name.slice(0, -'.jsonl'.length)
-      // The latest title line, as a provider-generated name.
       let title: string | null = null
       for (const line of readFileSync(file, 'utf8').split('\n')) {
         if (!line.includes('"ai-title"')) continue
@@ -78,7 +61,6 @@ try {
 
   const words = (text: string) => text.match(/[A-Za-z][A-Za-z]+/g) ?? []
   const content = (word: string) => word.length >= 4 && !STOP.has(word.toLowerCase())
-  // A message a person typed, not a pasted log or a command wrapper.
   const typed = (text: string) => text.length >= 20 && text.length <= 2000 && !text.trimStart().startsWith('<')
   function messageQuery(session: Corpus): string | null {
     const texts = session.userTexts.filter(typed)
@@ -122,7 +104,6 @@ try {
       const target = draw(set.weighted, eligible)
       const query = set.kind === 'message' ? messageQuery(target) : titleQuery(target, set.kind === 'title+filler')
       if (!query) continue
-      // Another session with the same title is the same answer to a title query.
       const answers = new Set(set.kind === 'message' ? [target.sessionId] : corpus.filter(session => session.title === target.title).map(session => session.sessionId))
       const start = performance.now()
       const page = searchSessionIndex(query, { limit: 50, now } as Parameters<typeof searchSessionIndex>[1])
@@ -130,7 +111,6 @@ try {
       const at = page.results.findIndex(result => answers.has(result.session.sessionId))
       ranks.push(at < 0 ? null : at + 1)
       if (at < 0) {
-        // Past the first page, or not matched at all.
         let deeper = -1
         for (let offset = 50; offset < page.total && deeper < 0; offset += 50) {
           const index = searchSessionIndex(query, { limit: 50, offset, now } as Parameters<typeof searchSessionIndex>[1]).results.findIndex(result => answers.has(result.session.sessionId))

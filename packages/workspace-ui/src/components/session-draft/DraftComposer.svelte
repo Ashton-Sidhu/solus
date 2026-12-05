@@ -14,32 +14,19 @@
   import { checkoutPlace, runHost, isChatRun, runDirectoryName } from "../../contexts/workspace/run-location";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
 
-  /**
-   * The composer a session draft is written in: where it will run, and the bar
-   * with its pickers. A seat it still needs is its Send button's to connect.
-   * Every surface that composes a draft renders this — the draft pane, and the composer docked on a page — so
-   * the destination strip, the toolbar and the slash commands are
-   * the same wherever a new session starts.
-   */
   interface Props extends Pick<PaneSurfaceProps, "onAttachFile" | "onScreenshot"> {
     draft: SessionDraft;
     paneId: string;
     active: boolean;
-    /** The workspace's own composer: it takes app-level focus and the mic. */
     isPrimary: boolean;
     spacious?: boolean;
-    /** Over a page rather than on a pane of its own: the card lifts off the
-     *  page with a shadow. */
     floating?: boolean;
-    /** The surface decides where the session runs, so the strip that would
-     *  offer to change it is not drawn. */
     destinationFixed?: boolean;
     maxHeight?: number;
     idlePlaceholder?: string;
     onDispatch: (text: string, delivery: PromptDelivery) => boolean;
     onDispatchInBackground?: (text: string) => boolean;
     onSent?: () => void;
-    /** Bound where a surface above the strip names the project as well. */
     projectPickerOpen?: boolean;
     projectPickerAnchor?: HTMLElement | null;
   }
@@ -67,8 +54,6 @@
   let composerInput = $state<ReturnType<typeof InputBar> | null>(null);
 
   const preflight = useDraftPreflight(() => draft);
-  // The model chip's detached mode edits a plain selection rather than a
-  // session's config — which is exactly what a draft has.
   const modelSelection = draftModelSelection(
     () => draft,
     () => session.defaultRunConfig.provider ?? theme.activeAgent,
@@ -79,7 +64,6 @@
   }
 
   async function attachFile() {
-    // The shell's own picker files the upload in the draft's folder.
     if (onAttachFile) {
       await onAttachFile(draft.id);
       return;
@@ -104,8 +88,6 @@
       : "shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border),0_12px_28px_-18px_rgb(0_0_0/40%)] dark:shadow-[shadow:0_0_0_0.03125rem_var(--solus-container-border)]",
   )}
 >
-  <!-- No session and no tab: the bar composes for nothing that exists yet, so
-       Send goes through `onDispatch`, which is what mints both. -->
   <InputBar
     bind:this={composerInput}
     {active}
@@ -141,7 +123,6 @@
         {onScreenshot}
         chatSourceId={!destinationFixed && isChatRun(draft.run) ? draft.id : null}
       >
-        <!-- A draft has no Session actions row, so its stash opens from here. -->
         {#snippet trailingActions()}
           <PromptStashButton
             sourceId={draft.id}
@@ -154,7 +135,6 @@
   </InputBar>
 </div>
 
-<!-- The destination footer under the composer card. -->
 {#if !destinationFixed}
   <InputBarFooter
     {active}

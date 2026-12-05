@@ -29,10 +29,7 @@ import { SESSION_AGENT_IDS, agentIdSchema } from '@solus/contracts/types'
 
 const log = createLogger('automations', 'automations-store.ts')
 
-/** Cap retained runs per automation so the run log can't grow unbounded. */
 const MAX_RUNS_PER_AUTOMATION = 50
-/** Cap the stored output of a single run. The full transcript lives in the
- *  spawned session anyway; together with the run cap this bounds run storage. */
 const MAX_RUN_OUTPUT_CHARS = 20_000
 
 const reasoningEffortSchema = z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'])
@@ -109,9 +106,7 @@ function parseJson<T>(source: string, schema: z.ZodType<T>): T {
   return schema.parse(JSON.parse(source))
 }
 
-// Every mutation is announced so the server can broadcast it to all clients —
-// scheduled fires happen with no renderer in the loop, so push is the only way
-// the UI learns a run started/finished without reopening the page.
+
 type AutomationsChangedListener = (event: AutomationsChangedEvent) => void
 const changedListeners = new Set<AutomationsChangedListener>()
 export function onAutomationsChanged(listener: AutomationsChangedListener): () => void {
@@ -173,10 +168,6 @@ function runFromRow(row: AutomationRunRow): AutomationRun {
   return run
 }
 
-/**
- * Writes an automation. `ownerKey` is written once, when the row is made; an
- * update never changes the owner.
- */
 function writeAutomation(db: DatabaseSync, automation: Automation, ownerKey = ''): void {
   const {
     id,
@@ -295,22 +286,16 @@ function assertValidTrigger(trigger: AutomationTrigger): void {
 export async function createAutomation(
   name: string,
   action: AutomationAction,
-  /** Who made it: `attributionOf` the admitted actor, or the agent's session that asked. */
   createdBy: Attribution,
   enabled = true,
   trigger: AutomationTrigger = { type: 'manual' },
-  /** The creator's preferences it runs with (plans/018 §6); without them it runs with the built-in defaults. */
   executionPreferences?: ExecutionPreferences,
-  /** The organization a person made it in, as their connection names it; else this machine's, or its session's. */
   organizationId?: string,
 ): Promise<Automation> {
   assertValidAction(action)
   assertValidTrigger(trigger)
   const now = new Date()
   const nowIso = now.toISOString()
-  // An automation is a root record of the organization its person made it in, of
-  // the session that made it, or of this machine's organization (organization-scope §3);
-  // the scheduler stays here (plan 004 C1). It must be in its owner's scope, or they could not reach it.
   const sessionId = createdBy.kind === 'agent' ? createdBy.sessionId : ''
   const automation: Automation = {
     id: randomUUID(),
@@ -319,25 +304,17 @@ export async function createAutomation(
     enabled,
     action,
     trigger,
-    // Only arm a next fire when the automation is enabled; a paused automation
-    // has nothing pending until it's resumed.
     nextRunAt: enabled ? nextRunFrom(trigger, now) : undefined,
     createdAt: nowIso,
     updatedAt: nowIso,
     createdBy,
   }
   if (executionPreferences) automation.executionPreferences = { capturedAt: now.getTime(), preferences: executionPreferences }
-  // Its owner is the person it runs for; one made for nobody is the host's own work (access-model.md §2.3.1).
   writeAutomation(database(), automation, await creatorKeyOf(createdBy) ?? hostUserKey())
   emitChanged({ kind: 'saved', automation })
   return automation
 }
 
-/**
- * The automations `actor` may see (docs/plans/access-model.md §4 D4): their own,
- * and every one in their scope for an administrator. A WHERE condition on
- * `automations`, with the values it binds.
- */
 function visibleAutomations(actor: Actor) {
   return sqliteQuery(visibleTo(actor, 'automation', { id: sql`id`, organization: sql`organization_id`, owner: sql`created_by` }))
 }
@@ -357,7 +334,6 @@ function automationResource(id: string, home: { ownerKey: string; organizationId
   return { kind: 'automation', id, ...home, acl: [] }
 }
 
-/** An automation as `actor` reads it: with their role on it (docs/plans/access-model.md §2.7). */
 export function withAutomationRole(actor: Actor, automation: Automation): Automation
 export function withAutomationRole(actor: Actor, automation: Automation | null): Automation | null
 export function withAutomationRole(actor: Actor, automation: Automation | null): Automation | null {
@@ -365,7 +341,6 @@ export function withAutomationRole(actor: Actor, automation: Automation | null):
   return automation && home ? { ...automation, role: roleOf(actor, automationResource(automation.id, home)) } : automation
 }
 
-/** The owner and organization of an automation, from its row; null when there is none. */
 export function automationHomeOf(id: string): { ownerKey: string; organizationId: string } | null {
   const row = automationRowSchema.pick({ created_by: true, organization_id: true }).nullish().parse(
     database().prepare('SELECT created_by, organization_id FROM automations WHERE id = ?').get(id),
@@ -380,9 +355,6 @@ export async function loadAutomation(id: string): Promise<Automation | null> {
   return row ? automationFromRow(row) : null
 }
 
-/** Patch an automation's mutable fields. Action patches merge into the existing
- *  action so callers can update a single field (e.g. just the prompt). Changing
- *  the trigger or the enabled state re-arms `nextRunAt` from now. */
 export async function updateAutomation(
   id: string,
   patch: { archived?: boolean; name?: string; enabled?: boolean; favorite?: boolean; action?: Partial<AutomationAction>; trigger?: AutomationTrigger; executionPreferences?: ExecutionPreferences },
@@ -403,12 +375,8 @@ export async function updateAutomation(
   if (patch.favorite !== undefined) existing.favorite = patch.favorite
   if (patch.action) existing.action = nextAction
   if (patch.trigger !== undefined) existing.trigger = nextTrigger
-  // An edit captures the editor's preferences.
   if (patch.executionPreferences) existing.executionPreferences = { capturedAt: Date.now(), preferences: patch.executionPreferences }
 
-  // Re-arm the schedule whenever the trigger or enabled state actually changes.
-  // A paused automation carries no pending fire; a re-enabled one schedules
-  // afresh from now so resuming never replays a fire that elapsed while paused.
   if (patch.trigger !== undefined || enabledChanged) {
     existing.nextRunAt = existing.enabled ? nextRunFrom(existing.trigger, new Date()) : undefined
   }
@@ -427,14 +395,8 @@ export async function updateAutomation(
   return existing
 }
 
-/**
- * A person lost their standing in an organization (plans/010-standard-oauth.md):
- * their automations there stop firing. They stay, paused, for someone to resume or
- * delete. Answers the automations paused.
- */
 export async function pauseAutomationsOf(userId: string, organizationId: string): Promise<Automation[]> {
   const paused: Automation[] = []
-  // The owner's automations are theirs by their key on this host (plans/031 D4).
   const personKey = hostKeyOf(userId)
   for (const automation of everyAutomation()) {
     if (!automation.enabled || automation.organizationId !== organizationId || await creatorKeyOf(automation.createdBy) !== personKey) continue
@@ -444,20 +406,14 @@ export async function pauseAutomationsOf(userId: string, organizationId: string)
   return paused
 }
 
-/** Every automation on this host, whoever owns it: for the host's own work, never for a person's read. */
 function everyAutomation(): Automation[] {
   return automationRowSchema.array().parse(database().prepare('SELECT * FROM automations').all()).map(automationFromRow)
 }
 
-/** The automations an agent's session made: what that session brings to a task (docs/plans/session-outputs.md). */
 export function automationsOfSession(sessionId: string): Automation[] {
   return everyAutomation().filter(({ createdBy }) => createdBy.kind === 'agent' && createdBy.sessionId === sessionId)
 }
 
-/**
- * The person an automation runs for: the person who made it, or the person its
- * agent worked for. An agent that named nobody worked for its session's owner.
- */
 export async function creatorKeyOf(createdBy: Attribution): Promise<string | null> {
   if (createdBy.kind === 'user') return userKey(createdBy.user.id)
   if ((createdBy.kind === 'agent' || createdBy.kind === 'automation') && createdBy.for) return userKey(createdBy.for.id)
@@ -475,20 +431,7 @@ export async function deleteAutomation(id: string): Promise<boolean> {
   return deleted
 }
 
-// ─── Scheduling ───
 
-/**
- * Claim every enabled, non-manual automation whose `nextRunAt` is due, advancing
- * their schedules atomically before the caller fires any runs. A one-time
- * automation is consumed (disabled, no next fire); recurring ones schedule
- * their next occurrence from `now`. A recurring automation past its `endsAt`
- * does not fire, even for a fire missed while the app was closed: its next fire
- * clears, and it is not returned.
- *
- * `isRunning` lets the scheduler skip automations with a run still in flight:
- * a skipped automation keeps its past-due `nextRunAt`, so it's re-claimed when
- * the run ends rather than stacking overlapping runs.
- */
 export async function claimDueAutomations(
   now = new Date(),
   isRunning?: (automationId: string) => boolean,
@@ -526,13 +469,6 @@ export async function claimDueAutomations(
 
 const nextDueRowSchema = z.object({ id: z.string(), next_run_at: z.number() })
 
-/**
- * When the next scheduled automation is due (epoch ms), or null when none is: what a
- * paused managed machine must be woken for (plan 004 item 3), and when the scheduler
- * sets its timer. A due time in the past is still the answer; the scheduler fires it
- * at once. `isRunning` skips automations the scheduler cannot claim until their run ends.
- * Manual automations are never claimed, so they are never due.
- */
 export function nextAutomationDueAt(isRunning?: (automationId: string) => boolean): number | null {
   const rows = nextDueRowSchema.array().parse(database().prepare(`
     SELECT id, next_run_at FROM automations
@@ -542,9 +478,7 @@ export function nextAutomationDueAt(isRunning?: (automationId: string) => boolea
   return rows.find((row) => !isRunning?.(row.id))?.next_run_at ?? null
 }
 
-// ─── Runs ───
 
-/** Public accessor: newest first for the UI. */
 export async function listRuns(id: string): Promise<AutomationRun[]> {
   const rows = automationRunRowSchema.array().parse(database().prepare(`
     SELECT *
@@ -557,8 +491,6 @@ export async function listRuns(id: string): Promise<AutomationRun[]> {
 
 const runPointRowSchema = automationRunRowSchema.pick({ id: true, automation_id: true, started_at: true, finished_at: true, status: true })
 
-/** The newest `perAutomation` runs of every automation `actor` may see, newest
- *  first within each — the list's run graphs. Output and run data stay on disk. */
 export async function listRecentRuns(perAutomation: number, actor: Actor): Promise<AutomationRunPoint[]> {
   const visible = visibleAutomations(actor)
   const rows = runPointRowSchema.array().parse(database().prepare(`
@@ -580,7 +512,6 @@ export async function listRecentRuns(perAutomation: number, actor: Actor): Promi
   }))
 }
 
-/** Record a fresh run in the 'running' state and stamp it on the automation. */
 export async function startRun(automationId: string): Promise<AutomationRun> {
   const run: AutomationRun = {
     id: randomUUID(),
@@ -598,7 +529,6 @@ export async function startRun(automationId: string): Promise<AutomationRun> {
     )
     if (!row) return null
     const stored = automationFromRow(row)
-    // Running is not an edit, so do not bump updatedAt and reorder the list.
     stored.lastRunId = run.id
     stored.lastRunStatus = 'running'
     stored.lastRunAt = run.startedAt
@@ -609,9 +539,6 @@ export async function startRun(automationId: string): Promise<AutomationRun> {
   return run
 }
 
-/** Link a still-running automation record to its provider session as soon as
- *  session_init arrives, so clients can open the live transcript before the
- *  run reaches a terminal state. */
 export async function attachRunSession(
   automationId: string,
   runId: string,
@@ -646,7 +573,6 @@ export async function attachRunSession(
   }
 }
 
-/** Finalize a run with its outcome and mirror the status onto the automation. */
 export async function finishRun(
   automationId: string,
   runId: string,
@@ -657,8 +583,6 @@ export async function finishRun(
   }
 
   const db = database()
-  // The person the result is for is resolved before the write, so the hub row is
-  // written with the run's outcome even when no client is connected (plan 015 §5).
   const responsible = await loadAutomation(automationId)
   const recipient = responsible ? await creatorKeyOf(responsible.createdBy) : null
   const result = withTx(() => {
@@ -689,9 +613,6 @@ export async function finishRun(
       }
       writeAutomation(db, automation)
     }
-    // The hub's row is written in this same SQLite transaction: it commits with the
-    // run or not at all. Where the hub's table is in another database (Postgres),
-    // no atomic write is possible and no row is written.
     const notified = finished && responsible && recipient && outcome.status !== 'running' && resolveEngine().kind === 'sqlite'
       ? recordNotificationSync(db, {
         organizationId: responsible.organizationId ?? LOCAL_ORGANIZATION_ID,
@@ -720,8 +641,6 @@ export async function loadRun(automationId: string, runId: string): Promise<Auto
   return row ? runFromRow(row) : null
 }
 
-/** Delete only expired archives. Runs are removed by the database foreign key;
- * provider conversations and their messages are stored separately. */
 export function deleteExpiredArchivedAutomations(retentionDays: number, now = new Date(), isRunning?: (id: string) => boolean): number {
   if (!Number.isInteger(retentionDays) || retentionDays < 1 || retentionDays > 3650) {
     throw new Error('Archive retention must be between 1 and 3650 days.')

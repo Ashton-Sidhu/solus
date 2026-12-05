@@ -5,7 +5,6 @@ import type { McpAppRequest } from "@solus/contracts/mcp-apps";
 
 const IDLE: McpAppRead = { phase: "idle" };
 
-/** The saved MCP App of one activity, loaded and followed; `idle` while either value is null. */
 export function useSavedMcpApp(api: HostApi | null | undefined, request: McpAppRequest | null) {
   const apps = useMemo(() => (api ? mcpAppsFor(api) : null), [api]);
   const subscribe = useCallback((listener: () => void) => (apps && request ? apps.subscribe(request, listener) : () => {}), [apps, request]);

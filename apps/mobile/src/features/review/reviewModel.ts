@@ -23,7 +23,6 @@ const GIT_PLACEHOLDER_TITLES = {
 } as const satisfies Record<ReviewGitSectionKind, unknown>;
 const UNCOMMITTED_SUBTITLE = msg("Staged, unstaged, and untracked files");
 
-/** A folder of a turn's patch: the thread's own (`relativePath` empty) or a tracked repository. */
 export interface ReviewRepositoryGroup {
   readonly key: string;
   readonly name: string;
@@ -40,9 +39,7 @@ export interface ReviewSectionItem {
   readonly files?: ReviewDiffPreviewSource["files"];
   readonly truncated?: boolean;
   readonly source?: ReviewGitSource;
-  /** Set when a turn's patch spans more than one folder. */
   readonly repositoryGroups?: ReadonlyArray<ReviewRepositoryGroup>;
-  /** Repositories the turn changed that have nothing recorded before it to compare with. */
   readonly unlistedRepositories?: ReadonlyArray<string>;
 }
 
@@ -59,7 +56,6 @@ export interface ReviewRenderableLineRow {
   readonly change: "context" | "add" | "delete";
   readonly oldLineNumber: number | null;
   readonly newLineNumber: number | null;
-  /** Where the row sits on each side, including the side it does not consume. */
   readonly oldPosition: number;
   readonly newPosition: number;
   readonly content: string;
@@ -78,9 +74,7 @@ export interface ReviewRenderableFile {
   readonly cacheKey: string;
   readonly notice?: string;
   readonly noticeTone?: "warning";
-  /** The notice row reports taps, as for loading a withheld file's diff. */
   readonly noticeActionable?: boolean;
-  /** The host left out this file's hunks as too large; it can be loaded on its own. */
   readonly withheld?: boolean;
   readonly path: string;
   readonly previousPath: string | null;
@@ -90,7 +84,6 @@ export interface ReviewRenderableFile {
   readonly languageHint: string | null;
   readonly additionLines: ReadonlyArray<string>;
   readonly deletionLines: ReadonlyArray<string>;
-  // Only populated after validating the entire raw file block against its original hunk count.
   readonly completePatchSource?: () => {
     readonly oldContents: string;
     readonly newContents: string;
@@ -290,8 +283,7 @@ function buildPatchCacheKey(patch: string, scope: string): string {
   return `${scope}:${patch.length}:${primary}:${secondary}`;
 }
 
-// Re-parsing an unchanged page must preserve selection/collapse state. Intern only
-// its cache key (never patch contents), keeping scoped Pierre keys off every UI row.
+
 const reviewPatchIds = new Map<string, string>();
 
 function getReviewPatchId(cacheKey: string): string {
@@ -368,7 +360,6 @@ function buildRenderableRows(
       context: hunk.hunkContext ? stripTrailingNewline(hunk.hunkContext) : null,
     });
 
-    // A side with no lines names the line before the hunk.
     let deletionLineNumber = hunk.deletionStart + (hunk.deletionCount === 0 ? 1 : 0);
     let additionLineNumber = hunk.additionStart + (hunk.additionCount === 0 ? 1 : 0);
     let deletionTokenIndex = hunk.deletionLineIndex;
@@ -482,11 +473,7 @@ function completePatchSource(file: FileDiffMetadata, rawPatch: string | null | u
   }
   if (lines[index++] !== `--- ${added ? "/dev/null" : a}`) return undefined;
   if (lines[index++] !== `+++ ${added ? b : "/dev/null"}`) return undefined;
-  // Pierre repairs both underfull and overfull hunks. Its resulting counts cannot
-  // prove that patch lines cover the whole file; read the original header instead.
   const header = lines[index++] ?? "";
-  // GitCafe's structured hunks can start the empty side at 1 instead of git's 0.
-  // Its explicit zero count still proves that side contributes no source lines.
   const match = (added ? /^@@ -[01],0 \+1(?:,(\d+))? @@$/ : /^@@ -1(?:,(\d+))? \+[01],0 @@$/).exec(
     header,
   );
@@ -508,12 +495,10 @@ function completePatchSource(file: FileDiffMetadata, rawPatch: string | null | u
   }
   let bodyEnd = rawPatch.length;
   if (lines[index] === "\\ No newline at end of file") {
-    // Only the patch's LF is synthetic, including when the source ends in a bare CR.
     bodyEnd -= "\\ No newline at end of file\n".length + 1;
     index++;
   }
   if (index !== lines.length) return undefined;
-  // Keep reconstruction lazy so only requested source enters the bounded source cache.
   return () => {
     const contents = rawPatch.slice(bodyStart + 1, bodyEnd).replace(/\n[+-]/g, "\n");
     return added
@@ -562,7 +547,6 @@ export function getReadyReviewCheckpoints(
 ): ReadonlyArray<ThreadCheckpointSummary> {
   return pipe(
     checkpoints,
-    // A plain folder holding repositories never has a ready checkpoint of its own.
     Arr.filter((checkpoint) => checkpoint.status === "ready" || turnHasChanges(checkpoint)),
     Arr.sort(readyCheckpointOrder),
   );
@@ -585,7 +569,6 @@ export function buildReviewSectionItems(input: {
   readonly gitSections: ReadonlyArray<ReviewDiffPreviewSource>;
   readonly turnDiffById: Readonly<Record<string, string | undefined>>;
   readonly gitSectionStates: Readonly<Record<ReviewGitSectionKind, "loading" | "failed" | null>>;
-  /** Names the thread folder's own files beside its repositories. */
   readonly rootName?: string;
   readonly resolve?: MessageResolver;
 }): ReadonlyArray<ReviewSectionItem> {
@@ -653,11 +636,6 @@ export function getDefaultReviewSectionId(
   return (sections.find((section) => section.id === CHANGES_SECTION_ID) ?? sections[0])?.id ?? null;
 }
 
-/**
- * The store holds only the user's pick. While that section is missing (still loading, or the
- * working tree went clean) the default shows, and the pick returns once the section does: the
- * thread-feed entry relies on this, as it selects a section before the sections have loaded.
- */
 export function resolveReviewSelectedSectionId(
   sections: ReadonlyArray<ReviewSectionItem>,
   storedSectionId: string | null,
@@ -782,10 +760,6 @@ export function applyReviewDiffMetadata(
   return { ...previewDiff, ...totals, files, fileCount: selectedSection.files.length, notice };
 }
 
-/**
- * The files of one folder of a turn's patch. A file belongs to the deepest folder holding it,
- * and to the thread's own (the empty folder) when no repository does.
- */
 export function filterReviewParsedDiffToFolder(
   parsedDiff: ReviewParsedDiff,
   folder: string,

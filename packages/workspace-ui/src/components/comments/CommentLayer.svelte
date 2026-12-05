@@ -37,29 +37,12 @@
     onReply: (commentId: string, reply: PlanCommentReply) => void;
     onResolve: (commentId: string, resolved: boolean) => void;
     onRead: (commentId: string) => void;
-    /** Shortcut that opens the form on the live selection. Each host owns its
-     *  own scope, so the binding is named by the host rather than assumed. */
     startCommentBinding: BindingId;
-    /** Action bar pinned below the threads. The margin holds whatever the
-     *  surface does with a round of feedback — send it, or nothing at all. */
     footer?: Snippet;
-    /** Persist content edits before a thread is added, so its quote and
-     *  offset describe saved text. */
     flushSave?: () => Promise<void>;
-    /** True while the live selection can anchor a comment. Read by the host so
-     *  the selection bubble only offers Comment when it would actually work —
-     *  the affordance moved to the bubble, the rules stayed here. */
     canComment?: boolean;
-    /** Whether the margin threads are shown. Bindable so the host can put the
-     *  toggle in the document header, where the design keeps it. */
     railOpen?: boolean;
-    /** True once the pane is too narrow to hold a margin without eating the
-     *  measure. The rail folds away and the same threads open as a drawer
-     *  over the pane's edge instead — the measure is protected before the
-     *  margin is. */
     railFolded?: boolean;
-    /** Document position of each thread's mark, published so the outline can
-     *  say how many threads a section holds. */
     threadAnchors?: { id: string; pos: number }[];
   }
 
@@ -93,9 +76,6 @@
   } | null>(null);
   let commentFormAnchor = $state<{ left: number; top: number; width: number } | null>(null);
 
-  // Published to the host, which owns the selection bubble the Comment action
-  // now lives on. The rules for what can carry a comment stay here: a
-  // selection, no open form, and a reader the host takes comments from.
   const viewer = getCommentViewer();
   $effect(() => {
     canComment = !!selectionRange && !commentFormAnchor && viewer().canReply;
@@ -107,13 +87,8 @@
   let editingCommentId = $state<string | null>(null);
 
   const railVisible = $derived(railOpen && comments.length > 0 && !railFolded);
-  // Folded there is no margin, so the same rail becomes a drawer over the
-  // right edge of the reading pane — one comments surface at every width, and
-  // one thread never has two places it can be read.
   const drawerVisible = $derived(railOpen && comments.length > 0 && railFolded);
 
-  // The margin is open by default; the drawer is not, because it covers the
-  // text it belongs to. Folding closes it, unfolding gives the margin back.
   let lastFolded: boolean | null = null;
   $effect(() => {
     if (lastFolded === railFolded) return;
@@ -121,19 +96,11 @@
     railOpen = !railFolded;
   });
 
-  /**
-   * Focus is mutual, and so is hover: the focused thread's highlight is deepened
-   * in the text, so the conversation the margin is showing is findable in the
-   * prose without reading the margin — and hovering either end previews the
-   * other. Hover is not a state, so it never survives the pointer leaving.
-   */
   const highlightedCommentId = $derived(
     hoveredRailCommentId ?? hoveredMarkId ?? activeRailCommentId,
   );
   const focusedCardId = $derived(hoveredMarkId ?? activeRailCommentId);
 
-  // Hovering a highlight lights up its card in the margin — the reverse of the
-  // rail's own hover, which deepens the highlight.
   $effect(() => {
     const el = scrollContainer;
     if (!el) return;
@@ -146,8 +113,6 @@
 
   $effect(() => {
     const el = scrollContainer;
-    // Highlights are re-drawn whenever the doc or the comment set changes, so
-    // the class has to be re-applied on both.
     void comments;
     void editor?.state.doc;
     const id = highlightedCommentId;
@@ -160,24 +125,12 @@
     });
   });
 
-  // Where each highlight sits, in the scroll container's own box. Re-measured
-  // on scroll, on resize, and whenever the comment set or the document
-  // changes — the three things that can move a mark.
   let anchors = $state<MeasuredAnchor[]>([]);
   const anchoredIds = $derived(new Set(anchors.map((anchor) => anchor.id)));
-  // A thread whose quote is no longer
-  // in the text has no mark to measure, and the anchored margin used to keep
-  // it at `visibility: hidden` — counted in the header, findable nowhere. It
-  // belongs to the Page view with every other thread that has no line.
   const inlineLocal = $derived(comments.filter((comment) => anchoredIds.has(comment.id)));
   const pageLocal = $derived(comments.filter((comment) => !anchoredIds.has(comment.id)));
-  // Where the drawer sits when the rail is folded: over the right edge of the
-  // reading pane, which is not the edge of the window once a document is in a
-  // split.
   let drawerBox = $state<PaneBox | null>(null);
   let drawerEl: HTMLDivElement | null = $state(null);
-  // False while the rail is moving: cards keep following their anchors, but
-  // connectors are suppressed so nothing flickers across the margin.
   let settled = $state(true);
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -193,9 +146,6 @@
       : null;
   }
 
-  // The drawer covers the text, so it takes focus when it opens: Escape then
-  // closes it from anywhere inside, and a reader on a screen reader lands on
-  // the threads rather than on the prose they cover.
   $effect(() => {
     if (!drawerVisible) return;
     void tick().then(() => drawerEl?.focus({ preventScroll: true }));
@@ -208,9 +158,6 @@
   }
 
   $effect(() => {
-    // Re-read on every change that can move a mark. The count, not the array:
-    // a thread is added by pushing into the same array, so reading `comments`
-    // alone never re-runs this and the new card is left without an anchor.
     void comments.length;
     void editor?.state.doc;
     void scrollContainer;
@@ -220,7 +167,6 @@
   $effect(() => {
     const el = scrollContainer;
     if (!el || comments.length === 0) return;
-    // One rAF per frame — a fast scroll must not run a layout read per event.
     let pending = false;
     const onScroll = () => {
       markMoving();
@@ -248,18 +194,12 @@
     enabled: () => canComment,
   });
 
-  // Wire selection tracking + the initial highlights whenever the editor changes.
   let wiredEditor: Editor | null = null;
   $effect(() => {
     const ed = editor;
     if (!ed || ed === wiredEditor) return;
     wiredEditor = ed;
     ed.on("selectionUpdate", () => {
-      // Focus is the whole gate, and it is the same rule the selection bubble
-      // draws itself by — so Comment is never missing from a bubble that is on
-      // screen. The programmatic selections this has to ignore (find/replace,
-      // mark restore, agent rewrites) all move the selection while the caret
-      // lives somewhere else.
       if (!ed.view.hasFocus()) {
         selectionRange = null;
         return;
@@ -289,8 +229,6 @@
     showCommentHighlights(ed, comments);
   });
 
-  // Re-highlight whenever the comment set changes (agent rewrites, deletes…).
-  // Highlights are view state: this never touches the document or its undo.
   $effect(() => {
     const c = comments;
     const ed = editor;
@@ -298,8 +236,6 @@
     showCommentHighlights(ed, c);
   });
 
-  // Both listeners ride the shell's scroll region (bound from the host), which
-  // is also the gate: they only ever fire for this document's own text.
   $effect(() => {
     const el = scrollContainer;
     if (!el) return;
@@ -316,11 +252,8 @@
     commentFormAnchor = null;
   }
 
-  /** Called by the host when the selection bubble's Comment action is used. */
   export function startComment() {
     if (!selectionRange) return;
-    // Clamped to the window: a document in a right-hand pane makes its
-    // selections sit near the screen edge, where an unclamped form opens off it.
     const width = Math.min(500, window.innerWidth - 32);
     commentFormAnchor = {
       left: Math.max(16, Math.min(selectionRange.left, window.innerWidth - width - 16)),
@@ -361,17 +294,7 @@
     }
   }
 
-  /**
-   * Clicking a highlight focuses its thread — and does *not* scroll, because
-   * the reader is already looking at the right line. Clicking bare prose lets
-   * the thread go. Folded, the same click opens the drawer on that card, and
-   * bare prose closes the drawer again: the drawer covers the text, so the
-   * text is the way out of it.
-   */
   function handleCommentClick(e: MouseEvent) {
-    // The margin is a layer inside the same scroller, so a click on a card
-    // reaches this handler too — and must not read as "clicked bare prose",
-    // which would unfocus the thread the reader has just opened.
     if (e.target instanceof Element && e.target.closest(".plan-comments-rail")) return;
     const resolved = resolveHoveredComment(e, comments);
     if (!resolved) {
@@ -384,12 +307,6 @@
     onRead(resolved.comment.id);
   }
 
-  /**
-   * ⌥↑ / ⌥↓ walk the threads in document order and bring each anchor into view;
-   * Esc lets the current one go and returns nothing. Document order comes off
-   * the measured anchors, so it is the order the reader sees rather than the
-   * order the threads were written in.
-   */
   const orderedThreadIds = $derived(
     [...anchors].sort((a, b) => a.anchorTop - b.anchorTop).map((a) => a.id),
   );
@@ -422,7 +339,6 @@
     onDelete(commentId);
     if (editingCommentId === commentId) editingCommentId = null;
     if (editor) removeCommentHighlight(editor, commentId);
-    // Offer an undo: re-adding the comment lets the highlight effect re-anchor it.
     if (deleted) {
       toasts.undo("Comment deleted", () => {
         onAdd(deleted);
@@ -433,8 +349,6 @@
 
   function handleScrollToComment(commentId: string) {
     activeRailCommentId = commentId;
-    // Focus is mutual: opening a thread marks it read, so its unread dot goes
-    // out the moment the reader has actually looked at it.
     onRead(commentId);
     const mark = findMarkElement(scrollContainer, commentId);
     if (!mark || !scrollContainer) return;
@@ -499,17 +413,12 @@
   />
 {/snippet}
 
-<!-- Comments rail (the document's own margin, to the right of the text) -->
 {#if railVisible}
   <div class="cl-rail-sleeve" transition:fly={{ x: 264, duration: 200, opacity: 0 }}>
     {@render threadSurface("anchored")}
   </div>
 {/if}
 
-<!-- Folded: no margin to hold cards on their lines, so the same surface becomes
-     a drawer over the right edge of the reading pane — the side the margin
-     lives on, sized to that pane's own box rather than the window. Escape,
-     the header's close, or a click on the bare prose puts it away. -->
 {#if drawerVisible && drawerBox}
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div
@@ -539,11 +448,7 @@
     top: var(--cf-top);
     width: var(--cf-width);
   }
-  /* Threads live in the margin of the same page, so the sleeve is a plain
-     track — no frame, no fill, and no rule between it and the text column. */
-  /* The margin of the page, not a panel beside it: the sleeve is a column of
-     the page block, and it sticks to the top of the reading viewport so cards
-     can hold their anchors' lines while the text scrolls under them. */
+
   .cl-rail-sleeve {
     width: var(--solus-doc-rail-w);
     flex-shrink: 0;
@@ -554,22 +459,15 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    /* The page's right gutter. The scrollbar rides outside it, on the
-       viewport's edge, so nothing is drawn between the prose and its margin. */
     padding-right: 1.5rem;
     background: transparent;
   }
-  /* The provider line is one row at the head of the surface, so the margin
-     below it takes the rest of the room rather than its own full height. */
   .cl-rail-sleeve :global(.plan-comments-rail),
   .cl-rail-drawer :global(.plan-comments-rail) {
     height: auto;
     flex: 1;
     min-height: 0;
   }
-  /* Folded, the same surface is a drawer on the edge of the reading pane: the
-     one place a thread can be read when there is no margin to hold it. Its
-     threads stack and scroll inside it; the text under it does not move. */
   .cl-rail-drawer {
     padding: 0.75rem 0.875rem 0.875rem;
     border-left: 0.0625rem solid var(--solus-container-border);

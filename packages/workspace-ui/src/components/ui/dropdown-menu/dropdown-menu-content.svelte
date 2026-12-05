@@ -8,10 +8,6 @@
 		ref = $bindable(null),
 		sideOffset = 4,
 		align = "start",
-		// A menu anchored inside a pane still drops out into the window, so it can
-		// be wider than the pane it came from and land under a window edge. One
-		// default here beats every call site remembering; `bits-ui` flips or
-		// shifts the content to keep this much clearance.
 		collisionPadding = 16,
 		portalProps,
 		class: className,

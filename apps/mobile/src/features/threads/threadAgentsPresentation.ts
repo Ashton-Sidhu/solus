@@ -32,28 +32,19 @@ export interface SubagentRowPresentation {
   readonly tone: SubagentRowTone;
   readonly live: boolean;
   readonly canOpenThread: boolean;
-  /** The linked environment the task runs in, when it runs in one. */
   readonly runsOn: string | null;
 }
 
 export interface SubagentThreadTarget {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-  /** Set when the thread is read through the environment that links to it, not opened there. */
   readonly linked?: { readonly viaEnvironmentId: EnvironmentId; readonly label: string };
 }
 
-/**
- * Where an agent's thread opens: here, in the linked environment that runs it when this app is
- * connected there, or read-only through this environment's link. Once the link is gone a saved
- * environment opens in place, where the app can reconnect to it; with neither, the read-only view
- * says what to link again. Null when there is no thread.
- */
 export function subagentThreadTarget(
   subagent: Pick<OrchestrationV2Subagent, "childThreadId" | "remoteChild">,
   environmentId: EnvironmentId,
   ownConnection: (environmentId: EnvironmentId) => { readonly connected: boolean } | undefined,
-  /** Whether `environmentId` still holds a link to the given environment. */
   isLinked: (environmentId: EnvironmentId) => boolean,
 ): SubagentThreadTarget | null {
   if (subagent.childThreadId !== null) {

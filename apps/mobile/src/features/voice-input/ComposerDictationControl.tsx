@@ -91,7 +91,6 @@ function settled(
     "worklet";
     return {
       ...animation(),
-      // A layout change, such as an error row appearing, can cut the flip short; report it anyway.
       callback: () => {
         "worklet";
         scheduleOnRN(onFinished);
@@ -115,17 +114,12 @@ const WAVEFORM_TIMING = {
 
 function focusForScreenReader(view: ViewInstance | null) {
   if (!view) return;
-  // TalkBack ignores a focus event while it has focus elsewhere; it always follows a hover.
   AccessibilityInfo.sendAccessibilityEvent(
     view,
     Platform.OS === "android" ? "viewHoverEnter" : "focus",
   );
 }
 
-/**
- * Hiding the draft row and swapping in the dictation toolbar drops screen reader focus, and TalkBack
- * then moves it to the header. Hand it to the control that replaced the one the user activated.
- */
 export function useDictationAccessibilityFocus() {
   const startRef = useRef<ViewInstance>(null);
   const finishRef = useRef<ViewInstance>(null);
@@ -175,12 +169,9 @@ export function ComposerDictationToolbar(props: {
   readonly children: ReactNode;
   readonly showsDictation: boolean;
   readonly visible?: boolean;
-  /** Called once the toolbar has flipped in, when its controls can take screen reader focus. */
   readonly onShown?: () => void;
-  /** Called once the toolbar has flipped out and the draft row is back. */
   readonly onHidden?: () => void;
 }) {
-  // Android can drop the reduced-motion flip's final frame, leaving the toolbar invisible.
   const reducedMotion = useReducedMotion();
   const entering = settled(
     props.showsDictation ? DICTATION_TOOLBAR_ENTERING : DRAFT_TOOLBAR_ENTERING,
@@ -193,8 +184,6 @@ export function ComposerDictationToolbar(props: {
   const shown = props.visible !== false;
   const reportShown = useEffectEvent(() => props.onShown?.());
   const reportHidden = useEffectEvent(() => props.onHidden?.());
-  // Without the flip, report when it would have ended: sooner, TalkBack hasn't yet seen the
-  // swapped controls. Callers that mount the toolbar only while dictating hide it by unmounting.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- screen reader focus follows the toolbar's native visibility
   useEffect(() => {
     if (!reducedMotion || !shown) return;
@@ -312,7 +301,6 @@ const VoiceWaveform = memo(function VoiceWaveform(props: {
   );
 });
 
-/** Use system tabular figures; DM Sans lacks them and would jitter. */
 export function DictationElapsedTime(props: {
   readonly seconds: number;
   readonly className?: string;
@@ -363,13 +351,10 @@ function VoiceActionButton({
         "size-[44px] shrink-0 items-center justify-center",
         !props.disabled && "active:opacity-70",
       )}
-      // A busy control stays enabled for screen readers so focus can rest on it; presses still no-op.
       disabled={props.disabled && !loading}
       onPress={props.disabled ? undefined : props.onPress}
       style={{
         opacity: props.disabled && !props.loading ? 0.4 : 1,
-        // Matches ComposerActionButton so the circle stays concentric with the large composer corner.
-        // An undefined width would still override the class's 44px width.
         ...(variant === "primary" && large ? { width: 62 } : null),
       }}
     >

@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * The row a signed-in person sees for one connection instead of the host's
-   * own controls (docs/plans/cloud-vault.md §2.5): the status their Solus
-   * account reports, and an action that opens the account's Connections page.
-   * `cloudConnectionsPointerUrl` in `lib/cloud-connections.ts` decides when.
-   * The button says what that page will do: connect, sign in again, or manage.
-   */
   import type { Snippet } from "svelte";
   import { CircleCheck as CircleCheckIcon, ExternalLink as ExternalLinkIcon } from "@lucide/svelte";
   import { localApi } from "@solus/client-core/local-api";
@@ -16,9 +9,7 @@
   interface Props {
     url: string;
     label: string;
-    /** Null when this client has no account to read. */
     status: AccountConnectionStatus | null;
-    /** What connecting gives, shown while it is not connected. */
     purpose?: string;
     icon?: Snippet;
     testId?: string;

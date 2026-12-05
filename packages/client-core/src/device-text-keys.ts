@@ -1,9 +1,3 @@
-/**
- * Typing text into an iOS Simulator. serve-sim accepts only HID key events,
- * so text becomes a key per character on a US layout. Characters without a
- * key (emoji, accented letters) are skipped; the mobile text bridge reports
- * them as unsupported rather than sending something else.
- */
 
 export interface HidKey {
   usage: number

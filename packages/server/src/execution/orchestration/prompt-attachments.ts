@@ -6,26 +6,17 @@ import type { IpcContext, PromptImageRef, PromptOptions } from '@solus/contracts
 import { resolveHomePath } from '../../platform/paths'
 import type { RemoteHost } from './remote-hosts'
 
-/** Images a provider takes as an image block. Any other file goes as a path. */
 const PROMPT_IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
-/** Stores one file in the attachment store of the host that runs the session,
- *  in the folder `bucketId` names, and answers its path there. On this host it
- *  is `storeAttachment`. */
 export type AttachmentUpload = (bucketId: string, request: AttachmentUploadRequest) => Promise<string>
 
-/** A message's text and images, as the host that runs it receives them. */
 export type AttachedPrompt = Pick<PromptOptions, 'prompt' | 'imageAttachmentRefs'>
 
-/** The upload a client makes to that host, with the owner's connection. */
 export function uploadTo(host: RemoteHost): AttachmentUpload {
-  // SAFETY: attachUpload reads only the conversation an upload belongs to. A
-  // message has no conversation on that host, so it names a draft.
   return (bucketId, request) => host.call('the attachment upload', () =>
     host.api.attachUpload({ session: { sessionId: '', draftId: bucketId } } as IpcContext, request))
 }
 
-/** The files an agent attached, as absolute paths on this host, or why one cannot be sent. */
 export async function checkAttachments(paths: readonly string[], cwd: string): Promise<string[] | { error: string }> {
   const checked: string[] = []
   for (const requested of paths) {
@@ -38,14 +29,6 @@ export async function checkAttachments(paths: readonly string[], cwd: string): P
   return checked
 }
 
-/**
- * The prompt with its files, uploaded to the host that runs it as a client
- * uploads them: the session reads the copy taken now, even after the sender
- * changes the file. Images go as refs; other files as `[Attached file: <path>]`
- * lines before the text, the form a client composer writes and every client
- * rebuilds chips from. Each message has its own folder (`bucketId`), so a long
- * conversation never reaches the folder limit.
- */
 export async function attachToPrompt(
   prompt: string,
   paths: readonly string[] | undefined,

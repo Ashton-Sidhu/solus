@@ -9,10 +9,8 @@ import type { ListedSession, SessionListHosts } from './session-list.store.svelt
 
 type CloudEntry = ListMySessionsResponse['items'][number]
 
-/** A session only the cloud lists, as its row draws it. */
 export interface CloudSessionRow {
   sessionId: string
-  /** The Solus API connection that listed it. */
   apiServerId: string
   title: string | null
   provider: SessionRecord['provider']
@@ -22,72 +20,47 @@ export interface CloudSessionRow {
   lastActivityAt: number
 }
 
-/**
- * What the cloud knows of this person's sessions
- * (docs/plans/portable-sessions-cloud.md §5.4, §5.5): the four facts of each
- * session, and the sessions it lists that no connected host may have. The
- * facts come from the Solus API records, from `listMySessions`, and from
- * `session.headChanged`. An event writes one property of one session: each
- * value is a `$state` object changed in place, so no list is built again.
- * Everything a Solus API connection gave goes when that connection goes
- * (sign-out).
- */
 export class CloudSessions {
-  /** The four facts of each session, by session id. */
   private factsBySession = new SvelteMap<string, SessionRepositoryFacts>()
-  /** The Solus API connection each session's facts came from. */
   private sourceBySession = new Map<string, string>()
-  /** The sessions `listMySessions` answered, by session id. */
   private rowsBySession = new SvelteMap<string, CloudSessionRow>()
   private watchedServerIds = new Set<string>()
-  /** One list read at a time for each Solus API connection. */
   private loads = new Map<string, Promise<void>>()
-  /** The list row of each cloud-only session, kept while its row and host do not change. */
   private listedByRow = new WeakMap<CloudSessionRow, ListedSession>()
 
   constructor(
     private readonly hosts: Pick<SessionListHosts, 'connectedRunnerFor' | 'knownRunnerFor'>,
-    /** Whether a connected home lists the session: its row is then the home's, not the cloud's. */
     private readonly isListedByHost: (sessionId: string) => boolean,
   ) {}
 
-  /** The cloud's facts of a session, or undefined when the cloud has none here. */
   factsFor(sessionId: string): SessionRepositoryFacts | undefined {
     return this.factsBySession.get(sessionId)
   }
 
-  /** The Solus API connection a session's facts came from: it reads the session's cloud copy
-   *  (`copyApiServerFor`, which also answers for a session with no facts). */
   apiServerFor(sessionId: string): string | null {
     return this.factsBySession.has(sessionId) ? this.sourceBySession.get(sessionId) ?? null : null
   }
 
-  /** The model the cloud card names for a session. */
   modelOf(sessionId: string): string | undefined {
     return this.rowsBySession.get(sessionId)?.model ?? undefined
   }
 
-  /** What the cloud knows of a session, with its last run host as this client names it. */
   headFor(sessionId: string): SessionCloudHead | null {
     const facts = this.factsBySession.get(sessionId)
     if (!facts) return null
     return { ...facts, lastRunServerId: facts.lastRunHostId ? this.knownRunnerFor(facts.lastRunHostId) : null }
   }
 
-  /** The connected host that runs a turn of this session now. A running host
-   *  this client cannot reach is not counted: its fact can be stale (design §5.4). */
   runningServerFor(sessionId: string): string | null {
     const runningHostId = this.factsBySession.get(sessionId)?.runningHostId
     return runningHostId ? this.hosts.connectedRunnerFor(runningHostId) : null
   }
 
-  /** The cloud-only row of one session; see `listedRows`. */
   listed(sessionId: string): ListedSession | undefined {
     const row = this.rowsBySession.get(sessionId)
     return (row && this.listedRow(row)) ?? undefined
   }
 
-  /** The rows of the sessions only the cloud lists. */
   listedRows(): ListedSession[] {
     const listed: ListedSession[] = []
     for (const row of this.rowsBySession.values()) {
@@ -97,12 +70,6 @@ export class CloudSessions {
     return listed
   }
 
-  /**
-   * The row of a session only the cloud lists, or null when a connected host
-   * has it: a home lists it, or the host that ran its last turn is connected
-   * and does not list it (it was archived there). It opens on the host that
-   * ran its last turn when this client keeps that host.
-   */
   private listedRow(row: CloudSessionRow): ListedSession | null {
     if (this.isListedByHost(row.sessionId)) return null
     const lastRunHostId = this.factsBySession.get(row.sessionId)?.lastRunHostId
@@ -135,7 +102,6 @@ export class CloudSessions {
     return (this.hosts.knownRunnerFor ?? this.hosts.connectedRunnerFor)(hostId)
   }
 
-  /** Keep the facts a Solus API answered for a session. Equal facts change nothing. */
   write(serverId: string, sessionId: string, facts: SessionRepositoryFacts): void {
     this.sourceBySession.set(sessionId, serverId)
     const known = this.factsBySession.get(sessionId)
@@ -150,7 +116,6 @@ export class CloudSessions {
     if (known.runningHostId !== facts.runningHostId) known.runningHostId = facts.runningHostId
   }
 
-  /** A Solus API record carries the facts when its session has a cloud row. */
   writeRecord(serverId: string, record: SessionRecord): void {
     if (record.syncedTurn === undefined) return
     this.write(serverId, record.sessionId, {
@@ -161,8 +126,6 @@ export class CloudSessions {
     })
   }
 
-  /** Read this person's sessions in the cloud from one Solus API connection. A
-   *  failed read keeps what it answered last time. */
   load(serverId: string): Promise<void> {
     if (!isSolusApiId(serverId)) return Promise.resolve()
     this.watch(serverId)
@@ -175,7 +138,6 @@ export class CloudSessions {
 
   private async read(serverId: string): Promise<void> {
     const api = serverConnections.apiFor(serverId)
-    // An older Solus API has no such route; that is "no cloud entries", not an error.
     const items = await Promise.resolve().then(() => api.sessionCloudList()).catch(() => null)
     if (serverConnections.apiFor(serverId) !== api || !items) return
     const answered = new Set<string>()
@@ -200,12 +162,9 @@ export class CloudSessions {
       branch: item.branch,
       lastActivityAt: item.lastActivityAt,
     }
-    // A list read again with no change keeps the row object, so its sidebar row does not draw again.
     this.rowsBySession.set(item.sessionId, keepEqual(row, this.rowsBySession.get(item.sessionId) ?? row))
   }
 
-  /** `session.headChanged` writes the facts in place. A session this client has
-   *  no row for yet is listed again, since the event has no card. */
   private watch(serverId: string): void {
     if (this.watchedServerIds.has(serverId)) return
     this.watchedServerIds.add(serverId)
@@ -216,7 +175,6 @@ export class CloudSessions {
     })
   }
 
-  /** A Solus API connection went (sign-out, or another organization): what it gave goes too. */
   forget(serverId: string): void {
     if (!isSolusApiId(serverId)) return
     for (const [sessionId, source] of this.sourceBySession) {

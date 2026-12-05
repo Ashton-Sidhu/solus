@@ -6,19 +6,6 @@ import type {
 } from '@solus/contracts/device-types'
 import { DeviceDomainError } from './device-errors'
 
-/**
- * One controller per device (plan 016, S01). Watching never takes control.
- * A mutation is allowed only for the current holder. The lease generation
- * only tells a client which lease is its own; commands do not carry it.
- *
- * A person taking control from an agent pauses agent device actions and gets
- * control at once. The agent stays paused until someone explicitly resumes it: releasing
- * control, a lease expiring or a disconnect never resumes it, and never
- * grants an agent control.
- *
- * This coordinates Solus operations. It does not sandbox shell commands an
- * agent runs outside the bridge, or someone using Xcode directly.
- */
 
 export const USER_LEASE_MS = 2 * 60_000
 export const AGENT_LEASE_MS = 10 * 60_000
@@ -44,7 +31,6 @@ export function sameHolder(a: DeviceControlHolder, b: DeviceControlHolder): bool
 
 export class DeviceControl {
   private readonly slots = new Map<string, Slot>()
-  /** Seeded from the clock so a client never mistakes a lease from before a restart for its own. */
   private nextGeneration: number
 
   constructor(
@@ -81,7 +67,6 @@ export class DeviceControl {
     }
   }
 
-  /** Every device someone controls or whose agent actions are paused. */
   states(): DeviceControlState[] {
     const out: DeviceControlState[] = []
     for (const slot of this.slots.values()) {
@@ -108,11 +93,6 @@ export class DeviceControl {
     return lease
   }
 
-  /**
-   * A person takes control. A free device, their own lease and another
-   * person's lease are granted at once. From an agent, agent actions pause
-   * and the person gets control at once.
-   */
   acquireForUser(target: DeviceControlTarget, holder: DeviceControlHolder & { kind: 'user' }): DeviceControlResult {
     const slot = this.slot(target)
     const lease = this.liveLease(slot)
@@ -125,7 +105,6 @@ export class DeviceControl {
     return { lease: { ...granted }, control: this.stateOf(slot) }
   }
 
-  /** An agent asks to mutate. Never takes a device from a person or another agent. */
   acquireForAgent(target: DeviceControlTarget, holder: DeviceControlHolder & { kind: 'agent' }): DeviceControlLease {
     const slot = this.slot(target)
     if (slot.agentPaused) {
@@ -151,17 +130,14 @@ export class DeviceControl {
     return true
   }
 
-  /** Resume agent device actions. Explicit only; nothing calls this on a timer. */
   resumeAgent(target: DeviceControlTarget): void {
     const slot = this.slots.get(slotKey(target))
     if (!slot || !slot.agentPaused) return
     slot.agentPaused = false
-    // The person hands the device back: their lease ends with the pause.
     if (slot.lease?.holder.kind === 'user') slot.lease = null
     this.onChange()
   }
 
-  /** Allow one mutation, and renew the lease. Throws unless this holder has control. */
   authorize(target: DeviceControlTarget, holder: DeviceControlHolder): void {
     const slot = this.slots.get(slotKey(target))
     const lease = slot ? this.liveLease(slot) : null
@@ -174,7 +150,6 @@ export class DeviceControl {
     lease.expiresAt = this.now() + (holder.kind === 'user' ? USER_LEASE_MS : AGENT_LEASE_MS)
   }
 
-  /** A client's connection expired: its leases end. Agents stay paused. */
   dropClient(clientId: string): void {
     let changed = false
     for (const slot of this.slots.values()) {
@@ -186,7 +161,6 @@ export class DeviceControl {
     if (changed) this.onChange()
   }
 
-  /** A session's agent lost access or closed the device: its leases end. */
   dropAgent(sessionId: string, target?: DeviceControlTarget): void {
     let changed = false
     for (const slot of this.slots.values()) {
@@ -199,7 +173,6 @@ export class DeviceControl {
     if (changed) this.onChange()
   }
 
-  /** The device went away (shutdown, host removed): its control state ends. */
   forget(predicate: (target: DeviceControlTarget) => boolean): void {
     let changed = false
     for (const [key, slot] of this.slots) {

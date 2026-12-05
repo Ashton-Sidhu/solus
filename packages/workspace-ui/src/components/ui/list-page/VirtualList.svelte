@@ -6,13 +6,11 @@
   interface Props {
     items: T[];
     height: number;
-    /** Each row's exact height. Rows are never measured after they render. */
     itemSize: (index: number) => number;
     keyOf: (item: T) => string | number;
     children: Snippet<[T, number, string]>;
     footer?: Snippet;
     overscan?: number;
-    /** List pages scroll without a bar; a picker keeps its bar as a cue. */
     showScrollbar?: boolean;
     activeKey?: string | number | null;
     scrollOffset?: number;
@@ -35,10 +33,6 @@
 
   let scroller = $state<HTMLDivElement | null>(null);
 
-  /** Every row height is known before paint, so each size is exact rather than
-   *  measured. The key reader and the sizes close over this pass's rows: a new
-   *  key reader is how TanStack learns the rows changed, so a regrouped list of
-   *  the same length is laid out again. */
   function rowOptions() {
     const rows = items;
     return {
@@ -53,26 +47,20 @@
     ...untrack(rowOptions),
     getScrollElement: () => scroller,
     initialRect: { width: 0, height: untrack(() => height) },
-    // TanStack moves the scroller here itself when it attaches, so the rows
-    // drawn and the scroll position start as one fact.
     initialOffset: () =>
       untrack(() => startOffset(scrollOffset ?? 0, items.length, itemSize, height)),
   });
 
-  // Before the rows render, so the count and keys never lag the rows drawn.
   $effect.pre(() => {
     const options = rowOptions();
     untrack(() => $virtualizer.setOptions(options));
   });
 
-  // Attach to the scroller when it mounts, and let go when it leaves.
   $effect(() => {
     void scroller;
     untrack(() => $virtualizer.setOptions({}));
   });
 
-  // An offset set from outside — a reset to the top — moves the list. The
-  // offset this list reported itself is already where it is.
   $effect(() => {
     const offset = scrollOffset;
     if (offset === undefined || !scroller) return;
@@ -89,8 +77,6 @@
       : items.findIndex((item) => keyOf(item) === activeKey),
   );
 
-  // Keep the active row in view, and bring it back when the rows change under
-  // it. `auto` moves only when the row is out of view.
   $effect(() => {
     const index = activeIndex;
     void items;

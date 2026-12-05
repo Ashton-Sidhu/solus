@@ -10,7 +10,6 @@ import type { HubNotification, NotificationCount } from '@solus/contracts/notifi
 import type { SessionTurnDiff } from '@solus/contracts/session-repositories'
 import type { WorkspaceRequestContext } from '../../admission/workspace-credentials'
 
-/** Transport-independent operations: HTTP and admitted in-process tools share these rules. */
 export interface WorkspaceOperations {
   listWorks(context: WorkspaceRequestContext, query: WorkspaceWorkQuery): Promise<WorkspaceWorkPage>
   searchWorks(context: WorkspaceRequestContext, query: WorkspaceWorkSearchQuery): Promise<WorkspaceWorkSearchResult>
@@ -24,17 +23,13 @@ export interface WorkspaceOperations {
   searchSessions(context: WorkspaceRequestContext, query: WorkspaceSessionSearchQuery): Promise<WorkspaceSessionSearchResult>
   admitSession(context: WorkspaceRequestContext, input: WorkspaceSessionAdmissionRequest): Promise<WorkspaceSessionAdmission>
   getSession(context: WorkspaceRequestContext, sessionId: string, includeProviderHistory?: boolean, includePullRequestDismissals?: boolean): Promise<WorkspaceSession>
-  /** A prompt reached the session on its machine. */
   admitSessionTurn(context: WorkspaceRequestContext, sessionId: string): Promise<void>
-  /** Settle a session for every person, or archive and snooze it in the caller's own list. */
   updateSession(context: WorkspaceRequestContext, sessionId: string, input: WorkspaceUpdateSession): Promise<WorkspaceSessionChanged>
   listSessionLinks(context: WorkspaceRequestContext, sessionId: string): Promise<WorkspaceSessionLinkList>
   listSessionPullRequests(context: WorkspaceRequestContext, sessionId: string, includeDismissals?: boolean): Promise<WorkspaceSessionPullRequestList>
-  /** Link a task or a session to another record; the same link again changes nothing. */
   putLink(context: WorkspaceRequestContext, input: WorkspaceLink): Promise<void>
   deleteLink(context: WorkspaceRequestContext, input: WorkspaceLinkDelete): Promise<void>
   listSessionMessages(context: WorkspaceRequestContext, sessionId: string, query: WorkspacePageQuery): Promise<WorkspaceTranscriptPage>
-  /** The code changes of one ended turn, from the mirror. */
   sessionTurnDiff(context: WorkspaceRequestContext, sessionId: string, turnIndex: number): Promise<SessionTurnDiff>
   listInsights(context: WorkspaceRequestContext, query: WorkspaceInsightQuery): Promise<WorkspaceInsightPage>
   getInsight(context: WorkspaceRequestContext, insightId: string): Promise<WorkspaceInsight>

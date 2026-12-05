@@ -15,9 +15,7 @@ export function useFormattingLocale(): string {
   return use(FormattingLocaleContext);
 }
 
-// Committed catalogs, so forks and offline installs never reach GT's CDN. English is the source.
-// Required on demand: Metro runs every statically imported module at startup, and only one
-// locale's catalog is ever used.
+
 const CATALOGS: Readonly<Record<string, () => unknown>> = {
   es: () => require("./translations/es.json"),
   zh: () => require("./translations/zh.json"),
@@ -34,20 +32,16 @@ initializeGT({
   defaultLocale: DEFAULT_LOCALE,
   locales: [...SUPPORTED_LOCALES],
   loadTranslations: async (locale: string) => CATALOGS[locale]?.() ?? {},
-  // Loaded catalogs never go stale; GT's default 60 s expiry would only reload the same file.
   cacheExpiryTime: null,
 });
 
-// Read the device languages from gt-react-native's own native module: GT's getLocale() prefers
-// the last locale passed to GTProvider, which it persists, so it can't express "system".
+
 function readSystemLocales(): ReadonlyArray<string> {
   try {
     const locales =
       TurboModuleRegistry.get<{ getNativeLocales(): string[] } & TurboModule>(
         "GtReactNative",
       )?.getNativeLocales() ?? [];
-    // On iOS the first entry is NSLocale.currentLocale, whose language is the app's bundle
-    // localization (English only), not the user's; preferredLanguages follow it.
     return Platform.OS === "ios" ? locales.slice(1) : locales;
   } catch {
     return [];
@@ -61,7 +55,6 @@ export function useLanguagePreference(): string {
     : DEFAULT_LOCALE;
 }
 
-/** Translates the app into the saved language; "system" follows the device. Mounted once in App. */
 export function I18nProvider(props: { readonly children: ReactNode }) {
   const { catalogLocale, formattingLocale } = resolveLocaleSelection(
     useLanguagePreference(),
@@ -69,8 +62,6 @@ export function I18nProvider(props: { readonly children: ReactNode }) {
     SUPPORTED_LOCALES,
     DEFAULT_LOCALE,
   );
-  // GT suspends while a locale's catalog loads. Deferring the switch keeps the current language
-  // on screen until then, instead of GT's full-screen spinner.
   const selection = useDeferredValue(
     useMemo(() => ({ catalogLocale, formattingLocale }), [catalogLocale, formattingLocale]),
   );

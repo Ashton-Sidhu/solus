@@ -8,18 +8,11 @@ import { SymbolView } from "./AppSymbol";
 export interface StepRailStep {
   readonly title: string;
   readonly hint?: string;
-  /** Without a state the steps are a list to follow, none of them done yet. */
   readonly state?: "done" | "current" | "next";
 }
 
-/**
- * Steps a person follows in order, as numbered circles joined by a rail — the
- * same rail the desktop and web sign-in draws. A done step has a check and its
- * part of the rail takes the accent; the current step has a soft ring.
- */
 export function StepRail(props: {
   readonly steps: readonly StepRailStep[];
-  /** Controls under one step's title and hint, such as a code field. */
   readonly renderDetail?: (step: StepRailStep, index: number) => ReactNode;
 }) {
   return (

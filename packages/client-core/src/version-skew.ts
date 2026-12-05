@@ -5,21 +5,15 @@ import { forwardCompatibleArray } from './forward-compat'
 import { HOST_BOOLEAN_CAPABILITY_KEYS, type HostBooleanCapability } from './host-capabilities'
 import type { HostCapabilities } from '@solus/contracts/types'
 
-/** Both bundles compile from this repo, so the package version is the client
- *  version — the same value a build-time define would inject. */
 export const CLIENT_VERSION: string = packageJson.version
 
 export interface VersionSkewNotice {
   direction: 'host-older' | 'host-newer'
   clientVersion: string
   serverVersion: string
-  /** Ready to render, derived from what the skew actually costs this session. */
   remediation: string
 }
 
-/** What a missing capability costs, in the user's words. `null` means the
- *  feature degrades invisibly, so naming it would report a working feature as
- *  broken. Every capability decides, which is what keeps the record exhaustive. */
 const FEATURE_WORDING = {
   attachUpload: 'file attachments',
   attachStreamUpload: 'video attachments',
@@ -42,11 +36,6 @@ const FEATURE_WORDING = {
   modelProfiles: 'new models',
 } satisfies Record<HostBooleanCapability, string | null>
 
-/**
- * The per-host version-skew notice (dispatch-client step 3). Null when the
- * versions match or the host never said. Remediation text is derived from the
- * session's capability record — it names what the skew actually gates.
- */
 export function versionSkewNotice(
   hostLabel: string,
   serverVersion: string | undefined,
@@ -75,9 +64,7 @@ export function versionSkewNotice(
   return { direction, clientVersion, serverVersion, remediation }
 }
 
-// ── Dismissals ──
-// Keyed by host and BOTH versions: any version change on either side
-// resurfaces the notice. Client-scoped state, forgotten with the host.
+
 
 const DISMISSALS_KEY = 'solus.versionSkewDismissals.v1'
 
@@ -113,7 +100,6 @@ export function dismissSkew(dismissalKey: string): void {
   } catch {}
 }
 
-/** Forgetting a host is total: its dismissals leave with it. */
 export function forgetSkewDismissals(hostId: string): void {
   const kept = readDismissals().filter((entry) => !entry.startsWith(`${hostId}:`))
   try {

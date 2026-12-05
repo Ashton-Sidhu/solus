@@ -9,21 +9,7 @@ import { createLogger } from '../../logger'
 
 const log = createLogger('folio', 'artifact-preview.ts')
 
-/**
- * A still of an `artifact` work, for the places that cannot run it.
- *
- * An external ticket cannot host a sandboxed iframe, so what it gets is a
- * picture of the artifact at a desktop viewport. The picture is taken by the
- * same headless browser an agent drives, through the same driver, so it is
- * the render a user would see and not a second rendering path to maintain.
- *
- * The HTML travels as a data URL rather than being served: the guest needs no
- * origin, and nothing else may ever be able to fetch a work's body by URL.
- */
 
-/** A desktop reading of the artifact — the width the conversation renders it
- *  at, tall enough for one screen of it. What falls below the fold is in the
- *  interactive copy; the still is a preview, not a scroll. */
 export const ARTIFACT_PREVIEW_VIEWPORT = {
   width: 960,
   height: 720,
@@ -34,8 +20,6 @@ const SETTLE_TIMEOUT_MS = 4_000
 
 export type ArtifactPreviewAppearance = 'light' | 'dark'
 
-/** PNG data URL of the artifact, or a thrown error naming why this host cannot
- *  take one — a server without the headless browser has no way to draw it. */
 export async function renderArtifactPreview(
   html: string,
   appearance: ArtifactPreviewAppearance = 'light',
@@ -52,12 +36,8 @@ export async function renderArtifactPreview(
   }
 }
 
-/** A card's picture of the artifact is this tall: the card's shape at the
- *  reply column's width, where the artifact is laid out when it is shown. */
 const ARTIFACT_STILL_HEIGHT = 450
 
-/** PNG data URL of the top of the artifact, as the conversation renders it in
- *  this appearance: in the sandbox page, with the Solus theme. */
 export async function renderArtifactStill(html: string, appearance: ArtifactPreviewAppearance): Promise<string> {
   const inlined = await inlineLocalImages(html, readHostImage)
   const themeCss = sandboxThemeCss(appearance === 'dark', (variable) => SOLUS_THEME_SNAPSHOT[appearance][variable])
@@ -88,13 +68,10 @@ function openPreviewPage(
   html: string,
   appearance: ArtifactPreviewAppearance,
   viewport: { width: number; height: number; deviceScaleFactor: number },
-  /** The part of the address after `#`: the page of an app to open. */
   fragment = '',
 ): Promise<BrowserSurfaceDriver> {
   return headlessHost().open({
     url: `data:text/html;charset=utf-8;base64,${Buffer.from(html, 'utf8').toString('base64')}${fragment ? `#${encodeURI(fragment)}` : ''}`,
-    // Its own profile, apart from every project's logins. The name keeps the
-    // browser profiles' prefix: the Playwright host refuses any other.
     partition: `${BROWSER_PARTITION_PREFIX}-artifact-preview`,
     emulation: {
       viewport: { mode: 'custom', orientation: 'landscape', ...viewport, hasTouch: false },
@@ -104,35 +81,23 @@ function openPreviewPage(
   })
 }
 
-/** The reply column at its usual width, where a page in a reply renders:
- *  the 46rem floor of `--solus-reading-max` in workspace.css. */
 export const HTML_PREVIEW_DEFAULT_WIDTH = 736
 export const HTML_PREVIEW_MIN_WIDTH = 320
 export const HTML_PREVIEW_MAX_WIDTH = 1440
-/** The viewport the page is first laid out and measured in. */
 const HTML_PREVIEW_MEASURE_HEIGHT = 80
-/** A page taller than this is captured to here; the height still reports in full. */
 const HTML_PREVIEW_MAX_CAPTURE_HEIGHT = 4_000
 const IMAGE_READ_LIMIT_BYTES = 8 * 1024 * 1024
 
-/** What an agent learns from checking a page before it shows it. */
 export interface HtmlPreview {
-  /** PNG data URL of the whole page, up to the capture limit. */
   screenshot: string
   width: number
   appearance: ArtifactPreviewAppearance
-  /** The height the page needs at this width, in CSS pixels. */
   contentHeight: number
-  /** What the page logged, uncaught errors and failed loads included. */
   console: BrowserConsoleEntry[]
-  /** Local image paths that could not be written into the page. */
   missingImages: string[]
-  /** The page height at each frame width the preview measured, narrowest first. */
   sizes?: ArtifactMeasurements
 }
 
-/** Uncaught errors and failed resource loads do not reach the console on
- *  their own, so the preview says them there, where the driver records them. */
 const ERROR_REPORTER = `<script>(function(){
   addEventListener("error", function(e){
     var t = e.target;
@@ -147,16 +112,9 @@ const ERROR_REPORTER = `<script>(function(){
   });
 })();</script>`
 
-/**
- * What answers an app page's calls while it is previewed (docs/plans/apps.md
- * §7). The page runs under the app policy with these network hosts, and each
- * `solusApp.call` it makes is answered by `call` before the picture is taken.
- */
-/** How long a save waits for its render check before it saves without one. */
+
 export const SAVE_CHECK_TIMEOUT_MS = 8_000
 
-/** The render check of a page being saved: null when the host has no headless
- *  browser, the render fails, or it takes longer than `SAVE_CHECK_TIMEOUT_MS`. */
 export async function saveCheckPreview(html: string, preview: typeof previewArtifactHtml = previewArtifactHtml): Promise<HtmlPreview | null> {
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), SAVE_CHECK_TIMEOUT_MS) })
@@ -168,11 +126,9 @@ export async function saveCheckPreview(html: string, preview: typeof previewArti
 export interface AppPreviewHost {
   network: readonly string[]
   call(name: string, args: AppPreviewArguments): Promise<AppPreviewValue>
-  /** The page of the app to open: what its address has after `#`. */
   route?: string
 }
 
-/** An app is a window, not a document: it is previewed in a window of this size, at the width asked for. */
 export const APP_PREVIEW_DEFAULT_WIDTH = 1100
 export const APP_PREVIEW_HEIGHT = 800
 
@@ -182,15 +138,11 @@ const appPreviewArgumentsSchema = z.record(z.string(), appPreviewValueSchema)
 export type AppPreviewArguments = z.infer<typeof appPreviewArgumentsSchema>
 const appPreviewCallsSchema = z.array(z.object({ id: z.number(), name: z.string(), args: appPreviewArgumentsSchema.catch({}) }))
 
-/** How long a preview answers an app's calls before it takes the picture anyway. */
 const APP_PREVIEW_CALLS_MS = 12_000
 const APP_PREVIEW_POLL_MS = 120
-/** Polls with no call and none in flight before the page counts as settled. */
 const APP_PREVIEW_IDLE_POLLS = 3
 
-// The page's own bridge posts to a parent frame, and a preview page has none.
-// This one keeps the calls for the driver to take, since the driver can
-// evaluate in the page and the page cannot reach the driver.
+
 const APP_PREVIEW_BRIDGE = `<script>(function(){
   var queue = [], pending = {}, next = 1;
   window.__solusAppPreview = {
@@ -212,14 +164,12 @@ const APP_PREVIEW_BRIDGE = `<script>(function(){
   }, on: function(){ return function(){}; } };
 })();</script>`
 
-/** A value the driver evaluated: the guest's JSON text, which may itself hold JSON text. */
 function evaluated(text: string): AppPreviewValue {
   const value = appPreviewValueSchema.parse(JSON.parse(text))
   const nested = z.string().safeParse(value)
   return nested.success ? appPreviewValueSchema.parse(JSON.parse(nested.data)) : value
 }
 
-/** Answers the page's calls until it makes no more, so the picture shows the app with its data and not its loading state. */
 async function answerAppCalls(driver: BrowserSurfaceDriver, app: AppPreviewHost): Promise<void> {
   const deadline = Date.now() + APP_PREVIEW_CALLS_MS
   let idlePolls = 0
@@ -254,22 +204,14 @@ async function readHostImage(path: string): Promise<Blob | null> {
   return new Blob([await readFile(path)])
 }
 
-/** The markup with its local images read from this host and written in. */
 export function inlineHostImages(html: string) {
   return inlineLocalImages(html, readHostImage)
 }
 
-/**
- * Render agent HTML the way the conversation will show it — the sandbox page,
- * the Solus theme, local images written in — and report what the reader would
- * see: a screenshot, the height the page needs, and what it logged. Keep
- * the measured frame sizes for clients that later open the same reply.
- */
 export async function previewArtifactHtml(input: {
   html: string
   width?: number
   appearance?: ArtifactPreviewAppearance
-  /** The page is an app: it runs under the app policy, and this answers its calls. */
   app?: AppPreviewHost
 }): Promise<HtmlPreview> {
   const appearance = input.appearance ?? 'light'
@@ -280,15 +222,11 @@ export async function previewArtifactHtml(input: {
     ? wrapSandboxDocument(ERROR_REPORTER + APP_PREVIEW_BRIDGE + inlined.html, themeCss, false, { network: input.app.network })
     : wrapSandboxDocument(ERROR_REPORTER + inlined.html, themeCss)
   if (input.app) return previewAppWindow(page, input.app, { width, appearance, missingImages: inlined.missing })
-  // The page is laid out in a short viewport first. The sandbox page renders in
-  // quirks mode, where the root stretches to the viewport, so a tall first
-  // viewport would be measured as the page's own height.
   const driver = await openPreviewPage(page, appearance, { width, height: HTML_PREVIEW_MEASURE_HEIGHT, deviceScaleFactor: 1 })
   try {
     await driver.evaluate(settleScript(SETTLE_TIMEOUT_MS))
     const contentHeight = Number(JSON.parse(await driver.evaluate(MEASURE_SCRIPT))) || 0
     const captureHeight = Math.min(HTML_PREVIEW_MAX_CAPTURE_HEIGHT, Math.max(1, contentHeight))
-    // The viewport grows to the page so the screenshot holds all of it.
     await driver.applyEmulation({
       viewport: { mode: 'custom', orientation: 'landscape', width, height: captureHeight, deviceScaleFactor: 1, hasTouch: false },
       appearance,
@@ -296,8 +234,6 @@ export async function previewArtifactHtml(input: {
     await driver.evaluate(settleScript(SETTLE_TIMEOUT_MS))
     const screenshot = await driver.captureScreenshot()
     const consoleEntries = driver.consoleEntries()
-    // The preview browser already has the page and its fonts. Record narrow
-    // frames here so opening a saved conversation never launches a browser.
     const sizes: ArtifactMeasurements = [[width, Math.max(1, contentHeight)]]
     try {
       for (const frameWidth of [320, 375, 430, 728]) {
@@ -331,11 +267,6 @@ export async function previewArtifactHtml(input: {
   }
 }
 
-/**
- * An app as its window shows it: the page of the app the route names, in a
- * window of the preview's size, after its calls were answered. The picture is
- * the window, not the whole page: an app scrolls inside it.
- */
 async function previewAppWindow(
   page: string,
   app: AppPreviewHost,
@@ -355,9 +286,6 @@ async function previewAppWindow(
   }
 }
 
-/** Resolves once the document has loaded and painted two frames, so a chart
- *  that draws itself on load is in the picture; a document that never fires
- *  load still resolves after the timeout rather than hanging the capture. */
 function settleScript(timeoutMs: number): string {
   return `new Promise((resolve) => {
     const done = () => requestAnimationFrame(() => requestAnimationFrame(() => resolve('ok')))

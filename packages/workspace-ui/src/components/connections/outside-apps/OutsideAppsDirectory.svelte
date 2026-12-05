@@ -1,12 +1,4 @@
 <script lang="ts">
-  /** "Use Solus from your other apps" on Settings › Sharing & access
-   *  (plans/035 §10): every app of the catalog in two columns, cloud apps on
-   *  the left and apps on a computer on the right, with "Another MCP app"
-   *  last. A row opens in place to connect its app or manage its sign-in. A
-   *  host with no internet address shows the three ways to give it one first.
-   *  The apps that signed in come from the host's paired devices, which only
-   *  its owner reads; sign-ins that match no app are listed under the
-   *  directory. "Approve a sign-in" is the header's small action. */
   import { untrack } from "svelte";
   import { AppWindow as AppIcon } from "@lucide/svelte";
   import { LOCAL_POLICY_ORGANIZATION_ID } from "@solus/contracts/policy";
@@ -39,13 +31,11 @@
 
   interface Props {
     serverId: string;
-    /** The host's owner reads its sign-ins; anyone else sees every app as not connected. */
     readsGrants: boolean;
   }
 
   let { serverId, readsGrants }: Props = $props();
 
-  /** The open row's id: a guide id, or `OTHER` for Another MCP app. */
   const OTHER = "other";
   const OTHER_NAME = "Another MCP app";
 
@@ -58,8 +48,6 @@
 
   const hostName = $derived(hostLabel(serverId));
   const onHostComputer = $derived(isHostComputer(serverId));
-  // The host checks an app against the policy of the person who approves it:
-  // a member's organization, or the owner's personal work (plans/035 §0.3).
   const appPolicy = $derived(
     hosts.get(serverId).me.principal === "org-member"
       ? workPolicy(serverId)
@@ -86,7 +74,6 @@
     untrack(() => void connectionsStore.loadAppEndpoint(targetServerId));
   });
 
-  // The palette's "Approve an app sign-in" and a sign-in link open the approve view here.
   $effect(() => {
     if (approveSignInRequest.serverId !== serverId) return;
     untrack(() => {
@@ -99,10 +86,8 @@
     openRowId = openRowId === rowId ? null : rowId;
   }
 
-  /** Escape closes the open row and leaves the keyboard on it. */
   function closeOnEscape(event: KeyboardEvent) {
     if (event.key !== "Escape" || openRowId === null || event.defaultPrevented) return;
-    // The row closes, not the page around it.
     event.preventDefault();
     event.stopPropagation();
     const rowId = openRowId;
@@ -151,7 +136,6 @@
     </div>
   {/if}
 
-  <!-- The one address apps reach this host by, above the apps that need it (docs/outside-apps.md). -->
   <OutsideAppsReach {serverId} {hostName} />
 
   {#if hasNoMatch}

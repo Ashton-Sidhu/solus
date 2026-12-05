@@ -84,13 +84,8 @@ function workflowProgress(message: ClaudeTaskSystemEvent): DigestWorkflow | unde
   return result
 }
 
-/** Task types that are as often a process left running (a dev server, its
- *  watchdog) as a wait: a shell (`local_bash`, which the Monitor tool also
- *  uses) and an MCP or WebSocket monitor. They hold the session only while the
- *  agent marks them as awaited. */
 const AWAITABLE_TASK_TYPES = new Set(['local_bash', 'monitor_mcp', 'monitor_ws'])
 
-/** What the clients call an SDK task. A type Solus does not know stays unnamed. */
 function backgroundTaskKind(taskType: string | undefined): BackgroundTaskKind | undefined {
   if (taskType === 'local_bash') return 'command'
   if (taskType?.startsWith('monitor_')) return 'monitor'
@@ -99,17 +94,6 @@ function backgroundTaskKind(taskType: string | undefined): BackgroundTaskKind | 
   return undefined
 }
 
-/**
- * Maps raw Claude stream-json events to canonical SOLUS events.
- * Mostly stateless (one raw in, zero or more normalized out), except that a
- * main-thread tool's input arrives only as `input_json_delta` stream events —
- * those accumulate into `pendingToolInputs` (keyed by content-block index) so the
- * complete input can ride out on `tool_call_complete`. `thinkingBlocks` is the
- * same trick for extended thinking: `content_block_stop` carries only an index,
- * so the start has to record which indexes were thinking, and the deltas
- * accumulate the thought so it can ride out on the span's stop. Sequencing/routing
- * lives in ClaudeAgent.
- */
 function normalize(
   raw: ClaudeEvent,
   pendingToolInputs: Map<number, PendingToolInput>,
@@ -118,31 +102,24 @@ function normalize(
 ): NormalizedEvent[] {
   switch (raw.type) {
     case 'system':
-      // SAFETY: ClaudeEvent.type is the provider discriminant for system initialization, status, and compaction events.
       return normalizeSystem(raw as InitEvent | StatusEvent | CompactBoundaryEvent)
 
     case 'stream_event':
-      // SAFETY: ClaudeEvent.type is the provider discriminant for stream events.
       return normalizeStreamEvent(raw as StreamEvent, pendingToolInputs, thinkingBlocks, partialInputs)
 
     case 'assistant':
-      // SAFETY: ClaudeEvent.type is the provider discriminant for assistant events.
       return normalizeAssistant(raw as AssistantEvent)
 
     case 'user':
-      // SAFETY: ClaudeEvent.type is the provider discriminant for user events.
       return normalizeUser(raw as UserEvent)
 
     case 'result':
-      // SAFETY: ClaudeEvent.type is the provider discriminant for result events.
       return normalizeResult(raw as ResultEvent)
 
     case 'rate_limit_event':
-      // SAFETY: ClaudeEvent.type is the provider discriminant for rate-limit events.
       return normalizeRateLimit(raw as RateLimitEvent)
 
     case 'permission_request':
-      // SAFETY: ClaudeEvent.type is the provider discriminant for permission events.
       return normalizePermission(raw as PermissionEvent)
 
     default:
@@ -159,13 +136,7 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
     sawProtocolError: false,
     permissionDenials: [],
   }
-  // A main-thread tool's input arrives only as input_json_delta stream events;
-  // accumulate per content-block index so the assembled input rides out on
-  // tool_call_complete. Cleared on message_start so indexes never leak.
   private readonly pendingToolInputs = new Map<number, PendingToolInput>()
-  // content_block_stop carries only an index, so remember which indexes opened as
-  // thinking blocks to know whose span just closed, with the text their
-  // thinking_delta events carried. Cleared alongside the inputs.
   private thinkingMessageId: string | undefined
   private readonly thoughtIds = new Map<number, string>()
   private readonly snapshotOffsets = new Map<string, number>()
@@ -173,38 +144,15 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
   private readonly lastThoughtUpdate = new Map<string, number>()
   private readonly thinkingBlocks = new Map<number, string>()
   private readonly childThinkingBlocks = new Map<string, Map<number, string>>()
-  // The input so far of a Solus integration tool, for its live app card.
   private readonly partialInputs: ClaudePartialToolInputs
-  // The provider returns every tool result through the same shape. Remember
-  // which calls launched subagents so their final answer can be marked before
-  // the server projects ordinary output away.
   private readonly launchByTask = new Map<string, string>()
   private readonly launchByResumeCall = new Map<string, string>()
   private readonly subagentToolIds = new Set<string>()
-  // TaskStop kills a backgrounded task out-of-band: no `task_updated` patch and
-  // no `task_notification` follow it, so the task never settles on its own and
-  // the SessionRuntime holds the session at 'running' for good. Remember the stop
-  // calls so their own results can stand in as the terminal signal.
   private readonly taskStopToolIds = new Set<string>()
-  // A compaction a PreCompact hook skips reports no result: Claude only sets
-  // its status back to null. The status carries no state of its own, so
-  // remember that a compaction runs to know what that null ends.
   private isCompacting = false
-  // The advisor's tokens of each main-thread API call, keyed by message id.
-  // Claude repeats a message once per content block, so the latest copy of a
-  // message replaces the one before it. The result adds them to its usage.
   private readonly advisorUsage = new Map<string, UsageData>()
-  // The tokens of each main-thread API call since the turn last reported its
-  // spend, keyed by message id like the advisor's. A success result reports
-  // the turn itself; a turn that is stopped or fails reports these instead.
   private readonly messageUsage = new Map<string, UsageData>()
-  // What the segments before an abort seam spent. Claude starts each segment
-  // after a seam as a new turn with its usage at zero, so the final result
-  // reports only the last segment, and this is added to it.
   private earlierSegmentsUsage: UsageData = {}
-  // What the query had spent by its last report. Claude reports its spend as a
-  // running total for the whole query, and one query serves every turn of a
-  // conversation it stays open for; a turn's own cost is what the total grew by.
   private reportedCostUsd = 0
 
   constructor(now?: () => number) {
@@ -231,13 +179,11 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
     }
 
     if (raw.type === 'assistant') {
-      // SAFETY: ClaudeEvent.type is the provider discriminant for assistant events.
       const { message, parent_tool_use_id } = raw as AssistantEvent
       if (!parent_tool_use_id && message?.id) {
         this.advisorUsage.set(message.id, advisorUsageFrom(message.usage))
         this.messageUsage.set(message.id, normalizeClaudeUsage(message.usage))
       }
-      // A sub-agent runs its own model. CLI notices and API errors arrive from "<synthetic>".
       if (!parent_tool_use_id && message?.model && message.model !== '<synthetic>') {
         this.turnSummary.executedModel = catalogClaudeModelId(message.model)
       }
@@ -294,13 +240,11 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
         }
       }
     }
-    // SAFETY: ClaudeEvent.type is the provider discriminant for result events.
     const failedTurnUsage = raw.type === 'result' ? this.failedTurnUsage(raw as ResultEvent) : null
     if (failedTurnUsage) normalized.push(failedTurnUsage)
     const forkPointId = this.forkPointId
     if (raw.type === 'result') this.forkPointId = undefined
     if (this.isCompacting && isBareIdleStatus(raw)) {
-      // A failed stop removes the running divider and draws none.
       normalized.push({ type: 'context_compaction', state: 'stop', trigger: 'auto', failed: true })
     }
     for (const event of normalized) {
@@ -330,7 +274,6 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
         this.advisorUsage.clear()
         event.usage = addUsage(event.usage, this.earlierSegmentsUsage)
         this.earlierSegmentsUsage = {}
-        // The success result is the segment's own report; the calls must not count twice.
         this.messageUsage.clear()
       }
       if (event.type === 'context_compaction') this.isCompacting = event.state === 'start'
@@ -348,7 +291,6 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
     events.push(...normalized)
 
     if (raw.type === 'user') {
-      // SAFETY: ClaudeEvent.type is the provider discriminant for user events.
       const settled = this.settlementForStoppedTask(raw as UserEvent)
       if (settled) events.push(settled)
     }
@@ -359,8 +301,6 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
     this.interrupted = true
   }
 
-  /** The partial usage of a result that ends the turn without success. A seam
-   *  is inside the turn: its segment's spend waits for the turn's end. */
   private failedTurnUsage(result: ResultEvent): NormalizedEvent | null {
     if (isAbortSeamResult(result)) {
       this.earlierSegmentsUsage = addUsage(this.earlierSegmentsUsage, this.takeSegmentUsage(result))
@@ -370,11 +310,6 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
     return this.takeUnreportedUsage(result)
   }
 
-  /** The spend of the turn's calls that no result reported yet, as a partial
-   *  usage event, or null when there is none. The stream calls it when the turn
-   *  ends without a result. An error result passes itself: its own usage and
-   *  cost are authoritative when it reports tokens. Takes the spend, so no
-   *  later report counts it again. */
   takeUnreportedUsage(result?: ResultEvent): NormalizedEvent | null {
     let usage = addUsage(this.earlierSegmentsUsage, this.takeSegmentUsage(result))
     for (const advisor of this.advisorUsage.values()) usage = addUsage(usage, advisor)
@@ -389,8 +324,6 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
     return { type: 'usage', partialTurn }
   }
 
-  /** What the query spent since its last report, from a result's running
-   *  total. Undefined when the result reports no spend. */
   private takeTurnCostUsd(totalCostUsd: number | undefined): number | undefined {
     if (!totalCostUsd) return undefined
     const costUsd = Math.max(0, totalCostUsd - this.reportedCostUsd)
@@ -398,8 +331,6 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
     return costUsd
   }
 
-  /** The spend of the current segment: the result's own usage when it reports
-   *  tokens, else the calls measured since the last report. */
   private takeSegmentUsage(result?: ResultEvent): UsageData {
     const reported = result ? normalizeClaudeUsage(result.usage) : {}
     let usage: UsageData = {}
@@ -419,11 +350,6 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
     return events
   }
 
-  /** A successful TaskStop names the task it killed in `tool_use_result.task_id`.
-   *  That result is the last thing the SDK says about the task, so turn it into
-   *  the settle nothing else will send. Matching the stop's own tool call first
-   *  keeps a task alive when another tool merely reports its id — TaskOutput
-   *  reads a task without ending it. */
   private settlementForStoppedTask(event: UserEvent): NormalizedEvent | null {
     const taskId = event.tool_use_result?.task_id
     const content = event.message?.content
@@ -431,36 +357,19 @@ export class ClaudeTurnNormalizer implements TurnNormalizer<ClaudeEvent> {
     for (const block of content) {
       if (block.type !== 'tool_result' || !block.tool_use_id || block.is_error) continue
       if (!this.taskStopToolIds.delete(block.tool_use_id)) continue
-      // No `toolUseId`: that field anchors the settle to the call that spawned
-      // the task, and the stop is a different call. The renderer keys off taskId.
       return { type: 'background_task_settled', taskId, status: 'stopped' }
     }
     return null
   }
 }
 
-/** A status that only sets Claude back to idle. A permission mode change also
- *  sends `status: null`, but with its mode; that one ends nothing. */
 function isBareIdleStatus(raw: ClaudeEvent): boolean {
   if (raw.type !== 'system' || raw.subtype !== 'status') return false
-  // SAFETY: The status subtype carries the StatusEvent contract.
   const status = raw as StatusEvent
   return status.status === null && status.compact_result === undefined && status.permissionMode === undefined
 }
 
 function normalizeSystem(event: InitEvent | StatusEvent | CompactBoundaryEvent): NormalizedEvent[] {
-  // Sub-agents/tools that run as SDK "tasks" (the Task/Agent tool, backgroundable
-  // Bash, etc.) settle out-of-band: the SDK keeps the query open, streaming task
-  // lifecycle system messages until the work finishes. A task started up-front as
-  // background (run_in_background) never emits an is_backgrounded transition — it
-  // goes straight from task_started to task_notification — so track every task
-  // from task_started through to whichever terminal signal it gets. Foreground
-  // (blocking) tasks settle before the turn's own result fires, so this is a no-op
-  // for them; it only changes behavior for tasks still in flight at turn end.
-  // `tool_use_id` links a task back to the tool call that spawned it — the
-  // sub-agent card's anchor. task_started and task_notification carry it;
-  // task_updated doesn't, so the renderer keys settles off `taskId` instead.
-  // SAFETY: The SDK system union omits documented task lifecycle subtypes that use this exact field contract.
   const sys = event as ClaudeTaskSystemEvent
   if (sys.subtype === 'task_started' && sys.task_id) {
     const started: Extract<NormalizedEvent, { type: 'background_task_started' }> = { type: 'background_task_started', taskId: sys.task_id, toolUseId: sys.tool_use_id }
@@ -501,7 +410,6 @@ function normalizeSystem(event: InitEvent | StatusEvent | CompactBoundaryEvent):
   }
 
   if (event.subtype === 'init') {
-    // SAFETY: The init subtype carries the InitEvent contract.
     const init = event as InitEvent
     return [{
       type: 'session_init',
@@ -512,18 +420,11 @@ function normalizeSystem(event: InitEvent | StatusEvent | CompactBoundaryEvent):
   }
 
   if (event.subtype === 'status') {
-    // SAFETY: The status subtype carries the StatusEvent contract.
     const status = event as StatusEvent
     const events: NormalizedEvent[] = []
-    // Claude rewriting its own context is not thinking, and it can run for
-    // minutes. Left as the generic running state it reads as a hung agent, so
-    // raise the same compaction span Codex already reports. `compact_boundary`
-    // arrives only once the rewrite is *done*, which is too late to say so.
     if (status.status === 'compacting') {
       events.push({ type: 'context_compaction', state: 'start', trigger: 'auto' })
     } else if (status.compact_result) {
-      // The status carrying a result is the one that ends the compaction. The
-      // boundary event settles it too; both land on an idempotent stop.
       const stop: Extract<NormalizedEvent, { type: 'context_compaction' }> = { type: 'context_compaction', state: 'stop', trigger: 'auto' }
       if (status.compact_result === 'failed') stop.failed = true
       events.push(stop)
@@ -563,7 +464,6 @@ function normalizeStreamEvent(
 
   const parentToolUseId = event.parent_tool_use_id || undefined
   const events = normalizeStreamSub(sub, pendingToolInputs, thinkingBlocks)
-  // A call inside a subagent has no live app card, so only the main thread streams an input.
   if (parentToolUseId) return events.map((normalized) => parentSubagentEvent(normalized, parentToolUseId))
   const partial = partialInputs.follow(sub, pendingToolInputs)
   return partial ? [...events, partial] : events
@@ -596,18 +496,15 @@ function normalizeStreamSub(
               : {}),
         }]
       }
-      // Text blocks arrive via deltas; the start event carries no user-facing data.
       return []
     }
 
     case 'content_block_delta': {
-      // SAFETY: The content_block_delta subtype carries the ContentDelta union.
       const delta = sub.delta as ContentDelta
       if (delta.type === 'text_delta') {
         return [{ type: 'text_chunk', text: delta.text }]
       }
       if (delta.type === 'input_json_delta') {
-        // Accumulate the tool's input; it's delivered whole on content_block_stop.
         const pending = pendingToolInputs.get(sub.index)
         if (pending) pending.input += delta.partial_json
         return []
@@ -619,8 +516,6 @@ function normalizeStreamSub(
     case 'content_block_stop': {
       const thinkingStop = closeThinkingBlock(thinkingBlocks, sub.index)
       if (thinkingStop) return [thinkingStop]
-      // The stop names only the block's index: the call's id is from its start.
-      // A text block's stop ends no call.
       const pending = pendingToolInputs.get(sub.index)
       pendingToolInputs.delete(sub.index)
       if (!pending?.toolId) return []
@@ -634,14 +529,12 @@ function normalizeStreamSub(
     }
 
     case 'message_start':
-      // A fresh message resets content-block indexes; clear any stragglers.
       pendingToolInputs.clear()
       thinkingBlocks.clear()
       return []
 
     case 'message_delta':
     case 'message_stop':
-      // Structural only; the assembled `assistant` event carries message-level state.
       return []
 
     default:
@@ -649,16 +542,12 @@ function normalizeStreamSub(
   }
 }
 
-/** A thought is delivered whole on content_block_stop, where the transcript
- *  takes its first line. Redacted or omitted thinking sends no text at all. */
 function appendThought(thinkingBlocks: Map<number, string>, index: number, delta: ContentDelta): void {
   if (delta.type !== 'thinking_delta') return
   const thought = thinkingBlocks.get(index)
   if (thought !== undefined) thinkingBlocks.set(index, thought + delta.thinking)
 }
 
-/** The span's stop, with the thought its deltas carried — or null when the
- *  block at this index was not a thinking block. */
 function closeThinkingBlock(
   thinkingBlocks: Map<number, string>,
   index: number,
@@ -676,11 +565,6 @@ function normalizeAssistant(event: AssistantEvent): NormalizedEvent[] {
   const parentToolUseId = event.parent_tool_use_id || undefined
   const events: NormalizedEvent[] = []
 
-  // Every API call reports the prompt it just saw, which is the window as it
-  // stands — so the meter tracks a turn as it runs, and still has a figure if
-  // the SDK's exact `getContextUsage()` report is unavailable at the result.
-  // A sub-agent runs its own window; letting its call overwrite the main
-  // thread's meter would replace 150K of real context with the agent's 8K.
   if (!parentToolUseId) {
     const context = contextUsageFrom(event.message?.usage)
     if (context) events.push({ type: 'usage', context })
@@ -700,9 +584,6 @@ function normalizeAssistant(event: AssistantEvent): NormalizedEvent[] {
     }
 
     content.forEach((block, index) => {
-      // A sub-agent's TodoWrite is tagged with its parent so it lands on that
-      // sub-agent's card instead of hijacking the main progress tracker, which
-      // only the top-level agent (no parent) drives.
       if (block.type === 'tool_use' && block.name === 'TodoWrite') {
         const parsed = todoInputSchema.safeParse(block.input)
         if (parsed.success) {
@@ -717,11 +598,6 @@ function normalizeAssistant(event: AssistantEvent): NormalizedEvent[] {
         }
       }
 
-      // Sub-agents don't surface partial stream events, so their tool calls never
-      // arrive as content_block_start. Synthesize a tool_call from the assembled
-      // assistant message so the sub-agent card shows the tool and its later
-      // tool_result has a target to land on. Main-thread tool calls already come
-      // through as stream events, so only do this under a parent (never double-emit).
       if (block.type === 'tool_use' && parentToolUseId) {
         events.push({
           type: 'tool_call',
@@ -738,18 +614,6 @@ function normalizeAssistant(event: AssistantEvent): NormalizedEvent[] {
   return events
 }
 
-/**
- * The SDK delivers sub-agent tool results — and the parent Agent tool's own
- * result — as `type:'user'` messages carrying `tool_result` blocks. Emit a
- * canonical `tool_result` event for each so the reducer lands it on the matching
- * tool message instead of leaking a stray user bubble into the thread.
- *
- * A backgrounded sub-agent (the Task tool's default) is the exception: the SDK
- * answers the tool call within milliseconds with launch metadata ("Async agent
- * launched successfully…") and only reports the real outcome later, via a
- * task_notification. Flag that placeholder so the reducer doesn't read it as the
- * agent's answer and call the card done while the agent is still working.
- */
 function normalizeUser(event: UserEvent): NormalizedEvent[] {
   const parentToolUseId = event.parent_tool_use_id || undefined
   const content = event.message?.content
@@ -776,26 +640,11 @@ function normalizeUser(event: UserEvent): NormalizedEvent[] {
   return events
 }
 
-/**
- * A result that only marks an aborted request, not the end of the turn. The SDK
- * reports the abort as an error result and then restarts its agent loop on the
- * same query, so this is a seam inside the turn, not the turn's outcome —
- * neither a user-visible error nor a reason to close the turn's input stream.
- *
- * Both reasons matter and the CLI itself treats them as one: `aborted_streaming`
- * when the abort lands while the model is streaming, `aborted_tools` when it
- * lands during tool execution.
- */
 export function isAbortSeamResult(event: ResultEvent): boolean {
   return event.terminal_reason === 'aborted_streaming'
     || event.terminal_reason === 'aborted_tools'
 }
 
-/**
- * An error result carries no `result` text — the detail lives in `errors`, with
- * `subtype`/`terminal_reason` as the only clue when that array is empty. Reading
- * `result` here is what used to render every failure as a bare "Unknown error".
- */
 function resultErrorMessage(event: ResultEvent): string {
   const errors = event.errors?.filter(Boolean).join('\n')
   if (errors) return errors
@@ -810,9 +659,6 @@ function normalizeResult(event: ResultEvent): NormalizedEvent[] {
 
   if (event.is_error || event.subtype !== 'success') {
     const message = resultErrorMessage(event)
-    // Some Claude versions report a spent window only as a terminal error. Its
-    // wording carries no year, so it says that a limit was hit and nothing
-    // more; the reset comes from the usage store, which the stream fills.
     if (isRateLimitMessage(message)) {
       return [{ type: 'rate_limit', status: 'limited', resetsAt: null, rateLimitType: 'Claude', isUsingOverage: false }]
     }
@@ -846,11 +692,6 @@ function normalizeResult(event: ResultEvent): NormalizedEvent[] {
   return [completed]
 }
 
-/**
- * The prompt one API call sent: fresh input plus everything read from or written
- * to the cache. Output is excluded — it isn't in the window yet; it rolls into
- * the next call's input, which that call's own report already covers.
- */
 function contextUsageFrom(usage: ClaudeUsageData | undefined): ContextUsage | null {
   if (!usage) return null
   const inputTokens = usage.input_tokens ?? 0
@@ -872,8 +713,6 @@ function normalizeClaudeUsage(usage: ClaudeUsageData | undefined): UsageData {
   }
 }
 
-/** The tokens of the call's advisor steps. The advisor runs on the server
- *  inside the call, and the call's top-level usage leaves it out. */
 function advisorUsageFrom(usage: ClaudeUsageData | undefined): UsageData {
   let advisor: UsageData = {}
   for (const iteration of usage?.iterations ?? []) {
@@ -895,8 +734,6 @@ function addUsage(total: UsageData, extra: UsageData): UsageData {
   return sum
 }
 
-/** Claude names its windows; the store keys them by duration, which is the one
- *  identity both providers share. Null for a window name we don't know. */
 function claudeWindowDurationMins(rateLimitType: string): number | null {
   const name = rateLimitType.replace(/[\s_-]/g, '').toLowerCase()
   if (name === 'fivehour' || name === 'session' || name === '5h') return FIVE_HOUR_WINDOW_MINS
@@ -911,26 +748,16 @@ function normalizeRateLimit(event: RateLimitEvent): NormalizedEvent[] {
   if (!resetsAt) return []
 
   const windowDurationMins = claudeWindowDurationMins(info.rateLimitType)
-  // Claude reports the window it is talking about on nearly every turn,
-  // whatever its status. That stream is what keeps the usage store able to
-  // answer the moment a limit lands, so it is recorded before the status is
-  // weighed at all.
   const events: NormalizedEvent[] = windowDurationMins === null ? [] : [{
     type: 'usage_limits',
     windows: [{ windowDurationMins, usedPercent: null, resetsAt: resetsAt * 1000 }],
   }]
 
-  // A window that is merely filling up is the sidebar usage meters' job, not
-  // the transcript's. Claude marks one `allowed_warning` from about a quarter
-  // spent and repeats it every turn, so the conversation collected the same
-  // card over and over to say nothing had happened yet. Only a limit that
-  // actually stops a run is worth interrupting the reader.
   if (info.status === 'allowed_warning') return events
 
   events.push({
     type: 'rate_limit',
     status: info.status,
-    // Preserve the reset even when the window name is not recognized.
     resetsAt,
     rateLimitType: info.rateLimitType,
     windowDurationMins: windowDurationMins ?? undefined,
@@ -943,7 +770,6 @@ function normalizePermission(event: PermissionEvent): NormalizedEvent[] {
   const toolName = event.tool?.name || 'unknown'
   const toolUseId = permissionToolSchema.parse(event.tool || {}).id || undefined
 
-  // ExitPlanMode marks a plan ready for review; upgrade it to a plan event for richer UI.
   if (toolName === 'ExitPlanMode') {
     const input = exitPlanInputSchema.parse(event.tool?.input || {})
     const plan = input.plan || ''

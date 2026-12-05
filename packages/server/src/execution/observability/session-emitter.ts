@@ -30,52 +30,34 @@ export type { TurnOutcome } from './session-emitter-support'
 
 const PROMPT_LIMIT = 4 * 1024
 const TOOL_INPUT_LIMIT = 8 * 1024
-/** The composed system prompt is the turn's instructions — base rules, task
- *  context, handoff seed. It is the largest text a turn carries and the one a
- *  reader most often needs whole, so it gets the widest cap. */
 const SYSTEM_PROMPT_LIMIT = 16 * 1024
-/** The agent's own answer, as the provider reported it. */
 const RESPONSE_LIMIT = 8 * 1024
 
-// Execution-host facts do not change during one Solus process. Read them once,
-// then snapshot them onto every turn so exported metrics remain attributable.
+
 const EXECUTION_HOSTNAME = hostname()
 const EXECUTION_HOST_OS = hostOperatingSystem()
 
 const log = createLogger('SessionEmitter', 'session-emitter.ts')
 
-/** The dispatch a step opened here belongs to. It rides OTel's own context
- *  beside the active span, so a function being measured needs no parameter for
- *  it — the span's parent comes from the context, and this says which turn the
- *  step belongs to and where it sits in the step path. */
 class DispatchScope {
-  /** False once this scope's step has ended. A callback registered during
-   *  dispatch and invoked after it keeps the context it captured, and must not
-   *  date a new step against a finished parent. */
   open = true
 
   constructor(
     readonly emitter: SessionEmitter,
     readonly sessionId: string,
     readonly traceId: string,
-    /** Dot path from the outermost step, e.g. `launch_run.worktree_create`. The
-     *  tree is implicit in `parent_span_id`; this is what makes the flat
-     *  `internal_events` view groupable without reconstructing it. */
     readonly step: string,
   ) {}
 }
 
 const DISPATCH_SCOPE = createContextKey('solus.dispatch_scope')
 
-/** A tool call's own facts. A call with no parent tool records no parent id
- *  rather than a null one. */
 function toolCallAttrs(parentToolUseId: string | undefined, isSubagent: boolean): SpanAttributes {
   const attrs: SpanAttributes = { isSubagent }
   if (parentToolUseId) attrs.parentToolUseId = parentToolUseId
   return attrs
 }
 
-/** A background task's own facts; it never blocks the turn it was spawned in. */
 function backgroundTaskAttrs(toolUseId: string | undefined): SpanAttributes {
   const attrs: SpanAttributes = { blocking: false }
   if (toolUseId) attrs.toolUseId = toolUseId
@@ -87,26 +69,6 @@ function activeDispatchScope(): DispatchScope | undefined {
   return scope instanceof DispatchScope ? scope : undefined
 }
 
-/**
- * Records one step of the work Solus does before a turn reaches the provider.
- *
- * Nests automatically: the step becomes a child of whatever step is running
- * where this is called, at any depth and across any module boundary. Outside a
- * dispatch it is a straight pass-through, so a function can call it
- * unconditionally — `createWorktree` is also called from places that have no
- * turn to attribute the time to.
- *
- * `annotate` records what the step turned out to be doing — the branch it
- * created, the task it bound — once the step knows.
- *
- * Every step passes `fn` and `file` in `attrs`: the function it times and the
- * file it is measured from. A step is a piece of Solus's own code, and a reader
- * looking at one in the waterfall is on their way to that code. They are
- * written by hand rather than taken from a stack frame because the main process
- * ships bundled — a captured frame would name the bundle, confidently and
- * wrongly. Line numbers are left out for the same reason they would be wrong
- * within a week.
- */
 export function dispatchStep<T>(
   name: string,
   attrs: SpanAttributes,
@@ -117,20 +79,12 @@ export function dispatchStep<T>(
   return scope.emitter.withStep(scope, name, attrs, run)
 }
 
-/** Records facts about the step already running here — for a caller that learns
- *  them well after the point it could have taken an `annotate` callback. */
 export function annotateDispatch(attrs: SpanAttributes): void {
   const scope = activeDispatchScope()
-  // The outermost scope's span is `setup` itself, which is the turn's, not a
-  // step's: there is nothing of the caller's to annotate there.
   if (!scope?.open || !scope.step) return
   trace.getSpan(context.active())?.setAttributes(cappedAttrs(attrs))
 }
 
-/** The synchronous form. Timing something synchronous with `dispatchStep`
- *  would suspend it into a later microtask, and a caller whose ordering
- *  depends on the call completing in this tick would quietly change behaviour
- *  by being measured. */
 export function dispatchStepSync<T>(name: string, attrs: SpanAttributes, run: () => T): T {
   const scope = activeDispatchScope()
   if (!scope?.open) return run()
@@ -139,40 +93,24 @@ export function dispatchStepSync<T>(name: string, attrs: SpanAttributes, run: ()
 
 export interface TurnDimensions {
   provider: string
-  /** The selectable model id Solus asked the provider to run. The provider's
-   *  own report of what ran replaces it once one arrives. */
   model: string
-  /** The context window the run was dispatched with. */
   contextWindow?: number | null
-  /** What Solus asked the provider for: `auto` when Solus routed the prompt,
-   *  else the model id, or unset for the provider default. `model` is what
-   *  ran; this is how it was chosen. */
   requestedModel?: string
   projectRoot: string
   origin: PromptSource
   reasoningEffort?: string
   taskId?: string
   automationId?: string
-  /** Display names snapshotted at dispatch — what a user recognizes the ids by
-   *  in queries. Point-in-time by design: telemetry records what a thing was
-   *  called when the turn ran, and stays queryable if it is later renamed. */
   automationName?: string
   taskTitle?: string
   branch?: string
   isResume: boolean
-  /** The session's organization, once its record id is known (a new session learns it after launch). */
   organizationId?: string
 }
 
-/** A span Solus is still deciding the end of: a streaming interval whose end
- *  moves with every chunk, a tool whose result arrives after its call, a step
- *  a crash may leave open. The span itself is the record; this is the policy
- *  around it. */
 interface OpenSpan {
   span: Span
-  /** Epoch milliseconds, as clamped when the span was started. */
   startedAt: number
-  /** The latest end observed so far, for a span whose end keeps moving. */
   endedAt?: number
 }
 
@@ -181,17 +119,11 @@ interface TurnState {
   traceId: string
   startedAt: number
   root: Span
-  /** What a span of this turn hangs off. */
   rootContext: Context
   setup: OpenSpan
-  /** What a dispatch step hangs off: setup is the turn's pre-provider window,
-   *  and a step is its interior. */
   setupContext: Context
   setupEndedAt?: number
   dimensions?: TurnDimensions
-  /** The dimensions every span of this turn is stamped with as it ends —
-   *  refined as the turn learns them, so a span records what was known when it
-   *  finished. */
   spanDimensions: SpanDimensions
   observedModel?: string
   rootAttrs: SpanAttributes
@@ -209,13 +141,7 @@ interface TurnState {
   latestCodexUsage?: UsageData
   codexUsageBaseline?: UsageData
   taskComplete?: Extract<NormalizedEvent, { type: 'task_complete' }>
-  /** The last top-level assistant message observed. A turn the user stopped, or
-   *  one that failed, never reaches `task_complete`, and its answer so far is
-   *  still what the reader is looking at in the transcript. */
   lastAssistantText?: string
-  /** Top-level streamed text, retained only up to the response attribute cap.
-   *  Codex reports an empty task-complete result in regular mode, so its
-   *  visible answer must be reconstructed from these deltas. */
   streamedAssistantText?: string
   streamedAssistantChars?: number
   firstProviderEventAt?: number
@@ -223,8 +149,7 @@ interface TurnState {
   providerCompletedAt?: number
 }
 
-/** Records one bounded trace per turn. `sessionId` groups a session's turn traces. */
-/** The attribution part of a turn's dimensions: only the facts that are known, so a column stays null rather than empty. */
+
 function attributionDimensions(actor: { userId: string; email?: string } | undefined, organizationId: string | undefined): Pick<SpanDimensions, 'userId' | 'userEmail' | 'organizationId'> {
   const dimensions: Pick<SpanDimensions, 'userId' | 'userEmail' | 'organizationId'> = {}
   if (actor?.userId) dimensions.userId = actor.userId
@@ -236,7 +161,6 @@ function attributionDimensions(actor: { userId: string; email?: string } | undef
 const TURN_COST_SCHEMA = z.number().finite().nonnegative()
 const TURN_CONTEXT_SCHEMA = z.number().int().nonnegative()
 
-/** What one turn cost, as its root records it when the turn settles. */
 export interface TurnCostRecorded {
   sessionId: string
   startedAt: number
@@ -257,14 +181,9 @@ export class SessionEmitter {
     promptSource: PromptSource
     startedAt: number
     dispatchedAt?: number
-    /** The backend and project the run was dispatched to. Known before the
-     *  provider answers, so the dispatch's own steps record them; the executed
-     *  model is not, and arrives with `completeSetup`. */
     provider?: string
     projectRoot?: string
-    /** The verified acting account (organization-scope §6.1); absent for the host's own work when no account is known. */
     actor?: { userId: string; email?: string }
-    /** The session's canonical organization; every span of the turn carries it. */
     organizationId?: string
   }): string {
     let traceId = ''
@@ -293,11 +212,6 @@ export class SessionEmitter {
         projectRoot: input.projectRoot,
         ...attributionDimensions(input.actor, input.organizationId),
       }
-      // A turn is a trace of its own: it is started from an empty context so a
-      // dispatch made from inside somebody else's span — an agent tool, an
-      // automation run — does not adopt it as a parent. It starts with what is
-      // already known, because the open row written at start is what Insights
-      // shows while the turn runs; the end writes the rest.
       const root = startSolusSpan({
         kind: SPAN_KINDS.turn,
         name: 'turn',
@@ -309,8 +223,6 @@ export class SessionEmitter {
       })
       traceId = root.spanContext().traceId
       const rootContext = trace.setSpan(ROOT_CONTEXT, root)
-      // Opened with the turn so dispatch steps have a parent while it runs;
-      // closed by `completeSetup`, or by the turn if dispatch never got there.
       const setup: OpenSpan = {
         span: startSolusSpan({
           kind: SPAN_KINDS.setup,
@@ -344,12 +256,6 @@ export class SessionEmitter {
     return traceId
   }
 
-  /**
-   * Where a span of a session's running turn hangs, for work outside the
-   * provider stream that the turn caused, such as an MCP gateway request: the
-   * tool call's span when `toolUseId` names one that is open, else the turn
-   * itself. With the dimensions the turn's spans carry. Nothing when no turn runs.
-   */
   turnContextOf(sessionId: string, toolUseId?: string): { context: Context; dimensions: SpanDimensions } | undefined {
     const state = this.turns.get(sessionId)
     if (!state) return undefined
@@ -381,8 +287,6 @@ export class SessionEmitter {
       if (dimensions.automationName) state.rootAttrs.automationName = dimensions.automationName
       if (dimensions.taskTitle) state.rootAttrs.taskTitle = dimensions.taskTitle
       if (dimensions.branch) state.rootAttrs.branch = dimensions.branch
-      // The project's display name is its folder name, matching the projects
-      // manifest's own `folder_name` convention.
       const projectName = basename(dimensions.projectRoot)
       if (projectName) state.rootAttrs.projectName = projectName
       if (dimensions.provider === 'codex') {
@@ -391,14 +295,10 @@ export class SessionEmitter {
       }
       if (state.taskComplete) applyTaskCompleteAttrs(state.rootAttrs, dimensions, state.taskComplete)
       this.endChild(state, state.setup, state.setupEndedAt, 'ok')
-      // The running row learns its model and task here, not when it ends.
       updateOpenTurn(state.root, { attrs: state.rootAttrs, dimensions: state.spanDimensions })
     })
   }
 
-  /** The instructions the turn actually ran under, composed at dispatch.
-   *  Recorded per turn rather than per session because it is rebuilt on every
-   *  dispatch: the task context inside it moves as the task does. */
   recordSystemPrompt(sessionId: string, systemPrompt: string): void {
     this.safe(sessionId, () => {
       const state = this.turns.get(sessionId)
@@ -410,22 +310,7 @@ export class SessionEmitter {
     })
   }
 
-  // ─── Dispatch steps ───
-  //
-  // The work Solus does before a turn reaches the provider: resolving git
-  // context, building a worktree, preparing the task, composing instructions,
-  // launching the agent. It is the setup span's interior, and on a cold
-  // dispatch it is the largest thing in the turn that nothing could explain.
-  //
-  // `runDispatch` opens the scope; every step inside it — at any depth, in any
-  // module — is recorded by the free `dispatchStep` above, which finds its
-  // parent in the ambient context rather than in an argument. That is what
-  // keeps telemetry out of the signatures of the functions being measured:
-  // `createWorktree` times four git commands of its own without taking a
-  // parameter for it, or knowing that a turn exists.
 
-  /** Opens the dispatch scope for one turn and runs `run` inside it. The step
-   *  it opens is a child of the turn's setup span. */
   runDispatch<T>(
     sessionId: string,
     name: string,
@@ -441,7 +326,6 @@ export class SessionEmitter {
     )
   }
 
-  /** @internal — reached through `dispatchStep`, never called directly. */
   withStep<T>(
     scope: DispatchScope,
     name: string,
@@ -450,16 +334,11 @@ export class SessionEmitter {
   ): Promise<T> {
     const step = this.openStep(scope, name, attrs)
     if (!step) {
-      // SAFETY: `run` returns `T | Promise<T>`, and `Promise.resolve` collapses both
-      // to `Promise<T>` — a distinction the overload set does not carry through.
       return Promise.resolve(run(() => {})) as Promise<T>
     }
     const annotate = (extra: SpanAttributes): void => {
       if (step.scope.open) step.open.span.setAttributes(cappedAttrs(extra))
     }
-    // A step that throws is still recorded — the failure is the measurement a
-    // reader most needs — and the error is rethrown untouched, so control flow
-    // is never changed by being observed.
     return context.with(step.context, async () => {
       try {
         const result = await run(annotate)
@@ -477,8 +356,6 @@ export class SessionEmitter {
     })
   }
 
-  /** @internal — the synchronous form, for a call that must not be moved into a
-   *  later microtask by being timed. */
   withStepSync<T>(scope: DispatchScope, name: string, attrs: SpanAttributes, run: () => T): T {
     const step = this.openStep(scope, name, attrs)
     if (!step) return run()
@@ -503,9 +380,6 @@ export class SessionEmitter {
     attrs: SpanAttributes,
   ): { open: OpenSpan; scope: DispatchScope; context: Context } | null {
     const state = this.turns.get(scope.sessionId)
-    // A scope whose turn has moved on means the context outlived it — a
-    // callback registered during dispatch and invoked after it. Attaching to a
-    // finished turn would date the step wrongly, so it goes untraced.
     if (!state || state.traceId !== scope.traceId) return null
     const step = scope.step ? `${scope.step}.${name}` : name
     const startedAt = Date.now()
@@ -532,7 +406,6 @@ export class SessionEmitter {
     scope.open = false
     this.safe(scope.sessionId, () => {
       const state = this.turns.get(scope.sessionId)
-      // Already gone means the turn settled first and closed it there.
       if (!state || !state.openSpans.delete(this.dispatchKey(open.span))) return
       this.endChild(state, open, Date.now(), status)
     })
@@ -546,7 +419,6 @@ export class SessionEmitter {
     this.safe(sessionId, () => {
       const state = this.turns.get(sessionId)
       if (!state) return
-      // The wait precedes the turn, so it is the one child not clamped into it.
       const wait = this.startChild(
         state,
         SPAN_KINDS.queueWait,
@@ -569,7 +441,6 @@ export class SessionEmitter {
       if (event.type === 'session_init' || event.type === 'model_rerouted') {
         const previousModel = state.spanDimensions.model
         this.observeModel(state, event.type === 'session_init' ? event.model : event.toModel)
-        // Before setup completes, setup writes the model with everything else.
         if (state.dimensions && state.spanDimensions.model !== previousModel) {
           updateOpenTurn(state.root, { attrs: state.rootAttrs, dimensions: state.spanDimensions })
         }
@@ -632,10 +503,6 @@ export class SessionEmitter {
           if (outcome.durationMs !== undefined) attrs.providerDurationMs = outcome.durationMs
           open.span.setAttributes(attrs)
         }
-        // Codex item/completed is the execution boundary and carries an outcome
-        // or provider timestamp. Claude content_block_stop only means that the
-        // tool input finished streaming; its later tool_result closes the actual
-        // execution interval.
         if (event.completedAtMs !== undefined || outcome !== undefined) {
           this.finishToolExecution(state, key, event.completedAtMs ?? arrivedAt, spanStatusForToolOutcome(outcome))
           state.openSpans.delete(key)
@@ -720,15 +587,10 @@ export class SessionEmitter {
         return
       }
       if (event.type === 'usage') {
-        // The context fill is a fact about the session after this turn, so the
-        // last report wins: a turn that compacted mid-way records where it
-        // ended, not where it started.
         if (event.context && event.context.usedTokens > 0) {
           state.rootAttrs.contextUsedTokens = event.context.usedTokens
         }
         if (event.run) state.latestCodexUsage = copyUsage(event.run)
-        // A turn's success result is authoritative; partial spend only fills
-        // in for a turn that never reached one.
         if (event.partialTurn && !state.taskComplete) {
           setUsageAttrs(state.rootAttrs, event.partialTurn.usage)
           if (event.partialTurn.costUsd !== undefined) state.rootAttrs.costUsd = event.partialTurn.costUsd
@@ -816,8 +678,6 @@ export class SessionEmitter {
       if (!state) return
       const reported = state.terminalStatus
         ?? (fallback === 'completed' ? 'ok' : fallback === 'interrupted' ? 'interrupted' : 'error')
-      // A provider that exits cleanly without one event did no work: the model
-      // never ran, so the turn did not complete, whatever the exit code says.
       const status = reported === 'ok' && state.firstProviderEventAt === undefined ? 'error' : reported
       const finalAt = Math.max(state.startedAt, state.terminalAt ?? endedAt)
       outcome = terminalOutcome(status)
@@ -832,8 +692,6 @@ export class SessionEmitter {
       this.endChild(state, state.setup, endedAt, status)
     }
 
-    // Tool phases end before their parent tool. A provider failure can stop a
-    // call while it is still generating input or executing it.
     for (const [key, startedAt] of state.toolInputStartedAt) {
       state.toolInputStartedAt.delete(key)
       this.recordToolPhase(state, key, SPAN_KINDS.toolInput, startedAt, endedAt, status)
@@ -843,15 +701,11 @@ export class SessionEmitter {
       this.recordToolPhase(state, key, SPAN_KINDS.toolExecution, startedAt, endedAt, status)
     }
 
-    // A span still open at settlement ends where it was last observed — the
-    // last chunk of a stream — or with the turn.
     for (const [key, open] of state.openSpans) {
       state.openSpans.delete(key)
       this.endChild(state, open, open.endedAt ?? endedAt, status)
     }
 
-    // The provider's own final result is the answer when the turn reached one;
-    // otherwise the last message it streamed is what the user is looking at.
     const response = state.taskComplete?.result || state.lastAssistantText || state.streamedAssistantText
     if (response) {
       const text = capped(response, RESPONSE_LIMIT)
@@ -894,8 +748,6 @@ export class SessionEmitter {
       this.codexUsageBaselines.set(state.sessionId, copyUsage(state.latestCodexUsage))
     }
 
-    // The root ends last: every child of the turn is already recorded, and a
-    // trace whose root is still open is a turn that has not settled.
     endSolusSpan(state.root, {
       endedAt: Math.max(state.startedAt, endedAt),
       status,
@@ -909,7 +761,6 @@ export class SessionEmitter {
     this.announceCost(state, endedAt)
   }
 
-  /** Tell the listeners what the settled turn cost. A turn its provider did not price says nothing. */
   private announceCost(state: TurnState, endedAt: number): void {
     const costUsd = TURN_COST_SCHEMA.safeParse(state.rootAttrs.costUsd)
     if (!costUsd.success) return
@@ -917,15 +768,11 @@ export class SessionEmitter {
     for (const listener of this.costListeners) listener(cost)
   }
 
-  /** Hear what each turn cost once it settles: the one place that has the cost of every provider's turn. */
   onTurnCost(listener: (cost: TurnCostRecorded) => void): () => void {
     this.costListeners.add(listener)
     return () => this.costListeners.delete(listener)
   }
 
-  /** Records what the provider reported running. The `model` dimension is the
-   *  selectable id, so one model groups as one value whatever window it ran
-   *  at; the window the variant names is a fact of its own. */
   private observeModel(state: TurnState, runtimeModelId: string): void {
     state.observedModel = runtimeModelId
     const variant = runtimeModelVariant(state.spanDimensions.provider, runtimeModelId)
@@ -988,9 +835,6 @@ export class SessionEmitter {
     }
   }
 
-  /** The thought's text, whole, on its thinking span — it is the record of what
-   *  the agent reasoned, so it is not capped. The provider sends it only when
-   *  the thought ends; redacted or encrypted reasoning sends none. */
   private recordThought(state: TurnState, parentToolUseId: string | undefined, text: string | undefined): void {
     const thought = text?.trim()
     if (!thought) return
@@ -1140,9 +984,6 @@ export class SessionEmitter {
     ))
   }
 
-  /** A child of the turn, starting no earlier than the provider could have been
-   *  reached: a provider timestamp taken before setup finished would draw the
-   *  work as having overlapped the dispatch that had not launched it yet. */
   private newChild(
     state: TurnState,
     kind: SpanKind,
@@ -1176,8 +1017,6 @@ export class SessionEmitter {
     }
   }
 
-  /** Ends a span with the turn's dimensions as they stand — the executed model
-   *  a provider reported, the project the run resolved. */
   private endChild(
     state: TurnState,
     open: OpenSpan,

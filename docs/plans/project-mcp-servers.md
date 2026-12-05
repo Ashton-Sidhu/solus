@@ -215,3 +215,37 @@ A change reaches a turn that starts after it, on every provider:
   next run.
 - A codebase spans hosts. Each host resolves only its own members, so the
   servers of a codebase on one host do not reach its runs on another host.
+
+## The servers of a project's shared setup (projects.md §6.3)
+
+A project names MCP servers in its shared setup (`ProjectSetup.mcpServers`):
+an address, or a command with its arguments, and the names of the values that
+it needs. The values stay personal.
+
+- **One record for each person.** At each run start in a project, the host
+  makes or updates one integration record for each server of the project, for
+  the person who runs the turn (`integrations/project-servers.ts`). The record
+  is a server of the codebase of the session (`codebaseId`), so the gateway,
+  the vault, the sign-in, the codebase switch, Settings → MCP, and the project
+  panel use it as any other codebase server. The `kv` table links the record
+  to the name of the project server. A server that leaves the project loses
+  its record at the next run start.
+- **The place is the codebase.** A shared project on a host is one codebase
+  record (`codebase.project.projectId`), and a local project is a codebase
+  record too. Thus `{ codebaseId }` is the place of a project server, and the
+  contract has no `{ projectId }` place.
+- **A server of the same name.** When the person has their own server of the
+  same name in the codebase, the project server does not join. Their own
+  server joins.
+- **Sign-in.** The values go into the vault, as for each other server: an
+  address with value names takes them as headers; a command takes them as
+  environment variables. A server that needs a sign-in shows **Needs
+  sign-in** in the project panel, and the session shows the connect card once.
+- **Approval of a command.** A command runs on the person's host, and only for
+  an administrator of the host. It does not join a run, and it does not start,
+  until the person approves it. The connect card of the session shows the
+  command with **Approve and start**; Start in Settings → MCP approves it too.
+  The host keeps each approval for the person and the hash of the command and
+  its arguments (`stdio:<hash>`). A change of the command or its arguments asks
+  again; a change of the folder does not. The project panel shows **Needs
+  approval** until then.

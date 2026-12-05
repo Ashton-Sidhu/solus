@@ -12,40 +12,24 @@ import type { LabClient } from '../../src/client'
 import { projectFixture } from '../../src/project-fixture'
 import { recordedRuns } from '../../src/oracle'
 
-/**
- * Continue on another host (docs/plans/continue-on-another-host.md), host to host.
- * Host A reaches host B; B does not reach A. The source host A checkpoints the
- * session, pushes its repository to B, starts B's sync, follows it, and writes
- * `continued`. Run with `SOLUS_SESSION_STORAGE=off`, so no cloud copy can carry
- * the session in place of the push.
- */
 
-/** A prompt's context. `newWorktreeFrom` makes the first turn start the session in a worktree of its own, from that branch. */
 function promptContext(sessionId: string, cwd: string, threadId: string, newWorktreeFrom: string | null = null): IpcContext {
   const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId: threadId, status: 'idle', workingDirectory: cwd, projectPath: cwd,
     gitContext: null, worktreeBaseBranch: newWorktreeFrom, contextWindow: null, permissionMode: 'full-access',
     preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null, organizationId: undefined, forked: false }
   const settings = { activeAgent: 'claude-code', executionPreferences: { rateLimitBehavior: 'queue' } }
   const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
-  // SAFETY: these are the prompt fields the host reads; the Lab's portable-sessions scenario sends the same shape.
   return { session, settings, statusBar } as IpcContext
 }
 
-/** The project's address, as a person's hosts know it. The Lab serves no HTTPS: each host's git maps it to the local bare origin. */
 const PROJECT_URL = 'https://git.lab.invalid/lab/project.git'
 
-/** Each host's own git config (its `HOME` is in its data directory) maps `PROJECT_URL` to the bare origin, as a mirror would. */
 function serveProjectTo(host: CloudHost, origin: string): void {
   const home = join(host.dataDir, 'home')
   mkdirSync(home, { recursive: true })
   writeFileSync(join(home, '.gitconfig'), `[url "${origin}"]\n\tinsteadOf = ${PROJECT_URL}\n`)
 }
 
-/**
- * A stand-in `claude` CLI that says it is signed in. The agent backend is the Lab's
- * mock, but a target's readiness asks the real CLI (`claude auth status`), which is
- * signed out under a Lab host's own `HOME`. No credential is involved.
- */
 function signedInClaude() {
   const bin = mkdtempSync(join(tmpdir(), 'solus-lab-claude-'))
   writeFileSync(join(bin, 'claude'), '#!/bin/sh\ncase "$1 $2" in\n  "auth status") echo \'{"loggedIn":true}\'; exit 0 ;;\n  "--version "*) echo "2.1.0 (Claude Code)"; exit 0 ;;\nesac\nexit 0\n')
@@ -58,12 +42,10 @@ const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, 
 const fileText = (path: string) => (existsSync(path) ? readFileSync(path, 'utf8') : null)
 const threadText = (host: CloudHost, threadId: string) => fileText(join(host.dataDir, 'lab', 'threads', `${threadId}.jsonl`))
 
-/** The events of one session that a client received, in order. */
 function sessionEvents(client: LabClient, sessionId: string): WireNormalizedEvent[] {
   return client.received('session.eventReceived').filter((event) => event.payload.sessionId === sessionId).map((event) => event.payload.event)
 }
 
-/** Each `session_continuation` state a client received for a session (null for a cleared row). */
 function continuationStates(client: LabClient, sessionId: string): Array<SessionContinuation['state'] | null> {
   return sessionEvents(client, sessionId).flatMap((event) => event.type === 'session_continuation' ? [event.continuation?.state ?? null] : [])
 }
@@ -71,13 +53,11 @@ function continuationStates(client: LabClient, sessionId: string): Array<Session
 const isEnd = (event: WireNormalizedEvent) => event.type === 'status_change' && (event.status === 'idle' || event.status === 'completed' || event.status === 'failed')
 const isRunning = (event: WireNormalizedEvent) => event.type === 'status_change' && event.status === 'running'
 
-/** The session's last status is an end. A queued prompt that follows a turn at once adds no end of its own. */
 function isSettled(client: LabClient, sessionId: string): boolean {
   const last = sessionEvents(client, sessionId).filter((event) => event.type === 'status_change').at(-1)
   return !!last && isEnd(last)
 }
 
-/** Whether the host's agent was handed a run with this prompt (the mock records each run it gets). */
 const ranOn = (host: CloudHost, prompt: string) => recordedRuns({ host }).some((run) => run.prompt === prompt)
 
 interface Hosts {
@@ -87,7 +67,6 @@ interface Hosts {
   b: { host: CloudHost; hostId: string; installationId: string; owner: LabClient }
 }
 
-/** alice on a host's ticket door as its remote owner, closed at the end. */
 async function ownerOn(ctx: CloudScenarioContext, alice: SignedIn, host: CloudHost, hostId: string, what: string): Promise<LabClient> {
   const client = hostClient(host, alice, hostId, { asOwner: true })
   ctx.defer(`${what} closes`, async () => client.close())
@@ -96,11 +75,6 @@ async function ownerOn(ctx: CloudScenarioContext, alice: SignedIn, host: CloudHo
   return client
 }
 
-/**
- * One ended turn on A in a new session, in a worktree of its own made from the
- * project's `main` (as Solus starts a session in a project), on its own provider
- * thread, so each session's thread file on B is its own. `cwd` is the session's worktree.
- */
 async function startedSession(h: Hosts, project: string, tag: string, prompt: string): Promise<{ sessionId: string; threadId: string; cwd: string }> {
   const sessionId = randomUUID()
   const threadId = `thread-${tag}`
@@ -114,7 +88,6 @@ async function startedSession(h: Hosts, project: string, tag: string, prompt: st
   return { sessionId, threadId, cwd }
 }
 
-/** A slow turn (`__MOCK_SLOW__`, about 3 s) on A that is running when this returns. */
 async function runningTurn(h: Hosts, sessionId: string, cwd: string, threadId: string, label: string): Promise<number> {
   const from = sessionEvents(h.a.owner, sessionId).length
   await h.a.owner.rpc('prompt', promptContext(sessionId, cwd, threadId), { prompt: `__MOCK_SLOW__ ${label}`, clientPromptId: `${sessionId}-${label}` })
@@ -127,7 +100,6 @@ async function infoOn(client: LabClient, sessionId: string) {
   return info ?? null
 }
 
-/** The state of a continuation, as a fresh watch reply on host A gives it. */
 async function watchedState(client: LabClient, sessionId: string): Promise<SessionContinuation['state'] | null> {
   return (await client.rpc('watchSession', { sessionId })).continuation?.state ?? null
 }
@@ -146,10 +118,6 @@ export default cloudModeScenario('continue on another host: push to a host that 
   const bInstallation = listed.find((host) => host.hostId === ownedB.hostId)!.installationId
 
   ctx.step('1. A reaches B; B does not reach A')
-  // Both hosts are introduced, so each holds the other's identity key; then B forgets A.
-  // A forgotten host has no key on B (its `http:` route cannot prove itself), and the
-  // host mesh never introduces a forgotten pair again. B restarts, so it keeps no
-  // connection or learned key from before.
   const fromA = await localRpc(ownedA.host, alice.persona, 'hostIntroductionIssue', { installationId: bInstallation, label: 'host B' })
   const fromB = await localRpc(ownedB.host, ownedB.alice.persona, 'hostIntroductionIssue', { installationId: aInstallation, label: 'host A' })
   await localRpc(ownedA.host, alice.persona, 'hostIntroductionAccept', { introduction: fromB, grantedDeviceId: fromA.deviceId })
@@ -231,7 +199,6 @@ export default cloudModeScenario('continue on another host: push to a host that 
   ctx.check('B\'s folder has the between-turn change', fileText(join(bCwd, 'other.txt')) === 'other changed between turns\n', String(fileText(join(bCwd, 'other.txt'))))
   ctx.check('B\'s folder has the untracked file', fileText(join(bCwd, 'untracked.txt')) === 'untracked between turns\n', String(fileText(join(bCwd, 'untracked.txt'))))
   ctx.check('B imported the provider thread file', !!threadText(h.a.host, s1.threadId) && threadText(h.b.host, s1.threadId) === threadText(h.a.host, s1.threadId))
-  // The logger writes a moment after the state event: wait for the entry.
   const pushedSync = (entry: HostLogEntry) => entry.msg === 'session_sync_fetched' && entry.sessionId === s1.sessionId && entry.source === 'push'
   await ctx.until(() => h.b.host.log(), (entries) => entries.some(pushedSync), 5_000)
   const bLog = h.b.host.log().filter((entry) => (entry.ts ?? '') >= afterReachCheck)
@@ -301,7 +268,6 @@ export default cloudModeScenario('continue on another host: push to a host that 
     JSON.stringify(aLog.filter((entry) => entry.msg === 'session_sync_fetched')))
   const aThread = threadText(h.a.host, s1.threadId) ?? ''
   ctx.check('A\'s history has turn 3, before turn 4', aThread.includes('turn three on B') && aThread.indexOf('turn three on B') < aThread.indexOf('turn four on A'), aThread)
-  // A's turn 4 commits after it ends: wait for that commit.
   const aAfter = await ctx.until(() => infoOn(h.a.owner, s1.sessionId), (info) => !!info?.head && info.head !== afterTurn3?.head, 15_000)
   ctx.check('A\'s session repository moved past B\'s turn 3 head with turn 4', !!aAfter?.head && aAfter.head !== afterTurn3?.head, `A ${aAfter?.head} B ${afterTurn3?.head}`)
 

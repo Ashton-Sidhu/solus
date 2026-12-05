@@ -22,15 +22,11 @@
 
   interface Props {
     patch?: string;
-    /** A body comparison already parsed by the owning surface. */
     fileDiff?: FileDiffMetadata;
     oldFile?: { name: string; contents: string };
     newFile?: { name: string; contents: string };
-    /** Side by side or stacked. A card is stacked unless its surface offers the choice. */
     diffStyle?: "unified" | "split";
-    /** Word-level highlighting inside a changed line. */
     tokenHighlight?: boolean;
-    /** Prose and markup can give meaning to whitespace. Keep those changes open. */
     collapseNoise?: boolean;
   }
 
@@ -40,8 +36,6 @@
 
   let container: HTMLDivElement | undefined = $state();
   let workerPoolReady = $state(isDiffWorkerPoolReady());
-  // Plain `let` — the lifecycle effect below reads + writes both, so making
-  // them `$state` would self-trigger an update loop.
   let diffInstance: FileDiff | null = null;
   let fileInstance: PierreFile | null = null;
 
@@ -54,9 +48,6 @@
         : "empty",
   );
 
-  // Bundle every input that requires a fresh FileDiff instance into a single
-  // identity. When this changes, we tear down and rebuild — otherwise we just
-  // call render() with the new payload.
   const instanceKey = $derived(`${mode}|${hasFileContents}`);
   const fileDiffMeta = $derived(fileDiff ?? (patch ? parsePatchMetadata(patch) : null));
   const analyzedFiles = $derived(fileDiffMeta ? [fileDiffMeta] : []);
@@ -73,8 +64,6 @@
   );
   let expanded = $state(false);
   let formatExpanded = $state(false);
-  // The sentinel the effect below compares against, so it starts as the file
-  // this instance mounted with rather than tracking it.
   let previousMetadata = untrack(() => fileDiffMeta);
   const formatOnlyCollapsed = $derived(
     !!fileDiffMeta &&
@@ -134,7 +123,6 @@
         diffInstance.render({ oldFile, newFile, containerWrapper: container });
       }
     } catch {
-      /* leave the container empty rather than crash. */
     }
   }
 
@@ -144,9 +132,6 @@
     });
   });
 
-  // Owns the lifecycle of the underlying FileDiff/File instance.
-  // Recreates only when `instanceKey` flips; otherwise keeps the instance
-  // and either re-renders (diff) or updates options (file-only).
   $effect(() => {
     if (!container || !workerPoolReady) return;
     if (fileDiffMeta !== previousMetadata) {
@@ -155,7 +140,6 @@
       formatExpanded = false;
     }
     void instanceKey;
-    // The layout and the token highlight are construction options.
     void diffStyle;
     void tokenHighlight;
     void autoCollapse;
@@ -201,7 +185,6 @@
     renderDiff();
   });
 
-  // Re-render when content changes without flipping `instanceKey`.
   $effect(() => {
     if (mode !== "diff" || !diffInstance) return;
     void patch;
@@ -257,9 +240,6 @@
 
 <style>
   .pierre-diff-host {
-    /* Drive the diff component's code font off our rem-based token. Set in the
-       light DOM so it inherits across the shadow boundary and updates live with
-       the "Code font size" setting and screen scale. */
     --diffs-font-family: var(--solus-code-font-family);
     --diffs-font-size: var(--solus-code-font-size, 0.75rem);
     --diffs-line-height: calc(var(--solus-code-font-size, 0.75rem) * 1.6);

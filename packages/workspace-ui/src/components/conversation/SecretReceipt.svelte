@@ -3,7 +3,6 @@
   import { secretReceiptRows } from "@solus/contracts/secret-request";
   import type { Message } from "@solus/contracts/types";
 
-  /** What stays of a `request_secret` card once it closes (docs/plans/webhooks.md §3.6): one line per secret. */
   let { message }: { message: Message } = $props();
   const rows = $derived(secretReceiptRows(message.secretOutcomes ?? [], message.toolInput));
 </script>

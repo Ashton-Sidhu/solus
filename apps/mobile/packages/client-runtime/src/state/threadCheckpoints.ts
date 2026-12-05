@@ -18,7 +18,6 @@ export interface ThreadCheckpointSummary {
   readonly checkpointTurnCount: number;
   readonly checkpointRef: CheckpointRef;
   readonly status: "ready" | "missing" | "error" | "stale";
-  /** A prefix of the changed files when `filesTotal` is set; see `changedFileTotals`. */
   readonly files: ReadonlyArray<{
     readonly path: string;
     readonly kind: string;
@@ -26,10 +25,6 @@ export interface ThreadCheckpointSummary {
     readonly deletions: number;
   }>;
   readonly filesTotal?: OrchestrationV2CheckpointFileTotals;
-  /**
-   * Tracked repositories this turn changed, by name; set only when there are any. `files` above
-   * stays the thread folder's own, so a turn can have repositories while `status` is `missing`.
-   */
   readonly repositories?: ReadonlyArray<TurnRepositoryChanges>;
   readonly assistantMessageId: MessageId | null;
   readonly completedAt: string;
@@ -60,8 +55,6 @@ export function deriveThreadCheckpointSummaries(
       }
       nextMessageIndex = messages.length - 1;
     }
-    // Resume the reverse scan only as far as this checkpoint needs. Recent
-    // checkpoints must not force a traversal of unrelated older history.
     while (nextMessageIndex >= 0 && assistantMessageIdsByRun.get(checkpoint.runId) === undefined) {
       const message = messages[nextMessageIndex--]!;
       const { runId, role } = message;

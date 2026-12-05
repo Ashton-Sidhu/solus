@@ -3,11 +3,6 @@
   import { composingLabel } from "./lib/presence-people";
   import UserAvatar from "../users/UserAvatar.svelte";
 
-  /**
-   * "Alice is typing…" at the tail of the transcript, where her prompt will
-   * land. Still text, not a pulsing ellipsis: the transcript is read, not
-   * watched, and a line that holds is enough to say someone is about to speak.
-   */
   interface Props {
     serverId: string | null | undefined;
     sessionId: string | null | undefined;

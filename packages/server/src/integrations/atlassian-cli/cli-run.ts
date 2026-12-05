@@ -5,23 +5,15 @@ import type { CliEnvironment } from './cli-home'
 
 const log = createLogger('integrations', 'atlassian-cli/cli-run.ts')
 
-/**
- * One call of the Atlassian CLI (docs/plans/atlassian-cli-server.md §12.2):
- * started with no shell and an exact environment, stopped by a time limit, an
- * output limit, or the caller's signal, and answered as one of four kinds.
- */
 
-/** As much output as the other Solus servers read from a vendor in one call. */
 export const CLI_OUTPUT_LIMIT_BYTES = 5 * 1024 * 1024
 export const CLI_DEFAULT_TIMEOUT_MS = 60_000
-/** How long a stopped process gets to end before it is killed. */
 const STOP_GRACE_MS = 2000
 const DIAGNOSTICS_TAIL_BYTES = 8 * 1024
 
 const jsonSchema = z.json()
 export type CliJson = z.infer<typeof jsonSchema>
 
-/** The CLI's own error answer on standard output. */
 const errorEnvelopeSchema = z.object({
   ok: z.literal(false),
   error: z.object({ code: z.string(), message: z.string(), statusCode: z.number().optional() }),
@@ -29,38 +21,26 @@ const errorEnvelopeSchema = z.object({
 
 export interface CliCall {
   binary: string
-  /** Every argument of the process, in order. */
   args: readonly string[]
-  /** The whole environment: the process gets nothing else. */
   env: CliEnvironment
-  /** The CLI home. Calls with the same `cwd` run one at a time. */
   cwd: string
   signal: AbortSignal
   timeoutMs?: number
-  /** The command path, for the log. Never the arguments: they can hold the person's content. */
   command: string
 }
 
 export type CliFailureReason = 'timeout' | 'stopped' | 'output-limit' | 'not-started' | 'not-json'
 
-/** What the process wrote and how it ended, before anything reads it as JSON. */
 export type CliOutput =
   | { kind: 'ended'; stdout: string; stderr: string; exitCode: number | null }
   | { kind: 'failed'; reason: Exclude<CliFailureReason, 'not-json'> }
 
 export type CliAnswer =
-  /** The command's JSON answer. */
   | { kind: 'data'; json: CliJson }
-  /** The CLI's own error answer, with its code. */
   | { kind: 'cli-error'; code: string; message: string; statusCode?: number }
-  /** A plain-text error, which the CLI prints for an unknown command or option. */
   | { kind: 'usage-error'; text: string }
   | { kind: 'failed'; reason: CliFailureReason }
 
-/**
- * Calls of one CLI home run one at a time. The OAuth refresh token rotates,
- * and two processes that renew it together is not a tested case.
- */
 const queues = new Map<string, Promise<void>>()
 
 function inTurn<T>(key: string, work: () => Promise<T>): Promise<T> {
@@ -88,7 +68,6 @@ function startProcess(call: CliCall): Promise<CliOutput> {
     let failure: Exclude<CliFailureReason, 'not-json'> | null = null
     let killTimer: ReturnType<typeof setTimeout> | null = null
 
-    // Stops the child this call started, through its own handle: never a search by name.
     const stop = (reason: Exclude<CliFailureReason, 'not-json'>) => {
       if (failure) return
       failure = reason
@@ -122,7 +101,6 @@ function startProcess(call: CliCall): Promise<CliOutput> {
   })
 }
 
-/** Runs one call in its home's turn and gives what the process wrote. */
 export async function runCliProcess(call: CliCall): Promise<CliOutput> {
   const startedAt = Date.now()
   const output = await inTurn(call.cwd, () => startProcess(call))
@@ -136,10 +114,6 @@ export async function runCliProcess(call: CliCall): Promise<CliOutput> {
   return output
 }
 
-/**
- * A plain-text error without the host's paths: the CLI adds a line that names
- * where its binary is, and its messages can name the CLI home.
- */
 function withoutHostPaths(text: string, call: Pick<CliCall, 'binary' | 'cwd'>): string {
   return text
     .split('\n')
@@ -150,7 +124,6 @@ function withoutHostPaths(text: string, call: Pick<CliCall, 'binary' | 'cwd'>): 
     .trim()
 }
 
-/** Reads what a process wrote as one of the four answers. */
 export function cliAnswerOf(output: CliOutput, call: Pick<CliCall, 'binary' | 'cwd'>): CliAnswer {
   if (output.kind === 'failed') return output
   const text = output.stdout.trim()
@@ -176,7 +149,6 @@ export function cliAnswerOf(output: CliOutput, call: Pick<CliCall, 'binary' | 'c
   return json.success ? { kind: 'data', json: json.data } : { kind: 'failed', reason: 'not-json' }
 }
 
-/** One call of a command that answers with JSON. */
 export async function runCli(call: CliCall): Promise<CliAnswer> {
   return cliAnswerOf(await runCliProcess(call), call)
 }

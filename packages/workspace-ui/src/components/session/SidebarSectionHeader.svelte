@@ -2,14 +2,10 @@
   import { ChevronRight as CaretRightIcon } from "@lucide/svelte";
   import type { SidebarShelf } from "./lib/sidebar-list-items";
 
-  /** The header of a collapsible section of the sidebar list: Shared with you,
-   *  Working, Snoozed, or Completed. Both sidebar views use it. */
   interface Props {
     section: SidebarShelf;
     count: number;
     isOpen: boolean;
-    /** False when the section holds only the row on screen. A closed section
-     *  still shows that row, so the header is a plain label with no toggle. */
     canToggle: boolean;
     onToggle: () => void;
   }

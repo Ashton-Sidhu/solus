@@ -30,17 +30,6 @@ import type { AppAuthority, AppLifecyclePart } from './apps'
 
 const log = createLogger('apps', 'app-workflows.ts')
 
-/**
- * Workflows (docs/plans/apps.md §8.3): a function of an app that the host
- * runs to its end. The host keeps a receipt for each step. When a run starts
- * again (after a sleep, a deploy, a stop, or a restart of the host), its
- * function runs from the top in the runner and each finished step answers
- * from its receipt. A step that was in progress runs again: at least once,
- * never exactly once (decision 23).
- *
- * This class owns the runs: their states, their receipts, the timer that
- * wakes a sleeping run, and what happens when the runner stops under one.
- */
 
 const MAX_WAIT_MS = 5 * 60_000
 const MAX_INPUT_BYTES = 1024 * 1024
@@ -48,39 +37,29 @@ const MAX_INTERRUPTIONS = 5
 const OPERATION_STEP_MS = 15 * 60_000
 const WAIT_IN_PROCESS_MS = 60_000
 const RESULT_PREVIEW_CHARACTERS = 4096
-/** The calls of one run that its detail reads for the tries of its steps. */
 const RUN_LOG_CALLS = 200
 const PRUNE_EVERY_RUNS = 50
 
-/** An app that can run now, with what its runner runs. */
 export interface AppRunnable {
   app: AppRecord
   version: AppVersionRecord
   run: AppRun
 }
 
-/** Result of looking up the runnable version for a workflow run. */
 export type AppRunnableLookup =
   | { kind: 'ready'; target: AppRunnable }
   | { kind: 'waiting' }
   | { kind: 'missing'; version: number }
 
-/** What the workflows part needs of the Apps service. */
 export interface AppWorkflowHost {
   record(authority: AppAuthority, idOrSlug: string): Promise<AppRecord>
-  /** The app with the requested pinned version (or active version when null/omitted). */
   runnable(appId: string, version?: number | null): Promise<AppRunnableLookup>
-  /** One call of an operation for a step, as the app's owner, on the run's version when given. */
   callOperation(appId: string, operation: string, input: StoredValue, caller: AppCaller, authority: null, version?: AppVersionRecord): Promise<StoredValue>
-  /** What a step asks that is not a receipt: an integration tool, an app file. */
   hostRequest(app: AppRecord, version: AppVersionRecord, method: string, input: StoredValue, caller: AppCaller): Promise<StoredValue>
-  /** Gives the signals of a step that succeeded to their signal actions. */
   signalsEmitted(app: AppRecord, descriptor: AppDescriptor, signals: readonly AppArrivedSignal[], runId: string): Promise<void>
-  /** A run finished, ran again, or was dismissed: what needs the owner can differ. */
   runsChanged(appId: string): void
 }
 
-/** One run as an operation of the app reads it (`ctx.workflows`). */
 export interface AppWorkflowRunFace {
   id: string
   workflow: string
@@ -99,7 +78,6 @@ const doneSchema = z.object({ name: stepNameSchema, result: z.json(), signals: e
 const failSchema = z.object({ name: stepNameSchema, error: z.string() })
 const sleepSchema = z.object({ name: stepNameSchema, wakeAt: z.number() })
 const operationSchema = z.object({ name: stepNameSchema, kind: z.enum(['query', 'mutation']), operation: z.string().min(1).max(64), input: z.json() })
-/** `step.model`: the request is checked where the call starts (`AppModelCalls`). */
 const modelStepSchema = z.object({ name: stepNameSchema, request: z.json() })
 
 function face(run: AppRunRecord): AppWorkflowRunFace {
@@ -118,13 +96,11 @@ function stepView(step: AppStepRecord, calls: readonly AppRunCallSpans[]): AppSt
 export class AppWorkflows implements AppLifecyclePart {
   private timer: ReturnType<typeof setTimeout> | null = null
   private started = false
-  /** The runs whose function is in a runner now. */
   private readonly driving = new Set<string>()
   private finishedCount = 0
 
   constructor(private readonly host: AppWorkflowHost, private readonly runners: Pick<AppRunners, 'runWorkflow'>, private readonly now: () => number = Date.now) {}
 
-  /** The host started: each run that was in progress starts again, and each sleeping run gets its wake. */
   start(): void {
     this.started = true
     void this.tick()
@@ -136,22 +112,18 @@ export class AppWorkflows implements AppLifecyclePart {
     this.timer = null
   }
 
-  /** The active version changed: drive any open runs that are not already in flight (each stays on its pinned version). */
   async activated(app: AppRecord): Promise<void> {
     await this.resume(app.id)
   }
 
-  /** The store deletes an app's runs with the app. */
   async removed(): Promise<void> {}
 
-  /** Starts each open run of an app again: the app was started, or its runner changed. */
   async resume(appId: string): Promise<void> {
     if (!this.started) return
     for (const run of await listOpenRunsOf(appId)) if (run.state === 'running') void this.drive(run.id)
     await this.arm()
   }
 
-  // ─── What an operation of the app does (`ctx.workflows`) ───
 
   async startRun(app: AppRecord, version: AppVersionRecord, workflow: string, input: StoredValue, key: string | null, startedBy: AppCaller): Promise<AppWorkflowRunFace> {
     const { descriptor } = version
@@ -193,11 +165,9 @@ export class AppWorkflows implements AppLifecyclePart {
     const run = await loadRun(runId)
     if (!run || run.appId !== app.id) throw new Error('This app has no run with this id.')
     if (run.state !== 'running' && run.state !== 'sleeping') return face(run)
-    // A step in progress ends by itself: its next request to the host is refused.
     return face(await this.finish(run, 'terminated', null, 'The run was ended.'))
   }
 
-  // ─── What the owner reads and does ───
 
   async list(authority: AppAuthority, idOrSlug: string, options: { state?: AppRunState; limit?: number }): Promise<AppRunView[]> {
     const app = await this.host.record(authority, idOrSlug)
@@ -218,7 +188,6 @@ export class AppWorkflows implements AppLifecyclePart {
     return this.detail(await this.required(app, runId))
   }
 
-  /** Starts a failed run again on the current active version: its failed step runs again, and its finished steps answer from their receipts. */
   async retry(authority: AppAuthority, idOrSlug: string, runId: string): Promise<AppRunDetail> {
     const app = await this.host.record(authority, idOrSlug)
     const run = await this.required(app, runId)
@@ -231,7 +200,6 @@ export class AppWorkflows implements AppLifecyclePart {
     return this.detail(await this.required(app, runId))
   }
 
-  /** The owner does not want a failed run back: it no longer needs them, and it stays in the history. */
   async dismiss(authority: AppAuthority, idOrSlug: string, runId: string): Promise<AppRunDetail> {
     const app = await this.host.record(authority, idOrSlug)
     const run = await this.required(app, runId)
@@ -259,14 +227,11 @@ export class AppWorkflows implements AppLifecyclePart {
 
   private async detail(run: AppRunRecord): Promise<AppRunDetail> {
     const steps = await listSteps(run.id)
-    // The tries of each step are the spans of the run's log: the calls that ran its function.
     const calls = steps.some((step) => step.kind === 'do') ? await listCalls(run.appId, RUN_LOG_CALLS, { runId: run.id }) : []
     return { ...this.view(run, steps.length), input: JSON.stringify(run.input), result: run.result === null ? null : JSON.stringify(run.result), key: run.key, steps: steps.map((step) => stepView(step, calls)) }
   }
 
-  // ─── The engine ───
 
-  /** Sets the one timer: for the next sleeping run that is due, or sooner for a run that waits to start again. */
   private async arm(): Promise<void> {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
@@ -277,14 +242,12 @@ export class AppWorkflows implements AppLifecyclePart {
       const waits = open.filter((run) => !this.driving.has(run.id)).map((run) => (run.state === 'sleeping' ? Math.max((run.wakeAt ?? 0) - this.now(), 0) : MAX_WAIT_MS))
       if (waits.length === 0) return
       this.timer = setTimeout(() => void this.tick(), Math.min(...waits, MAX_WAIT_MS))
-      // The wake timer alone does not keep the process alive.
       this.timer.unref?.()
     } catch (error) {
       log.error('app_run_arm_failed', { error: error instanceof Error ? error.message : String(error) })
     }
   }
 
-  /** Starts every run that is due: a sleeping run whose time came, and a run that is `running` with no function in a runner. */
   async tick(): Promise<void> {
     try {
       for (const run of await listOpenRuns()) {
@@ -297,7 +260,6 @@ export class AppWorkflows implements AppLifecyclePart {
     await this.arm()
   }
 
-  /** Runs the function of one run from its top, once. Never throws. */
   private async drive(runId: string): Promise<void> {
     if (this.driving.has(runId)) return
     this.driving.add(runId)
@@ -315,7 +277,6 @@ export class AppWorkflows implements AppLifecyclePart {
     const loaded = await loadRun(runId)
     if (!loaded || (loaded.state !== 'running' && loaded.state !== 'sleeping')) return
     if (loaded.state === 'sleeping' && (loaded.wakeAt ?? 0) > this.now()) return
-    // A run of a stopped app waits: Start drives it again.
     const lookup = await this.host.runnable(loaded.appId, loaded.version)
     if (lookup.kind === 'waiting') return
     if (lookup.kind === 'missing') {
@@ -334,7 +295,6 @@ export class AppWorkflows implements AppLifecyclePart {
       emitAppActivity(run.appId, 'runs')
     }
     const caller: AppCaller = { kind: 'workflow', runId: run.id, workflow: run.workflow, step: '' }
-    // One execution of the function is one row of the call log: its log lines and the spans of its steps.
     const recording = await beginCall({ app: target.app, version: target.version.number, operation: run.workflow, operationKind: 'workflow', caller, input: run.input, runId: run.id })
     const steps = await listSteps(run.id)
     try {
@@ -362,11 +322,9 @@ export class AppWorkflows implements AppLifecyclePart {
     }
   }
 
-  /** The function of a run did not end: it threw, or the runner stopped under it. */
   private async stopped(runId: string, failure: Error): Promise<void> {
     const current = await loadRun(runId)
     if (!current || current.state !== 'running') return
-    // The function threw: the run failed. Any other error is the runner that stopped under it.
     if (failure instanceof AppOperationError) {
       await this.finish(current, 'failed', null, failure.message)
       return
@@ -376,7 +334,6 @@ export class AppWorkflows implements AppLifecyclePart {
       await this.finish(current, 'failed', null, `The app's backend stopped ${MAX_INTERRUPTIONS} times in a row while this run was in progress: ${failure.message}`)
       return
     }
-    // The run stays `running`: the next deploy, Start, or tick starts its function again.
     await saveRun({ ...current, interruptions, updatedAt: this.now() })
     log.warn('app_run_interrupted', { appId: current.appId, runId, interruptions, error: failure.message })
   }
@@ -393,7 +350,6 @@ export class AppWorkflows implements AppLifecyclePart {
     return finished
   }
 
-  /** One request of a run's function to the host: a step's receipt, or what a step uses. */
   private async answer(target: AppRunnable, run: AppRunRecord, caller: AppCaller, method: string, input: StoredValue, execution: AppExecution): Promise<StoredValue> {
     const current = await loadRun(run.id)
     if (!current || current.state !== 'running') throw new Error('This run was ended.')
@@ -421,7 +377,6 @@ export class AppWorkflows implements AppLifecyclePart {
       case 'step.done': {
         const step = doneSchema.parse(input)
         await receipt(step.name, 'do', { state: 'done', result: step.result, finishedAt: this.now() })
-        // The run made progress, so the runner's earlier stops no longer count against it.
         if (current.interruptions > 0) await saveRun({ ...current, interruptions: 0, updatedAt: this.now() })
         await this.host.signalsEmitted(target.app, target.version.descriptor, step.signals, run.id)
         execution.extend(RUN_QUIET_MS)
@@ -458,7 +413,6 @@ export class AppWorkflows implements AppLifecyclePart {
         }
       }
       case 'step.model': {
-        // A model call is one step: its receipt keeps the result, so a run that starts again does not pay for it twice (docs/plans/app-models.md §2).
         const step = modelStepSchema.parse(input)
         await receipt(step.name, 'model', { attempts: 1 })
         execution.extend(APP_MODEL_MAX_TIMEOUT_SECONDS * 1000 + RUN_QUIET_MS)

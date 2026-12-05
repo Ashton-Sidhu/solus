@@ -19,12 +19,10 @@ import {
   type InspectorPane,
 } from "./inspector-panes";
 
-// A pane without an AppBar has no bar; one with it gets the glass the workspace's screens get.
 const PANE_HEADER_OPTIONS = { ...GLASS_HEADER_OPTIONS, headerShown: false };
 
 function PaneHeader(props: { readonly store: InspectorBarStore }) {
   const options = useSyncExternalStore(props.store.subscribe, props.store.getSnapshot);
-  // Its own search identity, so opening the inspector doesn't morph the sidebar's search into it.
   return (
     <V5StackHeader
       options={{ ...PANE_HEADER_OPTIONS, ...options }}
@@ -63,15 +61,9 @@ function PaneScreenContent(props: {
   );
 }
 
-/**
- * The inspector column's panes, each a screen of its stack like the detail column's routes.
- * Only the active one is attached, so UIKit sees one bar, one toolbar and one scroll view.
- * The inspector stays mounted without panes: Split.Host recreates its columns when it appears.
- */
 export function InspectorColumnScreens(props: {
   readonly content: InspectorContent | undefined;
   readonly onClose: () => void;
-  /** Drawn over the active pane. */
   readonly overlay?: ReactNode;
 }) {
   const panes = useMountedInspectorPanes(props.content);
@@ -100,7 +92,6 @@ export function InspectorColumnScreens(props: {
   );
 }
 
-/** The inspector's panes where it has no column: a native stack with the active one attached. */
 export function InspectorPanes(props: {
   readonly content: InspectorContent | undefined;
   readonly onClose: () => void;

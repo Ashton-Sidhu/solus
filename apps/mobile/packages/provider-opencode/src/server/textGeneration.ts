@@ -209,7 +209,6 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
           "url" | "serverPassword" | "version"
         >,
       ) {
-        // Text generation does not open a session, so the shared session check never sees it.
         const broken = brokenVersionDetail({
           name: "OpenCode",
           version: server.version,
@@ -228,7 +227,6 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
             client.session.create(
               {
                 title: `T3 Code ${input.operation}`,
-                // OpenCode Zen refuses free-model requests that carry no tools, so keep read.
                 permission: [
                   { permission: "*", pattern: "*", action: "deny" },
                   { permission: "read", pattern: "*", action: "allow" },
@@ -286,7 +284,6 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
               cause,
             }),
         }).pipe(
-          // Disconnecting the HTTP request does not stop work in a shared or external server.
           Effect.onInterrupt(() =>
             OpenCodeRuntime.runOpenCodeSdk("session.abort", (signal) =>
               client.session.abort({ sessionID: session.data.id }, { signal }),

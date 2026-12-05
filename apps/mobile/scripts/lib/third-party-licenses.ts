@@ -551,7 +551,6 @@ async function fileExists(path: string): Promise<boolean> {
   }
 }
 
-/** Type declarations plus no JS entry mean nothing ships; a types name/condition alone does not prove that. */
 async function isTypeOnlyPackage(packageJson: PackageJson, packageRoot: string): Promise<boolean> {
   const targets = exportTargets(packageJson.exports);
   const declaresTypes =
@@ -571,7 +570,6 @@ async function isTypeOnlyPackage(packageJson: PackageJson, packageRoot: string):
   if (entries.some(isDeclared) || targets.some((target) => !isTypeDeclaration(target))) {
     return false;
   }
-  // Without `exports`, Node still loads the package's index file, an empty `main` included.
   if (packageJson.exports !== undefined && packageJson.exports !== null) return true;
   for (const indexFile of ["index.js", "index.json", "index.node"]) {
     if (await fileExists(NodePath.join(packageRoot, indexFile))) return false;
@@ -599,7 +597,6 @@ async function collectProductionDependencyPackages(
       const dependencyPackageJsonPath = NodePath.join(resolved.packageRoot, "package.json");
       const name =
         typeof resolved.packageJson.name === "string" ? resolved.packageJson.name : dependencyName;
-      // Type-only packages ship nothing, but what they depend on may, so the walk goes on below.
       if (
         !name.startsWith(FIRST_PARTY_PACKAGE_PREFIX) &&
         !(await isTypeOnlyPackage(resolved.packageJson, resolved.packageRoot))

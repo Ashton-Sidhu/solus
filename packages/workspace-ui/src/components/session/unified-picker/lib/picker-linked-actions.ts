@@ -4,7 +4,6 @@ import { linkedPrNavigationTarget } from "../../../tasks/task-page/lib/linked-pr
 
 type WorkspaceContext = ReturnType<typeof getWorkspaceContext>;
 
-/** Open a task link on the same pane and host that the task page uses. */
 export function openPickerLinkedItem(
   session: WorkspaceContext,
   task: Issue,

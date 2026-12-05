@@ -33,12 +33,8 @@
     workId: string;
     title: string;
     type: WorkType;
-    /** The body on screen now, unsaved edits included. */
     currentContent: () => string;
-    /** Open on this point instead of the newest one. `current` opens on the
-     *  newest point when a checkpoint already holds the current body. */
     initialPick?: HistoryPoint | null;
-    /** Compare against this point instead of the one before the picked one. */
     initialBase?: HistoryPoint | null;
   }
 
@@ -61,7 +57,6 @@
   const loadError = $derived(history.errors.get(workId) ?? null);
 
   let picked = $state<HistoryPoint | null>(null);
-  /** Undefined follows the picked point; null means an empty body. */
   let chosenBase = $state<HistoryPoint | null | undefined>(undefined);
   let sourceView = $state(false);
   let restoring = $state(false);
@@ -76,7 +71,6 @@
     void history.load(workId);
   });
 
-  // Once the list arrives, pick the requested point or the newest one.
   const activePick = $derived<HistoryPoint | null>(
     picked ?? (initialPick !== null && initialPick !== "current" && rowById.has(initialPick) ? initialPick : (points[0] ?? null)),
   );
@@ -118,7 +112,6 @@
   const blocks = $derived(shown && (type === "doc" || type === "slides") && !sourceView ? markdownBlockDiff(shown.before, shown.after) : []);
   const sourceDiff = $derived(shown && sourceView ? workSourceDiff(type, shown.before, shown.after) : null);
 
-  // Names this dialog's frames, so a render from another dialog is not heard.
   const markNonce = Math.random().toString(36).slice(2);
   const markChannel = $derived(comparisonKey === null ? null : `${markNonce}:${comparisonKey}`);
   const artifactFrames = $derived(
@@ -128,7 +121,6 @@
   );
   let changeMarks = $state.raw<ArtifactChangeMarks | null>(null);
 
-  // The frames report their words over postMessage; nothing else can listen for them.
   $effect(() => {
     const channel = markChannel;
     if (!open || artifactFrames === null || channel === null) return;
@@ -172,7 +164,6 @@
     return author ? attributionName(author, self) : null;
   }
 
-  /** The checkpoint picked, when the pick is one rather than the current body. */
   const pickedRevisionId = $derived(activePick === null || activePick === "current" ? null : activePick);
   const canRestore = $derived(
     !!pane && pane.canEdit() && pickedRevisionId !== null && rowById.get(pickedRevisionId)?.contentHash !== currentHash,
@@ -208,7 +199,6 @@
     document.querySelector<HTMLElement>(`[data-history-point="${next}"]`)?.focus();
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => open });
 </script>
 

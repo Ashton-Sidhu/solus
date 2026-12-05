@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * How an Antigravity seat signs in: a Google account or Gemini Enterprise in
-   * the browser, or a pasted Gemini API key or Vertex AI credential
-   * (docs/plans/antigravity-provider.md §7). The relayed browser steps show in
-   * `SignInSteps`, as for Claude and Codex.
-   */
   import { seatsStore } from "../../contexts/seats/seats.store.svelte";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
@@ -18,7 +12,6 @@
 
   interface Props {
     serverId: string;
-    /** The label of the button that starts a browser sign-in. */
     startLabel: string;
     autofocus?: boolean;
   }

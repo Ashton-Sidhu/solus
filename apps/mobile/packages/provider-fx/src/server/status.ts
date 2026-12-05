@@ -50,28 +50,20 @@ const FX_MODEL_CAPABILITIES = createModelCapabilities({
   optionDescriptors: [FX_EFFORT_OPTION_DESCRIPTOR],
 });
 
-/** fx's built-in backends, in the order its `provider` option lists them. */
 const FX_BUILT_IN_BACKENDS = [
   { id: "gateway", name: "Vercel AI Gateway", login: "fx login" },
   { id: "codex", name: "Codex subscription", login: "fx login codex" },
   { id: "grok", name: "Grok subscription", login: "fx login grok" },
 ] as const;
 
-/** What `fx status` and `fx models` report for one backend. */
 interface FxBackendProbe {
   readonly id: string;
   readonly name: string;
-  /** Undefined when its status could not be read. */
   readonly signedIn: boolean | undefined;
   readonly signInHint: string;
   readonly models: ReadonlyArray<string> | undefined;
 }
 
-/**
- * "Default" runs what fx would start a new session on in the thread's
- * folder; the label shows the machine-wide choice. Other models carry their
- * backend in the slug, and only signed-in backends list any.
- */
 const fxModels = (
   settings: FxSettings,
   defaultModel?: string,
@@ -105,7 +97,6 @@ const fxModels = (
 const fxSubProviders = (
   backends: ReadonlyArray<FxBackendProbe>,
 ): ReadonlyArray<ServerProviderSubProvider> =>
-  // A failed listing does not stop a backend's models from running; the server keeps its earlier ones.
   backends.map((backend) =>
     backend.signedIn === false
       ? { name: backend.name, unavailableReason: backend.signInHint }
@@ -129,8 +120,6 @@ const snapshot = (
     probe,
   }),
   ...(backends.length > 0 ? { subProviders: fxSubProviders(backends) } : {}),
-  // Every `fx acp` session is saved under `~/.fx` and ACP has no session
-  // delete, so a throwaway text-generation session would stay on disk.
   supportsTextGeneration: false,
 });
 
@@ -167,7 +156,6 @@ const runFxCli = Effect.fn("runFxCli")(function* (
   );
 });
 
-/** Stdout of a successful run, or none. Never opens an ACP session, which fx would save. */
 const readFxCli = (
   settings: FxSettings,
   args: ReadonlyArray<string>,
@@ -181,12 +169,6 @@ const readFxCli = (
     Effect.orElseSucceed(() => Option.none<string>()),
   );
 
-/**
- * `fx status --json`: `auth` names the login method, `missing` when signed
- * out. `model_source` names a backend other than the gateway, by its label
- * for a built-in one and its id for a configured endpoint. fx 0.0.14+ also
- * lists the ACP session `modes`; 0.0.13 omits them.
- */
 const FxStatus = Schema.fromJsonString(
   Schema.Struct({
     auth: Schema.optional(Schema.String),
@@ -222,12 +204,10 @@ const fxStatusBackend = (modelSource: string | undefined) => {
   return FX_BUILT_IN_BACKENDS.find((backend) => backend.name === source)?.id ?? source;
 };
 
-/** Configured endpoints are the `providers` keys of fx's profile settings. */
 const readFxConfiguredBackends = Effect.fn("readFxConfiguredBackends")(function* (
   environment: NodeJS.ProcessEnv,
 ) {
   const path = yield* Path.Path;
-  // fx keeps its profile in `FX_HOME` when set, else `~/.fx`.
   const fxHome = environment.FX_HOME?.trim();
   const home = environment.HOME?.trim();
   const profile = fxHome ? fxHome : home ? path.join(home, ".fx") : undefined;
@@ -237,7 +217,6 @@ const readFxConfiguredBackends = Effect.fn("readFxConfiguredBackends")(function*
     .readFileString(path.join(profile, "settings.json"))
     .pipe(Effect.orElseSucceed(() => ""));
   const providers = Option.getOrUndefined(decodeFxProfileSettings(text))?.providers ?? {};
-  // fx's own id rule; the built-in names are reserved.
   return Object.keys(providers).filter(
     (id) =>
       /^[A-Za-z][\w-]*$/.test(id) &&
@@ -245,11 +224,6 @@ const readFxConfiguredBackends = Effect.fn("readFxConfiguredBackends")(function*
   );
 });
 
-/**
- * `FX_PROVIDER` points `fx status` and `fx models` at one backend. fx
- * refuses a backend without a saved model unless `FX_MODEL` names one; any
- * value does, since neither command uses it.
- */
 const probeFxBackend = Effect.fn("probeFxBackend")(function* (
   settings: FxSettings,
   environment: NodeJS.ProcessEnv,
@@ -279,10 +253,6 @@ const probeFxBackend = Effect.fn("probeFxBackend")(function* (
   } satisfies FxBackendProbe;
 });
 
-/**
- * Reads `fx --version`, `fx status --json` (the default backend and model)
- * and, for every backend, its sign-in and `fx models --json`.
- */
 export const checkFxProviderStatus = Effect.fn("checkFxProviderStatus")(function* (
   settings: FxSettings,
   environment: NodeJS.ProcessEnv,
@@ -349,7 +319,6 @@ export const checkFxProviderStatus = Effect.fn("checkFxProviderStatus")(function
   const defaultBackend = backends.find(
     (backend) => backend.id === fxStatusBackend(status?.model_source),
   );
-  // A ready snapshot replaces the model list, so every backend that may be signed in must have listed.
   const listed = backends.filter((backend) => backend.signedIn !== false);
   const listingFailed =
     listed.length === 0 || listed.some((backend) => backend.models === undefined);
@@ -389,10 +358,6 @@ export const checkFxProviderStatus = Effect.fn("checkFxProviderStatus")(function
   );
 });
 
-/**
- * The backend and model fx starts a new session on in `cwd`, which can come
- * from fx's settings for that folder. Undefined when `fx status` fails.
- */
 export const readFxDefaultChoice = Effect.fn("readFxDefaultChoice")(function* (
   settings: FxSettings,
   environment: NodeJS.ProcessEnv,

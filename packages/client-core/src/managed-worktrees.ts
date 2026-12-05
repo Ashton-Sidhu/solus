@@ -46,7 +46,6 @@ export function worktreeRemovalError(result: Exclude<ManagedWorktreeRemoveResult
   }
 }
 
-/** Run in order so two removals from the same repository cannot contend for Git locks. */
 export async function* removeConfirmedWorktrees(
   api: Pick<HostApi, 'managedWorktreeRemove'>,
   worktrees: readonly ManagedWorktree[],
@@ -54,7 +53,6 @@ export async function* removeConfirmedWorktrees(
   for (const worktree of worktrees) {
     let result: ManagedWorktreeRemoveResult
     try {
-      // Only force the worktrees whose unsaved work the user confirmed.
       result = await api.managedWorktreeRemove(worktree.path, {
         force: managedWorktreeState(worktree) === 'unsaved',
       })

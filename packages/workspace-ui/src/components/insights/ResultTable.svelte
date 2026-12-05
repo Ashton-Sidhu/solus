@@ -79,8 +79,6 @@
     table.setPageIndex(0)
   })
 
-  /** Same rule as the turn listing: the column worth reading in place takes the
-   *  leftover width, and pins its own so the row cannot size the table. */
   function trackStyle(index: number, sizePx: number): string {
     const column = gridColumns[index]
     return columnGrows(column, gridColumns) && !isColumnResized(table, String(index))
@@ -165,8 +163,6 @@
           </Table.Row>
         {/each}
       </Table.Header>
-      <!-- The app disables selection at the root, so the rows opt back in: a
-           reader must be able to drag a prompt or an id out of the table. -->
       <Table.Body zebra class="select-text">
         {#each table.getRowModel().rows as row (row.original.rowIndex)}
           <Table.Row

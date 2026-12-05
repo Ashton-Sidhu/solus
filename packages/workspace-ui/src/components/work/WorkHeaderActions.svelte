@@ -27,33 +27,18 @@
   import { Button } from "../ui/button";
 
   interface Props {
-    /** Flips the surface's toolbar row into its rename input. */
     onStartRename?: () => void;
     copied: boolean;
     copy: () => void;
-    /** When set, the header offers the work's History. */
     workId?: string;
     title?: string;
     currentContent?: string;
     getCurrentContent?: () => string;
-    /** Every file the shell can write this work out as, in menu order. */
     exportFormats?: WorkExportFormat[];
-    /** Additional clipboard formats in the overflow menu. */
     copyFormats?: WorkCopyFormat[];
-    /**
-     * Opens the save picker: on a chosen format for "Save as", or for the host
-     * to write the stored work for "Export…". Absent when the work has no host
-     * to write to, which hides both.
-     */
     onExport?: (request: WorkExportRequest) => void;
-    /**
-     * True when the picker's filesystem is not this device's — the only case
-     * where a browser download is a different outcome from saving.
-     */
     hostIsRemote?: boolean;
-    /** Delete the work (closes the pane + offers undo). When set, shows a Delete pill. */
     onDelete?: () => void;
-    /** Duplicate the work into a new independent copy. */
     onDuplicate?: () => void | Promise<void>;
   }
 
@@ -76,14 +61,10 @@
   const session = getSurfaceContext();
   const shell = getClientShellContext();
 
-  // Overflow (⋯) menu holding the secondary / destructive actions.
   let overflowOpen = $state(false);
 
   const canSave = $derived(!!onExport && exportFormats.length > 0);
-  // The host writes the work as it is stored, whatever the shell can encode.
   const canExport = $derived(!!onExport);
-  // On desktop-local the picker writes to this very machine, so a download
-  // beside it would be two names for one outcome.
   const canDownload = $derived(hostIsRemote && exportFormats.length > 0);
 
   function resolvedContent() {
@@ -93,8 +74,6 @@
   async function encode(format: WorkExportFormat) {
     try {
       const payload = await format.produce();
-      // An empty work encodes to nothing; silence would be indistinguishable
-      // from a save that quietly failed.
       if (!payload) toasts.info("Nothing to export — this work is empty");
       return payload;
     } catch {
@@ -115,25 +94,17 @@
     downloadPayload(exportFileName(title, format.extension), format.mimeType, payload);
   }
 
-  // History: every checkpoint of the work, opened on the newest change.
   let historyOpen = $state(false);
-  // Review needs the pane's draft version; a work shown outside a pane has none.
   const inWorkPane = !!getWorkPaneContext();
   const workType = $derived(workId ? session.worksStore.get(workId)?.type ?? session.worksStore.savedWork(workId)?.type ?? "doc" : "doc");
   const hasOutput = $derived(canSave || canExport || canDownload || copyFormats.length > 0);
 
-  // Sharing (docs/plans/multiplayer-sharing.md §4.1): the work's host owns its share
-  // list; the dialog is one per app, opened from here.
   const shareServerId = $derived(workId ? session.worksStore.hostFor(workId) ?? null : null);
   const shareResource = $derived(workId ? ({ kind: "work", id: workId } as const) : null);
   const canShare = $derived(!!shareServerId && !!shareResource && sharesStore.canShareFrom(shareServerId, "work"));
-  // Share is offered, or shown disabled so a signed-out reader learns why.
   const shareOffered = $derived(
     shell.canOpenResource("workspace") && (canShare || (!!shareServerId && !!shareResource && !accountStore.isSignedIn)),
   );
-  // The header's Share button folds into ⋯ at the narrow rung. The menu is
-  // portalled out of the container, so it cannot read that rung itself: it
-  // reads whether the button still has a width.
   let shareButtonWidth = $state(0);
   const shareInHeader = $derived(shareButtonWidth > 0);
 
@@ -143,9 +114,6 @@
   }
 </script>
 
-<!-- Save and Download offer the same list of formats and differ only in where
-     the file lands, so they render from one shape. A lone format stays a flat
-     row: a submenu holding one item is a click that answers nothing. -->
 {#snippet formatGroup(
   kind: "save" | "download",
   verb: string,
@@ -180,35 +148,22 @@
   {/if}
 {/snippet}
 
-<!-- The header's own actions are all unfilled and all on one geometry — type
-     where a word is the clearest name for it, a glyph where one is not. The
-     row carries no call to action: these are the work's controls, and the
-     surface under them is what the reader came for. Review and Share stand
-     alone; History and the ⋯ menu share one pill, like the pull request
-     header's link group. -->
 <div class="contents">
-<!-- Who else has this work open, and who edits it now. -->
 {#if workId}
   <WorkPresence serverId={shareServerId} {workId} />
 {/if}
 
-<!-- Review: who reviews this work and what they decided. Guests who review
-     through a link see it too, so it sits outside the workspace-only group. -->
 {#if workId && inWorkPane}
   <WorkReviewControl {workId} {title} type={workType} currentContent={resolvedContent} />
 {/if}
 
 {#if workId && shareOffered}
-  <!-- Labelled like the session band's Share, on this row's pill geometry.
-       Below the rung it leaves for the ⋯ menu, which takes it over. -->
   <span class="inline-flex shrink-0 @max-[36rem]:hidden" bind:clientWidth={shareButtonWidth}>
     <ShareButton serverId={shareServerId} resource={shareResource} {title} labelled class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-0 bg-background pl-2.5 pr-3 text-workspace-chrome text-foreground shadow-[0_0_0_0.5px_color-mix(in_oklch,var(--foreground)_5%,transparent),0_2px_10px_color-mix(in_oklch,var(--foreground)_7%,transparent)] transition-colors hover:bg-[var(--wash-1)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--solus-accent-border) max-md:h-10 max-md:pl-3 max-md:pr-3.5 [&_svg]:size-[15px] [&_svg]:stroke-[1.5]" />
   </span>
 {/if}
 
 <div class={PAGE_PILL_GROUP} role="group" aria-label="History and more actions">
-<!-- History: every version of the work, persistent rather than buried in
-     the overflow — it is one of the four things the header always keeps. -->
 {#if workId}
   <Button
     variant="ghost"
@@ -222,7 +177,6 @@
   </Button>
 {/if}
 
-<!-- Layout, integration & destructive actions collapse into a single overflow menu. -->
   <DropdownMenu.Root bind:open={overflowOpen}>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
@@ -252,8 +206,6 @@
         </DropdownMenu.Item>
       {/if}
 
-      <!-- Everything that puts this work somewhere else lives in one block, so
-           there is a single place to look for "how do I get this out". -->
       {#if hasOutput}
         <DropdownMenu.Separator />
         <DropdownMenu.Label>Save &amp; export</DropdownMenu.Label>
@@ -300,7 +252,6 @@
 </div>
 
 {#if workId && historyOpen}
-  <!-- History brings the diff and Markdown renderers; load them on first open. -->
   {#await import("./WorkHistoryDialog.svelte") then module}
     {@const WorkHistoryDialog = module.default}
     <WorkHistoryDialog bind:open={historyOpen} {workId} {title} type={workType} currentContent={resolvedContent} />

@@ -12,7 +12,6 @@ void appendUtf16AsUtf8(std::string& out, const char16_t* data, size_t length) {
   auto* write = begin + start;
   size_t at = 0;
   while (at < length) {
-    // Runs of four ASCII code units are the common case in source code.
     if (at + 4 <= length) {
       uint64_t chunk;
       std::memcpy(&chunk, data + at, sizeof(chunk));
@@ -55,4 +54,4 @@ void appendUtf16AsUtf8(std::string& out, const char16_t* data, size_t length) {
   out.resize(static_cast<size_t>(write - begin));
 }
 
-} // namespace margelo::nitro::t3highlights
+}

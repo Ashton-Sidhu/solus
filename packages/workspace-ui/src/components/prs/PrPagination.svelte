@@ -2,12 +2,8 @@
   import { LoaderCircle } from "@lucide/svelte";
   import { Button } from "../ui/button";
 
-  /** The end of the list: the next page loads when asked, never on
-   *  scroll, so the list does not grow under the reader. Past the cap the
-   *  answer is a narrower question, not another page. */
   let { loading, capped, onLoad }: {
     loading: boolean;
-    /** The list holds as many rows as it will page to. */
     capped: boolean;
     onLoad: () => void;
   } = $props();
@@ -22,8 +18,6 @@
   {:else if capped}
     <span>Narrow your search to find more pull requests.</span>
   {:else}
-    <!-- Drawn like the toolbar's Sort and Filters: a card on the page's ring,
-         muted until hovered, so the list's end reads as part of the list. -->
     <Button
       type="button"
       variant="ghost"

@@ -18,9 +18,7 @@
     scopeControl,
   }: {
     pageQuery: string;
-    /** The one server a page shows: the picked one, else the primary server. */
     selectedSettingsHost: { serverId: string; label: string } | null;
-    /** The servers in the host scope, the primary first (docs/plans/settings-scope.md). */
     scopedSettingsHosts: { serverId: string; label: string }[];
     selectedSettingsApi: HostApi | null;
     scopeControl: Snippet;
@@ -30,7 +28,6 @@
 </script>
 
 {#snippet loading()}
-  <!-- Hidden for its first 150 ms, so a section that loads fast shows no skeleton. -->
   <div role="status" aria-label="Loading settings section" class="animate-in fade-in fill-mode-backwards duration-200 delay-150">
     <SettingsSectionSkeleton />
   </div>
@@ -81,7 +78,7 @@
   {#await settingsSection("sessions")}
     {@render loading()}
   {:then { default: SettingsTabSessions }}
-    <SettingsTabSessions searchQuery={pageQuery} serverId={selectedSettingsHost?.serverId} />
+    <SettingsTabSessions searchQuery={pageQuery} />
   {:catch}
     {@render loadError()}
   {/await}
@@ -175,7 +172,6 @@
     {@render loadError()}
   {/await}
   {#if scopedSettingsHosts.length > 1}
-    <!-- The export is one endpoint and its secret headers on one server, as in T3 Code (docs/plans/settings-scope.md). -->
     <SettingsSection {...settingsDefinitions["telemetry.section-opentelemetry"]}>
       <SettingsChooseServer hosts={scopedSettingsHosts} message="Choose one server to set where it exports its telemetry." />
     </SettingsSection>
@@ -274,7 +270,6 @@
       <SettingsServerGroups hosts={scopedSettingsHosts}>
         {#snippet children(host)}
           {#key host.serverId}
-            <!-- The scope's project is a folder of the selected host; another host's group shows all projects. A codebase spans hosts, so each host shows its part. -->
             <SettingsTabMcpScope searchQuery={pageQuery} serverId={host.serverId} hostLabel={host.label}
               place={session.settingsScopeCodebaseId ? { codebaseId: session.settingsScopeCodebaseId }
                 : host.serverId === selectedSettingsHost?.serverId && session.settingsProjectCwd ? { projectPath: session.settingsProjectCwd } : null} />
@@ -329,14 +324,6 @@
       {@render loadError()}
     {/await}
   {/key}
-{:else if session.settingsTab === "codebases"}
-  {#await settingsSection("codebases")}
-    {@render loading()}
-  {:then { default: SettingsTabCodebases }}
-    <SettingsTabCodebases />
-  {:catch}
-    {@render loadError()}
-  {/await}
 {:else if session.settingsTab === "keybindings"}
   {#await settingsSection("keybindings")}
     {@render loading()}

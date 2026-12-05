@@ -28,10 +28,7 @@ import type { WorkCreateOpPayload, WorkUpdateOpPayload } from '@solus/contracts/
 
 const log = createLogger('folio', 'work-tools.ts')
 
-/** Provider-neutral work tools. Invalid input returns error text so the agent
- * can recover from a bad call without terminating its run. */
 
-/** The organization whose Solus API holds the work; null when it is on this host. */
 type WorkOwner = { organizationId: string | null }
 
 function organizationOf(home: WorkspaceRecordHome): string | null {
@@ -45,7 +42,6 @@ export interface WorkUpdatedPayload extends WorkOwner {
   docType: WorkType
   content: string
   updatedAt: string
-  /** The frame the save check measured for an artifact's new version. */
   layout?: ArtifactLayout
 }
 
@@ -60,28 +56,23 @@ export interface WorkCreatedPayload extends WorkOwner {
 
 export type OnWorkCreated = (work: WorkCreatedPayload) => void
 
-/** Origin context for a newly created work (who/where it came from). */
 export interface WorkCreateCtx {
   sessionId: string | undefined
   agentProvider: AgentId
   cwd: string
 }
 
-/** Side-effects + creation context threaded into the executor per call. */
 export interface WorkToolDeps {
   onWorkUpdated?: OnWorkUpdated
   onWorkCreated?: OnWorkCreated
   ctx?: WorkCreateCtx
-  /** Renders a page in the headless browser. Replaced in tests. */
   preview?: typeof previewArtifactHtml
 }
 
-/** The frame of an artifact's saved version, measured as `render_artifact` measures a new one. */
 async function savedArtifactLayout(workId: string, contentVersion: number, html: string, deps: WorkToolDeps): Promise<ArtifactLayout | undefined> {
   return artifactLayoutStore.keepVersionLayout(workId, contentVersion, await saveCheckPreview(html, deps.preview))
 }
 
-// ─── Schemas (raw zod shapes, reused by every shape we export) ───
 
 const readWorkFields = {
   work_id: z.string().describe('The id of the work to read (from list_works).'),
@@ -130,7 +121,6 @@ const UPDATE_DESC = [
   'Keep every standalone work://embed link and ```html fence already in the content: they are live renders.',
 ].join('\n')
 
-// ─── Executor (shared by Codex handler + mock backend) ───
 
 export interface WorkToolResult {
   ok: boolean
@@ -154,33 +144,15 @@ interface WorkToolArgs {
 export interface AgentWorkCreated {
   workId: string
   title: string
-  /** Set when the work was recorded as an outbox op for a dispatched
-   *  session's task host instead of landing in this host's store. */
   foreignTaskId: string | null
-  /** Set when the work was created on the organization's Solus API, where the
-   *  session's records live (organization-vms §3), instead of this host's store. */
   organizationId: string | null
 }
 
-/**
- * Persist a work the agent authored. On the task's own host it lands in the
- * folio store and links to the session's task. A dispatched session's work
- * belongs to its task's host, not this borrowed machine: it becomes an outbox
- * op the client couriers there, with an overlay so the agent's own reads see
- * it before delivery and the owner-side link brings it back with the next
- * snapshot re-ship. An organization session on an attached machine creates it
- * on the organization's Solus API, synchronously, which links it to the
- * session's task itself. Shared by `create_work` and `render_artifact`.
- */
 export async function createAgentWork(
   title: string,
   docType: WorkType,
   content: string,
   ctx: WorkCreateCtx | undefined,
-  /** File the work on the session's task. A document written for a task
-   *  belongs on it; an artifact is a render the reader may not want on the
-   *  ticket, so `render_artifact` passes false. A dispatched
-   *  session's works are created on the task by construction either way. */
   linkToTask = true,
 ): Promise<AgentWorkCreated> {
   const foreignTaskId = foreignTaskIdFor(ctx?.sessionId)
@@ -202,7 +174,6 @@ export async function createAgentWork(
 
   const { operations, context } = await workspaceToolContext(ctx?.sessionId)
   if (context.actingAgent) context.actingAgent.linkWorkToTask = linkToTask
-  // Keep the originating session on every saved work, including artifacts.
   const created = await operations.createWork(context, {
     title, type: docType, content, originSessionId: context.actingAgent?.sessionId,
     agentProvider: ctx?.agentProvider, projectKey: ctx?.cwd,
@@ -211,16 +182,11 @@ export async function createAgentWork(
   return { workId: created.id, title: created.title, foreignTaskId: null, organizationId: organizationOf(context.home) }
 }
 
-/** The ready-made embed token for a work that can be embedded, so an agent
- *  pastes it instead of writing the URL from memory — which is how a document
- *  ended up showing `work://embed?type=artifact&id=…` as text. */
 function embedTokenNote(workId: string, title: string, type: WorkType): string {
   if (type !== 'artifact') return ''
   return ` — embed token: ${serializeWorkEmbed({ workId, title, type })}`
 }
 
-/** The typed answer to a write against a body the agent did not read. The
- * agent must read again; this tool never supplies a newer version for it. */
 function htmlPathNotArtifact(title: string): WorkToolResult {
   return { ok: false, text: `html_path is for artifacts only. "${title}" is not an artifact; pass its content instead. Nothing was saved.` }
 }
@@ -229,8 +195,6 @@ function markdownPathOnArtifact(title: string): WorkToolResult {
   return { ok: false, text: `markdown_path is for documents and decks. "${title}" is an artifact; pass html_path or its HTML as content. Nothing was saved.` }
 }
 
-/** The body a create or update call names: inline `content`, or the file one
- *  path input names, read on this host so it does not pass through the model. */
 async function workBody(tool: string, args: WorkToolArgs, cwd: string): Promise<{ content: string } | WorkToolResult> {
   const sources = [args.content, args.markdown_path, args.html_path].filter((source) => source !== undefined)
   if (sources.length > 1) return { ok: false, text: `${tool} takes one of content, markdown_path, or html_path.` }
@@ -256,14 +220,10 @@ export async function executeWorkTool(
   try {
     if (name === 'list_works') {
       const query = args.query?.trim() ?? ''
-      // No query is the list: every open work, titles only. A query searches
-      // content too, which is the only way to answer "that doc about X".
       if (!query) {
         const { operations, context } = await workspaceToolContext(deps.ctx?.sessionId)
         const page = await operations.listWorks(context, { limit: 200, cursor: args.cursor })
         const works = page.items
-        // A dispatched session's linked works live on the task's host; the
-        // shipped copies are the only view of them this host has.
         const foreignWorks = foreignLinkedItemsFor(deps.ctx?.sessionId).filter((item) => item.kind === 'work')
         if (works.length === 0 && foreignWorks.length === 0) {
           return { ok: true, text: 'No works are currently open.' }
@@ -283,7 +243,6 @@ export async function executeWorkTool(
       const type = rawType === 'any' ? undefined : rawType
       const limit = args.limit === undefined ? 10 : Math.min(20, Math.max(1, Math.floor(args.limit)))
 
-      // Searched where the session's works live: this host's store, or its organization's Solus API.
       const { operations, context } = await workspaceToolContext(deps.ctx?.sessionId)
       const hits = (await operations.searchWorks(context, { q: query, type, limit })).items
       if (!hits.length) return { ok: true, text: `No works match "${query}".` }
@@ -314,12 +273,7 @@ export async function executeWorkTool(
         }
         return { ok: false, text: `No work found with id "${workId}".` }
       }
-      // An organization's work: its content from the Solus API; its comment threads are on its page there.
-      // A mention reads as `@Name`: an agent reads people, it does not write mentions (plan 004 item 13).
       if (remote) return { ok: true, text: mentionsAsText(`Work "${work.title}" (${work.type}, id: ${work.id}, content_version: ${work.contentVersion})${embedTokenNote(work.id, work.title, work.type)}:\n\n${work.content}`) }
-      // Surface the open threads alongside the content so the agent sees
-      // feedback without the user having to paste it into chat. Rendered by the
-      // same formatter as read_plan, so both read identically.
       const annotations = await loadWorkAnnotations(ANY_ORGANIZATION, workId)
       return {
         ok: true,
@@ -364,8 +318,6 @@ export async function executeWorkTool(
       })
       const existing = current ? workRecord(current) : null
       if (!existing) {
-        // A shipped (or op-created) work on a dispatched session: the row
-        // lives on the task's host, so the update travels as an outbox op.
         const foreign = foreignLinkedItemFor(deps.ctx?.sessionId, 'work', workId)
         const foreignTaskId = foreignTaskIdFor(deps.ctx?.sessionId)
         if (foreign && foreignTaskId) {
@@ -396,9 +348,6 @@ export async function executeWorkTool(
         return { ok: false, text: `No work found with id "${workId}".` }
       }
 
-      // The agent read each mention as `@Name` (read_work); it gets its person back.
-      // The record version is fetched now, for If-Match; the content version is
-      // the agent's own, and both are checked in the save's transaction.
       if (args.html_path && existing.type !== 'artifact') return htmlPathNotArtifact(existing.title)
       if (args.markdown_path && existing.type === 'artifact') return markdownPathOnArtifact(existing.title)
       let saved
@@ -421,13 +370,11 @@ export async function executeWorkTool(
         organizationId: organizationOf(context.home),
         ...(layout && { layout }),
       })
-      // The result text starts as it always has: transcripts project the artifact id from it.
       return { ok: true, text: `Updated "${saved.title}"${saved.type === 'artifact' ? ` (artifact, id: ${saved.id})` : ''}. New content_version: ${saved.contentVersion}.` }
     }
 
     return { ok: false, text: `Unknown work tool: ${name}` }
   } catch (err: any) {
-    // Share moved the work to an organization (cloud-sharing.md §3a): say where, not "not found".
     if (err instanceof SolusApiError && err.code === 'MOVED') {
       return { ok: false, text: `${err.message} Share moved it there, so this host no longer has it, and ${name} cannot read or change it from this session.` }
     }
@@ -481,8 +428,6 @@ function workAgentTool(
 
 export const listWorksAgentTool = workAgentTool('list_works', LIST_DESC, listWorksFields, false)
 export const readWorkAgentTool = workAgentTool('read_work', READ_DESC, readWorkFields, false)
-// Both descriptions carry rules the agent needs before it decides to call
-// anything: when a work is the wrong shape, and that an embed line or an html
-// fence in existing content is a live render. Kept in every prompt.
+
 export const createWorkAgentTool = workAgentTool('create_work', CREATE_DESC, createWorkFields, false, true)
 export const updateWorkAgentTool = workAgentTool('update_work', UPDATE_DESC, updateWorkFields, true, true)

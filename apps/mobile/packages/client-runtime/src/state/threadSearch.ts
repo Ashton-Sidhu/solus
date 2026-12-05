@@ -21,19 +21,12 @@ import { threadSearchPullRequests } from "@t3tools/shared/threadPullRequests";
 import type { EnvironmentThreadShell } from "./models.ts";
 import { getThreadSortTimestamp } from "./threadSort.ts";
 
-// When this client last sent an open per thread, by its own clock: a server
-// timestamp would be off by any clock skew. The server merges opens closer
-// together than THREAD_OPEN_DEDUPE_MS anyway, so skipping them saves a command
-// and a broadcast while flipping between threads.
+
+
 const sentThreadOpens = new Map<string, number>();
-// When this client last opened each thread, sent or not, so recent threads
-// follow quick switches the server merges.
+
 const localThreadOpens = new Map<string, number>();
 let localThreadOpensVersion = 0;
-/**
- * Records that this client opened a thread, and says whether to send the open
- * to the server now.
- */
 export function claimThreadOpen(environmentId: EnvironmentId, threadId: string, now: number) {
   const key = `${environmentId}:${threadId}`;
   localThreadOpens.set(key, now);
@@ -52,23 +45,13 @@ export interface EnvironmentThreadSearchMatch extends OrchestrationThreadSearchM
 export interface ThreadSearchResultsState {
   readonly matches: ReadonlyArray<EnvironmentThreadSearchMatch>;
   readonly isLoading: boolean;
-  /**
-   * Every environment asked failed to answer, so an empty result says nothing about matches. One
-   * environment failing beside another that answered still counts as an answer.
-   */
   readonly failed: boolean;
-  /** Rows of matching older settled threads, which shells that omit them do not hold. */
   readonly rows: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly read: OrchestrationV2ThreadFamily;
   }>;
 }
 
-/**
- * How a search reaches environments whose shells omit older settled threads (others ignore it):
- * the caller's project scope and its names for environments, which its own ranking matches, and
- * whether to skip message search.
- */
 export const ThreadSearchScope = Schema.Struct({
   projectIds: Schema.optionalKey(Schema.Array(ProjectId)),
   environmentLabels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
@@ -109,11 +92,6 @@ export function threadSearchMatchKey(
   return JSON.stringify([match.environmentId, match.threadId]);
 }
 
-/**
- * Message matches from every environment, plus, from environments whose shells omit older settled
- * threads (`olderSettledBefore` is set), the rows of the best older matches. Callers mount those
- * rows (`rows`) so their own ranking sees them, as it sees shell rows.
- */
 export function createThreadSearchResultsAtomFamily<E>(options: {
   readonly getSearchAtom: (
     environmentId: EnvironmentId,
@@ -130,7 +108,6 @@ export function createThreadSearchResultsAtomFamily<E>(options: {
       }
 
       const [environmentIds, query, scope = {}] = parsedKey.value;
-      // The server needs a word of three or more letters to match messages.
       const searchMessages =
         scope.titlesOnly !== true && messageSearchTokens(query).long.length > 0;
       const matches: EnvironmentThreadSearchMatch[] = [];
@@ -196,7 +173,6 @@ export function createThreadSearchResultsAtomFamily<E>(options: {
   });
   return {
     results,
-    /** One environment's older settled rows for a search key, for `mountRows`. */
     rows: (key: string, environmentId: EnvironmentId) =>
       rowsAtom(JSON.stringify([key, environmentId])),
   };
@@ -216,16 +192,11 @@ export type ThreadSearchShell = Pick<
 > &
   Partial<Pick<EnvironmentThreadShell, "pullRequests" | "linkedPullRequest" | "branchPullRequest">>;
 
-/**
- * What the web and mobile palettes rank a thread shell by. Pass the
- * environment label only when there are two or more environments.
- */
 export function threadSearchSubject(
   thread: ThreadSearchShell,
   projectTitle: string | null | undefined,
   environmentLabel?: string | null,
 ): ThreadSearchSubject {
-  // A keystroke ranks the same shells again, so a subject is built once per shell.
   const cached = subjectCache.get(thread);
   if (
     cached !== undefined &&
@@ -270,8 +241,6 @@ function buildThreadSearchSubject(
     environmentLabel: environmentLabel ?? null,
     pullRequests: threadSearchPullRequests(thread),
     activityAt: Number.isFinite(activityAt) ? activityAt : null,
-    // This client's own latest open counts too: the server merged it, or has
-    // no record yet (an older server ignores opens).
     opens:
       localOpenedAt > (thread.opens?.openedAt ?? 0)
         ? { score: 1, picks: [], ...thread.opens, openedAt: localOpenedAt }
@@ -279,22 +248,14 @@ function buildThreadSearchSubject(
   };
 }
 
-/** Message result keys in the order a search box last showed them for `query`. */
 export interface ShownOrder {
   readonly query: string;
   readonly keys: ReadonlyArray<string>;
-  /** How many of `keys` are on screen; only those hold their places. */
   readonly shown: number;
 }
 
-// Rows past the limit a slower environment's best matches may take.
 const LATE_ROOM = 3;
 
-/**
- * Keep shown rows in place so late results cannot move the pointer or keyboard target.
- * Allow up to LATE_ROOM extra rows so late best matches remain visible.
- * Reuse `previous` when unchanged to avoid a React state update.
- */
 export function nextShownOrder(
   previous: ShownOrder | null,
   query: string,
@@ -328,12 +289,6 @@ export interface SettledThreadSearch {
   readonly matches: ReadonlyArray<EnvironmentThreadSearchMatch>;
 }
 
-/**
- * What a search box shows for `query`: its own results once they arrive
- * (`ready`), else the previous results if `query` refines or widens their
- * query, so result rows do not blink out and back on every keystroke.
- * Results for an unrelated query clear.
- */
 export function visibleThreadSearch(
   query: string,
   ready: SettledThreadSearch | null,

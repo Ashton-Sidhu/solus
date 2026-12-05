@@ -9,18 +9,11 @@
   import McpAppFrame from "./McpAppFrame.svelte";
   import { Button } from "../ui/button";
 
-  /**
-   * An MCP App saved by a tool call. Its body loads once the card is near the
-   * viewport; closing it keeps a line to show it again. While the live card
-   * of the same call is mounted, that card shows the app and this one is empty.
-   */
   interface Props {
     activityId: string;
     app: McpAppReference;
-    /** The session the app's activity belongs to. */
     sessionId: string;
     tabId: string;
-    /** Queues an approved app message in this conversation; false when it could not. */
     onSend: (text: string) => boolean;
   }
 
@@ -37,8 +30,6 @@
   let isHeldLive = $state(false);
   let value = $state<McpAppRead>({ phase: "idle" });
 
-  // The live card of this call takes the activity and keeps its frame; with
-  // no live card, what the person set up for the call is this card's.
   $effect(() => {
     const live = mcpAppLiveFor(api);
     const toolUseId = app.toolUseId;
@@ -53,7 +44,6 @@
   });
 
   $effect(() => {
-    // A closed app releases its body so the store can drop it.
     if (view.isClosed || isHeldLive) {
       value = { phase: "idle" };
       return;
@@ -71,7 +61,6 @@
 
 <div use:nearViewport={() => (isNear = true)}>
   {#if isHeldLive}
-    <!-- The live card above shows this app. -->
   {:else if view.isClosed}
     <div class="my-2 flex min-h-11 items-center gap-2 text-workspace-chrome text-muted-foreground">
       <span class="min-w-0 flex-1 truncate">The {app.title} app was closed</span>

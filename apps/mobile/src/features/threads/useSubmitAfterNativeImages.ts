@@ -18,7 +18,6 @@ export function useSubmitAfterNativeImages(props: {
     readonly followUp?: ActiveTurnComposerAction;
   };
   const [preparingImageCount, setPreparingImageCount] = useState(0);
-  // Local files give the preparation tiles something to show before conversion finishes.
   const [preparingImageUris, setPreparingImageUris] = useState<ReadonlyArray<string>>([]);
   const pendingCount = useRef(0);
   const failed = useRef(false);

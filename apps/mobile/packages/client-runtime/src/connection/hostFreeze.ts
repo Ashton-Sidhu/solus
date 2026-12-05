@@ -7,10 +7,6 @@ export interface HostFreezeNotice {
   readonly description: string;
 }
 
-/**
- * Says why a host stopped answering, from the recent stall it reports on
- * connect. Web shows it as a toast, mobile in the environment's connection row.
- */
 export function hostFreezeNotice(
   hostLabel: string,
   stall: ServerEventLoopStall | undefined,

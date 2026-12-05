@@ -47,7 +47,6 @@ function repositoryRowDescription(
   if (!summary.isRepository) return resolve(msg("Not a Git repository"));
   const branch = summary.branch ?? resolve(msg("Detached HEAD"));
   if (summary.changedFiles === 0) return resolve(msg("{branch} · Clean", { branch }));
-  // The list reads each repository with no line totals: the totals need a scan of its worktree.
   if (summary.insertions === 0 && summary.deletions === 0) {
     return resolve(
       msg("{branch} · {count, plural, one {{count} file} other {{count} files}}", {
@@ -75,8 +74,6 @@ const RepositoryRow = memo(function RepositoryRow(props: {
   readonly section: SessionRepositorySection;
   readonly onOpen: (section: SessionRepositorySection) => void;
 }) {
-  // Local status only: the branch and the changed files of the folder's own path, with no scan
-  // for line totals and no pull request read. The repository opened for actions reads them.
   const status = useFolderGitStatus(props.environmentId, props.section.cwd, false);
   const summary = repositorySectionSummary(status.data);
   const { isDismissed } = useCheckoutPullRequest(props.environmentId, props.sessionId, status.data?.pr?.url);
@@ -85,7 +82,6 @@ const RepositoryRow = memo(function RepositoryRow(props: {
   return (
     <ListRow
       leading={
-        // A worktree wears the mark of the repository it checks out.
         <ProjectFavicon
           environmentId={props.environmentId}
           projectTitle={props.section.name}
@@ -107,12 +103,6 @@ const RepositoryRow = memo(function RepositoryRow(props: {
   );
 });
 
-/**
- * Mounted while the picker is open, so the list is read only when someone asks for it. A session
- * in a task folder gets the repositories that its host accepts for one more worktree
- * (`sessionWorktreeCandidates`). Each other session gets the `git` members of its codebase that
- * are not rows yet, to pin.
- */
 function OtherRepositoryRows(props: {
   readonly environmentId: EnvironmentId;
   readonly controller: ConversationController;
@@ -171,11 +161,6 @@ function OtherRepositoryRows(props: {
   ));
 }
 
-/**
- * "Other repositories…" and the list it opens. In a task folder, a pick makes the session's
- * worktree of the repository. In each other session, a pick is T3's pin: the repository shows in
- * this thread until the app closes.
- */
 function OtherRepositoriesPicker(props: {
   readonly threadRef: ScopedThreadRef;
   readonly controller: ConversationController;
@@ -188,7 +173,6 @@ function OtherRepositoriesPicker(props: {
   const [isOpen, setIsOpen] = useState(false);
   const [addingName, setAddingName] = useState<string | null>(null);
   const worksInTaskFolder = controller.worksInTaskFolder;
-  // A promise chain, not `try` with `finally`: the React Compiler does not compile that statement.
   const addWorktree = (repository: PinnedThreadRepository) => {
     if (addingName !== null) return Promise.resolve();
     setAddingName(repository.name);
@@ -205,7 +189,6 @@ function OtherRepositoriesPicker(props: {
   };
   const pin = (repository: PinnedThreadRepository) => {
     pinRepositoryToThread(threadRef, repository);
-    // Pins beyond the visible few would land folded away, out of sight.
     if (props.pinnedCount >= THREAD_REPOSITORY_SECTIONS_VISIBLE) props.onShowAll();
     setIsOpen(false);
   };
@@ -237,12 +220,6 @@ function OtherRepositoriesPicker(props: {
   );
 }
 
-/**
- * The repositories of a session besides its working directory: its session folders
- * (docs/plans/codebases.md §6), each with the branch and the changes of its own path, and the
- * repositories that the person pinned. In a task folder, each row is the session's own worktree,
- * and adding one makes that worktree. Folded rows are not rendered, so they read nothing.
- */
 export function ThreadRepositoryRows(props: {
   readonly threadRef: ScopedThreadRef;
   readonly controller: ConversationController;
@@ -257,7 +234,6 @@ export function ThreadRepositoryRows(props: {
   );
   const [showAll, setShowAll] = useState(false);
   const worksInTaskFolder = controller.worksInTaskFolder;
-  // A session reaches more repositories only through its task folder or its codebase.
   const reachesMore = worksInTaskFolder || (controller.run.codebaseId ?? null) !== null;
 
   const sections = sessionRepositorySections({

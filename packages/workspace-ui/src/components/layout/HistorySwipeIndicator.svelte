@@ -12,9 +12,6 @@
     type SwipeStep,
   } from "./lib/history-swipe";
 
-  // Two-finger horizontal trackpad swipes go back and forward. Desktop only:
-  // a browser already swipes through its own history, which the web router
-  // follows, so mounting this there would navigate twice.
   interface Props {
     onTrackpadScroll: (callback: (phase: "begin" | "end") => void) => () => void;
   }
@@ -24,7 +21,6 @@
   const canNavigate = (direction: SwipeDirection) =>
     direction === "back" ? router.canGoBack : router.canGoForward;
 
-  /** The last indicator stays after the lift so it can fade out where it was. */
   let shown = $state<(SwipeIndicator & { bounds: SwipeAreaBounds; isTracking: boolean }) | null>(null);
 
   function apply(step: SwipeStep): void {
@@ -56,8 +52,6 @@
 
 {#if shown}
   {@const isBack = shown.direction === "back"}
-  <!-- A circle pinned to the edge of the main content that peeks in up to half
-       its width. The arrow turns solid once a release would navigate. -->
   <div
     aria-hidden="true"
     class="pointer-events-none fixed z-50 overflow-hidden"

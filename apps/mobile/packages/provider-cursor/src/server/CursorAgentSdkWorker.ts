@@ -49,7 +49,6 @@ function exitFailure(
   return toRunnerFailure(method, squashed);
 }
 
-/** Runs the Cursor SDK worker loop over Effect's `Stdio` service until `close` or stdin EOF. */
 const runCursorSdkWorkerWithStdio = Effect.fn("CursorAgentSdkWorker.run")(function* (options?: {
   readonly shutdownSignal?: Deferred.Deferred<void>;
 }) {
@@ -70,11 +69,9 @@ const runCursorSdkWorkerWithStdio = Effect.fn("CursorAgentSdkWorker.run")(functi
   };
 
   let activeSendStarts = 0;
-  // One worker hosts every Cursor session; each session is keyed by its open request id.
   const sessions = new Map<number, CursorAgentSdk.CursorAgentSdkSession>();
   const openingSessionIds = new Set<number>();
   const pendingClosedSessionIds = new Set<number>();
-  // Other sessions keep the worker alive, so an abandoned generation must be interrupted here.
   const textGenerations = new Map<number, Fiber.Fiber<unknown, unknown>>();
   const activeRuns = new Map<
     number,
@@ -101,7 +98,6 @@ const runCursorSdkWorkerWithStdio = Effect.fn("CursorAgentSdkWorker.run")(functi
       });
   });
 
-  // Untraced: called from closeSession/close/shutdown handlers that already carry spans.
   const closeSession = Effect.fnUntraced(function* (
     sessionId: number,
   ): Effect.fn.Return<Exit.Exit<void, CursorAgentSdk.CursorAgentSdkRunnerError>> {
@@ -126,7 +122,6 @@ const runCursorSdkWorkerWithStdio = Effect.fn("CursorAgentSdkWorker.run")(functi
     return Exit.isFailure(closeExit) ? closeExit : Exit.void;
   });
 
-  // Untraced: shutdown helper invoked from close request or finalizer.
   const closeAllSessions = Effect.fnUntraced(function* () {
     const ids = Array.from(new Set([...sessions.keys(), ...openingSessionIds]));
     return yield* Effect.forEach(ids, (sessionId) => closeSession(sessionId), {
@@ -134,7 +129,6 @@ const runCursorSdkWorkerWithStdio = Effect.fn("CursorAgentSdkWorker.run")(functi
     });
   });
 
-  // Untraced: dispatches one decoded worker request; inner runner operations carry spans.
   const handleRequest = Effect.fnUntraced(function* (
     req: CursorWorkerRequest,
   ): Effect.fn.Return<void> {
@@ -280,7 +274,6 @@ const runCursorSdkWorkerWithStdio = Effect.fn("CursorAgentSdkWorker.run")(functi
           return;
         }
         const run = exit.value;
-        // Session closed or cancel arrived while send was starting: stop the run immediately.
         if (!sessions.has(req.sessionId) || pendingCancelledSendIds.delete(req.id)) {
           yield* run.cancel.pipe(Effect.timeoutOption(CLOSE_GRACE), Effect.ignore);
           const aborted = Object.assign(new Error("Cursor run was cancelled while starting."), {
@@ -587,7 +580,6 @@ const runCursorSdkWorkerWithStdio = Effect.fn("CursorAgentSdkWorker.run")(functi
   yield* Fiber.await(writerFiber).pipe(Effect.timeoutOption(CLOSE_GRACE), Effect.ignore);
 });
 
-// The worker has already booted, so agent shells can drop Electron's Node flag and the AppImage env.
 export function scrubCursorWorkerEnvironment(env: NodeJS.ProcessEnv): void {
   delete env.ELECTRON_RUN_AS_NODE;
   const scrubbed = stripAppImageRuntimeEnv(env);
@@ -602,7 +594,6 @@ export async function runCursorSdkWorker(
 ): Promise<void> {
   scrubCursorWorkerEnvironment(process.env);
 
-  // Reserve fd 1 exclusively for NDJSON frames; redirect stray SDK logs to stderr.
   const rawStdoutWrite = process.stdout.write.bind(process.stdout);
   const stderrWrite = process.stderr.write.bind(process.stderr);
   process.stdout.on("error", () => {});
@@ -658,6 +649,5 @@ export async function runCursorSdkWorker(
   );
 
   await Effect.runPromise(program);
-  // SDK keep-alive handles can outlive session disposal; exit explicitly once stdout has flushed.
   process.exit(0);
 }

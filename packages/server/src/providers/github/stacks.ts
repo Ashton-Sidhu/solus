@@ -3,15 +3,7 @@ import type { PrStack, PrStackLayer, PrStackMembership, PrStackMergeRequest, Rep
 import { enableGithubAutoMerge, type PrAutoMergeUpdate } from './pull-request-actions'
 import { isGithubNotFound, type GitHubClient } from './octokit'
 
-/**
- * GitHub stacked pull requests: a chain of pull requests, each based on the
- * head of the one below it, that GitHub lands in order. The stacks API is a
- * public preview, so everything read here is optional and parsed leniently;
- * a shape it does not recognise reads as "no stack", never as a failure.
- */
 
-/** The GraphQL fields that place one pull request in its stack. Asked for
- *  beside every row the list reads, so membership costs no request of its own. */
 export const STACK_MEMBERSHIP_FIELDS = 'stack { number size baseRefName } stackEntry { position }'
 
 export interface GqlStackMembership {
@@ -19,7 +11,6 @@ export interface GqlStackMembership {
   stackEntry?: { position: number } | null
 }
 
-/** Null when GitHub says the pull request is in no stack. */
 export function stackMembershipOf(row: GqlStackMembership): PrStackMembership | null {
   if (!row.stack || !row.stackEntry) return null
   return {
@@ -39,7 +30,6 @@ const restStackPullRequestSchema = z.object({
   head: z.object({ ref: z.string(), sha: z.string().optional() }),
 })
 
-/** `base` is the ref object the preview sends today, or the bare branch name it started as. */
 const restStackSchema = z.object({
   number: z.number().int(),
   url: z.string(),
@@ -67,17 +57,6 @@ function toPrStack(raw: z.infer<typeof restStackSchema>): PrStack {
   }
 }
 
-/**
- * The stack `number` is in, bottom to top, or null when it is in none.
- *
- * `?pull_request=` answers an array because a listing is the endpoint's shape,
- * but a pull request is in at most one stack. The listing can leave titles
- * off its layers, so the stack is read once more by its own number.
- *
- * A 404 is GitHub saying the preview is not on for this repository. Callers
- * must check the repository is visible before believing that, since GitHub
- * also answers 404 for a repository the credential cannot see.
- */
 export async function readPullRequestStack(
   client: GitHubClient,
   repo: RepoRef,
@@ -92,7 +71,6 @@ export async function readPullRequestStack(
   const found = z.array(restStackSchema).safeParse(listed.data)
   const stack = found.success ? found.data[0] : undefined
   if (!stack) return null
-  // The agent only needs the heads and state, not the layer titles.
   if (options?.headsOnly && stack.pull_requests.every(pr => pr.merged_at || (pr.head.sha && pr.state && pr.draft !== undefined))) {
     return toPrStack(stack)
   }
@@ -108,11 +86,6 @@ export async function readPullRequestStack(
   return toPrStack(detailed?.success ? detailed.data : stack)
 }
 
-/**
- * A stack merge that Solus refused before it asked GitHub, or that GitHub
- * answered with a clear status. Its message is for the person as it is; any
- * other failure is GitHub's own and gets the provider's refusal wording.
- */
 export class GithubStackMergeRefusal extends Error {
   constructor(message: string) {
     super(message)
@@ -127,7 +100,6 @@ const mergeAsyncSchema = z.object({
   details: z.object({ uuid: z.string().optional(), message: z.string().optional() }).optional(),
 })
 
-/** How long a stack merge waits for GitHub to finish, and how it waits. Tests replace it. */
 export interface StackMergeClock {
   now: () => number
   sleep: (ms: number) => Promise<void>
@@ -138,27 +110,14 @@ const SYSTEM_CLOCK: StackMergeClock = {
   sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }
 
-/** GitHub merges a stack in the background. A merge that is not done after this is reported as still running. */
 const STACK_MERGE_DEADLINE_MS = 5 * 60_000
 
 export interface GithubStackMerge {
   status: 'merged' | 'queued' | 'auto-merge-enabled'
   armed?: PrAutoMergeUpdate
-  /** The open layers the merge landed, bottom to top. */
   layers: number[]
 }
 
-/**
- * Merge `request.number` and every open layer below it with GitHub's stack
- * merge (`PUT …/pulls/{number}/merge-async`). Adapted from T3 Code (MIT,
- * pingdotgg/t3code@e2e95a39d,
- * packages/source-control-github/src/server/githubStackActions.ts).
- *
- * The stack is read again first. Every open layer up to the target must have
- * the head the viewer saw, so a push to any layer since then stops the merge
- * before GitHub is asked. The target's head also goes to GitHub as `sha`, so
- * GitHub itself refuses a target that moved after this check.
- */
 export async function mergeGithubPullRequestStack(
   client: GitHubClient,
   repo: RepoRef,
@@ -185,7 +144,6 @@ export async function mergeGithubPullRequestStack(
       return { status: 'auto-merge-enabled', layers, armed }
     } catch (error) {
       if (!(error instanceof Error) || !/auto-merge is not needed because all requested pull requests are already mergeable/i.test(error.message)) throw error
-      // GitHub will not arm a ready stack. Check every layer again before landing it.
       return mergeGithubPullRequestStack(client, repo, { ...request, auto: false }, clock, options)
     }
   }
@@ -201,10 +159,6 @@ export async function mergeGithubPullRequestStack(
   return { status: result === 'enqueued' ? 'queued' : 'merged', layers }
 }
 
-/**
- * The open layers from the bottom of the stack up to the target, after a
- * check that each is the layer the viewer saw. The target is the last one.
- */
 function layersToMerge(stack: PrStack | null, request: PrStackMergeRequest): PrStackLayer[] {
   const targetIndex = stack?.layers.findIndex((layer) => layer.number === request.number) ?? -1
   const target = stack?.layers[targetIndex]
@@ -225,7 +179,6 @@ function layersToMerge(stack: PrStack | null, request: PrStackMergeRequest): PrS
   return open
 }
 
-/** Follow a merge GitHub runs in the background until it lands or is queued. */
 async function awaitStackMerge(
   client: GitHubClient,
   repo: RepoRef,

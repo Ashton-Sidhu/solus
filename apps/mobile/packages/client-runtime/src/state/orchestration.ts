@@ -40,11 +40,9 @@ import { fetchEnvironmentThreadTranscript } from "./threadTranscriptHttp.ts";
 export function createOrchestrationEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | HttpClient.HttpClient | R, E>,
   options: {
-    /** Re-checks `threadTitles` when one of their threads leaves the shell, and the archive on any removal. */
     readonly shellState?: (
       environmentId: EnvironmentId,
     ) => Atom.Atom<Pick<EnvironmentShellState, "removedAt">>;
-    /** Runs on each turn-range and full-thread diff the server answers. */
     readonly onCheckpointDiffAnswer?: QueryAnswerHandler<
       { readonly ignoreWhitespace?: boolean },
       OrchestrationGetTurnDiffResult
@@ -62,7 +60,6 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     staleTimeMs: 60_000,
     idleTtlMs: 60_000,
   });
-  // A settled item's revision is its updatedAt, so the answer for it never goes stale.
   const settledTurnItem = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:orchestration:turn-item",
     tag: ORCHESTRATION_V2_WS_METHODS.getTurnItem,
@@ -89,8 +86,6 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       tag: ORCHESTRATION_V2_WS_METHODS.getThreadTitles,
       staleTimeMs: 0,
       idleTtlMs: 0,
-      // Deleting a thread the shell already left out keeps these ids, so the query would not rerun.
-      // A removal can also be an archive, so it only prompts a re-check.
       refreshTrigger: refreshThreadLookup,
     }),
     threadLinkMetadata: createEnvironmentQueryAtomFamily(runtime, {
@@ -159,23 +154,18 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
         tag: ORCHESTRATION_V2_WS_METHODS.subscribeThread,
         idleTtlMs: 0,
       }),
-      // One expanded command row's output. A running command's subscription ends
-      // as soon as its row closes, so hidden rows receive nothing; a finished
-      // command's final output stays cached so reopening it does not refetch.
       commandOutput: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
         label: "environment-data:orchestration-v2:command-output",
         tag: ORCHESTRATION_V2_WS_METHODS.subscribeCommandOutput,
         idleTtlMs: 0,
         completeWhen: (view: CommandOutputView) => !view.running,
         completedTtlMs: 5 * 60_000,
-        // `scan` emits its seed first; skipping it keeps the row "loading" until the first frame.
         transform: (frames) =>
           frames.pipe(
             Stream.scan(() => EMPTY_COMMAND_OUTPUT, applyCommandOutputFrame),
             Stream.filter((view) => view !== EMPTY_COMMAND_OUTPUT),
           ),
       }),
-      // The open thread's predicted next prompt, while its composer is mounted.
       promptSuggestion: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
         label: "environment-data:orchestration-v2:prompt-suggestion",
         tag: ORCHESTRATION_V2_WS_METHODS.subscribePromptSuggestion,
@@ -193,7 +183,6 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       staleTimeMs: 300_000,
       idleTtlMs: 300_000,
     }),
-    // Mounted only while a subagent inspector is open; running children change between opens.
     nativeChildWork: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:native-child-work",
       tag: ORCHESTRATION_V2_WS_METHODS.getNativeChildWork,
@@ -241,8 +230,6 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
     archivedShellSnapshot: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:archived-shell-snapshot",
       tag: ORCHESTRATION_V2_WS_METHODS.getArchivedShellSnapshot,
-      // The shell reports archiving a thread, and deleting or changing an archived one, as a removal,
-      // and replaces `removedAt` on each one.
       refreshTrigger: ({ environmentId }) => {
         if (shellState === undefined) return undefined;
         const state = shellState(environmentId);
@@ -255,7 +242,6 @@ export function createOrchestrationEnvironmentAtoms<R, E>(
       staleTimeMs: 0,
       idleTtlMs: 0,
     }),
-    // Read right before deleting a worktree, so never served from cache.
     worktreeThreadIds: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:orchestration:worktree-thread-ids",
       tag: ORCHESTRATION_V2_WS_METHODS.getWorktreeThreadIds,

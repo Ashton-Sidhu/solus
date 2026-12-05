@@ -8,7 +8,6 @@ import { useWorkspacePaneState } from "../layout/AdaptiveWorkspaceLayout";
 export type ThreadInspectorMode = "route" | "git" | "files" | "preview";
 
 export type ThreadInspectorTarget = {
-  /** "linkedThread" is a thread on a linked environment, read through `linked.viaEnvironmentId`. */
   readonly type: "thread" | "linkedThread" | "device" | "localPreview";
   readonly environmentId: string;
   readonly threadId: string;
@@ -19,7 +18,6 @@ export type ThreadInspectorTarget = {
     readonly title?: string;
   };
   readonly deviceKey?: string;
-  /** The environment's localhost page a "localPreview" shows. */
   readonly url?: string;
 };
 
@@ -50,7 +48,20 @@ export function useOpenThreadInspector() {
   };
 }
 
-/** Closes the screens above `thread`, or opens it when the nearest thread route is another one. */
+export function useOpenThread() {
+  const navigation = useNavigation();
+  return (thread: ReactNavigation.RootParamList["Thread"]) =>
+    navigation.dispatch(
+      thread.environmentId && thread.threadId && !thread.draft &&
+      isNearestThreadRoute(navigation.getState(), {
+        environmentId: thread.environmentId,
+        threadId: thread.threadId,
+      })
+        ? StackActions.popTo("Thread", thread, { merge: true })
+        : StackActions.push("Thread", thread),
+    );
+}
+
 export function useReturnToThread() {
   const navigation = useNavigation();
   return (thread: { readonly environmentId: string; readonly threadId: string }) =>
@@ -61,7 +72,6 @@ export function useReturnToThread() {
     );
 }
 
-// `Thread` has no `getId`, so `popTo("Thread")` lands on the nearest one whatever thread it shows.
 function isNearestThreadRoute(
   state:
     | { readonly routes: ReadonlyArray<{ readonly name: string; readonly params?: object }> }

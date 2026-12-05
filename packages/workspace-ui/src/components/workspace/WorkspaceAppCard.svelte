@@ -27,13 +27,6 @@
   import { formatGeneratedFull, formatLedgerTime } from "./lib/workspace-items";
   import { highlightRuns } from "../../lib/searchHighlight";
 
-  /**
-   * One app as a card (docs/plans/apps.md §9.3, docs/workspace-page.md): its
-   * tile, its name and what it does, the first thing that needs the owner, and at the
-   * foot its state, its host, when it last moved, and its calls of 24 hours.
-   * The card opens the app; the Manage control and the problem open the
-   * Manage page.
-   */
   interface Props {
     item: WorkspaceAppItem;
     selected: boolean;
@@ -57,7 +50,6 @@
   const failedText = $derived(failed24hText(item));
   const stateTitle = $derived(item.activeVersion === null ? appRunStateLabel(item.state) : `${appRunStateLabel(item.state)} · ${versionLabel(item.activeVersion)}`);
 
-  /** A control inside the card acts for itself: the card does not open the app too. */
   function manage(event: MouseEvent, section?: AppManageSection) {
     event.stopPropagation();
     onManage(section);
@@ -102,7 +94,6 @@
         tabindex="-1"
         onclick={onOpen}
       >
-        <!-- The name leads. Manage waits under the pointer, as a work card's pin does. -->
         <div class="flex min-w-0 items-center gap-2">
           <AppTile monogram={appMonogram(item.app.name)} hue={appTileHue(item.app)} iconUrl={appIconsStore.urlFor(item.serverId, item.app)} />
           <span class="min-w-0 flex-1 truncate text-workspace-chrome leading-[1.35] font-medium tracking-[-0.006em] text-foreground">
@@ -140,7 +131,6 @@
           <p class="m-0 line-clamp-2 leading-[1.45] text-muted-foreground text-pretty">{item.description}</p>
         {/if}
 
-        <!-- The foot sits at the bottom, so the feet of a row of cards align. -->
         <div class="mt-auto flex min-w-0 flex-col gap-1.5 pt-2">
           {#if problem}
             <button
@@ -164,7 +154,6 @@
           {/if}
 
           <span class="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-            <!-- Running is the usual state: the card shows no mark for it. Any other state is named. -->
             {#if item.state === "running"}
               <span class="sr-only" data-testid="workspace-app-state" data-state={item.state}>{appRunStateLabel(item.state)}</span>
             {:else}

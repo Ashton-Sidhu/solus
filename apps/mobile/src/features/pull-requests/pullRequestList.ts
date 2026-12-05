@@ -88,10 +88,6 @@ export const pullRequestStatKey = (
   row: Pick<PullRequestDiffStat, "projectId" | "repository" | "number">,
 ) => `${row.projectId}:${row.repository}:${row.number}`;
 
-/**
- * Diff stats an environment has answered, the stats query that answered each, and each row's
- * `updatedAt` as its list last answered it.
- */
 export interface PullRequestStatsCache {
   readonly stats: ReadonlyMap<string, PullRequestDiffStat>;
   readonly answeredBy: ReadonlyMap<string, PullRequestListStatsInput>;
@@ -104,12 +100,6 @@ export const EMPTY_PULL_REQUEST_STATS_CACHE: PullRequestStatsCache = {
   updatedAt: new Map(),
 };
 
-/**
- * Records the rows a list answered. Stats carry no head, so a row whose `updatedAt` moved (a push,
- * among other changes) drops its cached stat, and the stats queries that answered it are returned
- * to refresh: one can still be fresh and would otherwise answer the row's next read with the old
- * counts.
- */
 export function withListedPullRequests(
   cache: PullRequestStatsCache,
   entries: readonly Pick<
@@ -153,10 +143,6 @@ export function withAnsweredPullRequestStats(
   return { ...cache, stats, answeredBy };
 }
 
-/**
- * Fills rows that have no diff stat yet from the stats answers on screen. Returns `entries`
- * itself when no row changes, so the list keeps its identity across renders.
- */
 export function withShownPullRequestStats(
   entries: readonly EnvironmentPullRequestListEntry[],
   answers: readonly {
@@ -280,7 +266,6 @@ export function pullRequestListHead(
       };
 }
 
-/** The recorded pages with the current list head on top; before any answer is recorded, the head alone. */
 export function shownPullRequestListPages(
   recorded: PullRequestListPages | null,
   head: PullRequestListResult | null,
@@ -353,11 +338,6 @@ export function appendPullRequestListPage(
   };
 }
 
-/**
- * A filter picker's rows: what is picked stays in view, then the loaded rows' values that match,
- * then the host's answers, each once. The host matched its own way (an author's display name, say),
- * so its answers are not narrowed again here.
- */
 const FILTER_CHOICE_LIMIT = 100;
 
 export function pullRequestFilterChoices(input: {
@@ -370,14 +350,12 @@ export function pullRequestFilterChoices(input: {
   const loaded = input.suggestions.filter((value) => value.toLowerCase().includes(needle));
   return distinctIgnoringCase([
     ...input.selected,
-    // Loaded matches alone could fill the list, so the host's answers get room after the first half.
     ...loaded.slice(0, FILTER_CHOICE_LIMIT / 2),
     ...input.hosted,
     ...loaded.slice(FILTER_CHOICE_LIMIT / 2),
   ]).slice(0, FILTER_CHOICE_LIMIT);
 }
 
-/** Each value once whatever its case; the first spelling wins. Hosts match labels and logins that way. */
 export function distinctIgnoringCase(values: readonly string[]) {
   const seen = new Set<string>();
   return values.filter((value) => {
@@ -391,7 +369,6 @@ export function distinctIgnoringCase(values: readonly string[]) {
 export const includesIgnoringCase = (values: readonly string[], value: string) =>
   values.some((held) => held.toLowerCase() === value.toLowerCase());
 
-/** The labels picked after `label` is tapped: tapping one already picked, in any case, drops it. */
 export function toggledPullRequestLabels(selected: readonly string[], label: string) {
   return includesIgnoringCase(selected, label)
     ? selected.filter((held) => held.toLowerCase() !== label.toLowerCase())
@@ -410,7 +387,6 @@ export function pullRequestListFacets(entries: readonly PullRequestListEntry[]) 
   };
 }
 
-/** Each label's dot color by lowercased name; the first usable color a name carries wins. */
 export function pullRequestLabelColors(
   labels: readonly { readonly name: string; readonly color: string | null }[],
 ): Readonly<Record<string, string>> {

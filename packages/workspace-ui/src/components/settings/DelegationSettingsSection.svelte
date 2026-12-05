@@ -26,8 +26,6 @@
   const agentContext = getAgentContext();
   const agents = $derived(workerModelAgents(agentContext.metadata));
 
-  /** What a model switch turns on with: the default agent's default model,
-   *  or the first available worker provider. */
   function initialModel(): WorkerModelSelection | null {
     const agent = agents[0];
     return (
@@ -38,7 +36,6 @@
     );
   }
 
-  // The picker edits a detached selection that follows the saved value.
   let workerPickerSelection = $state<PickerSelection | null>(null);
 
   $effect(() => {
@@ -74,7 +71,6 @@
     if (fallbackModel) theme.setPersonal("fallbackModel", fallbackModel);
   }
 
-  // Saved on blur, not per keystroke: a synced profile sends after a pause anyway.
   let delegationInstructionsDraft = $state("");
   $effect(() => {
     delegationInstructionsDraft = theme.delegationInstructions;

@@ -5,12 +5,6 @@
   import type { CallFieldName } from "./lib/activity";
   import type { CallSheetFieldGroup } from "./lib/call-sheet";
 
-  /**
-   * The fields of a call in the call sheet, in groups. Every row reads the
-   * same; a row under the pointer or the keyboard shows its actions: filter
-   * for, filter out, show as a column, and copy. An action the field cannot
-   * do is absent, not disabled.
-   */
   interface Props {
     groups: CallSheetFieldGroup[];
     columns?: readonly CallFieldName[];

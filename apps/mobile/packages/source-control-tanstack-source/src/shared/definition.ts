@@ -17,7 +17,6 @@ import { icon } from "./icon.ts";
 
 export const TANSTACK_SOURCE_HOST = "source.tanstack.com";
 
-/** Every web page and clone URL names the owner with a leading `@`, as `/@TanStack/router`. */
 const CHANGE_REQUEST_PATH = /^\/(?:@|%40)?([^/@%]+\/[^/]+)\/pull\/(\d+)(?:\/|$)/u;
 const ISSUE_PATH = /^\/(?:@|%40)?([^/@%]+\/[^/]+)\/issues\/(\d+)(?:\/|$)/u;
 const COMMIT_PATH = /^\/(?:@|%40)?([^/@%]+\/[^/]+)\/commit\/([0-9a-f]+)\/?$/iu;
@@ -37,13 +36,8 @@ function parseChangeRequestUrl(url: URL) {
     : { ...link, repositoryUrl: `${url.origin}/@${CHANGE_REQUEST_PATH.exec(url.pathname)![1]}` };
 }
 
-/**
- * `owner/name` as the API names it. The web spells it `@owner/name`, and a client without this
- * definition percent-encodes that as `%40owner/name`.
- */
 export const withoutOwnerMark = (repository: string) => repository.replace(/^(?:@|%40)/iu, "");
 
-/** Links stored with the web's spelling compare equal to the project's own key. */
 function canonicalRepositoryKey(key: string): string | null {
   const slash = key.indexOf("/");
   return slash > 0 && isTanStackSourceHost(key.slice(0, slash))
@@ -51,9 +45,7 @@ function canonicalRepositoryKey(key: string): string | null {
     : null;
 }
 
-/** Keys drop the owner's `@`, so a project's repository is `owner/name` as the API names it. */
 function repositoryKeyFromRemote(key: string): string | null {
-  // Remote parsing spells the `@` percent-encoded.
   const match = /^source\.tanstack\.com\/(?:@|%40)([^/@%]+\/[^/]+)$/u.exec(key);
   return match?.[1] === undefined
     ? null

@@ -11,15 +11,11 @@ export interface FilePreviewRequest {
   line?: number;
   tabId?: string;
   mediaKind?: "image" | "video";
-  /** Images in the carousel, in display order. Paths use the same source. */
   gallery?: readonly string[];
-  /** The browser captures among the gallery's paths. The viewer offers their
-   *  page actions when it shows one. */
   snapshots?: readonly BrowserSnapshotRef[];
   source?: { serverId?: string; cwd?: string; ctx?: IpcContext };
 }
 
-/** Only images and videos use the media modal. Other files keep the file pane. */
 export function filePreviewMediaKind(path: string): "image" | "video" | null {
   if (/^data:image\//i.test(path)) return "image";
   if (/^data:video\//i.test(path)) return "video";

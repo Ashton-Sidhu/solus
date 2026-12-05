@@ -30,20 +30,12 @@ import { resolveAutomationCwd } from '../../automations/automation-cwd'
 
 const log = createLogger('automations', 'automation-tools.ts')
 
-/**
- * Provider-neutral automation tools for full CRUD plus run-now and run-result
- * access. Tools return error text so the agent can recover from a failed call.
- * PromptDispatch selects which tools each kind of session receives.
- */
 
 const REASONING_VALUES = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'] as const
-// Providers that can execute a headless run (Phase 1). 'opencode' is excluded —
-// it has no one-shot runner yet.
 
-// ─── Schemas (raw Zod fields, reused by every tool definition) ───
 
-// One flat trigger object covering every time-based trigger. Only the fields
-// relevant to `type` are read (see toTrigger); the rest are ignored.
+
+
 const triggerSchema = z
   .object({
     type: z.enum(['manual', 'once', 'interval', 'cron']).describe('When the automation runs.'),
@@ -65,7 +57,6 @@ const readFields = {
   run_id: z.string().optional().describe('runs: only this run.'),
 }
 
-/** The fields of manage_automations, with its action limited to `actions`. */
 function manageFields(actions: readonly [AutomationToolAction, ...AutomationToolAction[]]) {
   return {
     action: z.enum(actions),
@@ -98,14 +89,12 @@ interface AutomationToolArgs {
   trigger?: z.infer<typeof triggerSchema>
 }
 
-// ─── Descriptions ───
 
 const MANAGE_DESC =
   'Change automations — the way recurring, scheduled, and "remind me to…" work that runs in its own session is set up in Solus. create: a saved prompt with a frozen agent, model, and reasoning level; returns the new automation id. Runs execute unattended with auto-approved permissions. To wait for a result and then continue in this conversation ("tell me when CI finishes", "watch CI and fix failures"), run the wait as a background command instead; its result wakes this conversation. Interpret “in 30 minutes” as a once trigger and “every 30 minutes” as an interval trigger. Creating a scheduled automation is sufficient: do not also run it unless the user asked for an immediate check. An explicit `cwd` is used unchanged. Set `use_worktree: true` only when each run must create an isolated worktree from that cwd. Provide a `trigger` to schedule it (one-time, interval, or cron); scheduled runs fire only while Solus is open and catch up a missed fire on the next launch. update: any subset; unspecified fields stay. Pause or resume with enabled alone; archive with archived: true. A check already queued or running can still finish. delete: the automation and its run history, permanently. run: start it now; returns a run_id at once, and the run continues in the background. Use read_automations runs for its status and session_id, then read_session for agent output.'
 const READ_DESC =
   'Read automations. list: every automation with its id, name, state, and last run status. read: the full definition of one. runs: its runs newest first, with status, timing, session_id, and errors, including failures before a session starts. Use read_session with a session_id for agent output.'
 
-// ─── Helpers ───
 
 function reasoning(value: ReasoningEffort | undefined, fallback: ReasoningEffort): ReasoningEffort {
   return value && REASONING_VALUES.some((candidate) => candidate === value) ? value : fallback
@@ -119,7 +108,6 @@ type TriggerResult =
   | { ok: true; trigger: AutomationTrigger }
   | { ok: false; error: string }
 
-/** Map the parsed tool trigger fields to the stored automation trigger. */
 function toTrigger(raw: AutomationToolArgs['trigger']): TriggerResult {
   if (!raw) return { ok: true, trigger: { type: 'manual' } }
   let trigger: AutomationTrigger
@@ -170,7 +158,6 @@ function describeRun(r: {
   return lines.join('\n')
 }
 
-// ─── Executor (shared by Claude SDK tools + Codex handler) ───
 
 export interface AutomationToolCtx {
   agentProvider: AgentId
@@ -178,8 +165,6 @@ export interface AutomationToolCtx {
   sessionId: string | undefined
 }
 
-/** Fired when manage_automations create or update persists, so the calling
- *  chat thread can render an automation card (see claude/codex backends). */
 export type OnAutomationSaved = (automation: Automation) => void
 
 export interface AutomationToolDeps {
@@ -192,29 +177,20 @@ export interface AutomationToolResult {
   text: string
 }
 
-/** The task-snapshot link for an automation id the local store cannot resolve
- *  — present exactly when this session was dispatched and its task links one. */
 function foreignAutomationLink(sessionId: string | undefined, automationId: string) {
   return foreignTaskLinksFor(sessionId).find(
     (link) => link.kind === 'automation' && link.targetKey === automationId,
   ) ?? null
 }
 
-/** The honest answer for a write against an automation that lives elsewhere. */
 function foreignAutomationError(operation: string, automationId: string): string {
   return `Automation ${automationId} lives on the issue's host (this session was dispatched), and ${operation} cannot reach it from here. Manage it from the issue's host, or note the request in a comment_issue.`
 }
 
-/** The person whose turn calls the tool, as the run admitted them; the host's own work outside a turn. */
 function toolActor(): Actor {
   return actorFor(workspaceToolAuthority() ?? INTERNAL_PRINCIPAL)
 }
 
-/**
- * Whether the tool's person holds `verb` on the automation (docs/plans/access-model.md
- * §4 D4): its owner, or an administrator. An automation they may not reach answers
- * as one that does not exist, so its id tells nothing.
- */
 function mayReach(id: string, verb: ResourceVerb): boolean {
   const home = automationHomeOf(id)
   return !!home && roleAllows(roleOf(toolActor(), { kind: 'automation', id, ...home, acl: [] }), verb)
@@ -240,8 +216,6 @@ export async function executeAutomationTool(
       if (!id) return { ok: false, text: 'read needs an automation_id.' }
       const a = mayReach(id, 'read') ? await loadAutomation(id) : null
       if (!a) {
-        // A dispatched session's task may link an automation whose row lives
-        // on the task's host; the link's snapshot facts are all this host has.
         const link = foreignAutomationLink(deps.ctx?.sessionId, id)
         if (link) {
           return {
@@ -260,14 +234,9 @@ export async function executeAutomationTool(
       if (!name_) return { ok: false, text: 'create needs a name.' }
       if (!prompt.trim()) return { ok: false, text: 'create needs a non-empty prompt.' }
 
-      // An explicit cwd is a user choice and must survive unchanged. Only the
-      // omitted default collapses the calling session back to its project root.
       const cwd = resolveAutomationCwd(args.cwd, deps.ctx?.cwd)
       const automationAction: AutomationAction = {
         prompt,
-        // The run executes on the automation's chosen agent — defaults to the
-        // caller's provider so "automate what I just did" runs on the same agent,
-        // falling back to claude-code if the caller isn't a runnable provider.
         agentProvider: agentProvider(args.agent_provider ?? deps.ctx?.agentProvider, 'claude-code'),
         modelId: args.model_id ?? null,
         reasoningEffort: reasoning(args.reasoning_effort, 'medium'),
@@ -277,7 +246,6 @@ export async function executeAutomationTool(
       const enabled = args.enabled ?? true
       const triggerResult = toTrigger(args.trigger)
       if (!triggerResult.ok) return { ok: false, text: `create: ${triggerResult.error}` }
-      // The automation runs with the preferences of the person this session works for (plans/018 §6).
       const preferences = sessionSettings(deps.ctx?.sessionId)?.preferences
       enforce(hostPolicies().forWork(deps.ctx?.sessionId ? await organizationOfSession(deps.ctx.sessionId) : LOCAL_ORGANIZATION_ID).selectionDenial(automationAction.agentProvider, automationAction.modelId))
       const created = await createAutomation(name_, automationAction, await toolAgentAttribution(deps.ctx), enabled, triggerResult.trigger, preferences)
@@ -319,8 +287,6 @@ export async function executeAutomationTool(
       if (args.use_worktree !== undefined) actionPatch.useWorktree = args.use_worktree
       if (args.agent_provider !== undefined) actionPatch.agentProvider = agentProvider(args.agent_provider, existing.action.agentProvider)
       if (args.model_id !== undefined) actionPatch.modelId = args.model_id
-      // Switching provider without naming a model resets to that provider's
-      // default — the old provider's model id would be meaningless on the new one.
       else if (actionPatch.agentProvider && actionPatch.agentProvider !== existing.action.agentProvider) actionPatch.modelId = null
       if (args.reasoning_effort !== undefined) actionPatch.reasoningEffort = reasoning(args.reasoning_effort, existing.action.reasoningEffort)
 
@@ -438,7 +404,5 @@ function automationAgentTool(
 }
 
 export const readAutomationsAgentTool = automationAgentTool('read_automations', READ_DESC, readFields, false)
-/** Every change asks for approval; reading does not, so it is a separate tool. */
 export const manageAutomationsAgentTool = automationAgentTool('manage_automations', MANAGE_DESC, manageFields(MANAGE_ACTIONS), true)
-/** An automation run may edit its automation, never create, delete, or start one. */
 export const updateAutomationAgentTool = automationAgentTool('manage_automations', 'Update an existing automation: any subset; unspecified fields stay. Pause or resume with enabled alone; archive with archived: true.', manageFields(['update']), true)

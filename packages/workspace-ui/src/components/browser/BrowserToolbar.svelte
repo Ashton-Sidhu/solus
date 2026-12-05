@@ -25,47 +25,23 @@
   import BrowserPageMenu from "./BrowserPageMenu.svelte";
   import BrowserViewportChip from "./BrowserViewportChip.svelte";
 
-  /**
-   * Where the user says what they want to look at: history, the address, the
-   * size, and the tools that act on the page.
-   *
-   * Read left to right it is navigate, locate, size, act, leave. Nothing in it
-   * may compete with the page below — every control is a ghost button on the
-   * pane's own surface, and the only raised things are the address field, which
-   * is recessed, and the size chip, which is the setting changed most.
-   */
 
   interface Props {
     pageKey: string;
     page: BrowserPage;
-    /** The size being steered right now, which leads the host's answer during a
-     *  drag. The chip states it; the stage still renders what the host confirmed. */
     statedViewport: BrowserViewport;
-    /** How much the stage had to shrink the device to fit, 0–1. */
     scale: number;
     onNavigate: (action: "back" | "forward" | "reload") => void;
     onGoto: (url: string) => void;
-    /** A typed address that cannot open, with the reason. */
     onRefused: (problem: string) => void;
     onViewport: (request: BrowserViewportRequest) => void;
     onAppearance: (appearance: BrowserAppearance) => void;
     onClearProfile: () => void;
-    /** Absent where the inspector cannot open on the user's own screen: a page
-     *  rendered by a headless browser on a server elsewhere. */
     onOpenDevTools?: (() => void) | undefined;
-    /** Hand the address to the user's own browser. Absent on the same terms as
-     *  DevTools: where the guest is rendered somewhere else, this machine's
-     *  browser would resolve the address against the wrong host. */
     onOpenExternal?: (() => void) | undefined;
-    /** True while the annotation tools are showing, so the toggle can say so. */
     annotating: boolean;
     onToggleAnnotating: () => void;
-    /** The capture control. Passed in rather than built here: what a capture
-     *  can be attached to is the pane's business, not the address bar's. */
     capture?: Snippet;
-    /** Which identity this page is signed in as. Passed in for the same reason
-     *  the capture control is: the profile set belongs to the project, which the
-     *  address bar knows nothing about. */
     profile?: Snippet;
   }
 
@@ -88,8 +64,6 @@
     profile,
   }: Props = $props();
 
-  /** Held only while the field is being typed in. The address field is a display
-   *  of where the page is until the user takes it over. */
   let editing = $state(false);
   let draft = $state("");
   const parts = $derived(addressParts(page.url));
@@ -126,7 +100,6 @@
   <TooltipUI.Root>
     <TooltipUI.Trigger>
       {#snippet child({ props })}
-        <!-- The span remains hoverable when browser history disables the button. -->
         <span {...props} class="inline-flex shrink-0">
           <button
             type="button"
@@ -163,8 +136,6 @@
     </TooltipUI.Trigger>
     <TooltipUI.Content side="bottom" value="Go forward" />
   </TooltipUI.Root>
-  <!-- The reload glyph carries the loading motion, so the canvas needs no
-       spinner of its own over the page being judged. -->
   <TooltipUI.Root>
     <TooltipUI.Trigger>
       {#snippet child({ props })}
@@ -243,19 +214,12 @@
     {onViewport}
   />
 
-  <!-- Which login the page is using, beside the size it is rendering at: both
-       are facts about what is on screen, and both are settings the user changes
-       from here. It shrinks rather than dropping: managing profiles is only
-       reachable from this chip, and a phone pane is narrower than every rung the
-       other controls disappear at. -->
   <span class="inline-flex min-w-0 shrink">
     {@render profile?.()}
   </span>
 
   <div class="mx-0.5 h-4 w-px shrink-0 bg-[var(--hairline-strong)]"></div>
 
-  <!-- Chromium's own inspector on this guest, with the device emulation already
-       applied. Absent where it would open on the wrong machine. -->
   {#if onOpenDevTools}
     <TooltipUI.Root>
       <TooltipUI.Trigger>
@@ -358,10 +322,6 @@
     />
   </TooltipUI.Root>
 
-  <!-- The way out of the pane. A browser is for judging a change, not for the
-       things a real browser does — a login flow, an extension, a devtools
-       workflow the pane does not carry — and without this the only way to reach
-       the page in a browser is to retype the port. -->
   {#if onOpenExternal}
     <TooltipUI.Root>
       <TooltipUI.Trigger>
@@ -384,12 +344,8 @@
     </TooltipUI.Root>
   {/if}
 
-  <!-- Hard reload, zoom, and downloads. Never hidden: it is the only way to
-       reset a zoomed page or reach the files the page downloaded. -->
   <BrowserPageMenu {pageKey} {page} />
 
-  <!-- Hanging off the toolbar's own bottom edge, so progress is stated in the
-       chrome and never painted over the page. -->
   {#if loading}
     <div
       class="browser-loadbar pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden bg-[var(--wash-2)]"
@@ -403,8 +359,6 @@
 </div>
 
 <style>
-  /* An indeterminate sweep: the page's load has no measurable progress, and a
-     bar that pretended otherwise would be the lying spinner. */
   .browser-loadbar__run {
     animation: browser-loadbar-run 1.4s ease-in-out infinite;
   }

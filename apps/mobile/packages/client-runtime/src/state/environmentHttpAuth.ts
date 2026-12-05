@@ -40,10 +40,6 @@ export function withOrchestrationProtocolHeader(
   };
 }
 
-/**
- * Cookie-authenticated environments need credentialed mode for cross-origin fetches; bearer/DPoP uses headers.
- * `FetchHttpClient` reads `RequestInit` from the fiber context per request.
- */
 const withEnvironmentRequestInit = <A, E, R>(
   authorization: PreparedHttpAuthorization | null,
   requestInit: RequestInit | undefined,
@@ -96,11 +92,6 @@ const buildEnvironmentAuthHeaders = Effect.fn("environmentHttpAuth.buildEnvironm
   },
 );
 
-/**
- * A DPoP request is T3 Connect work, so its span starts an exported trace that
- * the environment continues; its local caller's span would leave that trace
- * without a root.
- */
 export const executeAuthenticatedEnvironmentHttpRequest = <
   Group extends Parameters<typeof makeEnvironmentHttpApiGroupClient>[1],
   A,
@@ -116,7 +107,6 @@ export const executeAuthenticatedEnvironmentHttpRequest = <
       )
     : executeEnvironmentRequest(input).pipe(Effect.withSpan(ENVIRONMENT_REQUEST_SPAN));
 
-/** Sends the request with this client's own credentials on the supervised environment. */
 export const executeConnectedEnvironmentHttpRequest = Effect.fn(
   "clientRuntime.state.executeConnectedEnvironmentHttpRequest",
 )(function* <Group extends Parameters<typeof makeEnvironmentHttpApiGroupClient>[1], A, E, R>(
@@ -160,21 +150,14 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
     RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization["Service"]
   >;
   readonly method: HttpMethod.HttpMethod;
-  /**
-   * The URL to sign, from the group's contract URL builder. It encodes path
-   * params exactly like the request client, so the DPoP proof matches the
-   * URL actually sent.
-   */
   readonly url: (urls: ReturnType<typeof makeEnvironmentHttpApiUrlBuilder>[Group]) => string;
   readonly timeoutMs: number;
-  /** Extra fetch options, such as refusing redirects for credentialed audio uploads. */
   readonly requestInit?: RequestInit;
   readonly group: Group;
   readonly request: (input: {
     readonly client: Effect.Success<ReturnType<typeof makeEnvironmentHttpApiGroupClient<Group>>>;
     readonly headers: EnvironmentHttpAuthHeaders;
   }) => Effect.Effect<A, E, R>;
-  /** Some endpoints report rejected credentials in a successful response. */
   readonly isUnauthorizedResponse?: (response: NoInfer<A>) => boolean;
 }): Effect.fn.Return<
   A,
@@ -215,7 +198,6 @@ const executeEnvironmentRequest = Effect.fnUntraced(function* <
               ...(rejectedAccessToken === undefined ? {} : { rejectedAccessToken }),
             })
             .pipe(Effect.mapError(authFetchError));
-          // A learned direct route keeps its own origin; only the token renews.
           if (input.prepared.target._tag === "RelayConnectionTarget") {
             httpBaseUrl = current.httpBaseUrl;
           }

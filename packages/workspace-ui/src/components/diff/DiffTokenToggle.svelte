@@ -4,16 +4,10 @@
   import { PAGE_PILL_ICON_BTN, PAGE_SOFT_ICON_BTN } from "../../lib/page-chrome";
   import { Button } from "../ui/button";
 
-  /**
-   * Word-level highlighting inside a changed line, on or off. The diff panel's
-   * toolbar and the Insights result both draw it; the key hint is the panel's.
-   */
   interface Props {
     tokenHighlight: boolean;
     onToggle: () => void;
-    /** The shortcut named in the tooltip, where the surface binds one. */
     shortcutHint?: string;
-    /** Sits inside a PAGE_PILL_GROUP rather than standing alone. */
     inPill?: boolean;
   }
 

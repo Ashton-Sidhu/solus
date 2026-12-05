@@ -1,12 +1,4 @@
 <script lang="ts">
-  /** The private card of `request_secret` (docs/plans/webhooks.md §3.6): one
-   *  field per secret; the user saves or declines each one. A `file` secret is
-   *  saved where the agent's commands can read it, and the card says so. The values live only
-   *  in this card's local state: they are never echoed, never kept in a draft or
-   *  in the transcript, and they go to the host once through
-   *  `secretRequestAnswer`. The host closes the card with `permission_resolved`.
-   *  For the machine owner the card also offers the host's vault
-   *  (docs/plans/password-vault.md §6): pick an item, or save a typed value as one. */
   import { AppWindow as AppIcon, ArrowUpRight as ArrowUpRightIcon, Eye as ShowIcon, Globe as GlobeIcon, EyeOff as HideIcon, KeyRound as VaultIcon, LockKeyhole as LockIcon, SquareTerminal as TerminalIcon } from "@lucide/svelte";
   import { localApi } from "@solus/client-core/local-api";
   import { webLinkIcon } from "@solus/client-core/web-link-icon";
@@ -30,7 +22,6 @@
   interface Props {
     tabId: string;
     request: QuestionRequest;
-    /** Answers for another session's card. Unset, the answer goes to this tab's session. */
     answer?: (questionId: string, values: (SecretAnswerValue | null)[]) => Promise<boolean>;
   }
   let { tabId, request, answer }: Props = $props();
@@ -40,16 +31,12 @@
   const canDrive = $derived(canDriveSession(runHost(sess?.run), sess?.id, "drive.approve"));
   const prompts = $derived(secretRequestPrompts(request));
   const isGroup = $derived(prompts.length > 1);
-  // The host's vault: the card shows it only when the host says the session may use it.
   const serverId = $derived(runHost(sess?.run));
   const vaultItems = $derived(serverId ? vaultStore.items(serverId) : []);
   const TYPED = "typed";
 
-  // One field per secret. Callers key the card by request, so it is set once.
   let fields = $state<SecretField[]>(untrack(() => prompts.map(() => ({ value: "", isDeclined: false }))));
-  // Shows a field's value so the user can check what they entered. Local to the card.
   let revealed = $state<boolean[]>(untrack(() => prompts.map(() => false)));
-  // A site without a favicon shows the globe.
   const failedFavicons = new SvelteSet<string>();
   let isSending = $state(false);
   let responded = $state(false);
@@ -59,7 +46,6 @@
   onMount(() => {
     const id = untrack(() => serverId);
     if (!id || !untrack(() => prompts.some((prompt) => prompt.vault))) return;
-    // The item the agent named is picked once the list comes, unless the person started typing.
     void vaultStore.load(id).then(() => applySuggestedItems(fields, untrack(() => prompts), vaultStore.items(id)));
   });
 
@@ -69,7 +55,6 @@
       return;
     }
     field.item = { id: choice };
-    // An item replaces a typed value: none is kept.
     field.value = "";
     field.saveAs = undefined;
   }
@@ -95,7 +80,6 @@
     } catch (error) {
       toasts.error("Could not send the answer", { description: error instanceof Error ? error.message : String(error) });
     } finally {
-      // No value is kept after a send, also after a failed send.
       for (const field of fields) field.value = "";
       revealed.fill(false);
       isSending = false;
@@ -109,7 +93,6 @@
 
   function toggleDeclined(field: SecretField, index: number) {
     field.isDeclined = !field.isDeclined;
-    // A declined secret keeps no value.
     field.value = "";
     revealed[index] = false;
   }
@@ -191,7 +174,6 @@
             {/if}
             {@const chosen = field.item ? vaultItems.find((item) => item.id === field.item?.id) : undefined}
             {#if prompt.vault && vaultItems.length > 0}
-              <!-- The vault: an item in place of a typed value. Only names are here; the host reads the value. -->
               <div class="flex min-w-0 flex-wrap items-center gap-2">
                 <Select.Root
                   type="single"
@@ -233,7 +215,6 @@
               </div>
             {/if}
             {#if !field.item}
-              <!-- The question card's own-words bar: the field, Show, and the save inside one hairline. -->
               <div class="interrupt-bar">
                 <div class="min-w-0 flex-1">
                   <Input

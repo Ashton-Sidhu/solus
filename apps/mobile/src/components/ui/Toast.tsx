@@ -36,12 +36,10 @@ export type ToastProps = {
   readonly message: string;
   readonly description?: string;
   readonly singleLine?: boolean;
-  /** A short value beside the message that the message never truncates, such as a reading. */
   readonly badge?: string | null;
   readonly tone?: "default" | "success" | "warning" | "danger";
   readonly busy?: boolean;
   readonly action?: { readonly label: string; readonly onPress: () => void };
-  /** Details a chevron beside the message reveals below it while `expanded`. */
   readonly children?: ReactNode;
   readonly expanded?: boolean;
   readonly onExpandedChange?: (expanded: boolean) => void;
@@ -63,7 +61,6 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
   const { fontScale } = useWindowDimensions();
   const { colorScheme } = useControlTheme();
   const borderRadius = Platform.OS === "ios" ? 28 : MOBILE_SHAPE.toast;
-  // Explicit single-line notices reserve the action's width and truncate the text.
   const inlineAction = props.singleLine || (!props.description && fontScale < 1.5);
   const message =
     props.singleLine && props.description
@@ -91,7 +88,6 @@ function ToastContent(props: ToastProps & { readonly glassReady?: boolean }) {
       <View
         className={cn(
           "flex-row items-center gap-3",
-          // Match the leading inset to the action label's, which sits inside the button's padding.
           Platform.OS === "ios" && inlineAction && action && "pl-5",
           Platform.OS === "ios" && props.onExpandedChange && "pl-3",
         )}
@@ -221,10 +217,6 @@ const COLLAPSE_TIMING = {
   reduceMotion: ReduceMotion.System,
 };
 
-/**
- * Animates the clip's height every frame so the glass grows with it; a layout transition on the
- * content alone left the glass jumping to its final size. Content stays mounted until collapsed.
- */
 function ToastExpansion(props: { readonly expanded: boolean; readonly children: ReactNode }) {
   const { expanded } = props;
   const [mounted, setMounted] = useState(expanded);
@@ -242,7 +234,7 @@ function ToastExpansion(props: { readonly expanded: boolean; readonly children: 
   if (!mounted) return null;
   return (
     <Animated.View style={[{ overflow: "hidden" }, clipStyle]}>
-      {/* Absolute, so it lays out at its natural height inside the shorter clip. */}
+      { }
       <View
         className={cn(
           "absolute inset-x-0 top-0",
@@ -259,7 +251,6 @@ function SwipeableToast(props: ToastProps & { readonly onDismiss: () => void }) 
   const gt = useGT();
   const [glassReady, setGlassReady] = useState(Platform.OS !== "ios");
   const finishEntering = useCallback(() => setGlassReady(true), []);
-  // UIKit can skip glass on a moving host; remount the surface after entry so its blur installs.
   const toastEntering = (values: EntryAnimationsValues) => {
     "worklet";
     return {
@@ -319,7 +310,6 @@ function SwipeableToast(props: ToastProps & { readonly onDismiss: () => void }) 
       <GestureDetector gesture={gesture}>
         <Animated.View collapsable={false} entering={toastEntering} style={animatedStyle}>
           {Platform.OS === "android" ? (
-            // Keep the dismiss target separate so TalkBack can also focus the action button.
             <View
               accessible
               accessibilityRole="alert"

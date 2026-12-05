@@ -2,18 +2,10 @@
   import type { Component, Snippet } from "svelte";
   import { ChevronDown as CaretIcon } from "@lucide/svelte";
 
-  /**
-   * One kind of thing the session has, as a floating card
-   * (docs/plans/session-artifacts.md): the transcript card's shell, a quiet
-   * label, and the rows. The label closes the card and the body eases shut.
-   * A closed card keeps its count and its summary, so it still answers "how
-   * many, and how do they stand".
-   */
   interface Props {
     icon: Component<{ size?: number; strokeWidth?: number; class?: string }>;
     title: string;
     count: number;
-    /** The label's trailing reading: line totals, how many agents run. */
     summary?: Snippet;
     children: Snippet;
   }
@@ -37,7 +29,6 @@
       <Icon size={14} strokeWidth={1.75} class="shrink-0" />
       <span class="min-w-0 truncate text-xs font-medium tracking-[0.04em] uppercase">{title}</span>
       <span class="shrink-0 text-xs tabular-nums opacity-60">{count}</span>
-      <!-- Beside the label, not at the row's end: the summary's numbers then end where the rows' numbers end. -->
       <CaretIcon
         size={14}
         class="shrink-0 transition-[transform,opacity] duration-300 ease-(--ease-premium) group-hover/head:opacity-100 group-focus-visible/head:opacity-100 motion-reduce:transition-none pointer-coarse:opacity-100 {open
@@ -48,7 +39,6 @@
       {@render summary?.()}
     </button>
   </h3>
-  <!-- Closed, the rows stay mounted and leave the tab order when the body has shut. -->
   <div
     class="grid transition-[grid-template-rows] duration-[380ms] ease-(--ease-premium) motion-reduce:transition-none {open
       ? 'grid-rows-[1fr]'

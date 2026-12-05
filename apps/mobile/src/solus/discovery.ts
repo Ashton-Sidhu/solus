@@ -26,7 +26,6 @@ export class NearbyDiscovery {
   }
 
   onHostReady() {
-    // A connected host can see tailnet peers the device cannot see on Wi-Fi.
     if (this.state.scanning) this.hostBecameReady = true;
     else void this.scan();
   }
@@ -54,7 +53,6 @@ export class NearbyDiscovery {
               continue;
             }
           } catch {
-            // A host may move or revoke network trust between discovery and pairing.
           }
         }
         remaining.push(host);

@@ -6,11 +6,6 @@
   import { artifactTooltip } from "../../session/artifacts/lib/artifact-list";
   import ArtifactChip from "./ArtifactChip.svelte";
 
-  /**
-   * What one session linked, under its card: a chip per item, newest first.
-   * The row wraps rather than scrolls, and stops at a few chips; `+N` opens the
-   * session's Artifacts surface, which lists the rest.
-   */
   interface Props {
     items: readonly SessionArtifact[];
     onOpen: (artifact: SessionArtifact) => void;

@@ -17,9 +17,6 @@
 
   let { projectCwd, onPick, onClose }: Props = $props();
 
-  // Same index the `#` autocomplete queries — a picker is just the same
-  // categories without a caret in front of them. Sessions are excluded: those
-  // are bound through task_session_links, not plain links.
   const session = getWorkspaceContext();
   const planStore = getPlanStore();
   const index = new ReferenceIndex({
@@ -54,8 +51,6 @@
   );
   const externalPr = $derived(externalPrLinkCandidate(query));
 
-  /** The picker labels a Solus document "Doc"; the wire calls it `work`. This
-   *  is the one boundary that translates. */
   function linkFor(item: MenuItem): IssueLinkInput | null {
     const token = item.token;
     switch (token.kind) {
@@ -95,7 +90,6 @@
     pr: "PR",
   } satisfies Record<IssueLinkKind, string>;
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true });
 </script>
 

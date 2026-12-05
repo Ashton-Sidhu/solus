@@ -8,12 +8,6 @@ export interface TextGenerationSettingsHostContext {
   api: Pick<HostApi, 'textGenerationSettingsGet'>
 }
 
-/**
- * What one host offers for text generation: its installed models, and the model
- * it falls back to for a choice it lacks. The choices themselves are the
- * person's (`textGenerationModel`, `sourceControlWriterModel`,
- * `sourceControlWriting` in the personal settings) and travel with each request.
- */
 export class TextGenerationSettingsStore {
   private readonly snapshots = new SvelteMap<string, TextGenerationSettingsSnapshot>()
   private readonly loadingHosts = new SvelteMap<string, boolean>()

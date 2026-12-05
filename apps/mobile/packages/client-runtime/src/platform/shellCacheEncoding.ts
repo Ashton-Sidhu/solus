@@ -22,13 +22,6 @@ const encodeEnvelope = Schema.encodeEffect(
   ),
 );
 
-/**
- * Shell rows are immutable and the shell reducer keeps unchanged rows by
- * reference, so each encoder remembers the canonical encoding of rows it has
- * already encoded successfully and only runs the row codec for new rows.
- *
- * `yieldToHost` defaults to a zero-delay timer.
- */
 export function makeStoredShellSnapshotEncoder(
   options: { readonly yieldToHost?: Effect.Effect<void> } = {},
 ) {
@@ -43,14 +36,12 @@ export function makeStoredShellSnapshotEncoder(
       return Effect.void;
     });
     const encodeMisses =
-      /* Cache encoding runs for shell update batches; avoid tracing each batch. */
       Effect.fnUntraced(function* (misses: ReadonlyArray<OrchestrationV2ThreadShellJson>) {
         yield* yieldBetweenChunks;
         const chunk = yield* encodeThreadChunk(misses);
         chunk.forEach((row, index) => encodedRows.set(misses[index]!, row));
       });
     const encodeRows =
-      /* Cache encoding runs for shell update batches; avoid tracing each batch. */
       Effect.fnUntraced(function* (rows: ReadonlyArray<OrchestrationV2ThreadShellJson>) {
         let misses: Array<OrchestrationV2ThreadShellJson> = [];
         for (const row of rows) {

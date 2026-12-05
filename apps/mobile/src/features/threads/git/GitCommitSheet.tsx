@@ -29,7 +29,6 @@ type GitCommitSheetProps = StaticScreenProps<
   } & GitRepositoryRouteParams
 >;
 
-// The sheet closes on submit. Retain the message and file choice for a retry in the same checkout.
 const retainedCommitDrafts = Atom.make<
   ReadonlyMap<
     string,
@@ -56,7 +55,6 @@ function Commit({
   controller: ConversationController;
   params: GitCommitSheetProps["route"]["params"];
 }) {
-  // The commit of the thread's own folder, or of the repository that the route names.
   const target = useCheckoutGitTarget(controller, params);
   const { git, files } = useCheckoutCommit(controller, target);
   const scope = useHostQueryScope(controller.hostId);

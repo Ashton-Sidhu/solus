@@ -15,31 +15,15 @@
     searchColumns,
   } from "./lib/schema-model";
 
-  /**
-   * What the user is allowed to know about the data they are querying.
-   *
-   * Three states, one surface. The sheet opens on the choice a reader actually
-   * arrives with — which of the two tables answers my question — stated as two
-   * cards carrying each table's served description and the one relationship
-   * between them. Picking a table lists its columns, grouped by the role they
-   * play in a query. Typing searches every column of every source at once,
-   * because not knowing which table holds a fact is exactly the state the
-   * reader arrives in, and each hit names its own table.
-   *
-   * A column is a control, not a label: clicking one writes it into the SQL
-   * editor and returns the reader to the query they were composing.
-   */
   interface Props {
     schema: MetricsSchema | null;
     onClose: () => void;
-    /** Write a column name into the SQL editor at the cursor and leave. */
     onInsertColumn: (name: string) => void;
   }
 
   let { schema, onClose, onInsertColumn }: Props = $props();
 
   let query = $state("");
-  /** null is the overview: the table choice, not a table's columns. */
   let selectedName = $state<string | null>(null);
   let activeIndex = $state(0);
   let searchEl = $state<HTMLInputElement | null>(null);
@@ -49,16 +33,12 @@
   const tables = $derived(schema ? queryTables(schema) : []);
   const advanced = $derived(schema ? advancedSources(schema) : []);
 
-  // A host refresh that removes the selected source falls back to the overview
-  // rather than blanking the pane.
   const selected = $derived(sources.find((source) => source.name === selectedName) ?? null);
 
   const searching = $derived(query.trim().length > 0);
   const matches = $derived(searching ? searchColumns(sources, query) : []);
   const groups = $derived(selected && !searching ? groupedColumns(selected.columns) : []);
 
-  /** Each group's rows carry the index the keyboard walks, so browsing and
-   *  searching move through one list rather than two. */
   const browseGroups = $derived.by(() => {
     let index = 0;
     return groups.map((group) => ({
@@ -69,8 +49,6 @@
   });
   const rowCount = $derived(searching ? matches.length : (selected?.columns.length ?? 0));
 
-  /** How many of a source's columns the current search matches — a nav row
-   *  states this, so the answer's table is visible from the navigation. */
   function matchesIn(sourceName: string): number {
     return matches.filter((match) => match.source === sourceName).length;
   }
@@ -86,15 +64,10 @@
     searchEl?.focus();
   }
 
-  // Opening lands on the search field: the fastest path through the model is
-  // typing the fact you are after, not clicking down to it. The sheet is
-  // mounted only while open, so this runs once per opening.
   $effect(() => {
     void tick().then(() => searchEl?.focus());
   });
 
-  // A typed character re-ranks the list under the cursor; keeping the old index
-  // would leave the highlight on an unrelated row.
   $effect(() => {
     void query;
     void selectedName;
@@ -118,9 +91,6 @@
     return null;
   }
 
-  // Esc is not handled here: the page's `insights.close` binding walks the
-  // surfaces back one at a time and closes this sheet first, so one key means
-  // one step out no matter where the focus sits.
   function onKey(event: KeyboardEvent): void {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       if (rowCount === 0) return;
@@ -137,7 +107,6 @@
     }
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true });
 </script>
 
@@ -189,11 +158,6 @@
       class="truncate text-[length:calc(.75rem*var(--solus-font-scale,1))] text-muted-foreground opacity-70"
       >{column.type}</span
     >
-    <!-- An enumerating description reads as its values, not as a paragraph of
-         them: the lead clause, then the values themselves. A value the registry
-         glosses states its gloss beside it — the meaning is the reason the
-         value is listed, so it is read, not hovered for. Values with no gloss
-         are one quiet run, because a list of bare names needs no rows. -->
     <span
       class="flex min-w-0 flex-col gap-1 text-[length:calc(.75rem*var(--solus-font-scale,1))] leading-relaxed text-muted-foreground"
     >
@@ -266,8 +230,6 @@
       </p>
     {:else}
       <div class="flex min-h-0 flex-1 flex-col md:flex-row">
-        <!-- Navigation. The two query tables lead; the sources a reader is not
-             choosing between sit under their own heading. -->
         <nav
           class="flex shrink-0 gap-1 overflow-x-auto border-b border-[color-mix(in_oklch,var(--foreground)_8%,transparent)] px-2 py-2 md:w-52 md:flex-col md:overflow-x-visible lg:w-60 md:overflow-y-auto md:border-r md:border-b-0 md:px-2 md:py-2.5"
           data-sb
@@ -331,8 +293,6 @@
               {/if}
             </div>
           {:else if selected}
-            <!-- What this table is, before what it holds: the description is
-                 the answer to "should I be querying this one at all". -->
             <div
               class="sticky top-0 z-10 border-b border-[color-mix(in_oklch,var(--foreground)_8%,transparent)] bg-(--solus-popover-bg) px-6 pt-5 pb-3.5"
             >
@@ -372,7 +332,6 @@
               {/each}
             </div>
           {:else}
-            <!-- The overview: the choice, stated once. -->
             <div class="px-6 py-6">
               <h3
                 class="text-[length:calc(.8125rem*var(--solus-font-scale,1))] font-medium text-foreground"

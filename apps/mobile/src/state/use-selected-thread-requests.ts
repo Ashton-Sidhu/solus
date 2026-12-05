@@ -62,7 +62,6 @@ const userInputDraftsByRequestKeyAtom = Atom.make<
   Record<string, Record<string, PendingUserInputDraftAnswer>>
 >({}).pipe(Atom.keepAlive, Atom.withLabel("mobile:user-input-drafts"));
 
-// Writes start from the suggested answer the user was looking at.
 function seededDraft(
   drafts: Record<string, PendingUserInputDraftAnswer> | undefined,
   question: ThreadUserInputQuestion,
@@ -108,7 +107,6 @@ function setUserInputDraftCustomAnswer(
   });
 }
 
-/** Drops a thread's answer and attachment drafts for every request outside `pendingRequestIds`. */
 function pruneResolvedRequestDrafts(
   environmentId: EnvironmentId,
   threadId: ThreadId,
@@ -146,10 +144,6 @@ function pruneResolvedRequestDrafts(
   if (changed) appAtomRegistry.set(questionAttachmentPreparationAtom, counts);
 }
 
-/**
- * Stop cancels an open question and a provider timeout expires it; neither sent
- * its attachments, so they move to the thread's own draft before pruning.
- */
 function returnUnsentAttachmentsToThreadDraft(
   environmentId: EnvironmentId,
   threadId: ThreadId,
@@ -167,17 +161,12 @@ function returnUnsentAttachmentsToThreadDraft(
   appendUnsentQuestionAttachments(scopedThreadKey(environmentId, threadId), attachments);
 }
 
-// Resolution can come from anywhere: another device, an interrupt, the turn
-// ending, or a reload over drafts for requests that resolved meanwhile.
+
 onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unansweredRequestIds }) => {
   returnUnsentAttachmentsToThreadDraft(environmentId, threadId, unansweredRequestIds);
   pruneResolvedRequestDrafts(environmentId, threadId, pendingRequestIds, unansweredRequestIds);
 });
 
-/**
- * Drops `answeredRequestId`'s drafts as soon as the server accepts the
- * response, before the projection push that resolves it lands.
- */
 function collectAnsweredRequestDrafts(
   environmentId: EnvironmentId,
   threadId: ThreadId,
@@ -186,7 +175,6 @@ function collectAnsweredRequestDrafts(
   const current = appAtomRegistry.get(
     environmentThreadDetails.pendingRequestsAtom({ environmentId, threadId }),
   );
-  // Missing detail is not resolution.
   if (current === null) return;
   pruneResolvedRequestDrafts(
     environmentId,
@@ -231,7 +219,6 @@ export function useSelectedThreadRequests() {
   );
   const preparationCounts = useAtomValue(questionAttachmentPreparationAtom);
   const uploadStates = useAtomValue(composerAttachmentUploadsAtom);
-  // Suggested answers are shown until the user edits them; only edits are stored.
   const activePendingUserInputAnswerDrafts =
     activePendingUserInput && selectedThreadShell
       ? seedUserInputDraftAnswers(

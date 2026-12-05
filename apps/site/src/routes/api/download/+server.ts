@@ -1,9 +1,7 @@
 import type { RequestHandler } from './$types';
 import { DOWNLOADS, isDownloadPlatform } from '$lib/download';
 
-// Streams the latest desktop build for one platform from the releases bucket.
-// `?platform=windows` or `?platform=linux`; no platform means macOS, as the
-// links published before Windows and Linux did.
+
 export const GET: RequestHandler = async ({ platform, url }) => {
 	const bucket = platform?.env?.RELEASES_BUCKET;
 	if (!bucket) {

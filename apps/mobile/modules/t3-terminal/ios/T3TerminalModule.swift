@@ -4,8 +4,6 @@ public class T3TerminalModule: Module {
   public func definition() -> ModuleDefinition {
     Name("T3TerminalSurface")
 
-    // Bumped when native hardware-keyboard handling changes; surfaced in the JS debug
-    // logs so a stale native binary is distinguishable from a broken key pipeline.
     Constants([
       "hardwareKeyRevision": 4,
       "outputRevision": 1,

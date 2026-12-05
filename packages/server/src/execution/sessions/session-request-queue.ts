@@ -29,10 +29,23 @@ export interface QueuedRequest {
   hasEditedModel?: boolean
 }
 
-/** Owns ordered entries. The run ledger keeps their crash receipts; live
- * promises and tools stay in this process. A change is written first, and
- * memory is restored when the write fails. Restored work is held until its
- * author resumes it. */
+function editedPromptOptions(
+  previous: PromptOptions,
+  edit: Extract<SessionQueueMutation, { kind: 'edit' }>,
+  prompt: string,
+  isSameText: boolean,
+): PromptOptions {
+  const options = { ...previous, prompt, displayPrompt: edit.text }
+  if (edit.attachmentContext !== undefined) options.queueAttachmentContext = edit.attachmentContext
+  if (edit.attachments !== undefined) options.queueAttachments = edit.attachments
+  if (edit.composer !== undefined || !isSameText || edit.attachments !== undefined) {
+    options.queueComposer = edit.composer ?? undefined
+  }
+  if (edit.images !== undefined) options.imageAttachments = edit.images
+  if (edit.imageRefs !== undefined) options.imageAttachmentRefs = edit.imageRefs
+  return options
+}
+
 export class SessionRequestQueue {
   private readonly queues = new Map<string, QueuedRequest[]>()
   private readonly claimed = new Map<string, QueuedRequest[]>()
@@ -55,7 +68,6 @@ export class SessionRequestQueue {
 
   get size(): number { return new Set([...this.queues.keys(), ...this.claimed.keys()]).size }
   get(sessionId: string): QueuedRequest[] | undefined { return this.queues.get(sessionId) }
-  /** Whether an entry of the session runs now: it left the queue at its claim and is held until its turn settles. */
   isRunning(sessionId: string): boolean { return (this.claimed.get(sessionId)?.length ?? 0) > 0 }
   values(): IterableIterator<QueuedRequest[]> { return this.queues.values() }
 
@@ -81,18 +93,11 @@ export class SessionRequestQueue {
       || this.claimed.get(sessionId)?.some(({ run }) => matches(run.options)) === true
   }
 
-  /**
-   * An edit changes the shown text, and the agent text is built again from it
-   * (docs/plans/turn-request.md decision 6). A suggestion's words stay its
-   * guest's: it cannot be edited here, only removed (§4).
-   */
   edit(entry: QueuedRequest, mutation: Extract<SessionQueueMutation, { kind: 'edit' }>, reports?: { reportExchangeIds?: string[]; exchangeIds?: string[] }, defaultModel?: string): void {
     const options = entry.run.options
     if (options.suggestedBy) throw new Error('A suggestion cannot be edited in the queue. Remove it instead.')
     const text = turnTextOf(options)
-    // A change of model alone leaves the words, and the agent text, as they are.
     const isSameText = mutation.text === (options.displayPrompt ?? options.prompt) && mutation.attachmentContext === undefined
-    // Words the host cannot find cannot be replaced: building the text from them alone would drop the rest unseen.
     if (!isSameText && !text) throw new Error('This queued prompt cannot be edited here. Remove it and send it again.')
     const prompt = isSameText || !text ? options.prompt : agentTextOf({ ...text, shown: mutation.text, ...(mutation.attachmentContext !== undefined && { files: mutation.attachmentContext }) })
     const previousInput = entry.run.input
@@ -108,11 +113,7 @@ export class SessionRequestQueue {
     const previousExchangeIds = entry.run.exchangeIds
     const previousText = entry.prompt
     const previousRevision = entry.revision
-    entry.run.options = { ...options, prompt, displayPrompt: mutation.text }
-    if (mutation.attachmentContext !== undefined) entry.run.options.queueAttachmentContext = mutation.attachmentContext
-    if (mutation.attachments !== undefined) entry.run.options.queueAttachments = mutation.attachments
-    if (mutation.images !== undefined) entry.run.options.imageAttachments = mutation.images
-    if (mutation.imageRefs !== undefined) entry.run.options.imageAttachmentRefs = mutation.imageRefs
+    entry.run.options = editedPromptOptions(options, mutation, prompt, isSameText)
     entry.prompt = mutation.text
     entry.revision = (entry.revision ?? 0) + 1
     if (reports?.reportExchangeIds) entry.run.reportExchangeIds = reports.reportExchangeIds
@@ -130,8 +131,6 @@ export class SessionRequestQueue {
     }
   }
 
-  /** The session's provider thread changed: each queued prompt runs with the
-   * settings it was sent with, on the thread of its own provider. */
   rebind(sessionId: string, current: SessionRunInput): void {
     const previous = (this.queues.get(sessionId) ?? []).map((entry) => ({ entry, input: entry.run.input, revision: entry.revision }))
     for (const entry of this.queues.get(sessionId) ?? []) {
@@ -151,8 +150,6 @@ export class SessionRequestQueue {
     }
   }
 
-  /** Retain the claimed receipt until settlement, so a crash never silently
-   * loses an accepted prompt or automatically repeats an uncertain run. */
   claim(sessionId: string): QueuedRequest | undefined {
     const entry = this.queues.get(sessionId)?.[0]
     if (!entry || entry.held) return undefined
@@ -206,8 +203,6 @@ export class SessionRequestQueue {
     return entry
   }
 
-  /** If storage is unavailable after delivery, expose the uncertain receipt
-   * as held work. Its saved started receipt remains safe on restart. */
   holdUncertain(entry: QueuedRequest, error: string): void {
     const claimed = this.claimed.get(entry.sessionId)
     const index = claimed?.indexOf(entry) ?? -1

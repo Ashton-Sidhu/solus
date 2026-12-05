@@ -9,20 +9,11 @@ import { agentResultOf } from './result-content'
 import type { WatchedServer } from './resource-subscriptions'
 import { ConnectionRequiredError, errorText } from './upstream-session'
 
-/**
- * The agent's MCP resource tools (docs/plans/mcp-first-class.md §11.2). They
- * join a run when one of its integrations declares `resources`, and they reach
- * only those integrations, by slug. A read changes nothing, so they need no
- * approval. `watch_integration_resource` joins when one of them sends changes
- * (`resources.subscribe`); the resource watch owner keeps the watch (§11.5).
- */
 
-/** Entries in one page of `list_integration_resources`. */
 const PAGE_SIZE = 100
 
 type ResourceServer = WatchedServer
 
-/** What `list_integration_resources` answers: one page, and the servers that could not list. */
 interface ListAnswer {
   resources: ListedEntry[]
   nextCursor?: string
@@ -30,7 +21,6 @@ interface ListAnswer {
   note?: string
 }
 
-/** One entry of the list the agent reads: a resource has a `uri`, a template a `uriTemplate`. */
 interface ListedEntry {
   server: string
   uri?: string
@@ -101,7 +91,6 @@ export function resourceAgentTools(servers: ResourceServer[], watchServers: Reso
       if (!server) return unknown(input.server)
       try {
         const result = await gateway.readResource(server.id, input.uri, starter, { signal: context.abortSignal })
-        // The server's text is data: it reaches the agent under the server's name (§3 rule 3).
         const mapped = await agentResultOf(readAsContent(result), { tool: 'read_integration_resource' })
         return { ...mapped, text: `${server.name} resource ${input.uri}:\n\n${mapped.text}` }
       } catch (error) {
@@ -132,7 +121,6 @@ export function resourceAgentTools(servers: ResourceServer[], watchServers: Reso
       if (!owner) return { ok: false, text: 'This host cannot watch a resource.' }
       if (!input.watching) return owner.unwatch({ integration: server, uri: input.uri, context })
       const personKey = currentPersonKey()
-      // The listed name, when the list has it; a watch of an unlisted URI shows the URI.
       const listed = await gateway.resourcesFor(server.id, personKey, starter).catch(() => null)
       const resource = listed?.resources.find((entry) => entry.uri === input.uri)
       return owner.watch({ integration: server, uri: input.uri, name: resource?.title ?? resource?.name, personKey, context, starter })

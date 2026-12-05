@@ -1,15 +1,7 @@
 import { resolve } from 'path'
 import type { NormalizedEvent } from '@solus/contracts/types'
 
-/**
- * When each session's turns and tool calls run, per checkout. A session has
- * one open turn in each repository it works in. This is live
- * state on this host, kept in memory. `session-snapshots.ts` reads it to tell
- * one session's writes from another's when their turns overlap in one checkout.
- */
 
-/** Allowance between a write and the tool event that brackets it. Events are
- *  read on this host, so the clocks are the same; this covers only delivery. */
 const WRITE_SLACK_MS = 100
 
 interface Span {
@@ -25,21 +17,14 @@ interface RecordedTurn {
   tools: Map<string, Span>
 }
 
-/** A session's open turn, seen beside the other sessions' turns that overlap
- *  it in the same checkout. */
 export interface ConcurrentTurn {
   startedAt: number
-  /** True when one of this session's tool calls ran at `at`. */
   isOwnToolCallAt(at: number): boolean
-  /** True when another session's tool call ran at `at`. */
   isOtherToolCallAt(at: number): boolean
 }
 
 export class TurnActivity {
-  /** Open turns, and ended turns that an open turn in the same checkout still overlaps. */
   private readonly turns: RecordedTurn[] = []
-  /** The open turns of each session, by checkout: a session with several
-   *  repositories has one open turn in each (docs/plans/codebases.md §8). */
   private readonly openTurns = new Map<string, Map<string, RecordedTurn>>()
 
   turnStarted(sessionId: string, workTree: string): void {
@@ -51,7 +36,6 @@ export class TurnActivity {
     open.set(turn.workTree, turn)
   }
 
-  /** End the session's open turn in `workTree`. Its turns in other checkouts stay open. */
   turnEnded(sessionId: string, workTree: string): void {
     const open = this.openTurns.get(sessionId)
     const turn = open?.get(resolve(workTree))
@@ -64,14 +48,10 @@ export class TurnActivity {
     this.forgetUnneededTurns(turn.workTree)
   }
 
-  /** End each open turn of the session, in all its checkouts. */
   sessionTurnsEnded(sessionId: string): void {
     for (const workTree of this.openTurns.get(sessionId)?.keys() ?? []) this.turnEnded(sessionId, workTree)
   }
 
-  /** Record when a session's tool calls start and end, in each checkout the
-   *  session has an open turn in: a tool event names no checkout. Both
-   *  providers' events arrive here in the normalized shape. */
   observe(sessionId: string, event: NormalizedEvent): void {
     const open = this.openTurns.get(sessionId)
     if (!open) return
@@ -80,7 +60,6 @@ export class TurnActivity {
       for (const turn of open.values()) if (!turn.tools.has(event.toolId)) turn.tools.set(event.toolId, { startedAt })
       return
     }
-    // A tool_call_complete without an outcome only ends Claude's input stream.
     const endedToolId = event.type === 'tool_result'
       ? event.toolUseId
       : event.type === 'tool_call_complete' && (event.outcome || event.completedAtMs !== undefined)
@@ -94,8 +73,6 @@ export class TurnActivity {
     }
   }
 
-  /** The session's open turn in `workTree`, or null when it has none or no
-   *  other session had a turn there at the same time (the usual case). */
   concurrentTurn(sessionId: string, workTree: string): ConcurrentTurn | null {
     const own = this.openTurns.get(sessionId)?.get(resolve(workTree))
     if (!own) return null
@@ -111,7 +88,6 @@ export class TurnActivity {
     }
   }
 
-  /** Keep an ended turn only while an open turn in its checkout overlaps it. */
   private forgetUnneededTurns(workTree: string): void {
     const openStarts: number[] = []
     for (const open of this.openTurns.values()) {
@@ -133,5 +109,4 @@ function isInToolCall(turn: RecordedTurn, at: number, now: number): boolean {
   return false
 }
 
-/** Every Solus session on this host. */
 export const turnActivity = new TurnActivity()

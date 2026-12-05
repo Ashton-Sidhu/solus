@@ -2,30 +2,9 @@ import { desc, getTableColumns, sql, type SQL, type SQLWrapper } from 'drizzle-o
 import * as pg from 'drizzle-orm/pg-core'
 import * as sqlite from 'drizzle-orm/sqlite-core'
 
-/**
- * One table declaration, two Drizzle tables (docs/plans/cloud-service-model.md).
- *
- * A domain writes its columns once as plain specs and gets the `sqlite-core`
- * and `pg-core` tables drizzle-kit needs to generate a migration per engine.
- * The column set is deliberately small — the portable subset both engines
- * store the same way:
- *
- * - `text`      TEXT on both.
- * - `integer`   INTEGER / integer (int4): counts, small ids, and 0/1 flags a
- *               domain chose to keep as integers.
- * - `bigint`    INTEGER / bigint (int8), read as a JS number: every timestamp
- *               is milliseconds since the epoch.
- * - `boolean`   INTEGER 0/1 on SQLite, boolean on Postgres.
- * - `json`      TEXT on both; the domain stringifies and parses.
- *
- * A definition is also usable inside a `sql` template (`FROM ${tasks}`): it
- * renders as the quoted table name in either dialect, so one query text runs
- * on both engines.
- */
 export type ColumnType = 'text' | 'integer' | 'bigint' | 'boolean' | 'json'
 
 export interface ColumnReference {
-  /** The referenced definition, or `'self'` for a column that points at its own table. */
   table: TableDefinition | 'self'
   column: string
   onDelete?: 'cascade' | 'set null' | 'restrict' | 'no action'
@@ -43,15 +22,12 @@ export interface ColumnSpec {
 export interface IndexSpec {
   name: string
   columns: string[]
-  /** Columns of `columns` the index orders descending. */
   descending?: string[]
   unique?: boolean
-  /** A portable predicate for a partial index, for example `external_id IS NOT NULL`. */
   where?: string
 }
 
 export interface TableOptions {
-  /** A composite primary key. A single-column key is declared on the column. */
   primaryKey?: string[]
   indexes?: IndexSpec[]
 }
@@ -66,10 +42,8 @@ export interface TableDefinition extends SQLWrapper {
   readonly options: TableOptions
   readonly sqlite: sqlite.SQLiteTable
   readonly pg: pg.PgTable
-  /** The column names, in declaration order. */
   columnNames(): string[]
   getSQL(): SQL
-  /** Renders bare, not as a parenthesized subquery, so `FROM ${table}` and `INSERT INTO ${table}` are plain. */
   shouldOmitSQLParens(): boolean
 }
 
@@ -90,7 +64,6 @@ interface ColumnsOf<TColumn> {
   [column: string]: TColumn
 }
 
-/** SQLite has no boolean: a boolean default is stored as its 0/1 integer. */
 function sqliteDefault(spec: ColumnSpec): string | number | undefined {
   if (spec.default === true) return 1
   if (spec.default === false) return 0
@@ -149,7 +122,6 @@ function pgColumn(name: string, spec: ColumnSpec, self: () => ColumnsOf<pg.PgCol
   if (spec.notNull) column = column.notNull()
   if (spec.unique) column = column.unique()
   if (spec.default !== undefined) {
-    // SAFETY: a spec default is a string, number, or boolean, and the column kinds above accept exactly those.
     column = column.default(spec.default as never)
   }
   const reference = spec.references
@@ -162,7 +134,6 @@ function pgColumn(name: string, spec: ColumnSpec, self: () => ColumnsOf<pg.PgCol
   return column
 }
 
-/** The named columns as a non-empty tuple, which is what Drizzle's key and index builders take. */
 function columnTuple<TColumn>(owner: string, names: string[], columns: ColumnsOf<TColumn>): [TColumn, ...TColumn[]] {
   const [first, ...rest] = names.map((name) => {
     const column = columns[name]
@@ -219,7 +190,6 @@ export function defineTable(name: string, columns: ColumnSpecs, options: TableOp
     return extras
   })
 
-  // Self references resolve lazily against the built tables' own columns.
   Object.assign(sqliteColumns, getTableColumns(sqliteTable))
   Object.assign(pgColumns, getTableColumns(pgTable))
 

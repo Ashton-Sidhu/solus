@@ -11,8 +11,6 @@ or interactive client run was performed.
   `packages/server` and `packages/lab` checks report only errors that predate
   this work, in files this work does not touch.
 - Targeted lint of the contract, admission, data, HTTP, boot, client, and lab files.
-- Focused SQLite suite: `tests/unit/solus-api-{auth,records,insights,service}.test.ts`,
-  18 tests passing; the two PostgreSQL-only tests are skipped without `SOLUS_DB=postgres`.
 
 The tests cover offline paired-source admission and revocation, cloud refusal of
 local credentials, source-expiry bounds, organization override rejection,

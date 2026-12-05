@@ -7,12 +7,10 @@ const SETUP_AGENT_LABELS = {
   agy: 'Google Antigravity',
 } as const satisfies Record<SetupAgent, string>
 
-/** The name a person reads for an agent's software on a host. */
 export function setupAgentLabel(agent: SetupAgent): string {
   return SETUP_AGENT_LABELS[agent]
 }
 
-/** Names every failed update check and the reason reported by the host. */
 export function updateCheckFailureText(status: Pick<HostUpdateStatus, 'check'> & Partial<Pick<HostUpdateStatus, 'providers'>>): string | null {
   const failures: string[] = []
   if (status.check.kind === 'error') failures.push(`Solus: ${status.check.message}`)

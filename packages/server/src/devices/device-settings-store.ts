@@ -7,15 +7,12 @@ import { createLogger } from '../logger'
 
 const log = createLogger('devices', 'device-settings-store.ts')
 
-/** A stored file is read field by field; an unreadable field falls back alone. */
 const storedSettingsSchema = z.object({
   enabled: z.boolean().catch(false),
-  // On unless the person turned it off; it acts only while device support is on.
   agentAccessEnabled: z.boolean().catch(true),
   onboardingCompleted: z.boolean().catch(false),
   autoShowAgentDevices: z.boolean().catch(true),
   sshHosts: sshDeviceHostConfigsSchema.catch([]),
-  // Ignore unsupported sources individually so saved pools keep their credentials.
   cloudHosts: z.array(cloudDeviceHostConfigSchema.nullable().catch(null)).max(16).catch([]).transform((hosts) => hosts.filter((host) => host !== null)),
 })
 
@@ -27,10 +24,6 @@ export const DEFAULT_DEVICE_SETTINGS: DeviceSettingsState = {
   sshHosts: [],
 }
 
-/**
- * Host-owned device settings, in their own 0600 file. They never travel in
- * transcript records; SSH identity paths stay on the host.
- */
 export class DeviceSettingsStore {
   private value: DeviceSettingsState
 

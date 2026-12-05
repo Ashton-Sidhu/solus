@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * Add skills (docs/skills.md): one field for every source, a horizontal
-   * timeline for Source → Choose → Install, one card with the field and the
-   * skills, and callouts under it. Settings installs on a host; the agent
-   * profile adds references that each host installs.
-   */
   import { tick } from "svelte";
   import { CircleCheck, CircleDashed, CircleX, ExternalLink, KeyRound, Search } from "@lucide/svelte";
   import type { HostApi } from "@solus/client-core/host-api";
@@ -27,23 +21,16 @@
 
   interface Props {
     flow: SkillAddFlow;
-    /** The host that searches and reads sources; null with none connected. */
     serverId: string | null;
     api: HostApi | null;
     canReadSources: boolean;
     verb: SkillAddVerb;
-    /** Who the skills reach, for the Install step: a host's name, or "Your profile". */
     audience: string;
     description: string;
-    /** Only a host that installs now can use a token; the profile's hosts install later, without it. */
     tokenAllowed: boolean;
-    /** Already installed or in the profile, from the same source. */
     isPresent: (skill: RemoteSkill) => boolean;
-    /** What is installed or in the profile, by name and source, for name clashes. */
     present: readonly { name: string; source: string | null }[];
-    /** Installs or adds one skill; null when it did, else why not. */
     installOne: (skill: RemoteSkill, githubToken: string | undefined) => Promise<string | null>;
-    /** The host's stage for the skill that installs now; absent for the profile. */
     installProgress?: SkillProgressEvent | null;
     doneNote: string;
     oninstalled?: () => void;
@@ -75,13 +62,10 @@
     audience,
   }));
   const conflicts = $derived(phase === "choose" ? nameConflicts(selected, present) : []);
-  // Paging restarts when the results change.
   const resultsWindow = $derived.by(() => { void search.results; return new ListWindow(); });
   const visibleResults = $derived(resultsWindow.slice(search.results));
   const failedCount = $derived(flow.batch.filter((skill) => flow.rowStates.get(skill.id) === "failed").length);
 
-  // A source is cloned or fetched: wait for a longer pause so a half-typed name is not read.
-  // With the token field open, the source is read only on Retry.
   $effect(() => {
     const query = flow.query;
     const targetApi = api;

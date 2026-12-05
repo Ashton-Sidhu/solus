@@ -12,10 +12,8 @@ export interface TaskPickerSection<T extends TaskWithCategory> {
   tasks: T[]
 }
 
-/** A picker shows the work in progress first, then what is open, then what is done. */
 const PICKER_CATEGORY_ORDER: IssueStatusCategory[] = ['active', 'open', 'done']
 
-/** Group picker results by status category, with the names the Tasks page shows. */
 export function taskPickerSections<T extends TaskWithCategory>(
   tasks: readonly T[],
 ): TaskPickerSection<T>[] {

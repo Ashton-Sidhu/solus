@@ -16,19 +16,16 @@ export const pullRequestListPagesKey = (target: {
     target.scope ?? hostQueryScope(target.environmentId),
   ]);
 
-// Which listing each pages atom holds, so an action's reply can reach the pages past its head.
 export const pullRequestListPagesTargets = new WeakMap<
   object,
   readonly [EnvironmentId, PullRequestListInput, string]
 >();
-/** The pages loaded past each listing's head, keyed by {@link pullRequestListPagesKey}. */
 export const pullRequestListPagesFamily = Atom.family((key: string) => {
   const atom = Atom.make<PullRequestListPages | null>(null).pipe(Atom.setIdleTTL(5 * 60_000));
   pullRequestListPagesTargets.set(atom, JSON.parse(key));
   return atom;
 });
 
-/** Apply the canonical host reply to the first page and any loaded continuations. */
 export function applyPrListReply(
   registry: AtomRegistry.AtomRegistry,
   environmentId: EnvironmentId,

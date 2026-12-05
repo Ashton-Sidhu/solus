@@ -111,7 +111,6 @@ function findRootAndEncryptedStreams(directory: Uint8Array) {
   return { root, info, pkg }
 }
 
-/** Encrypted OOXML uses two root streams (`EncryptionInfo` and `EncryptedPackage`) in an MS-CFB container. */
 export function readOfficeEncryptedStreams(bytes: ArrayBuffer): OfficeEncryptedStreams {
   const view = new DataView(bytes)
   const { sectorSize, sectorCount } = validateCfbHeader(bytes, view)

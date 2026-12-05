@@ -1,15 +1,4 @@
 <script lang="ts">
-  /**
-   * The agents of this conversation asked for external accounts mid-turn. That
-   * is an interrupt like any other — something stopped and only the user can
-   * restart it — so it stands at the tail of the transcript beside the
-   * permission and question cards, not in a chrome banner of its own.
-   *
-   * One card holds every service the turn asked for, one row each, drawn like
-   * the agent conversation card: the card surface, an eyebrow with the count,
-   * and the rows. Each row signs in by itself; once the rows are connected the
-   * card goes quiet and offers Continue.
-   */
   import { Plug } from "@lucide/svelte";
   import { connectRequestStore, getWorkspaceContext } from "../../contexts";
   import { requestInputFocus } from "../../lib/inputFocus";
@@ -49,33 +38,26 @@
   }
 
   function dismiss() {
-    // A sign-in this card started ends with it, here and on the host.
     for (const { request, status } of rows) {
       if (request.kind !== "integration" || status !== "pending") continue;
       void mcpStore.integrations.cancel(request.serverId, request.integrationId);
-      // The sign-in of a server that runs a CLI is a step of its setup, not a flow.
       void mcpStore.cliSetups.cancelSignIn(request.serverId, request.integrationId);
     }
     close();
   }
 
-  /** "Set up with an agent" (§13.4): a new chat on this host whose prompt finds what to create. */
   function handOff(prompt: string) {
     if (!serverId) return;
     dismiss();
     openChatDraft(session, "click", { serverId, prompt });
   }
 
-  // The turn is still waiting on the agent's side, so the way back in is a
-  // prompt, not a silent resume.
   function continueRun() {
     const labels = settled.map(({ request }) => connectRequestCopy(request).providerLabel);
     session.dispatch.sendMessage(connectContinuePrompt(labels), undefined, tabId);
     close();
   }
 
-  // Escape belongs to whatever owns focus. While the caret is in this card it
-  // is the card's; the conversation's own Escape bindings keep it otherwise.
   function handleKeydown(event: KeyboardEvent) {
     if (event.key !== "Escape") return;
     if (!(event.target instanceof Node) || !cardEl?.contains(event.target)) return;

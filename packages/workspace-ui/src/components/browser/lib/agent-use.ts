@@ -1,7 +1,5 @@
 import type { BrowserAgentUse } from "@solus/contracts/browser-types"
 
-/** Verb names as a sentence fragment. An unmapped verb falls back to its own
- *  name, which is still better than "doing something". */
 const PHRASE_FOR = new Map<string, string>([
   ["browser_open", "opening this page"],
   ["browser_navigate", "navigating this page"],
@@ -22,8 +20,6 @@ const PHRASE_FOR = new Map<string, string>([
   ["browser_record_stop", "saving a recording of this page"],
 ])
 
-/** How the host's refusal reads: a verb in flight is one sentence, a turn
- *  between verbs is another. Never used to gate the close — the host does that. */
 export function agentUseSentence(use: BrowserAgentUse): string {
   const phrase = PHRASE_FOR.get(use.verb) ?? use.verb
   return use.running > 0

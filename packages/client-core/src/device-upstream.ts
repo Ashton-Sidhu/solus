@@ -1,8 +1,3 @@
-/**
- * Connections from a client to a device's hub stream, through the host's hub
- * proxy. Injected into the hub stream so tests replay fixture bytes instead
- * of a simulator.
- */
 
 import { openWebSocket } from './web-socket'
 
@@ -18,7 +13,6 @@ export interface UpstreamSocketHandlers {
 }
 
 export interface DeviceUpstream {
-  /** Read a long-lived HTTP body. Resolves when it ends or `signal` aborts. */
   readBody(url: string, signal: AbortSignal, onChunk: (chunk: Uint8Array) => void): Promise<void>
   openSocket(url: string, handlers: UpstreamSocketHandlers): UpstreamSocket
 }
@@ -45,7 +39,6 @@ export const webUpstream: DeviceUpstream = {
     const socket = openWebSocket(url)
     socket.addEventListener('open', () => handlers.onOpen())
     socket.addEventListener('message', (event) => {
-      // Binary arrives as an ArrayBuffer, text as a string (`ClientWebSocket`).
       if (event.data instanceof ArrayBuffer) handlers.onMessage(new Uint8Array(event.data))
       else handlers.onMessage(String(event.data))
     })
@@ -62,11 +55,6 @@ export const webUpstream: DeviceUpstream = {
 
 const MAX_JPEG_BYTES = 8 * 1024 * 1024
 
-/**
- * Split a `multipart/x-mixed-replace` MJPEG body into whole JPEG images. Uses
- * each part's Content-Length when present, else the JPEG end marker. Bounded:
- * a part larger than 8 MB resets the parser.
- */
 export class MjpegSplitter {
   private buffer = new Uint8Array(0)
 
@@ -79,7 +67,6 @@ export class MjpegSplitter {
     for (;;) {
       const start = indexOfPair(this.buffer, 0xff, 0xd8, 0)
       if (start < 0) {
-        // Keep the part headers that may precede the next image.
         this.buffer = this.buffer.slice(Math.max(0, this.buffer.length - 256))
         break
       }
@@ -107,7 +94,6 @@ function indexOfPair(bytes: Uint8Array, a: number, b: number, from: number): num
   return -1
 }
 
-/** The Content-Length of the multipart headers just before `start`, if any. */
 function contentLengthBefore(bytes: Uint8Array, start: number): number | null {
   const window = new TextDecoder().decode(bytes.subarray(Math.max(0, start - 256), start))
   const headersEnd = window.lastIndexOf('\r\n\r\n')

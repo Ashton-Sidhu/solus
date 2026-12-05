@@ -14,6 +14,5 @@ export async function findProjectFavicon(
     : faviconCandidatePaths(cwd);
   const found =
     cwd && cwd !== "~" && !isChat(cwd) ? await api.assetFindUrl(undefined, { paths }) : null;
-  // Upstream uses this marker to clear a previously cached image on a confirmed miss.
   return found ?? { relativeUrl: "/" + PROJECT_FAVICON_FALLBACK_MARKER, expiresAt: 0 };
 }

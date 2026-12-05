@@ -10,13 +10,6 @@ interface Followed {
   holders: number
 }
 
-/**
- * Each shown session's tree (docs/plans/session-digests.md): the session and
- * every session below it, with each one's record, digest, and artifacts, read
- * from the host that runs it. A surface holds a session with `retain` while it
- * shows it; the last release stops following it. The host's events keep a
- * held tree current, and a reconnect reads it again.
- */
 class SessionTreeStore {
   private readonly views = new SvelteMap<string, SessionTreeView>()
   private readonly followed = new Map<string, Followed>()
@@ -28,12 +21,10 @@ class SessionTreeStore {
     return () => this.treeReaders.delete(listener)
   }
 
-  /** Follow a session's tree until the returned release. */
   retain(serverId: string, sessionId: string): () => void {
     this.watchReadiness()
     let held = this.followed.get(sessionId)
     if (held && held.serverId !== serverId) {
-      // The session moved to another host: follow it there.
       held.watch.stop()
       this.followed.delete(sessionId)
       this.views.delete(sessionId)
@@ -41,7 +32,6 @@ class SessionTreeStore {
     }
     if (!held) {
       const watch = new SessionTreeWatch({
-        // Through the host's current connection, also after a reconnect.
         api: {
           sessionTree: (id) => {
             const platform = localApi.getPlatform?.()
@@ -76,7 +66,6 @@ class SessionTreeStore {
     }
   }
 
-  /** The last tree read for a held session; null before its first answer. */
   treeFor(sessionId: string): SessionTree | null {
     return this.views.get(sessionId)?.tree ?? null
   }
@@ -87,7 +76,6 @@ class SessionTreeStore {
     return view ?? EMPTY_SESSION_TREE_VIEW
   }
 
-  /** Read a held session's tree again: the retry after a failed read. */
   reload(sessionId: string, serverId?: string): void {
     const held = this.followed.get(sessionId)
     if (held && (serverId === undefined || held.serverId === serverId)) void held.watch.refresh()

@@ -1,16 +1,10 @@
 import { SvelteSet } from 'svelte/reactivity'
 import { z } from 'zod'
 
-/** View state of this client only, like the width of a pane: not synced. */
 export const CLOSED_FOLDERS_STORAGE_KEY = 'solus.sidebar.closed-project-folders'
 
 const closedFoldersSchema = z.array(z.string())
 
-/**
- * Which project folders the person closed in the sidebar's project view, by
- * project key. A folder is open until it is closed, so a new project shows its
- * sessions. Kept across reloads.
- */
 export class SidebarFolderState {
   private readonly closedKeys: SvelteSet<string>
   private readonly showAllKeys = new SvelteSet<string>()
@@ -30,7 +24,6 @@ export class SidebarFolderState {
     try {
       this.storage?.setItem(CLOSED_FOLDERS_STORAGE_KEY, JSON.stringify([...this.closedKeys]))
     } catch {
-      // A full or blocked storage loses only the saved state; the folder still moves.
     }
   }
 

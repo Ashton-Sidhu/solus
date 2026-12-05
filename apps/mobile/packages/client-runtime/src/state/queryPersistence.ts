@@ -48,7 +48,6 @@ export function persistQuery<A, I>(schema: Schema.Codec<A, I>): QueryPersistence
   };
 }
 
-/** Show a saved answer on mount and replace it when the connected host answers. */
 export function readPersistedQuery<A, E, R>(options: {
   readonly persistence: QueryPersistence<A>;
   readonly environmentId: EnvironmentId;
@@ -65,7 +64,6 @@ export function readPersistedQuery<A, E, R>(options: {
       if (!options.connected) return cached.value;
       if (Option.isNone(previous)) yield* options.emit(cached.value);
     }
-    // Saving must not delay the response. The write belongs to the query's scope.
     return yield* options
       .answer()
       .pipe(

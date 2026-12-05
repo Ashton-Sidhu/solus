@@ -1,13 +1,9 @@
 import { defineRule } from '@oxlint/plugins'
 import type { ESTree } from '@oxlint/plugins'
 
-// Tailwind must stay readable where the element is. A component that lifts its
-// static utility list into a `const` hides the element's real shape from the
-// person reading the markup, and the next edit restates half of it inline
-// anyway. Shared style modules are a separate, deliberate decision, so this
-// rule only reads component files.
 
-/** Utilities that carry no value segment. */
+
+
 const standaloneUtilities = new Set([
   'antialiased',
   'block',
@@ -41,7 +37,6 @@ const standaloneUtilities = new Set([
 const utilityPrefix =
   /^(?:accent|align|animate|aspect|backdrop|basis|bg|blur|border|bottom|break|caret|col|columns|content|cursor|decoration|delay|divide|duration|ease|fill|flex|font|from|gap|grid|grow|h|indent|inset|items|justify|leading|left|line|list|m|max|mb|min|ml|mr|mt|mx|my|object|opacity|order|origin|outline|overflow|overscroll|p|pb|pl|place|pointer|pr|pt|px|py|right|ring|rotate|rounded|row|scale|scroll|select|self|shadow|shrink|size|skew|space|stroke|text|to|top|touch|tracking|transition|translate|underline|via|w|whitespace|will|z)-/
 
-/** A class token after its variants (`hover:`, `md:`, `[&>*]:`) are removed. */
 function baseUtility(token: string): string {
   let depth = 0
   let start = 0
@@ -62,7 +57,6 @@ function isUtility(token: string): boolean {
   return utilityPrefix.test(base)
 }
 
-/** Tailwind reads as a list of utilities, so a lone `'flex'` stays a string. */
 function isClassList(value: string): boolean {
   const tokens = value.trim().split(/\s+/).filter(Boolean)
   if (tokens.length < 2) return false
@@ -70,7 +64,6 @@ function isClassList(value: string): boolean {
   return utilities.length >= 2 && utilities.length * 2 >= tokens.length
 }
 
-/** The string an initializer resolves to, or null when it is not static. */
 function staticString(node: ESTree.Expression): string | null {
   if (node.type === 'Literal') return typeof node.value === 'string' ? node.value : null
   if (node.type === 'TemplateLiteral') {
@@ -86,7 +79,6 @@ function staticString(node: ESTree.Expression): string | null {
   return null
 }
 
-/** Keep static Tailwind utility lists inline on the element. */
 export const noTailwindClassVariablesRule = defineRule({
   meta: {
     type: 'problem',

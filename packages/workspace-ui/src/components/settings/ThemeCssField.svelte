@@ -15,7 +15,6 @@
   const isTooLong = $derived(draft.length > THEME_CSS_MAX_LENGTH);
   const isChanged = $derived(draft !== settings.themeCss);
 
-  // The draft paints as it is typed; leaving Settings paints the saved CSS again.
   onDestroy(() => applyThemeCss(settings.themeCss));
 
   function edit(next: string) {

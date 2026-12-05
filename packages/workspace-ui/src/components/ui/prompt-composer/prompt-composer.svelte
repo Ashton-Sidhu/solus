@@ -23,35 +23,20 @@
   import { uuid } from "@solus/contracts/uuid";
 
   interface Props {
-    /** Markdown draft (bindable). Tiptap won't re-render from an external
-     *  `value = ''` — hosts reset through the exposed `clear()`. */
     value: string;
     placeholder?: string;
-    /** Directory for @-file search, plan preload, and work loading. */
     workingDirectory?: string;
-    /** Tab whose session seeds the picker selection; the active tab otherwise. */
     tabId?: string;
     showPicker?: boolean;
-    /** Omit to render no send button — the host supplies actions via `trailing`
-     *  and reads the composed state with `payload()`. */
     onSubmit?: (payload: PromptComposerSubmit) => void | Promise<void>;
-    /** Queued inline comments / drafts can submit with an empty editor. */
     canSubmitWhenEmpty?: boolean;
     submitting?: boolean;
     disabled?: boolean;
-    /** Whether autocomplete + picker menus grow upward or downward. */
     menuPlacement?: "up" | "down";
-    /** Offers a collapse toggle that minimizes the composer to a caret button. */
     collapsible?: boolean;
-    /** Bindable so hosts can drive it from a keybinding and adapt the actions
-     *  they put in `trailing` (nothing is unmounted — the editor is hidden, so
-     *  the draft and its refs survive a collapse). */
     collapsed?: boolean;
-    /** Forwarded keydown not consumed by autocomplete or the ⌘↵ submit. */
     onKeyDown?: (e: KeyboardEvent) => void;
-    /** Action row, directly after the model picker. */
     afterPicker?: Snippet;
-    /** Action row, right of the spacer and before the send button. */
     trailing?: Snippet;
   }
 
@@ -78,9 +63,6 @@
   const agentContext = getAgentContext();
   const voiceHost = $derived(hosts.transcription);
 
-  // Local picker draft, seeded from the target session's effective config
-  // (globalDefaults when no session exists yet). Applied by the host at
-  // dispatch — never written back to the session from here.
   const seed = untrack(() => statusBar.ctxFor(tabId ?? session.activeTabId));
   let selection = $state<PickerSelection>({
     provider: seed.activeAgent,
@@ -88,8 +70,6 @@
     reasoningEffort: seed.reasoningEffort,
     fastMode: seed.fastMode,
   });
-  // Panes outlive the tab they were opened for, so re-seed when the dispatch
-  // target moves — otherwise a send applies the previous session's model.
   let seededFor = untrack(() => tabId ?? session.activeTabId);
   $effect(() => {
     const target = tabId ?? session.activeTabId;
@@ -104,7 +84,6 @@
 
   const sess = $derived(session.sessionFor(tabId ?? session.activeTabId));
   const pluginCommands = $derived(sess?.pluginCommands ?? session.pluginCommands);
-  // No models known for the provider (not even static profiles) — hide the chip.
   const pickerVisible = $derived(
     showPicker && modelOptionsFor(selection.provider, agentContext.metadata).length > 0,
   );
@@ -117,10 +96,6 @@
 
   const hasContent = $derived(!editorEmpty || canSubmitWhenEmpty);
 
-  // ─── Voice dictation ───
-  // Reuses the app-wide recorder in conversational mode, but routes the
-  // transcript into this editor at the caret instead of sending it. autoRearm
-  // returns false so each utterance is one push-to-talk capture.
   const voiceOwnerId = `prompt-composer:${untrack(uuid)}`;
   const ownsVoice = $derived(dictation.messageOwner === voiceOwnerId);
   const voiceState = $derived(
@@ -170,14 +145,10 @@
   function handleCardFocusOut(event: FocusEvent & { currentTarget: HTMLDivElement }) {
     const next = event.relatedTarget;
     if (next instanceof Node && event.currentTarget.contains(next)) return;
-    // Hiding the Electron window blurs the editor with no next target. Keep the
-    // card's focused presentation in that case so restoring the app does not
-    // paint one unfocused frame before Chromium restores editor focus.
     if (next === null && !document.hasFocus()) return;
     focused = false;
   }
 
-  // ─── Exposed host methods ───
 
   export function focus() {
     editorEl?.focus();
@@ -188,7 +159,6 @@
     planRefs = [];
     workRefs = [];
   }
-  /** Current composed state — for hosts that dispatch through their own buttons. */
   export function payload(): PromptComposerSubmit {
     return {
       text: value.trim(),
@@ -221,17 +191,6 @@
   </TooltipUI.Root>
 {/if}
 
-<!-- The input bar's card, at the same measurements (see EditorInputCard): a
-     hairline, nothing behind it, terracotta spent only on focus. Hidden rather
-     than unmounted while collapsed, so the editor instance, the draft, and its
-     plan/work refs all survive the round trip.
-
-     `@container/composer` because this is the fourth composer card, alongside
-     EditorInputCard, action composers, and SessionDraftPane. Without the declaration
-     the disclosure rungs the controls already carry — SessionChip's
-     `@max-[22rem]/composer:hidden`, for one — query a container nobody declared
-     and never fire, so the row overflows in a narrow pane instead of shedding
-     labels. -->
 <div
   data-session-drop-area
   class="@container/composer flex flex-col rounded-2xl bg-(--solus-input-pill-bg) px-3 pb-3 transition-[box-shadow] duration-[180ms] has-[[data-session-drop-target]]:outline-1 has-[[data-session-drop-target]]:outline-dashed has-[[data-session-drop-target]]:outline-primary/50 {focused
@@ -268,13 +227,6 @@
       class="[--plain-editor-font-size:var(--solus-prompt-font-size)] [font-family:var(--solus-prompt-font-family)] [--plain-editor-padding:1.25rem_0_1.25rem_0]"
     />
   </div>
-  <!-- Same geometry and the same rung as the input bar's toolbar row
-       (InputToolbar.svelte). This row used to scale itself with the text
-       preference, the last of the two sites that did. That is the wrong axis
-       twice: scaling the row put it in a different
-       coordinate space from the `composer` container its ladder queries, and it
-       grew chrome with a preference whose purpose is to grow prose *relative*
-       to chrome (ADR-0013). The chrome rung declares the size instead. -->
   <div class="flex items-center gap-2 w-full text-workspace-chrome [&_button]:text-[length:inherit]">
     {#if collapsible}
       <TooltipUI.Root>
@@ -318,9 +270,6 @@
 
       {@render trailing?.()}
 
-      <!-- Like the input bar, the button holds its corner and goes neutral
-           rather than disappearing: fill is spent on send, and only once there
-           is something to send. -->
       {#if onSubmit}
         <TooltipUI.Root>
           <TooltipUI.Trigger>

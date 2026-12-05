@@ -1,7 +1,5 @@
 import type { PullRequest } from '@solus/contracts/providers'
 
-/** A current request also covers re-requests: GitHub restores the viewer to
- * requested_reviewers whenever review is requested again. */
 export function attachReviewAttention(
   pullRequests: PullRequest[],
   viewer: string,

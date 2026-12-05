@@ -1,45 +1,23 @@
-// ─── Theme CSS ───
-//
-// The person's custom CSS restyles Solus on desktop and web (docs/theme-css.md).
-// It is a personal setting (`themeCss`), so it follows the person to each of
-// their clients. An agent writes it with `update_config` after it reads this
-// guide with `read_theme`. The phone app does not apply it: React Native has no
-// CSS.
-//
-// Theme CSS comes from agents and from pastes, so it must not load a file: a
-// url() on an attribute selector can send what is on screen to another host.
-// The client drops each declaration that can load one (`themeCssValueLoadsFile`).
 
-/** About 11 KB of embedded image fits; a photo does not. */
+
+
+
+
+
 export const THEME_CSS_MAX_LENGTH = 20_000
 
 const LOADS_BY_NAME = /image-set\(|\bsrc\(/i
-// Only CSS whitespace may come first. \s also matches U+00A0, which makes the address relative.
 const URL_NOT_LOCAL = /url\((?![ \t\n\f\r]*["']?(?:data:|#))/i
 
-/**
- * Whether one parsed declaration value can load a file. A value with var() stays
- * unparsed until use, and an escape can spell `var` or `url` in it, so every
- * value that still has a backslash is refused.
- */
 export function themeCssValueLoadsFile(value: string): boolean {
   return value.includes('\\') || LOADS_BY_NAME.test(value) || URL_NOT_LOCAL.test(value)
 }
 
-/**
- * A text check for early feedback in the editor. CSS escapes can get past it; the
- * check of each parsed declaration on the client is the guard.
- */
 export function themeCssLoadsFiles(css: string): boolean {
   const code = css.replace(/\/\*[\s\S]*?\*\//g, '')
   return /@import/i.test(code) || LOADS_BY_NAME.test(code) || URL_NOT_LOCAL.test(code)
 }
 
-/**
- * The color tokens theme CSS may set. The app's other colors derive from them.
- * Other custom properties change between releases. A unit test fails when one of
- * these leaves `workspace.css`.
- */
 export const THEME_COLOR_TOKENS = [
   { token: '--solus-edge-bg', colors: 'window edge behind the panes' },
   { token: '--solus-container-bg', colors: 'pane surface: conversation, cards, page background' },
@@ -80,11 +58,6 @@ export const THEME_COLOR_TOKENS = [
   { token: '--solus-diff-removed-bg', colors: 'removed diff lines' },
 ] as const
 
-/**
- * The selectors theme CSS may rely on. Every one is a `data-slot`. Other class
- * names are Tailwind utilities and change between releases. A unit test fails
- * when one of these leaves the workspace UI source.
- */
 export const THEME_CSS_HOOKS = [
   { slot: 'workspace', styles: 'the window behind every pane' },
   { slot: 'session-sidebar', styles: 'session sidebar' },
@@ -112,7 +85,6 @@ export const THEME_CSS_HOOKS = [
   { slot: 'tooltip-content', styles: 'tooltip' },
 ] as const
 
-/** What an agent needs to restyle Solus. `read_theme` returns it. */
 export const THEME_GUIDE = [
   'Theme CSS restyles Solus itself on desktop and web. The phone app does not use it.',
   'Write it with update_config: `personal.themeCss` replaces the whole CSS, and an empty string removes it. `personal.themeMode` is system, light, or dark.',

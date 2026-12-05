@@ -4,84 +4,7 @@ import { defineConfig, normalizePath } from "vite-plus";
 import "vite-plus/test/config";
 
 const reactTests = [
-  "src/solus/use-request-turn-stop.test.tsx",
-  "src/solus/ConversationCards.test.tsx",
-  "src/features/home/first-layout-items.test.tsx",
-  "src/features/threads/CloudMachineCard.test.tsx",
-  "src/features/threads/HostProvidersCard.test.tsx",
-  "src/features/threads/ContinueHostRequestCard.test.tsx",
-  "src/features/browser/LocalPreviewRouteScreen.test.tsx",
-  "src/features/threads/ThreadGuestShareSheet.test.tsx",
-  "src/features/threads/ThreadQueueControl.test.tsx",
-  "src/features/threads/useSubmitAfterNativeImages.test.tsx",
-  "src/features/threads/git/GitBranchesSheet.test.tsx",
-  "src/features/threads/git/GitCommitSheet.test.tsx",
-  "src/features/threads/new-task-flow-provider.test.tsx",
-  "src/features/threads/NewTaskRouteScreen.test.tsx",
-  "src/features/threads/ThreadHeader.test.tsx",
-  "src/features/threads/ThreadRouteScreen.test.tsx",
-  "src/solus/use-thread-session.test.tsx",
-  "src/features/threads/ProviderAgentTranscript.test.tsx",
-  "src/features/layout/workspace/workspace-tabs-state.test.ts",
-  "src/state/use-thread-pr.demand.test.tsx",
-  "src/features/threads/git/GitBranchesSheet.occupancy.test.tsx",
-  "src/features/files/useFileTreeEntries.test.tsx",
-  "src/features/files/thread-file-navigator-pane.test.tsx",
-  "src/features/files/source-file-document.test.ts",
-  "src/features/projects/AddProjectScreen.test.ts",
-  "src/lib/useMediaVideoPlayback.test.tsx",
-  "src/features/pull-requests/usePullRequestEnvironmentFallback.test.tsx",
-  "src/lib/filePreview.test.ts",
-  "src/features/threads/thread-inspector-navigation.test.tsx",
-  "src/features/diffs/nativeReviewDiffSurface.test.tsx",
-  "src/features/pull-requests/usePullRequestDiff.test.tsx",
-  "src/components/ProjectFavicon.test.tsx",
-  "src/components/ui/Dialog.android.test.tsx",
-  "src/components/ui/ListToggleRow.test.tsx",
-  "src/features/pull-requests/usePullRequestList.test.tsx",
-  "src/features/pull-requests/PullRequestInlineCommentScreen.test.tsx",
-  "src/features/pull-requests/PullRequestFilterSearchScreen.test.tsx",
-  "src/components/ui/AppBar.android.test.tsx",
-  "src/components/ui/SearchField.test.tsx",
-  "src/components/ui/AndroidAnchoredMenu.android.test.tsx",
-  "src/features/files/ZipArchiveView.test.tsx",
-  "src/features/pull-requests/guide/useReviewGuide.test.tsx",
-  "src/features/settings/SettingsServerControlsRouteScreen.test.tsx",
-  "src/features/settings/SettingsScheduledTasksRouteScreen.test.tsx",
-  "src/features/settings/components/BranchNamingSettings.test.tsx",
-  "src/features/settings/components/SettingsDragHandle.test.tsx",
-  "src/features/settings/components/ScheduledTaskTimeFields.test.tsx",
-  "src/features/threads/ThreadMarkdownImage.test.tsx",
-  "src/components/ui/FilePreviewSession.test.tsx",
-  "src/components/ComposerContextSheet.test.tsx",
-  "src/components/ComposerAttachmentStrip.test.tsx",
-  "src/features/threads/UsageLimitRecoveryCard.test.tsx",
-  "src/features/threads/PendingUserInputCard.test.tsx",
-  "src/features/threads/HtmlRenderWebView.test.tsx",
-  "src/features/threads/NewTaskDraftRouteScreen.test.tsx",
-  "src/features/threads/IosThreadFeedList.test.tsx",
-  "src/native/NativeHeaderToolbar.test.tsx",
-  "src/components/ComposerEditor.ios.test.tsx",
-  "src/native/V5StackHeader.ios.test.tsx",
-  "src/native/createV5StackNavigator.ios.test.tsx",
-  "src/native/useRetryingImageSource.test.tsx",
-  "src/state/queries.debounce.test.tsx",
-  "src/state/use-selected-thread-git-state.test.tsx",
-  "src/state/use-vcs-action-state.test.tsx",
-  "src/features/terminal/useTerminalExitNavigation.test.tsx",
-  "src/features/threads/use-thread-list-now.test.tsx",
-  "src/features/threads/use-composer-command-menu.select.test.tsx",
-  "src/features/layout/useCollapsedSplitColumn.test.tsx",
-  "src/features/voice-input/useVoiceInputController.test.tsx",
-  "src/features/threads/useSidebarRowThreadKey.test.tsx",
-  "src/features/threads/useThreadListV2.test.tsx",
-  "src/features/home/home-list-options.test.tsx",
-  "src/features/home/home-route-visibility.test.tsx",
-  "src/features/layout/workspace/useSearchScrollRestoration.test.tsx",
-  "src/features/connection/useRetryEnvironment.test.tsx",
-  "src/features/connection/ConnectionsNewRouteScreen.test.tsx",
-  "src/features/devices/device-stream.browser.test.ts",
-  "src/features/keyboard/keyboardControllerState.test.tsx",
+  "**/*.test.tsx",
 ];
 
 const sourceRoot = `${normalizePath(NodeURL.fileURLToPath(new URL("./src", import.meta.url)))}/`;
@@ -95,7 +18,6 @@ const babel: {
 const babelConfig = require("./babel.config.js")({ cache: () => {} });
 const testPlatform = process.env.T3_MOBILE_TEST_PLATFORM === "android" ? "android" : "ios";
 
-// gt-react-native loads react-native and its hooks need <GTProvider>; tests get GT's core set up the way gt-react's initializeGTSPA does, which renders English without a provider.
 const gtTestModule = "\0gt-react-native";
 const gtReactNativeEntry = require.resolve("gt-react-native");
 const gtTestConfig = JSON.stringify({ defaultLocale: require("./gt.config.json").defaultLocale });
@@ -138,9 +60,6 @@ export default defineConfig({
       },
     },
   ],
-  // Vite refuses to serve a file below a `.git` folder by default, and a Solus worktree is in
-  // `<repository>/.git/solus/worktrees`: each test of the `react` project then fails to load its
-  // setup file. The other entries are Vite's defaults.
   server: { fs: { deny: [".env", ".env.*", "*.{crt,pem}"] } },
   test: {
     hookTimeout: 60_000,
@@ -177,7 +96,6 @@ export default defineConfig({
                 ...babelConfig,
                 presets: babelConfig.presets.map(([name, options]: [string, object]) => [
                   require.resolve(name),
-                  // Vite runs in Node; inline Babel helpers instead of Metro runtime imports.
                   { ...options, enableBabelRuntime: false },
                 ]),
                 filename: id,
@@ -202,7 +120,6 @@ export default defineConfig({
         test: {
           name: "react",
           include: reactTests,
-          // Native components mock React Native and render through react-dom in these tests.
           environment: "jsdom",
           setupFiles: [
             "./packages/shared/src/testing/providerEnv.ts",

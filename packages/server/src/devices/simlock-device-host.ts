@@ -1,4 +1,3 @@
-// Adapted from T3 Code's SimlockDeviceHost.ts (MIT, pingdotgg/t3code).
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -112,7 +111,7 @@ export class SimlockDeviceHost implements DeviceHost {
       try {
         const failure = z.object({ error: z.object({ message: z.string(), hint: z.string().optional() }) }).safeParse(JSON.parse(result.stdout))
         if (failure.success) detail = [failure.data.error.message, failure.data.error.hint].filter(Boolean).join(' ')
-      } catch { /* Unstructured CLI output never travels to clients. */ }
+      } catch {  }
       throw new Error((this.token ? detail.replaceAll(this.token, '[redacted]') : detail).slice(0, 500))
     }
     return result.stdout

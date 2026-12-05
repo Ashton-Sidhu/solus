@@ -7,7 +7,6 @@ import { claimApiCreate, completeApiCreate, type ApiCreateKind } from '../receip
 const primitiveSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
 const fieldsSchema = z.record(z.string(), z.json())
 
-/** Stable object ordering keeps an identical JSON request identical across retries. The JSON round trip drops absent optional fields. */
 export function canonicalRequest(value: z.core.util.JSONType): string {
   const primitive = primitiveSchema.safeParse(value)
   if (primitive.success) return JSON.stringify(primitive.data)
@@ -16,13 +15,6 @@ export function canonicalRequest(value: z.core.util.JSONType): string {
   return '{' + Object.keys(fields).sort().map(key => JSON.stringify(key) + ':' + canonicalRequest(fields[key])).join(',') + '}'
 }
 
-/**
- * Runs `create` once for a retry key under an authority; the same key again
- * answers the same resource. The receipt and the create share one transaction,
- * so a failed create leaves no receipt and the retry runs again. A duplicate is
- * read through current authorization: never a cached response, never deleted
- * or private content.
- */
 export async function createWithReceipt<T extends { id: string }>(
   authority: string, kind: ApiCreateKind, key: string, request: string,
   create: () => Promise<T>, read: (id: string) => Promise<T>,

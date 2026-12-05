@@ -16,27 +16,17 @@ import {
 import { AGENT_LABELS, MODEL_PROFILES, type AgentId, type PermissionMode } from '@solus/contracts/types'
 import { PERMISSION_MODE_TEXT } from '../../conversation/lib/run-settings'
 
-/**
- * What the native app shows of a host's policies (plans/030 §7). The host
- * enforces every rule; these only say what is locked and who locks it, with
- * the same resolution as desktop and web (`@solus/contracts/host-policies`).
- * Mobile shows policies and locks but does not edit or export them (O1).
- */
 
-/** The policy of work on a host. A summary not read yet locks nothing, so a picker does not flash locked. */
 export function workPolicy(policies: HostPolicies | null | undefined, organizationId: string | null | undefined): WorkPolicy {
   return policies ? policies.forWork(organizationId) : HostPolicies.none.forWork(LOCAL_POLICY_ORGANIZATION_ID)
 }
 
-/** The mode "Lower the mode" sets after a PERMISSION_MODE_ABOVE_LIMIT refusal; null when `current` is not above a known ceiling. */
 export function loweredPermissionMode(policy: WorkPolicy, current: PermissionMode): PermissionMode | null {
   const ceiling = policy.ceiling()
   return ceiling && isPermissionModeAbove(current, ceiling.value) ? ceiling.value : null
 }
 
-// ── Host keys ───────────────────────────────────────────────────────────────
 
-/** How each machine-wide key reads in "<Label> is managed by <source>.", as on desktop. */
 export const HOST_KEY_LABELS = {
   remoteAccess: 'Remote access',
   trustLocalNetwork: 'Local network trust',
@@ -51,23 +41,19 @@ export const HOST_KEY_LABELS = {
   updates: 'Solus updates',
 } satisfies Record<ManagedHostKey, string>
 
-/** A host lock holds for all work on the host, so its control is always inert. Null when the person decides. */
 export function hostLockMessage(policies: HostPolicies | null | undefined, key: ManagedHostKey): string | null {
   return policies?.hostSettingLock(key, HOST_KEY_LABELS[key])?.message ?? null
 }
 
-/** Pairing follows `remoteAccess: false`: no pair codes and no pair links. */
 export function pairingLockMessage(policies: HostPolicies | null | undefined): string | null {
   const lock = policies?.hostSettingLock('remoteAccess', 'Pairing')
   return lock && (lock.value === false || lock.value === 'off') ? lock.message : null
 }
 
-/** "<Name> manages Solus updates." when a policy turns updates off. */
 export function updatesLockMessage(policies: HostPolicies | null | undefined): string | null {
   return policies?.updatesManagedMessage() ?? null
 }
 
-// ── Session settings ────────────────────────────────────────────────────────
 
 type ManagedValue<K extends ManagedSessionSettingKey> = Exclude<ManagedSessionSettings[K], undefined>
 
@@ -83,11 +69,9 @@ const RATE_LIMIT_BEHAVIOR = {
   stop: 'stop at a rate limit',
 } satisfies Record<ManagedValue<'rateLimitBehavior'>, string>
 
-/** Each managed setting: its name, and how its value reads in "Globex sessions use <value> (managed)." */
 const SESSION_SETTINGS: { [K in ManagedSessionSettingKey]: { label: string; describe: (value: ManagedValue<K>) => string } } = {
   workerModel: { label: 'Worker model', describe: (value) => (value ? modelName(value.provider, value.model) : "the caller's model by default") },
   fallbackModel: { label: 'Fallback model', describe: (value) => (value ? `${modelName(value.provider, value.model)} while the default provider is out of usage` : 'no fallback model') },
-  modelRouting: { label: 'Model routing', describe: () => 'a set model routing' },
   textGenerationModel: { label: 'Text generation model', describe: (value) => modelName(value.provider, value.model) },
   sourceControlWriterModel: { label: 'Commit writer model', describe: (value) => (value ? modelName(value.provider, value.model) : 'the text-generation model for commits') },
   extraInstructions: { label: 'Extra instructions', describe: () => 'set custom instructions' },
@@ -108,11 +92,6 @@ export interface PolicyHostView {
   readonly policies: HostPolicies
 }
 
-/**
- * The lines under a managed personal setting. Personal settings follow the
- * person to every host, so mobile names the host of each lock; the control
- * stays usable, because the setting still applies on the other hosts.
- */
 export function managedSettingNotes<K extends ManagedSessionSettingKey>(
   hosts: readonly PolicyHostView[],
   organizations: readonly { organizationId: string; name: string }[],
@@ -122,7 +101,6 @@ export function managedSettingNotes<K extends ManagedSessionSettingKey>(
   return hosts.flatMap((host) => managedSettingLines(host.policies, organizations, key, setting.describe).lines.map((line) => `${host.hostLabel}: ${line}`))
 }
 
-/** The ceiling on each host for the active organization's work: "Bob's Mac: Globex limits sessions to Supervised." */
 export function permissionCeilingLines(hosts: readonly PolicyHostView[], organizationId: string | null): string[] {
   return hosts.flatMap((host) => {
     const ceiling = host.policies.forWork(organizationId).ceiling()
@@ -130,35 +108,27 @@ export function permissionCeilingLines(hosts: readonly PolicyHostView[], organiz
   })
 }
 
-// ── The Policy screen ───────────────────────────────────────────────────────
 
 export interface PolicyRuleRow {
   readonly label: string
   readonly value: string
-  /** "the MDM policy of Example Corp", "Engineering laptops (Example Corp)", or "Example Corp". */
   readonly source: string
 }
 
 export interface PolicySourceRow {
   readonly kind: PolicySource['kind']
-  /** "MDM policy", "Host policy", or "Organization policy". */
   readonly heading: string
-  /** The policy's own name, or its organization's. */
   readonly name: string
-  /** Who manages it, and its revision when Solus Cloud gave one. */
   readonly detail: string
 }
 
 export interface PolicyScreenModel {
-  /** The host cannot run this organization's work now; the host's own words. */
   readonly refusal: string | null
   readonly sources: readonly PolicySourceRow[]
-  /** "<Organization> manages this host's settings." Null when no organization holds them. */
   readonly hostOwner: string | null
   readonly settings: readonly PolicyRuleRow[]
   readonly limits: readonly PolicyRuleRow[]
   readonly hostKeys: readonly PolicyRuleRow[]
-  /** The first support link of the policies that apply. */
   readonly supportUrl: string | null
 }
 
@@ -239,16 +209,9 @@ function hostKeyRows(policies: HostPolicies): PolicyRuleRow[] {
   })
 }
 
-/**
- * The effective policy for one organization's work on one host: the policies
- * that apply, first wins (MDM, then the organization's host policy for this
- * host, then the organization policy), and every lock with the policy that
- * sets it. `local` work sees the MDM policy only.
- */
 export function policyScreenModel(policies: HostPolicies, organizationId: string, organizationNames: ReadonlyMap<string, string>): PolicyScreenModel {
   const { set } = policies
   const work = policies.forWork(organizationId)
-  // A refusal leaves no sources to apply; the MDM policy still governs the machine and is shown, as for personal work.
   const shown = work.refusal ? policies.forWork(LOCAL_POLICY_ORGANIZATION_ID) : work
   const ownerId = set.mdm ? null : set.hostOwnerOrganizationId
   const ownerEntry = ownerId ? set.organizations[ownerId] : undefined

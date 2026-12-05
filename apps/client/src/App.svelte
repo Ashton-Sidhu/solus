@@ -95,8 +95,6 @@
   followAccountTheme(settings);
   const projectPicker = createProjectPicker(session);
 
-  // A bare host has no commit identity; this client's Run on host has the
-  // obvious prefill, so it is read once the Open project flow is on screen.
   const identityServerId = $derived(
     openProjectStore.isOpen ? serverConnections.runOnHostId() : null,
   );
@@ -112,9 +110,6 @@
   });
   const { attachFile: handleAttachFile, attachFiles: handleAttachFiles } = createWebAttachments(session);
 
-  // Analytics starts only once the policy of the host that served this client is
-  // read: a policy that turns analytics off wins over the person's consent
-  // (plans/030 §5.4). A remote host's policy does not change this choice.
   let analyticsStarted = $state(false);
   $effect(() => {
     const fact = hosts.get(serverConnections.defaultServerId())?.policy;
@@ -122,7 +117,6 @@
     const managedOff = fact.value.hostSetting("analyticsEnabled")?.value === false;
     setAnalyticsBlockedByPolicy(managedOff);
     untrack(() => {
-      // Undecided consent stays off until the person chooses (plans/018 §3.1).
       const consented = settings.clientAnalyticsEnabled === true;
       if (analyticsStarted) {
         setAnalyticsEnabled(consented && !managedOff);
@@ -137,7 +131,6 @@
 
   $effect(() => {
     if (!analyticsStarted) return;
-    // The version of the host that served this client: the window's primary.
     const appVersion = hosts.get(serverConnections.defaultServerId())?.capabilityRecord?.version;
     if (appVersion) registerSuperProps({ app_version: appVersion });
   });
@@ -150,16 +143,10 @@
 
   session.lifecycle.hydrateAgentsFromCache();
   session.bootstrap.materializeTabs();
-  // The web shell has an address bar, so the location is mirrored into it: the
-  // destination, the companion strip, and the focused pane are in the URL, which is what makes
-  // a workspace shareable and browser-back meaningful here.
   const isAccountOrigin = !!document.querySelector(`meta[name="${ACCOUNT_SHELL.marker}"]`);
   session.router.bindAddressBar(isAccountOrigin);
   session.bootstrap.reconcileReloadLocation();
 
-  // Persist open-tab snapshot to localStorage so it survives refresh and cold restarts.
-  // Reads only the persisted fields, so it won't re-run on message streaming.
-  // Skipped while bootstrap is in progress so an empty initial state doesn't clobber saved data.
   $effect(() => {
     if (session.lifecycle.hydrating) return;
     const tabs = snapshotPersistedTabs(session);
@@ -174,9 +161,6 @@
     savePersistedTabs(snapshot);
   });
 
-  // Unsent input drafts persist separately on a debounce. This effect re-runs on
-  // every keystroke but only collects strings — no object spreads, no I/O until
-  // the debounce settles — so the structural snapshot above stays keystroke-free.
   $effect(() => {
     if (session.lifecycle.hydrating) return;
     const tabs: Record<string, string> = {};
@@ -187,15 +171,11 @@
     saveDraftsDebounced({ activeInputText: session.activeInput.text, tabs });
   });
 
-  // Session drafts persist on their own key: they have no tab to ride, and a
-  // prompt the user already wrote must survive a reload. The web client
-  // restores from this key (materializeTabs), so it must write it too.
   $effect(() => {
     if (session.lifecycle.hydrating) return;
     savePersistedSessionDraftsDebounced(session.drafts.sessionDraftsSnapshot);
   });
 
-  // Flush pending drafts before the window unloads so the latest keystrokes survive.
   onMount(() => {
     const flush = () => {
       flushDrafts();
@@ -219,9 +199,6 @@
   });
   serversStore.init();
 
-  // `?approveApp=<requestId>&host=<hostId>`: an app's sign-in link in the form a
-  // browser can open (it cannot take `solus://approve-app`). Shown once, then
-  // taken off the address so a reload does not open it again.
   onMount(() => {
     const target = appSignInFromSearch(location.search);
     if (!target) return;
@@ -236,7 +213,6 @@
     if (sharesStore.dialog) hasMountedShareDialog = true;
   });
 
-  /** The share dialog's module; a failed load is logged, then shown by the `{:catch}` below. */
   function loadShareDialog() {
     return import("@solus/workspace-ui/components/sharing/ShareDialog.svelte").catch((error) => {
       logShareDialog("share_dialog_import_failed", sharesStore.dialog, error instanceof Error ? error.stack ?? error.message : String(error));
@@ -245,7 +221,6 @@
   }
 
   const activeTabId = $derived(session.activeTabId);
-  // Keyboard next/prev follows the order WebLayout actually renders: raw tabOrder.
   const visualTabOrder: string[] = $derived(
     session.tabOrder.filter((id) => session.tabs[id]),
   );
@@ -271,8 +246,6 @@
     return () => media.removeEventListener('change', apply);
   });
 
-  // Host listeners belong to the lifetime of this app, not to state that a
-  // listener callback or an initial loader happens to read synchronously.
   onMount(() =>
     untrack(() => {
       const unsubSessions = session.sessions.subscribe();
@@ -289,27 +262,15 @@
           });
         }
       });
-      // Review requests and decisions reach the reader on every client.
       const unsubWorkReviews = subscribeWorkReviewChanges(session.worksStore, (workId) => session.openWork(workId));
-      // A member's provider seat changes on the host, at a turn's end or in the
-      // browser; the settings row and the connect card both read the store.
       const unsubSeats = seatsStore.listen();
-      // An agent can need an account or an integration sign-in before any
-      // surface that would show its status has been opened, so the request is
-      // heard app-wide, not by the card.
       const unsubConnectRequests = connectRequestStore.listen();
-      // Who else is on each host, and what they are looking at; the rooms arrive
-      // as snapshots and every presence surface reads the one store.
       const unsubPresence = presenceStore.listen();
-      // The tunnel comes up after the host has answered the link; the cloud row follows it.
       const unsubUplink = uplinkStore.listen();
-      // Browser pages are host state; the pane, a recording's running time,
-      // and a recording a limit stopped all follow the host's page events.
       browserStore.onSurfaceRequested = (key, sessionId) => revealBrowserSurface(session, key, sessionId);
       browserStore.onRecordingSaved = (serverId, result) =>
         deliverRecording(session, serverId, result);
       const unsubBrowser = browserStore.subscribe();
-      // Devices load on first use; their first event loads them (device-feature.ts).
       const unsubDevices = followDeviceRequests(session);
       return () => {
         unsubSessions();
@@ -329,13 +290,9 @@
     }),
   );
 
-  // Tell the host which session or work the focused pane shows, so teammates
-  // can see where this person is and jump to them.
   $effect(() => presenceStore.reportWorkspaceFocus(session));
-  // And go along with a followed teammate when they move.
   $effect(() => presenceStore.syncFollow(session));
 
-  // The notifications hub reads every source once for the page and the badge (plan 015).
   onMount(() => notificationHubStore.start());
 
   onMount(() => {
@@ -363,8 +320,6 @@
     });
   });
 
-  // A notification click arrives as a serialized route — the same vocabulary the
-  // address bar, the persisted snapshot, and agent links use.
   onMount(() => {
     const handler = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
@@ -378,18 +333,12 @@
   });
 
   onMount(() => initializeRuntime(session, sessionSidebarStore));
-  // A page whose server asks for a code: first-run onboarding pairs it in its host step
-  // (one-page-onboarding decision 13). After onboarding, the Add host dialog does.
   const pairsInOnboarding = !!servingHostPairAddress && !settings.onboardingCompleted && !skipOnboarding;
   if (pairsInOnboarding) pageHostStore.setAddress(servingHostPairAddress ?? null);
   onMount(() => {
     if (servingHostPairAddress && !pairsInOnboarding) serversStore.openAddServer(servingHostPairAddress, "address");
   });
 
-  // At a Solus Cloud origin, onboarding belongs to the account: it is shown
-  // until the account finished or skipped it, on any browser, and again when a
-  // "Get started" item reopens it at one stage. Elsewhere it is
-  // this device's first run after a browser has a host to set up.
   onMount(() => void cloudOnboardingStore.load());
   const personalSettingsOpen = $derived(isAccountOrigin && (session.settingsTab === "appearance" || session.settingsTab === "agent-profile"));
   const showsOnboarding = $derived(
@@ -412,7 +361,6 @@
     });
   });
 
-  // ── Keybindings ──────────────────────────────────────────────────────────
   installGlobalDispatcher(keybindings, () => settings.keybindings);
 
   useKeybinding("global.select-project", () => {
@@ -452,8 +400,6 @@
   useKeybinding("global.new-session-in-task", () => {
     session.drafts.openSessionDraft({ via: "keybinding" });
   }, { enabled: () => !!session.rootTaskIdFor(session.focusedSourceId ?? session.activeTabId) });
-  // Starts a new task. The tasks page binds this id too, so this handler
-  // stands down while that page is up.
   useKeybinding(
     "global.new-task",
     () => session.composeNewTask("keybinding"),
@@ -461,11 +407,8 @@
       enabled: () => !session.router.at("tasks"),
     },
   );
-  // The browser binds the same keys to its own history; the binding claims
-  // them so a press navigates once, and the router follows the browser.
   useKeybinding("global.history-back", () => void session.router.back());
   useKeybinding("global.history-forward", () => void session.router.forward());
-  // In the companion pane the tab keys move between its surfaces.
   useKeybinding("global.next-tab", () => {
     if (session.moveBetweenSurfaces(1)) return;
     const idx = visualTabOrder.indexOf(activeTabId);
@@ -483,7 +426,6 @@
         "keybinding",
       );
   });
-  // Next/previous session walks the sidebar rows in the order they are listed.
   useKeybinding("global.next-session", () => {
     void sessionSidebarStore.selectAdjacentRow(1).then(() => requestInputFocus());
   });
@@ -504,12 +446,9 @@
     if (activeTabId) sessionSidebarStore.closeTabs([activeTabId], "keybinding");
   });
   useKeybinding("global.attach-file", handleAttachFile);
-  // A pick is composer state (plans/021), so it never waits for the run.
   useKeybinding("global.cycle-agent", () => cycleAgentProvider("keybinding"));
   useKeybinding("global.cycle-model", () => {
     if (isRunning) return;
-    // The list to cycle is the *composer's* provider's, not the app-wide active
-    // agent's: a draft that switched to Codex must not cycle Claude's models.
     const models = composerMetadata?.models;
     if (!models || models.length === 0) return;
     const currentModel =
@@ -539,6 +478,7 @@
   );
   useKeybinding("global.toggle-workspace", () => session.toggleFolio("keybinding"));
   useKeybinding("global.toggle-notifications", () => session.toggleNotifications("keybinding"));
+  useKeybinding("global.toggle-projects", () => session.toggleProjects("keybinding"));
   useKeybinding("global.focus-input", () => requestInputFocus());
   useKeybinding("global.toggle-worktree", () =>
     session.toggleWorktreeMode(session.focusedSourceId ?? undefined, "keybinding"),
@@ -551,14 +491,9 @@
     commandPaletteOpen = true;
   });
 
-  // The palette's commands (`lib/palette-commands.ts`) load with it. Keep that
-  // list to actions that have transport-neutral web behavior.
   useKeybinding("global.check-for-updates", () => void hostUpdatesStore.checkAll());
-  // Sharing (docs/plans/multiplayer-sharing.md §4.1): the active session, once it has one.
   const shareTarget = $derived(activeSessionShareTarget(session));
   useKeybinding("global.share", () => { if (shareTarget) sharesStore.open(shareTarget); });
-  // The window's organization (organization-scope §2): the palette opens on
-  // its list, and choosing one filters what this window shows beside Local.
   let paletteInitialPage = $state<{ id: string; title: string } | null>(null);
   useKeybinding("global.switch-organization", () => {
     paletteInitialPage = { id: "switch-organization", title: "Switch organization" };
@@ -716,19 +651,10 @@
   {/snippet}
 </LazyDialog>
 
-<!-- First run only. Mounted over everything, and never lazily pre-warmed: a
-     client that has already been through it must not pay for the chunk. -->
 {#if !personalSettingsOpen && !skipOnboarding && !webState.openedFromLink && cloudOnboardingStore.isAwaitingAccount}
-  <!-- At a cloud origin, until the account says whether onboarding is due: the
-       loading screen, not the workspace, so the draft composer never flashes
-       before onboarding. A share link shows its resource, not the composer, and
-       is not covered. -->
   <LoadingCover />
 {:else if showsOnboarding}
   {#await import("@solus/workspace-ui/components/onboarding/OnboardingSurface.svelte")}
-    <!-- The loading screen from the first frame, in the splash's cycle: the
-         workspace is not visible while the lazy chunk arrives, and the intro
-         goes on from the same mark. -->
     <LoadingCover />
   {:then onboardingModule}
     {@const OnboardingSurface = onboardingModule.default}
@@ -754,7 +680,6 @@
   {/snippet}
 </LazyDialog>
 
-<!-- Warmed after first paint: a drop on the host map opens it at once, with no skeleton first. -->
 <LazyDialog
   warm
   open={hostOnboardingStore.isOpen}

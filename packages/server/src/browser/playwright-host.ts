@@ -44,25 +44,6 @@ import {
   browserUrlForLog,
 } from './surface-driver'
 
-/**
- * The headless host for a Solus server that is not inside Electron.
- *
- * The desktop app already has a Chromium — its own — so a page with no pane is
- * hosted by a window it never shows. A standalone server has none, and until it
- * does, every drive verb on that host fails loudly: an agent working against a
- * remote Solus cannot look at anything. Playwright's bundled Chromium is what
- * fills that gap, and it is the only option there, because the packaged server
- * is a plain Node runtime.
- *
- * It is loaded at runtime rather than imported, and its absence is a normal
- * state: a server installed without the browser keeps behaving exactly as it did
- * before — no browser host, verbs that say so — instead of failing to boot.
- *
- * Everything below the browser is CDP, deliberately. The desktop driver is CDP
- * too, so a page hosted here and a page hosted in a pane are emulated, captured,
- * and driven by the same commands. Playwright supplies the process and the page
- * lifecycle; it does not get to be a second implementation of the product.
- */
 
 const log = createLogger('browser', 'playwright-host.ts')
 
@@ -70,13 +51,6 @@ const CDP_TIMEOUT_MS = 10_000
 const SCREENSHOT_TIMEOUT_MS = 5_000
 const MAX_ENTRY_CHARS = 2000
 
-/**
- * The Playwright surface this file uses, and nothing else.
- *
- * Declared here rather than imported because the package is optional: a build
- * that never installs it must still typecheck, and a narrow structural type is
- * also the honest statement of how little of Playwright is load-bearing.
- */
 interface PlaywrightCdpSession {
   send(method: string, params?: CdpCommandParams): Promise<CdpCommandReply>
   on(event: BasicAuthCdpEvent, handler: (params: BasicAuthEventParams) => void): void
@@ -112,7 +86,6 @@ interface PlaywrightDialog {
   dismiss(): Promise<void>
 }
 
-/** Playwright intercepts a page's file chooser while a listener is attached. */
 interface PlaywrightFileChooser {
   isMultiple(): boolean
   setFiles(paths: string[]): Promise<void>
@@ -120,7 +93,6 @@ interface PlaywrightFileChooser {
 
 interface PlaywrightDownload {
   suggestedFilename(): string
-  /** The finished file, or null when the download failed. */
   path(): Promise<string | null>
   delete(): Promise<void>
 }
@@ -134,13 +106,11 @@ interface PlaywrightContext {
   close(): Promise<void>
 }
 
-/** Playwright's cookie shape, as much of it as an import writes. */
 interface PlaywrightCookie {
   name: string
   value: string
   domain: string
   path: string
-  /** Unix seconds; -1 is a session cookie. */
   expires: number
   httpOnly: boolean
   secure: boolean
@@ -203,9 +173,6 @@ const remoteObjectResultSchema = z.object({
   exceptionDetails: z.object({ text: z.string().optional() }).optional(),
 })
 
-/** Every reply this driver reads back, before validation. A command whose reply
- *  nobody reads still lands here and simply fails to parse, which is the same
- *  as ignoring it. */
 type CdpCommandReply =
   | z.input<typeof authFrameTreeSchema>
   | z.input<typeof screenshotResultSchema>
@@ -220,13 +187,6 @@ type CdpEventParams =
   | z.input<typeof networkFailureSchema>
   | z.input<typeof screencastFrameSchema>
 
-/**
- * Register the host if this machine has the browser, and say so either way.
- *
- * Returns a disposer so the caller can shut the browsers down with the server:
- * a Chromium that outlives the process that launched it is the worst kind of
- * leak, because nothing left is holding its pid.
- */
 export async function registerPlaywrightBrowserHost(
   executable: () => Promise<string | undefined> = chromiumExecutable,
 ): Promise<(() => Promise<void>) | null> {
@@ -237,7 +197,6 @@ export async function registerPlaywrightBrowserHost(
     })
     return null
   }
-  // Every launch uses the pinned Chromium, not Playwright's bundled one (pinned-chromium.ts).
   const chromium: PlaywrightChromium = {
     launchPersistentContext: async (directory, options) =>
       loaded.launchPersistentContext(directory, { ...options, executablePath: await executable() }),
@@ -246,9 +205,6 @@ export async function registerPlaywrightBrowserHost(
   setBrowserHeadlessHost({
     open: (request) => openPlaywrightGuest(chromium, contexts, request),
   })
-  // A standalone server owns its profiles as directories rather than as Electron
-  // sessions, but they are the same product feature; without this, clearing and
-  // importing would work only on the desktop.
   setBrowserProfileHost({
     clearProfile: async (partition) => {
       const directory = profileDirectory(partition)
@@ -256,8 +212,6 @@ export async function registerPlaywrightBrowserHost(
       const context = pending ? await pending.catch(() => null) : null
       const [page] = context?.pages() ?? []
       if (!context || !page) {
-        // Nothing is open on the jar, so the directory can simply go. The next
-        // guest on this partition launches a fresh context over an empty one.
         if (pending) {
           contexts.delete(partition)
           await context?.close().catch(() => {})
@@ -266,10 +220,6 @@ export async function registerPlaywrightBrowserHost(
         log.info('browser_profile_cleared', { partition })
         return
       }
-      // Pages are live on this context, and the registry reloads each of them
-      // after this returns. Closing the context would close those pages under
-      // their drivers, so the jar is emptied in place instead — the same thing
-      // Electron's `clearStorageData` does to a session it keeps alive.
       await context.clearCookies()
       const cdp = await context.newCDPSession(page)
       try {
@@ -284,7 +234,6 @@ export async function registerPlaywrightBrowserHost(
       log.info('browser_profile_cleared', { partition })
     },
     importCookies: async (partition, cookies) => {
-      // Refuses a jar outside the saved profiles, the host's unsaved one included.
       profileDirectory(partition)
       const context = await contextFor(chromium, contexts, partition)
       const converted = cookies.map(playwrightCookie)
@@ -292,9 +241,6 @@ export async function registerPlaywrightBrowserHost(
         await context.addCookies(converted)
         return { imported: converted.length, failed: 0 }
       } catch {
-        // Playwright validates the batch and rejects all of it for one bad row.
-        // Falling back per cookie costs a round trip each, which is worth paying
-        // once so a single malformed cookie cannot lose the other nine hundred.
         let imported = 0
         let failed = 0
         for (const cookie of converted) {
@@ -302,7 +248,6 @@ export async function registerPlaywrightBrowserHost(
             await context.addCookies([cookie])
             imported += 1
           } catch {
-            // Counted, never logged: the reason would name the cookie's domain.
             failed += 1
           }
         }
@@ -321,29 +266,13 @@ export async function registerPlaywrightBrowserHost(
   }
 }
 
-/**
- * Where one profile's persistent state lives, checked before it is used.
- *
- * The partition arrives from a client and becomes a filesystem path that
- * `clearProfile` deletes recursively. The prefix check is what keeps that from
- * being an "erase any directory on the host" RPC; the separator check is what
- * keeps the prefix from being escaped with `..`.
- */
 function profileDirectory(partition: string): string {
   if (!partition.startsWith(BROWSER_PARTITION_PREFIX) || /[\\/]/.test(partition)) {
     throw new Error(`Refusing to touch a profile outside the browser profiles: ${partition}`)
   }
-  // Windows refuses `:` in a folder name (`persist:` would name a data stream), so it becomes `-` there.
   return join(dataDir(), 'browser-profiles', process.platform === 'win32' ? partition.replaceAll(':', '-') : partition)
 }
 
-/**
- * One cookie in Playwright's terms.
- *
- * `SameSite=None` is only legal on a secure cookie in Chromium, and Firefox
- * stores the pair happily — so the weaker default is used rather than losing the
- * cookie to a validation error.
- */
 function playwrightCookie(cookie: BrowserProfileCookie): PlaywrightCookie {
   const sameSite = cookie.sameSite === 'no_restriction'
     ? (cookie.secure ? 'None' : 'Lax')
@@ -360,9 +289,6 @@ function playwrightCookie(cookie: BrowserProfileCookie): PlaywrightCookie {
   }
 }
 
-/** The optional dependency, resolved at runtime. A bundler must not follow this
- *  — the package is deliberately external — so the specifier is built rather
- *  than written literally. */
 async function loadChromium(): Promise<PlaywrightChromium | null> {
   const specifier = ['playwright', 'core'].join('-')
   try {
@@ -373,11 +299,6 @@ async function loadChromium(): Promise<PlaywrightChromium | null> {
   }
 }
 
-/** One persistent context per person's profile in a project, so a login obtained
- *  once is the login every page of that profile gets — the same rule the desktop
- *  hosts follow with their Electron partition. The host's own work has an
- *  unsaved jar: an empty directory name, which Playwright makes a temporary
- *  directory that goes with the context (member-isolation.md §6). */
 function contextFor(
   chromium: PlaywrightChromium,
   contexts: Map<string, Promise<PlaywrightContext>>,
@@ -388,12 +309,7 @@ function contextFor(
   const directory = partition.startsWith(BROWSER_UNSAVED_PARTITION_PREFIX) ? '' : profileDirectory(partition)
   const opening = chromium.launchPersistentContext(directory, {
     headless: true,
-    // Null, because the viewport is CDP's job here: emulation has to carry
-    // touch, pixel ratio and user agent, which a Playwright viewport does not.
     viewport: null,
-    // A person reads and signs in to these pages, so they must not announce
-    // automation: `--enable-automation` and the AutomationControlled feature
-    // are what set `navigator.webdriver`, and sites refuse a page that has it.
     args: [
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
@@ -408,8 +324,6 @@ function contextFor(
   return opening
 }
 
-/** Playwright reports a missing Chromium with a boxed banner drawn for a
- *  terminal. The page card shows the message as prose, so say it in one line. */
 function launchFailure(error: unknown): unknown {
   if (!(error instanceof Error) || !error.message.includes("Executable doesn't exist")) return error
   return new Error('Chromium is not installed on this host. Select Install browser in Settings → Hosts → this host → Environment, then retry.')
@@ -425,13 +339,8 @@ async function openPlaywrightGuest(
   const driver = await preparePlaywrightDriver(context, page)
 
   try {
-    // Emulation before the navigation, for the same reason the desktop headless
-    // host does it: the page lays out once, at the size that was asked for, and
-    // the console and network rings cover its own load rather than starting
-    // mid-life.
     await driver.applyEmulation(request.emulation)
   } catch (error) {
-    // The caller gets no driver to close, so a failed setup closes its own page.
     await driver.dispose().catch(() => {})
     throw error
   }
@@ -446,8 +355,6 @@ async function openPlaywrightGuest(
   try {
     await driver.navigate({ kind: 'goto', url: request.url })
   } catch {
-    // A load that fails still commits an error page, and that failure is the
-    // page's state rather than a reason to refuse the guest.
   }
   if (!driver.basicAuth.challenge) report()
 
@@ -455,8 +362,6 @@ async function openPlaywrightGuest(
   return driver
 }
 
-/** A driver over one Playwright page, before its first navigation. A failed
- *  setup closes the page, because the caller gets no driver to close. */
 async function preparePlaywrightDriver(context: PlaywrightContext, page: PlaywrightPage): Promise<PlaywrightBrowserDriver> {
   const cdp = await context.newCDPSession(page).catch(async (error) => {
     await page.close().catch(() => {})
@@ -466,8 +371,6 @@ async function preparePlaywrightDriver(context: PlaywrightContext, page: Playwri
   try {
     await driver.enableDomains()
     await driver.readChromeIdentity()
-    // Set before the navigation, so the first real page — and every one after
-    // it — carries Solus's scrollbar rather than Chromium's default bar.
     await driver.installGuestStyle()
   } catch (error) {
     await driver.dispose().catch(() => {})
@@ -476,20 +379,11 @@ async function preparePlaywrightDriver(context: PlaywrightContext, page: Playwri
   return driver
 }
 
-/**
- * The same driver as the desktop one, over a Playwright page.
- *
- * Every method below sends the identical CDP command the Electron driver sends.
- * That is the point: a page an agent drives on a standalone server and a page a
- * user watches on the desktop must not be two different products, and the only
- * way to guarantee that is for the wire traffic to be the same.
- */
 class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
   readonly kind: Exclude<BrowserHostKind, 'none'> = 'headless'
   private readonly console: BrowserConsoleEntry[] = []
   private readonly network: BrowserNetworkEntry[] = []
   private appliedEmulation: AppliedEmulation | null = null
-  /** How this page presents itself when no emulation names a user agent. */
   private chromeIdentity: ChromeIdentity | null = null
   private screencastFrame: BrowserFrameListener | null = null
   private disposed = false
@@ -497,7 +391,6 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
   readonly basicAuth = new BrowserBasicAuth((method, params) => this.send(method, params))
   private readonly fileChooser = new BrowserFileChooserSlot()
   private guestEvents: BrowserGuestEvents | null = null
-  /** The left button between a `down` and an `up`. */
   private mouseButtons = 0
 
   constructor(
@@ -514,15 +407,9 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     this.cdp.on('Fetch.authRequired', this.basicAuth.authRequired)
     this.cdp.on('Page.frameStartedNavigating', this.basicAuth.navigationStarted)
     this.cdp.on('Page.screencastFrame', this.onScreencastFrame)
-    // Playwright dismisses a dialog when nothing listens for one. This listener
-    // keeps that default while no one watches the page, except when an agent
-    // gave the answer first. A person watching answers it.
     this.page.on('dialog', this.onDialog)
-    // A headless guest has no picker to show: the person watching gives the files.
     this.page.on('filechooser', this.onFileChooser)
     this.page.on('download', this.onDownload)
-    // Playwright does not say how a page was opened, so every new page with
-    // this one as its opener becomes a popup page.
     this.page.on('popup', this.onPopup)
     this.page.on('domcontentloaded', this.onDocument)
     this.page.on('framenavigated', this.onSelectMenuInvalidated)
@@ -540,21 +427,15 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     }
   }
 
-  /** Mark the guest as a Solus browser page and style its scrollbar. Registered
-   *  before the first navigation, so it reaches that page and every later one;
-   *  best-effort, because neither is a reason to refuse a guest. */
   async installGuestStyle(): Promise<void> {
     try {
       await this.send('Page.addScriptToEvaluateOnNewDocument', {
         source: `${BROWSER_GUEST_MARK_SCRIPT};${browserGuestStyleScript()}`,
       })
     } catch {
-      // The guest renders fine without it.
     }
   }
 
-  /** Read the shell's own version once, before the first emulation. Best-effort:
-   *  without it the page keeps the headless identity, which still renders. */
   async readChromeIdentity(): Promise<void> {
     const version = await this.ask('Browser.getVersion', undefined, browserVersionSchema).catch(() => null)
     this.chromeIdentity = version
@@ -564,8 +445,6 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
 
   async applyEmulation(emulation: BrowserEmulation): Promise<void> {
     const { viewport, appearance } = emulation
-    // With no user agent asked for, the page is plain Chrome rather than
-    // HeadlessChrome. A chosen user agent always wins over that identity.
     const next = emulationRecord(emulation, this.chromeIdentity?.userAgent ?? '')
     const changed = emulationChanges(this.appliedEmulation, next)
 
@@ -581,15 +460,11 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
       })
     }
     if (changed.touch) {
-      // `maxTouchPoints` is validated against 1..16 before `enabled` is read, so
-      // turning touch off is `enabled: false` on its own.
       await this.send('Emulation.setTouchEmulationEnabled', viewport.hasTouch
         ? { enabled: true, maxTouchPoints: 5 }
         : { enabled: false })
     }
     if (changed.userAgent && next.userAgent) {
-      // The client hints change with the user agent: a site that sees a Chrome
-      // user agent next to `HeadlessChrome` brands blocks the page.
       await this.send('Emulation.setUserAgentOverride', emulation.userAgent || !this.chromeIdentity
         ? { userAgent: next.userAgent }
         : this.chromeIdentity)
@@ -620,8 +495,6 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
       else await this.page.reload()
       return
     }
-    // Playwright resolves these to null at the ends of history rather than
-    // throwing, so no capability check is needed first.
     if (op.kind === 'back') await this.page.goBack()
     else await this.page.goForward()
   }
@@ -638,8 +511,6 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
   }
 
   async startScreencast(options: BrowserScreencastOptions, onFrame: BrowserFrameListener): Promise<void> {
-    // Chromium refuses to start a second active screencast. Resizing a remote
-    // pane replaces its frame caps, so end the previous stream first.
     await this.stopScreencast()
     this.screencastFrame = onFrame
     await this.send('Page.startScreencast', {
@@ -756,15 +627,6 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     await this.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY })
   }
 
-  /**
-   * There is nowhere to put an inspector here.
-   *
-   * This host exists precisely because the standalone server has no window
-   * system — its Chromium is headless. DevTools opened on this machine would
-   * also be on the wrong machine: the person asking is at a client, possibly a
-   * continent away. Saying so is the honest answer; the desktop host is where
-   * the inspector lives.
-   */
   async openDevTools(): Promise<void> {
     throw new Error(
       'DevTools need a desktop Solus app: this page is rendered by a headless browser on the server.',
@@ -779,17 +641,11 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     return this.network
   }
 
-  /** What this guest is showing, in the shape a pane's report uses — so a page
-   *  hosted here is exactly as legible as one hosted anywhere else. */
   async report(): Promise<BrowserSurfaceReport> {
     return {
       url: this.page.url(),
       title: await this.page.title().catch(() => ''),
       loadState: 'ready',
-      // Playwright exposes no history-depth reading, so the toolbar's arrows
-      // stay available and a navigation at the end of history is a no-op rather
-      // than a refused command. Streamed clients are the only ones that see
-      // this, and an inert arrow is a smaller lie than a missing one.
       canGoBack: true,
       canGoForward: true,
     }
@@ -818,8 +674,6 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     this.cdp.off('Network.loadingFailed', this.onFailure)
     this.cdp.off('Page.screencastFrame', this.onScreencastFrame)
     await this.cdp.detach().catch(() => {})
-    // The page goes with the guest; the context does not, because the profile
-    // it holds is the project's and outlives any one page.
     await this.page.close().catch(() => {})
   }
 
@@ -852,7 +706,6 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     this.fileChooser.opened(chooser.isMultiple(), (paths) => chooser.setFiles(paths))
   }
 
-  /** A new document has no chooser open. */
   private onDocument = (): void => {
     this.fileChooser.forget()
   }
@@ -861,8 +714,6 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     void this.adoptPopup(popup)
   }
 
-  /** Make a driver for the popup page, on the guest Chromium made with the
-   *  opener relationship. */
   private async adoptPopup(popup: PlaywrightPage): Promise<void> {
     const events = this.guestEvents
     if (!events || this.disposed) {
@@ -945,8 +796,6 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
     })
   }
 
-  /** Chromium sends the next frame only once the current one is acknowledged, so
-   *  a missed ack turns a stream into a single still. */
   private onScreencastFrame = (params: CdpEventParams): void => {
     const listener = this.screencastFrame
     if (!listener) return
@@ -962,8 +811,6 @@ class PlaywrightBrowserDriver implements BrowserSurfaceDriver {
   }
 }
 
-/** A CDP command that stalls must become an error someone can see, not a promise
- *  that never settles under an agent's tool call. */
 async function withTimeout<T>(work: Promise<T>, method: string, timeoutMs: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined
   try {

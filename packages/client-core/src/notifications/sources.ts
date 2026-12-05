@@ -7,25 +7,16 @@ export type { NotificationSource }
 export interface NotificationHostEntry {
   serverId: string
   label: string
-  /** The installation the host proved; two saved entries of one installation are one source. */
   installationId?: string
-  /** The host this client runs on. */
   isLocal?: boolean
-  /** The address the host is dialed on. */
   url?: string
 }
 
 export interface NotificationSourceList {
   sources: NotificationSource[]
-  /** Organization ids two directories list: no source, because no single service answers for them. */
   conflicts: string[]
 }
 
-/**
- * Where the notifications hub reads from (plans/015-notifications-hub.md §6):
- * every host this client reaches and every organization home the account
- * directory lists, whatever organization the window has selected.
- */
 export function notificationSources(hosts: readonly NotificationHostEntry[], workspaces: readonly KnownWorkspace[]): NotificationSourceList {
   const sources: NotificationSource[] = []
   const seenHosts = new Set<string>()
@@ -54,11 +45,6 @@ export function notificationSources(hosts: readonly NotificationHostEntry[], wor
   return { sources, conflicts: [...ambiguous] }
 }
 
-/**
- * Two installations can have one machine name: an old install on the same
- * machine, or two machines with the default name. The page names each source
- * alone, so a label two hosts share says which host it is.
- */
 function distinctLabel(host: NotificationHostEntry): string {
   if (host.isLocal) return `${host.label} (this device)`
   const address = addressOf(host.url)

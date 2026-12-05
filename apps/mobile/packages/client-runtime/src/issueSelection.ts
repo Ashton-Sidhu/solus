@@ -5,10 +5,6 @@ import { selectionChanges, type SelectionDraft } from "./pullRequestSelection.ts
 type Labelled = Pick<IssueDetail, "labels">;
 type Assigned = Pick<IssueDetail, "assignees">;
 
-/**
- * An issue write replaces the whole set, so a picker's picks become one write when it closes.
- * Both return null when the picks leave the issue as the tracker already has it.
- */
 export function issueLabelsAfterPicks(
   detail: Labelled,
   draft: SelectionDraft<IssueLabelCandidate>,
@@ -23,7 +19,6 @@ export function issueLabelsAfterPicks(
 export const issueAssigneeHeld = (detail: Assigned, candidate: IssueAssigneeCandidate) =>
   detail.assignees.some((actor) => actor.login.toLowerCase() === candidate.login.toLowerCase());
 
-/** People already assigned are written by login, the newly picked by the tracker's own id. */
 export function issueAssigneesAfterPicks(
   detail: Assigned,
   draft: SelectionDraft<IssueAssigneeCandidate>,
@@ -41,7 +36,6 @@ export function issueAssigneesAfterPicks(
   ];
 }
 
-/** A picker's picks, the read of the issue they were made against, and the set they last wrote. */
 export interface IssuePicks<T> {
   readonly basis: object | null;
   readonly draft: SelectionDraft<T>;
@@ -52,12 +46,6 @@ export function noIssuePicks<T>(): IssuePicks<T> {
   return { basis: null, draft: new Map(), written: null };
 }
 
-/**
- * The picks that count against `detail`. A write replaces the whole set and the detail only
- * catches up once it is re-read, so picks outlive their write until then: a picker reopened in
- * between builds on them instead of on the stale set. A newer read forgets them, except in an
- * open picker, whose picks are diffed against that read when it closes.
- */
 export function issuePicksFor<T>(
   picks: IssuePicks<T>,
   detail: object,
@@ -67,10 +55,6 @@ export function issuePicksFor<T>(
   return { basis: detail, draft: open ? picks.draft : new Map(), written: null };
 }
 
-/**
- * A write that failed is forgotten along with the picks it carried, unless the picker was picked
- * in again since: those picks stay, and the next close writes them with the ones that failed.
- */
 export function issuePicksAfterFailedWrite<T>(
   latest: IssuePicks<T>,
   sent: IssuePicks<T>,
@@ -79,7 +63,6 @@ export function issuePicksAfterFailedWrite<T>(
   return latest.draft === sent.draft ? noIssuePicks() : { ...latest, written: null };
 }
 
-/** The set a closing picker writes: null when the tracker has it or was already sent it. */
 export function issueWriteAfterPicks(
   after: ReadonlyArray<string> | null,
   held: ReadonlyArray<string>,

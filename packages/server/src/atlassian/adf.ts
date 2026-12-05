@@ -1,17 +1,3 @@
-/**
- * Markdown ↔ Atlassian Document Format.
- *
- * Jira Cloud's REST v3 will not take a string for a description or a comment;
- * every body is an ADF document. Solus stores markdown everywhere, so the
- * conversion lives here, adapter-private, and nothing outside this file knows
- * ADF exists.
- *
- * The conversion is deliberately narrow: the block and inline shapes Solus
- * actually writes. An ADF node this file has no markdown for renders as its own
- * text, which reads as a plain paragraph rather than disappearing. That is the
- * honest failure: lossy, never silent corruption, because a pull writes a new
- * local version the user can revert.
- */
 
 import { z } from 'zod'
 
@@ -22,7 +8,6 @@ export interface AdfMark {
 
 export interface AdfNode {
   type: string
-  /** Present only on the root `doc` node; ADF requires it there. */
   version?: number
   text?: string
   marks?: AdfMark[]
@@ -36,13 +21,6 @@ export interface AdfDocument extends AdfNode {
   content: AdfNode[]
 }
 
-/**
- * The wire shape, parsed at the adapter's I/O boundary so nothing downstream
- * carries an unvalidated body. Attributes Solus does not read are dropped
- * rather than rejected: a Jira description holds panels, media, and macros that
- * are none of this file's business, and refusing them would fail a whole sync
- * over a node it only needed to pass through.
- */
 export const adfNodeSchema: z.ZodType<AdfNode> = z.lazy(() => z.object({
   type: z.string(),
   version: z.number().optional(),
@@ -59,14 +37,6 @@ export const adfNodeSchema: z.ZodType<AdfNode> = z.lazy(() => z.object({
   content: z.array(adfNodeSchema).optional(),
 }))
 
-/**
- * A body as Jira returns it: an ADF document on Cloud, a plain string on Server
- * and Data Center, or nothing at all.
- *
- * The string arm becomes a document here rather than downstream, so everything
- * past this boundary handles one shape. That text is still the author's and
- * must not read as an empty description.
- */
 export const adfBodySchema = z.union([
   adfNodeSchema,
   z.string().transform((text): AdfNode => ({
@@ -77,7 +47,6 @@ export const adfBodySchema = z.union([
 ]).nullish()
 export type AdfBody = z.infer<typeof adfBodySchema>
 
-// ── markdown → ADF ──
 
 const HEADING = /^(#{1,6})\s+(.*)$/
 const BULLET = /^\s*[-*+]\s+(.*)$/
@@ -106,7 +75,7 @@ export function markdownToAdf(markdown: string): AdfDocument {
         code.push(lines[index])
         index += 1
       }
-      index += 1 // the closing fence, or the end of the input
+      index += 1
       const node: AdfNode = { type: 'codeBlock', content: [{ type: 'text', text: code.join('\n') }] }
       if (fence[1]) node.attrs = { language: fence[1] }
       content.push(node)
@@ -161,23 +130,18 @@ export function markdownToAdf(markdown: string): AdfDocument {
       continue
     }
 
-    // A paragraph runs to the next blank line; a hard-wrapped one is a single
-    // paragraph, which is how markdown reads it.
     const paragraph: string[] = []
     while (index < lines.length && lines[index].trim() && !isBlockStart(lines[index])) {
       paragraph.push(lines[index].trim())
       index += 1
     }
     if (!paragraph.length) {
-      // The line starts a block the loop above already rejected; consume it as
-      // text so the walk cannot stall.
       paragraph.push(lines[index].trim())
       index += 1
     }
     content.push({ type: 'paragraph', content: inlineToAdf(paragraph.join(' ')) })
   }
 
-  // ADF rejects an empty document, and a task with no description is ordinary.
   if (!content.length) content.push({ type: 'paragraph', content: [] })
   return { type: 'doc', version: 1, content }
 }
@@ -211,7 +175,6 @@ function inlineToAdf(text: string): AdfNode[] {
   return nodes
 }
 
-// ── ADF → markdown ──
 
 export function adfToMarkdown(body: AdfBody): string {
   if (!body) return ''
@@ -241,7 +204,6 @@ function blockToMarkdown(node: AdfNode): string {
     case 'orderedList':
       return listToMarkdown(node)
     default:
-      // An unsupported block still carries text worth keeping.
       return node.content ? blocksToMarkdown(node.content) : (node.text ?? '')
   }
 }
@@ -252,7 +214,6 @@ function listToMarkdown(list: AdfNode): string {
   return (list.content ?? []).map((item, position) => {
     const marker = ordered ? `${start + position}.` : '-'
     const body = blocksToMarkdown(item.content ?? [])
-    // A nested block under a list item is indented, not promoted to top level.
     return body.split('\n').map((line, lineIndex) => (
       lineIndex === 0 ? `${marker} ${line}` : `  ${line}`.trimEnd()
     )).join('\n')
@@ -263,7 +224,6 @@ function inlineToMarkdown(nodes: AdfNode[]): string {
   return nodes.map((node) => {
     if (node.type === 'hardBreak') return '\n'
     if (node.type !== 'text') {
-      // Mentions, emoji, and inline cards each carry their own display text.
       return node.content ? inlineToMarkdown(node.content) : (node.text ?? '')
     }
     let text = node.text ?? ''

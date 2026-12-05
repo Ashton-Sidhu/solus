@@ -250,14 +250,14 @@
   ],
   "integration_issues": [
     {
-      "tests": "native-mobile-t3-parity.test.ts",
+      "area": "Mobile navigation",
       "failures": 3,
       "details": "Navigation lane verified intended favicon title and bundled font-face design against commits and corrected stale tests; parent isolated rerun passes.",
       "owner": "coordinator pending navigation/dependency reports",
       "state": "resolved"
     },
     {
-      "tests": "native-mobile-thread-composer.test.ts:226",
+      "area": "Mobile thread composer",
       "failures": 1,
       "details": "Fixture runSettings lacked defaultModels and modelOptionsByProvider, so load failed before watch. Fixture corrected and ready assertion added; parent rerun passes. Controller unchanged.",
       "owner": "coordinator pending store report",

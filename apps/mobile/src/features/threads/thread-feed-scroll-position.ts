@@ -9,7 +9,6 @@ export function threadOpeningBottomInset(
   composerKeyboardTranslation: number,
 ): number {
   "worklet";
-  // Match KeyboardAwareLegendList's visible inset during the handoff.
   return composerInset + Math.max(0, -composerKeyboardTranslation);
 }
 
@@ -29,7 +28,6 @@ export function resolveThreadFeedSubmissionAnchor<AnchorId>(input: {
   readonly queuedMessageCount: number;
   readonly deliveryDeferred: boolean;
 }): AnchorId | null {
-  // Keeping the first message's anchor holds a short thread in place; a follow-up never anchors.
   if (input.currentAnchorMessageId !== null) {
     return input.currentAnchorMessageId;
   }
@@ -43,11 +41,6 @@ export function resolveThreadFeedSubmissionAnchor<AnchorId>(input: {
 
 const SUBMITTED_ROW_MAX_FRAMES = 12;
 
-/**
- * Runs `run` one frame after the list has laid out the rows a send added, or after a bounded
- * wait. A keyboard that starts closing before then animates the list toward an end that the
- * new rows then move, and the list corrects itself late in one jump.
- */
 export function afterSubmittedRowLands(input: {
   readonly isLaidOut: () => boolean;
   readonly nextFrame: (callback: () => void) => void;

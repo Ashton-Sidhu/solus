@@ -1,18 +1,3 @@
-/**
- * The wire formats of the two streaming servers expo-device-hub vendors.
- * Adapted from T3 Code (MIT, pingdotgg/t3code@43bd667,
- * packages/client-runtime/src/device/stream.ts).
- *
- * - iOS (serve-sim): video is an HTTP `stream.avcc` body of length-prefixed
- *   envelopes (`u32be length, u8 tag, payload`; tag 1 avcC description,
- *   2 keyframe, 3 delta, 4 JPEG seed). Input goes over `helper/ws` as
- *   `[tag][json]` packets; the helper answers with screen-config packets.
- * - Android (serve-emu): one WebSocket carries H.264 access units with a
- *   16-byte (v1) or 24-byte (v2) "SEMU" header and accepts JSON gestures.
- *
- * Clients speak both themselves, through the host's hub proxy
- * (docs/plans/native-devices.md, D2).
- */
 import { z } from 'zod'
 import {
   DEVICE_ORIENTATIONS,
@@ -36,13 +21,10 @@ function avccType(tag: number | undefined): AvccChunk['type'] | null {
   }
 }
 
-/** An envelope larger than this is not video; the stream is corrupt. */
 export const MAX_AVCC_ENVELOPE_BYTES = 8 * 1024 * 1024
 
 export class DeviceProtocolError extends Error {}
 
-/** Turns a fragmented AVCC byte stream into complete envelopes. Bounded: one
- *  envelope over `MAX_AVCC_ENVELOPE_BYTES` throws instead of growing forever. */
 export class AvccDemuxer {
   private buffer = new Uint8Array(64 * 1024)
   private length = 0
@@ -97,12 +79,10 @@ const SEMU_FLAG_KEY = 1
 
 export interface SemuPacket {
   readonly data: Uint8Array
-  /** Null when the packet carried no SEMU header; scan the access unit instead. */
   readonly isKey: boolean | null
   readonly timestamp: number | null
 }
 
-/** Split serve-emu's SEMU-framed message into metadata and the Annex-B payload. */
 export function parseSemuPacket(bytes: Uint8Array): SemuPacket {
   if (bytes.byteLength > SEMU_V1_HEADER_BYTES) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -125,7 +105,6 @@ export interface AccessUnitScan {
   sps: Uint8Array | null
 }
 
-/** Walk an Annex-B access unit for its keyframe flag and SPS bytes. */
 export function scanAccessUnit(buf: Uint8Array): AccessUnitScan {
   let isKey = false
   let sps: Uint8Array | null = null
@@ -151,7 +130,6 @@ export function scanAccessUnit(buf: Uint8Array): AccessUnitScan {
 
 const videoSessionSchema = z.object({ type: z.literal('video-session') })
 
-/** serve-emu announces an encoder restart (rotation, resize) as a text message. */
 export function isVideoSessionMessage(text: string): boolean {
   try {
     return videoSessionSchema.safeParse(JSON.parse(text)).success
@@ -160,14 +138,12 @@ export function isVideoSessionMessage(text: string): boolean {
   }
 }
 
-// serve-sim binary WS message tags (client -> helper).
 const IOS_MSG_TOUCH = 0x03
 const IOS_MSG_BUTTON = 0x04
 const IOS_MSG_KEY = 0x06
 const IOS_MSG_ORIENTATION = 0x07
 const IOS_MSG_SCROLL = 0x0b
 const IOS_MSG_HARDWARE_KEYBOARD = 0x0d
-// helper -> client.
 const IOS_TAG_SCREEN_CONFIG = 0x82
 
 const encoder = new TextEncoder()
@@ -188,7 +164,6 @@ const screenConfigSchema = z.object({
   screenId: z.number().optional().catch(undefined),
 })
 
-/** Decode a helper -> host packet. Only screen config matters to Solus. */
 export function parseIosHelperPacket(bytes: Uint8Array): DeviceScreenConfig | null {
   if (bytes.length < 2 || bytes[0] !== IOS_TAG_SCREEN_CONFIG) return null
   try {
@@ -221,7 +196,6 @@ export const androidInput = {
   resetVideo: () => JSON.stringify({ type: 'reset-video', ack: false }),
 }
 
-/** The next orientation for a one-step iOS rotation. */
 export function nextOrientation(current: DeviceOrientation): DeviceOrientation {
   return DEVICE_ORIENTATIONS[(DEVICE_ORIENTATIONS.indexOf(current) + 1) % DEVICE_ORIENTATIONS.length] ?? 'portrait'
 }
@@ -231,10 +205,6 @@ export interface NormalizedPoint {
   y: number
 }
 
-/**
- * serve-sim streams the raw framebuffer; a rotated portrait-native device needs
- * input remapped into that raw space. Coordinates are normalized 0..1.
- */
 export function iosRawPoint(screen: DeviceScreenConfig | null, x: number, y: number): NormalizedPoint {
   if (!screen || screen.width > screen.height) return { x, y }
   switch (screen.orientation) {
@@ -258,7 +228,6 @@ const HID_USAGE_BY_CODE = new Map([
   ['MetaRight', 0xe7],
 ])
 
-/** USB HID usage for a `KeyboardEvent.code`, or null when iOS has no mapping. */
 export function hidUsageForCode(code: string): number | null {
   if (/^Key[A-Z]$/.test(code)) return 0x04 + (code.charCodeAt(3) - 65)
   if (/^Digit[1-9]$/.test(code)) return 0x1e + (code.charCodeAt(5) - 49)
@@ -271,7 +240,6 @@ const ANDROID_KEYCODE_BY_KEY = new Map([
   ['Delete', 112], ['Home', 122], ['End', 123], ['PageUp', 92], ['PageDown', 93],
 ])
 
-/** One Android key-down as a serve-emu message: keycode, text, or Back for Escape. */
 export function androidKeyMessage(key: string, hasModifier: boolean): string | null {
   if (key === 'Escape') return androidInput.button('back')
   const keycode = ANDROID_KEYCODE_BY_KEY.get(key)
@@ -280,7 +248,6 @@ export function androidKeyMessage(key: string, hasModifier: boolean): string | n
   return null
 }
 
-/** Hardware buttons each platform's helper accepts. Others are refused. */
 export function iosButtonName(button: DeviceButton): 'home' | 'app_switcher' | 'lock' | null {
   if (button === 'home') return 'home'
   if (button === 'appSwitcher') return 'app_switcher'
@@ -292,7 +259,6 @@ export function androidButtonName(button: DeviceButton): 'home' | 'back' | 'rece
   return button === 'appSwitcher' ? 'recents' : button
 }
 
-/** Build the WebCodecs `avc1.PPCCLL` string from an avcC record or an SPS NAL. */
 export function avcCodecString(bytes: Uint8Array): string {
   if (bytes.length < 4) return 'avc1.42E01E'
   const hex = (byte: number) => byte.toString(16).padStart(2, '0')

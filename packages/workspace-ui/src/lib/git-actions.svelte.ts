@@ -16,7 +16,6 @@ import type { PrsStore } from '../contexts/prs/prs.store.svelte'
 import { runHost } from '../contexts/workspace/run-location'
 import { openWorkspaceTerminal } from './workspace-open'
 
-/** Opening title of the progress toast, before the server reports a phase. */
 function startingLabel(action: GitAction, createFeatureBranch: boolean): string {
   if (createFeatureBranch) return 'Preparing feature branch…'
   switch (action) {
@@ -52,12 +51,9 @@ export class GitActions {
     private sourceId: string,
     private environmentStore: SessionEnvironmentStore,
     private pullRequests: PrsStore,
-    /** A session folder that the actions work in, in place of the working
-     *  directory of the run (docs/plans/codebases.md §8). */
     private folder: SessionFolderPlace | null = null,
   ) {}
 
-  /** Where the actions work, or null for a new chat: it has no folder yet. */
   private target() {
     const environment = this.environmentStore.environmentIn(this.session.runFor(this.sourceId), this.folder)
     const { cwd } = environment
@@ -120,10 +116,6 @@ export class GitActions {
       const pullRequest = result.pullRequest
       if (pullRequest.status !== 'skipped') {
         this.prUrl = pullRequest.url
-        // Creating a pull request is the one moment Solus knows about it before
-        // any provider list does. Hand it to the store so the git rail, the
-        // sidebar chip and the task row can name it now rather than after the
-        // next refresh.
         this.pullRequests
           .get(api, this.session.serverIdFor(this.sourceId), target.ctx)
           .absorbCreated(pullRequest)
@@ -166,7 +158,6 @@ export class GitActions {
     }
   }
 
-  /** A push moves the branch's pull request: read its mergeability again. */
   private refreshPushedPullRequest(api: HostApi, ctx: IpcContext, result: GitActionResult): void {
     if (result.push.status !== 'pushed') return
     void this.pullRequests
@@ -262,7 +253,6 @@ export class GitActions {
 
 const actions = new Map<string, GitActions>()
 
-/** One set of actions for the run of a source, and one for each session folder of it. */
 function actionsKey(sourceId: string, folder: SessionFolderPlace | null): string {
   return folder ? `${sourceId}\n${folder.path}` : sourceId
 }

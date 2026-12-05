@@ -14,30 +14,13 @@
   import { openAddProjectPicker } from "./add-project";
   import type { ListProjectOption } from "./list-page";
 
-  /**
-   * The unified picker's scope control: a quiet crumb before its search field.
-   * Quiet until hovered: it is a label first and a button second. The list
-   * pages scope from their Filters menu instead (`ListProjectFilter`).
-   *
-   * The menu is anchored against its trigger, so its width and its side are the
-   * window's business rather than the pane's. A fixed 308px hung from the right
-   * edge of a chip 18px in from the left painted the whole menu off-screen at
-   * 393px: it opened, and nothing appeared to happen. It is clamped to the
-   * window and flips to the leading edge below the phone rung.
-   */
   interface Props {
     projects: ListProjectOption[];
-    /** The scoped project's `key` (host-qualified); `""` when there is none. */
     activeKey?: string;
-    /** Stands in when nothing is scoped yet. */
     emptyLabel?: string;
     onSelect?: (option: ListProjectOption) => void;
-    /** When set, an "All projects" row leads the menu and clears the scope. */
     onSelectAll?: () => void;
-    /** When set, a "Chats" row follows it and scopes to the sessions that
-     *  have no project; `activeKey` is then `CHATS_GROUP_KEY`. */
     onSelectChats?: () => void;
-    /** What the page does to the rest of its controls when the scope changes. */
     footerNote?: string;
     menuOpen?: boolean;
   }
@@ -58,7 +41,6 @@
   const active = $derived(projects.find((p) => p.key === activeKey));
   const allActive = $derived(!!onSelectAll && !activeKey);
   const chatsActive = $derived(!!onSelectChats && activeKey === CHATS_GROUP_KEY);
-  // A handful of projects is a list you read; past that it is one you search.
   const showFilter = $derived(projects.length > 6);
   const matches = $derived(
     projects.filter(
@@ -74,10 +56,6 @@
     if (menuOpen) void Promise.resolve().then(() => queryEl?.focus());
   }
 
-  // Esc backs out of the menu before the page's own Esc gets a turn, so the
-  // first press never closes the list underneath an open switcher. The page
-  // dispatcher listens on document while bubbling; this has to win, hence
-  // capture.
   $effect(() => {
     if (!menuOpen) return;
     const onKeydown = (event: KeyboardEvent) => {
@@ -115,14 +93,9 @@
   }
 </script>
 
-<!-- The crumb's optical inset is taken here rather than on the button: a
-     negative margin on the button is inside the box that `max-w-full` measures,
-     so it silently clipped the label by its own width at every row size. -->
 <div
   class="relative -ml-2.5 min-w-0 shrink text-workspace-chrome @max-[30rem]/pane:ml-0 @max-[30rem]/pane:max-w-[9.5rem] @max-[30rem]/pane:shrink-0"
 >
-  <!-- The scrim closes the menu on the next click anywhere, so the trigger has
-       no dismissal logic of its own. -->
   {#if menuOpen}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -181,14 +154,12 @@
       {/if}
 
       {#if onSelectAll}
-        <!-- The same row as a project below it, its icon standing where a
-             favicon stands, so both labels start on one line. -->
         <div class="group/project-row relative rounded-lg hover:bg-(--solus-surface-hover)">
           <button
             type="button"
             class={cn(
               menuRowVariants({ stagger: false }),
-              "w-full pr-9 text-left text-workspace-chrome pointer-coarse:pr-11",
+              "w-full text-left text-workspace-chrome",
             )}
             data-menu-current={allActive ? "" : undefined}
             onclick={pickAll}
@@ -197,19 +168,18 @@
             <span class="min-w-0 flex-1 truncate {allActive ? 'font-medium' : ''}">
               All projects
             </span>
+            <ProjectRowAction selected={allActive} label="All projects" />
           </button>
-          <ProjectRowAction selected={allActive} label="All projects" />
         </div>
       {/if}
 
       {#if onSelectChats}
-        <!-- The sessions that have no project, beside every project. -->
         <div class="group/project-row relative rounded-lg hover:bg-(--solus-surface-hover)">
           <button
             type="button"
             class={cn(
               menuRowVariants({ stagger: false }),
-              "w-full pr-9 text-left text-workspace-chrome pointer-coarse:pr-11",
+              "w-full text-left text-workspace-chrome",
             )}
             data-menu-current={chatsActive ? "" : undefined}
             data-testid="project-switcher-chats"
@@ -219,8 +189,8 @@
             <span class="min-w-0 flex-1 truncate {chatsActive ? 'font-medium' : ''}">
               Chats
             </span>
+            <ProjectRowAction selected={chatsActive} label="Chats" />
           </button>
-          <ProjectRowAction selected={chatsActive} label="Chats" />
         </div>
       {/if}
 
@@ -237,7 +207,7 @@
             type="button"
             class={cn(
               menuRowVariants({ stagger: false }),
-              "w-full pr-9 text-left text-workspace-chrome pointer-coarse:pr-11",
+              "w-full text-left text-workspace-chrome",
               !project.available && "cursor-not-allowed opacity-50",
             )}
             data-menu-current={isActive ? "" : undefined}
@@ -255,8 +225,8 @@
             >
               {project.label}
             </span>
+            <ProjectRowAction selected={isActive} label={project.label} />
           </button>
-          <ProjectRowAction selected={isActive} label={project.label} />
         </div>
       {/each}
 

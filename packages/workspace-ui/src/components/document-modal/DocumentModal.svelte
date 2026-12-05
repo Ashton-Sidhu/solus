@@ -31,34 +31,23 @@
 
   interface DocumentModalProps {
     document: { title: string; content: string };
-    /** Work id — enables comments + send-to-agent. Absent for ad-hoc previews. */
     workId?: string;
     onSave?: (content: string) => Promise<void> | void;
     onDirtyChange?: (dirty: boolean) => void;
     onClose?: () => void;
     minimizeOutline?: boolean;
-    /** Delete the work (closes the pane + offers undo). */
     onDelete?: () => void;
-    /** Duplicate the work into a new independent copy. */
     onDuplicate?: () => void | Promise<void>;
-    /** Opens the save picker on a chosen format; absent when there is no host. */
     onExport?: (request: WorkExportRequest) => void;
-    /** The save picker's filesystem is not this device's — see WorkHeaderActions. */
     hostIsRemote?: boolean;
     onRename?: (title: string) => void;
-    /** Leave the document for the Workspace page it lives in. */
     onOpenWorkspace?: () => void;
-    /** The work is edited live; read once, when the editor mounts. */
     live?: LiveEditorBinding | null;
   }
 
   let { document: doc, workId, onSave, onDirtyChange, onClose, minimizeOutline = false, onDelete, onDuplicate, onExport, hostIsRemote = false, onRename, onOpenWorkspace, live = null }: DocumentModalProps = $props();
-  // Live: the agent edit lock, a reader's role, or an older schema stops typing.
   const liveLocked = $derived(!!live && !live.live.canEdit);
 
-  // The console mounts this too, with no workspace, and a share link has no chat
-  // to open: the comments and the editor work there, and the verbs that open a
-  // chat are omitted.
   const session = getSurfaceContext();
   const workspace = getClientShellContext().canOpenResource("chat") ? session.workspace : null;
   setMarkdownImageContext({
@@ -70,14 +59,8 @@
       return serverId ? serverConnections.apiFor(serverId) : undefined;
     },
   });
-  // Who reads the threads: their own carry no byline, other people's do, and the
-  // verbs on someone else's appear only for the work's owner.
   setCommentViewer(() => workCommentViewer(workId ? session.worksStore.hostFor(workId) : null, { kind: "work", id: workId ?? "" }));
-  // `@` in the body mentions a member of the work's organization (plan 004
-  // item 13). The chip shows the member's current name when it renders.
   const mentionContext = getMentionContext();
-  // The people this editing session mentioned; the notice names those who
-  // cannot open the work.
   let bodyMentions = $state<PersonMention[]>([]);
   const mentionPicker = new MentionPicker({
     source: organizationMentionSource({
@@ -96,9 +79,6 @@
   ];
   const personReferenceView = createPersonRefExtension((userId) => personStanding(userId, mentionContext.directory()));
 
-  // A document is one file: its own markdown. The header still renders it
-  // through the shared format list so Save and Download read the same way here
-  // as they do on an artifact.
   const exportFormats: WorkExportFormat[] = [
     {
       extension: "md",
@@ -111,24 +91,14 @@
     },
   ];
 
-  /** 252px of thread card, plus the connector gutter it hangs off and the 24px
-   *  page gutter after it. Fixed, never fluid — a margin that resized with the
-   *  pane would reflow every thread in it as the window moved. */
   const RAIL_WIDTH = "18.8125rem";
 
-  // Editor handles owned by the shell, surfaced here to drive comments.
   let shell: DocumentShell | null = $state(null);
   let commentLayer: CommentLayer | null = $state(null);
   let tiptapEditor: Editor | null = $state(null);
   let scrollContainer: HTMLDivElement | null = $state(null);
-  // Owned by CommentLayer, read by the shell's selection bubble.
   let canComment = $state(false);
-  // The threads' own visibility. Its toggle lives in the header, because the
-  // count is one of the few things the design keeps on screen at every width.
   let railOpen = $state(true);
-  // A viewer or a commenter on the share list (docs/plans/multiplayer-sharing.md
-  // §3.4) reads; the host would refuse the save anyway, so the editor says so
-  // before a keystroke. A commenter still comments and reviews.
   const callerRole = $derived.by(() => {
     if (!workId) return null;
     const serverId = session.worksStore.hostFor(workId);
@@ -138,10 +108,7 @@
   const readOnlyReason = $derived(callerRole === "commenter" ? "Shared with you to comment and review." : "Shared with you to view.");
   const comments = $derived(workId ? session.worksStore.annotationComments(workId) : []);
   const openThreadCount = $derived(openThreads(comments).length);
-  // Published by the comment layer, read by the outline's per-section counts.
   let threadAnchors = $state<{ id: string; pos: number }[]>([]);
-  // Load the threads whenever the open work changes, and re-read them while it
-  // is open: another person's comment, or an agent's, lands in this rail too.
   $effect(() => {
     const id = workId;
     if (!id) return;
@@ -174,15 +141,10 @@
     void session.worksStore.markAnnotationRead(workId, commentId);
   }
 
-  /** Selection → the work's chat, quoted and *not* sent. The user still has to
-   *  say what they want done with it, so this prefills the composer and puts
-   *  the caret there rather than firing a half-formed prompt at the agent.
-   *  Called with no text from the slash menu, where there's nothing to quote. */
   async function askSolusAbout(selectedText: string) {
     if (!workId || !workspace) return;
     await workspace.openChatForWork(workId, "new");
     const prompt = workspace.leadingInput;
-    // Never clobber something already half-typed in that composer.
     if (selectedText && !prompt.text) {
       const quote = selectedText
         .split("\n")
@@ -193,8 +155,6 @@
     requestInputFocus();
   }
 
-  // Mirror the standard submit-to-agent flow (InputBar / diff feedback): guard
-  // against double-sends while the chat tab is being opened.
   let sending = $state(false);
   async function handleSendComments() {
     if (sending || openThreadCount === 0) return;
@@ -215,10 +175,6 @@
     const sent = await workspace.sendMessageToNewWorkSession(workId, msg);
     if (!sent) return;
 
-    // Handed to the agent, so the threads are settled — they *resolve* rather
-    // than vanish. The mark keeps its dotted sage trace, so the reader can
-    // still see where the conversation happened; deleting them outright made
-    // a whole round of feedback disappear from the page with no record.
     await session.worksStore.resolveOpenAnnotationComments(workId);
   }
 </script>
@@ -253,12 +209,7 @@
   placeholder="Start writing…"
 >
   {#snippet documentMeta()}
-    <!-- This snippet renders inside the shell's editor controls pill, so its
-         items take that pill's item shape: a ghost pill button with the
-         pressed wash, as the file tree toggle beside a file has. -->
     {#if readOnly}<span class="whitespace-nowrap px-2 text-[length:var(--text-chrome-dense)] text-(--solus-text-tertiary)" title={readOnlyReason}>Read-only</span>{/if}
-    <!-- The glyph says what the number counts, so the count needs no unit
-         spelled out. -->
     {#if workId && comments.length > 0}
       <Button
         variant="ghost"
@@ -353,18 +304,12 @@
 <MentionPickerMenu picker={mentionPicker} />
 
 <style>
-  /* Reading typography (measure, type scale, heading rhythm, code and table
-     treatment) is the shared doc-shell column in index.css — this surface only
-     keeps what is genuinely its own. */
-  /* Submit lives at the bottom of the comments rail and uses the canonical accent
-     send button shared with the input bar and diff-feedback composer, so sending
-     comments to the agent looks and feels identical to every other page. */
+
   .dm-send-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    /* A hairline, not a footer bar — the margin has no second surface in it. */
     margin-top: 0.5rem;
     padding: 0.625rem 0.125rem 0;
     border-top: 0.0625rem solid color-mix(in srgb, var(--solus-art-border) 55%, transparent);
@@ -375,6 +320,4 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* The narrow-pane rung that collapsed these actions to icon-only is gone: the
-     header's Share is a glyph at every width now. */
 </style>

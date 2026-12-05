@@ -5,7 +5,6 @@ import { isRasterImage } from '@solus/contracts/media-types'
 const imageReadTools = new Set(['Read', 'read_file', 'view_image'])
 const fileInput = z.object({ file_path: z.string().optional(), path: z.string().optional() })
 
-/** The literal file path named by a successful image read. */
 export function viewedImagePath(
   toolName: string | undefined,
   toolInput: string | null | undefined,
@@ -24,7 +23,6 @@ export function viewedImagePath(
   }
 }
 
-/** Only a file within this workspace can get an automatic preview. */
 export function workspaceRelativeImagePath(path: string, workspaceRoot: string | null | undefined): string | null {
   if (!workspaceRoot || !isAbsoluteHostPath(workspaceRoot)) return null
   const relative = isAbsoluteHostPath(path) ? relativeHostPath(workspaceRoot, path) : path

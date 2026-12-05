@@ -175,8 +175,7 @@ export function SolusProviders() {
         const current = settings.defaultModels[provider.id] ?? "";
         const choices = [
           { id: "", label: "Provider default" },
-          { id: "auto", label: "Auto" },
-          ...modelChoices(provider.id, current).filter((m) => m.id !== "auto"),
+          ...modelChoices(provider.id, current),
         ];
         if (current && !choices.some((c) => c.id === current))
           choices.push({ id: current, label: current });
@@ -215,12 +214,9 @@ export function SolusAccount() {
     solus.accountSync.changes,
     solus.accountSync.currentSettings,
   );
-  // Signed out, the settings on screen are one host's (docs/plans/personal-settings-source.md).
   const homeHostId = useListened(solus.personal.changes, solus.personal.homeHostId);
   const directory = useSolusWorkspace();
   const homeHostLabel = homeHostId ? directory.hostsById[homeHostId]?.environmentLabel ?? null : null;
-  // Insights has no phone screen: each organization's opens on the web, where Solus
-  // Cloud shows each member the turns they may see (docs/insights-visibility.md).
   const accountDirectory = useListened(solus.account.changes, () => solus.account.directory);
   const insightsOrganizations =
     account.kind === "signed-in" && accountDirectory.kind === "loaded" ? accountDirectory.organizations : [];
@@ -333,7 +329,6 @@ export function SolusHostDetail({
   route,
 }: StaticScreenProps<{
   environmentId: EnvironmentId;
-  /** `new`: the link from an Add machine card; the page makes a pairing code. */
   pairCode?: "new";
 }>) {
   const id = route.params.environmentId;
@@ -442,13 +437,22 @@ export function SolusHostDetail({
               ],
               ...(!uplink?.hasManagedCompute ? [["agentAutoUpdates", AGENT_AUTO_UPDATES_LABEL] as const] : []),
               ["analyticsEnabled", "Host analytics"],
+              ...(settings.worktreeCleanupEnabled !== undefined ? [["worktreeCleanupEnabled", "Automatic worktree cleanup"] as const] : []),
             ] as const
           ).map(([key, label]) => (
             <SettingsSwitchRow
               key={key}
               label={label}
-              subtitle={key === "agentAutoUpdates" ? updatesLock ?? "Active turns keep their version." : undefined}
-              disabled={!solus.connections.may(id, "host.admin") || (key === "agentAutoUpdates" && !!updatesLock)}
+              subtitle={key === "agentAutoUpdates"
+                ? updatesLock ?? "Active turns keep their version."
+                : key === "worktreeCleanupEnabled"
+                  ? state.kind === "loaded" && state.worktreeCleanupUnavailable
+                    ? "Available on personal hosts that are not shared."
+                    : "Remove clean, merged or unchanged worktrees. Keep their branches."
+                  : undefined}
+              disabled={!solus.connections.may(id, "host.admin")
+                || (key === "agentAutoUpdates" && !!updatesLock)
+                || (key === "worktreeCleanupEnabled" && state.kind === "loaded" && !!state.worktreeCleanupUnavailable)}
               value={settings[key]}
               onValueChange={(value) =>
                 void solus.hostSettings

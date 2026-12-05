@@ -74,7 +74,6 @@ export type PreviewAutomationProfile = typeof PreviewAutomationProfile.Type;
 const VISIBLE_DESCRIPTION =
   "True while a client shows this tab: a streamed live view, or the desktop app's own browser panel.";
 
-/** Why the tab shows the browser's error page instead of the page it tried to load. */
 export const PreviewAutomationLoadError = Schema.Struct({
   url: Schema.String,
   code: Schema.Int,
@@ -122,7 +121,6 @@ export const PreviewAutomationStatus = Schema.Struct({
       }),
     ),
   ),
-  /** Server hosts: all thread tabs are readable; actions require ownedByCaller or an unclaimed tab without human control. */
   tabs: Schema.optional(
     Schema.Array(
       Schema.Struct({
@@ -268,7 +266,6 @@ export const PreviewAutomationResizeResult = Schema.Struct({
 });
 export type PreviewAutomationResizeResult = typeof PreviewAutomationResizeResult.Type;
 
-// Mirrors DesktopPreviewColorScheme without importing ipc.ts.
 export const PreviewAutomationColorScheme = Schema.Literals(["system", "light", "dark"]);
 export type PreviewAutomationColorScheme = typeof PreviewAutomationColorScheme.Type;
 
@@ -425,7 +422,6 @@ export const PreviewAutomationScrollInput = Schema.Struct({
 );
 export type PreviewAutomationScrollInput = typeof PreviewAutomationScrollInput.Type;
 
-/** Strict input for each `preview_act` action. */
 export const PreviewAutomationActInputs = {
   click: PreviewAutomationClickInput,
   type: PreviewAutomationTypeInput,
@@ -438,7 +434,6 @@ export const PreviewAutomationActInputs = {
 } as const;
 export type PreviewAutomationAction = keyof typeof PreviewAutomationActInputs;
 
-/** One flat shape for every page action. The server decodes it with the action's strict input. */
 export const PreviewAutomationActInput = Schema.Struct({
   action: Schema.Literals([
     "click",
@@ -549,14 +544,12 @@ export const PreviewAutomationSnapshot = Schema.Struct({
     width: Schema.Int,
     height: Schema.Int,
   }),
-  /** The capture before `screenshot` was capped for the agent, when requested and larger. */
   fullScreenshot: Schema.optional(
     Schema.Struct({ data: Schema.String, width: Schema.Int, height: Schema.Int }),
   ),
 });
 export type PreviewAutomationSnapshot = typeof PreviewAutomationSnapshot.Type;
 
-// pixelsRequired is false when the caller discards the screenshot; hosts that ignore it still return a PNG.
 export const PreviewAutomationSnapshotInput = Schema.Struct({
   fullScreenshot: Schema.optional(Schema.Boolean),
   pixelsRequired: Schema.optional(Schema.Boolean),
@@ -601,7 +594,6 @@ export type PreviewAutomationHostIdentity = typeof PreviewAutomationHostIdentity
 
 export const PreviewAutomationHost = Schema.Struct({
   ...PreviewAutomationHostIdentity.fields,
-  /** Missing means the V1 operation set from before capability negotiation. */
   supportedOperations: Schema.optional(Schema.Array(PreviewAutomationOperation)),
 });
 export type PreviewAutomationHost = typeof PreviewAutomationHost.Type;
@@ -627,7 +619,6 @@ export const PreviewAutomationRequest = Schema.Struct({
   threadId: ThreadId,
   tabId: Schema.optional(PreviewTabId),
   tabIdExplicit: Schema.optional(Schema.Boolean),
-  /** Supplied by the broker from authenticated scope, never from tool input. */
   agentSessionId: Schema.optional(Schema.String),
   operation: PreviewAutomationOperation,
   input: Schema.Unknown,

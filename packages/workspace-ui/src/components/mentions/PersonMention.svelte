@@ -4,14 +4,10 @@
   import { mentionUser, personStanding } from "./lib/mentions";
   import { getMentionContext } from "./lib/mention-context";
 
-  // A mention as a reader sees it: the member as a chip, by their current name.
-  // A person who left the organization reads as the saved name in plain ink.
   let { mention }: { mention: PersonMention } = $props();
 
   const mentions = getMentionContext();
   const user = $derived(mentionUser(mention, personStanding(mention.userId, mentions.directory())));
-  // A copy reads as `@name`. The mention itself rides in the copied HTML, so a
-  // paste into a composer is the same mention (`reference-clipboard.ts`).
   const reference = $derived(personMentionMarkdown(mention));
 </script>
 

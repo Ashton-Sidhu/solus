@@ -3,7 +3,6 @@ import type { DocumentSyncState } from '@solus/client-core/document-sync'
 import type { PersonalSettingKey, PersonalSettingsDocument } from '@solus/contracts/settings'
 import { z } from 'zod'
 
-/** What the account's one status line needs: the worse state of the two documents and their counts. */
 export interface AccountSyncSummary {
   state: DocumentSyncState
   pendingCount: number
@@ -11,7 +10,6 @@ export interface AccountSyncSummary {
   error: { code: string; message: string | null } | null
 }
 
-/** The words for the account's sync state (plans/018 §5, decision 9). An optimistic edit never reads as synced. */
 export function accountSyncStateLabel(summary: AccountSyncSummary): string {
   switch (summary.state) {
     case 'signed-out': return 'Signed out'
@@ -24,14 +22,12 @@ export function accountSyncStateLabel(summary: AccountSyncSummary): string {
   }
 }
 
-/** Readable names for the keys a conflict or a warning lists. */
 const KEY_LABELS = new Map<PersonalSettingKey, string>([
   ['themeMode', 'Theme'],
   ['themeCss', 'Custom CSS'],
   ['activeAgent', 'Default agent'],
   ['defaultPermissionMode', 'Default permission mode'],
   ['notifications', 'Notifications'],
-  ['modelRouting', 'Model routing'],
   ['defaultModels', 'Default models'],
   ['modelOptionsByProvider', 'Model options'],
   ['extraInstructions', 'Custom instructions'],
@@ -53,10 +49,8 @@ export function settingKeyLabel(key: PersonalSettingKey): string {
   return KEY_LABELS.get(key) ?? key.replace(/([A-Z])/g, ' $1').replace(/^./, (first) => first.toUpperCase())
 }
 
-/** How a scalar reads; a structured value reads as changed. */
 const scalarSchema = z.union([z.string(), z.number(), z.boolean(), z.null()])
 
-/** One side of a conflict, short: the value, or "Default" when that side reset it. */
 export function conflictSideText(side: PersonalSettingsDocument, key: PersonalSettingKey): string {
   if (!Object.hasOwn(side, key)) return 'Default'
   const scalar = scalarSchema.safeParse(side[key])
@@ -77,7 +71,6 @@ export function conflictRows(conflicts: readonly SettingConflict[]): Array<{ key
   }))
 }
 
-/** How the status badge reads at a glance: settled, working, needs the person, or stopped. */
 export type AccountSyncTone = 'settled' | 'working' | 'attention' | 'stopped'
 
 export function accountSyncTone(state: DocumentSyncState): AccountSyncTone {
@@ -92,7 +85,6 @@ export function accountSyncTone(state: DocumentSyncState): AccountSyncTone {
   }
 }
 
-/** The badge's short word; the full sentence stays in `accountSyncStateLabel`. */
 export function accountSyncBadge(summary: AccountSyncSummary): string {
   switch (summary.state) {
     case 'signed-out': return 'Signed out'

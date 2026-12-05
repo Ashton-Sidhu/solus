@@ -8,7 +8,6 @@ interface GoalCommandOptions {
   refocusComposer: () => void;
 }
 
-/** Runs goal commands against the conversation addressed by this composer. */
 export function createGoalCommand(options: GoalCommandOptions) {
   const session = getWorkspaceContext();
   const router = session.router;
@@ -16,15 +15,11 @@ export function createGoalCommand(options: GoalCommandOptions) {
     if (options.isReadOnly()) return;
     const goalTabId = options.targetTabId();
     const normalized = argument.trim();
-    // A goal belongs to a thread, and a draft has none yet. Its objective goes
-    // out as the first prompt instead; the session that starts inherits it the
-    // same way a started-but-idle tab's does.
     if (!goalTabId) {
       if (normalized) options.sendPrompt(normalized);
       return;
     }
     const goalSession = session.sessionFor(goalTabId);
-    // A goal belongs to the thread, not to the tab showing it.
     const goalSessionId = goalSession?.id ?? "";
     const isCodexGoal = goalSession?.run.provider === "codex";
 

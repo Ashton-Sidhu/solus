@@ -1,16 +1,10 @@
-import { Building2, Cloud, FileSearch, FolderGit2, Gauge, KeyRound, RefreshCw, Share2, ShieldCheck, SquareTerminal, Webhook } from '@lucide/svelte'
+import { Building2, Cloud, FileSearch, Gauge, KeyRound, RefreshCw, Share2, ShieldCheck, SquareTerminal, Webhook } from '@lucide/svelte'
 import type { Via } from '@solus/contracts/analytics-events'
 import type { Command } from '../../command-palette/lib/commands'
 import type { SettingsTab } from '../../../contexts/workspace/routing/route-registry'
 import { EMPTY_WEBHOOKS_VIEW, serializeWebhooksView } from '../../webhooks/lib/webhooks-view'
 import { mcpPageRequest } from './mcp-page-request.svelte'
-import { codebasesPageRequest } from '../../codebases/lib/codebases-page-request.svelte'
 
-/**
- * Palette entries for the settings pages that have an owner of their own
- * (plans/018 §7, plans/030 §7): personal sync, the organization, and policy.
- * Shared by desktop and web so both expose the same entry points.
- */
 export function settingsOwnerCommands(shell: { showSettings(tab: SettingsTab, via: Via): void }): Command[] {
   return [{
     id: 'open-account-sync',
@@ -43,13 +37,6 @@ export function settingsOwnerCommands(shell: { showSettings(tab: SettingsTab, vi
   }]
 }
 
-/**
- * The palette entries for Settings → Sharing & access (docs/outside-apps.md) and
- * Settings → Solus Cloud, shared
- * by desktop and web. The page opens on the host of the current session, else on
- * this device's host. "Use Solus in other apps" and "Approve an app sign-in"
- * open the same page for this device's host (fleet-commands.ts).
- */
 export function sharingAccessCommands(shell: { showSettings(tab: SettingsTab, via: Via): void }): Command[] {
   return [{
     id: 'open-sharing-access',
@@ -63,12 +50,11 @@ export function sharingAccessCommands(shell: { showSettings(tab: SettingsTab, vi
     label: 'Solus Cloud',
     group: 'General',
     icon: Cloud,
-    keywords: ['solus cloud', 'cloud', 'register', 'tunnel', 'internet', 'reachable', 'connection test', 'organizations'],
+    keywords: ['solus cloud', 'cloud', 'cloud machines', 'organizations', 'policy'],
     run: () => shell.showSettings('cloud', 'palette'),
   }]
 }
 
-/** Palette entries for webhooks (docs/plans/webhooks.md §4), shared by desktop and web. */
 export function webhookCommands(shell: { showSettings(tab: SettingsTab, via: Via, webhooks?: string): void }): Command[] {
   return [{
     id: 'open-webhooks',
@@ -87,7 +73,6 @@ export function webhookCommands(shell: { showSettings(tab: SettingsTab, via: Via
   }]
 }
 
-/** The palette entry for Settings → Vault (docs/plans/password-vault.md §10), shared by desktop and web. */
 export function vaultCommands(shell: { showSettings(tab: SettingsTab, via: Via): void }): Command[] {
   return [{
     id: 'open-vault',
@@ -99,33 +84,6 @@ export function vaultCommands(shell: { showSettings(tab: SettingsTab, via: Via):
   }]
 }
 
-/** Palette entries for codebases (docs/plans/codebases.md §9), shared by desktop and web. */
-export function codebaseCommands(shell: { showSettings(tab: SettingsTab, via: Via): void }): Command[] {
-  return [{
-    id: 'open-codebases',
-    label: 'Open codebases',
-    group: 'General',
-    icon: FolderGit2,
-    keywords: ['codebase', 'folders', 'repositories', 'multi-repo', 'workspace'],
-    run: () => shell.showSettings('codebases', 'palette'),
-  }, {
-    id: 'new-codebase',
-    label: 'New codebase',
-    group: 'General',
-    icon: FolderGit2,
-    keywords: ['codebase', 'create', 'folders', 'repositories', 'multi-repo', 'workspace'],
-    run: () => {
-      codebasesPageRequest.askNew()
-      shell.showSettings('codebases', 'palette')
-    },
-  }]
-}
-
-/**
- * Palette entries for MCP servers, shared by desktop and web: a new server by
- * its command (docs/plans/mcp-first-class.md §7.7) or its address, and the
- * servers in the config files of the host (§8.6).
- */
 export function mcpCommands(shell: { showSettings(tab: SettingsTab, via: Via): void }): Command[] {
   return [{
     id: 'add-mcp-command',

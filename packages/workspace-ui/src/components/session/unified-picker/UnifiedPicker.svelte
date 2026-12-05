@@ -75,11 +75,6 @@
   import { track } from "../../../lib/analytics";
   import type { Via } from "@solus/contracts/analytics-events";
 
-  /**
-   * The search (docs/plans/unified-search.md): one box over sessions, tasks,
-   * works, pull requests, automations and projects, with a tab for each type,
-   * the list on the left and the preview of the row the cursor is on beside it.
-   */
   interface Props {
     open: boolean;
     onClose: () => void;
@@ -92,9 +87,6 @@
   const sidebarStore = getSessionSidebarStore();
   const pullRequests = getPullRequestsContext();
   const layer = getPopoverLayer();
-  // What was said, not just what things are called, and every session while
-  // the box is empty. The title match is instant and local; the hosts' answer
-  // lands a beat later.
   const searches = new PickerSearches();
   let query = $state("");
   let selectedKey = $state<string | null>(null);
@@ -105,26 +97,18 @@
   let wasOpen = false;
   let scopeMenuOpen = $state(false);
   let searchOptionsOpen = $state(false);
-  /** The menu of a row's own actions, opened by a right click or by its key. */
   let rowMenu = $state<PickerRowMenu | null>(null);
 
-  // A share link's guest reads only the shared session: the works, pull
-  // requests, automations and projects are not theirs (host-sharing.md §10).
   const isGuest = $derived(hosts.runOn?.me.isGuest ?? false);
   const resultTypes = $derived(isGuest ? GUEST_PICKER_RESULT_TYPES : PICKER_RESULT_TYPES);
   const resultType = $derived(session.ui.pickerResultType);
   const isQueried = $derived(!!query.trim());
 
-  // Newest work first, and the row now states the date it is sorted by, so the
-  // order is readable rather than something you have to take on trust.
   const tasks = $derived(
     session.issuesStore.tasks.toSorted(
       (a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id),
     ),
   );
-  // One row per session across its homes (session-home.ts): a hit from the
-  // cloud record and the same session from its connected runner are one
-  // conversation, and the runner is the one that can open it.
   const sessionHomes: SessionHomeHosts = {
     isSolusApi: isSolusApiId,
     isConnected: (serverId) => !!serverId && serverConnections.readinessFor(serverId).readiness === "ready",
@@ -146,43 +130,26 @@
       sessionHomes,
     ).map((row) => row.meta),
   );
-  // The sidebar already knows every session linked to a task — links, mounted
-  // tabs and their attention — so the picker asks it rather than keeping a
-  // second model of the same tree.
   function sessionsFor(task: Issue): SidebarSessionChild[] {
     return sidebarStore.sessionsForPickableIssue(task);
   }
-  // A session row's live state, so a running session reads as running in
-  // every row shape. A session no task claims has no sidebar child, so the
-  // sidebar answers for it by its host and id.
   function rowAttention(row: PickerRow): AttentionState {
     if (row.kind === "session") return row.session.attention;
     if (row.kind === "conversation") return sidebarStore.sessionAttention(row.meta.serverId ?? null, row.meta.sessionId);
     return null;
   }
-  // What a live state mark needs beside it: the agent activity and the
-  // host's reach.
   function rowLive(row: PickerRow, attention: AttentionState): LiveMarkFacts {
     if (row.kind === "session") return sidebarStore.liveFactsOf(row.session, attention);
     if (row.kind === "conversation") return sidebarStore.liveFactsOf({ sessionId: row.meta.sessionId, serverId: row.meta.serverId ?? null }, attention);
     return {};
   }
-  // The picker opens where the user already is. Without this it listed every
-  // root task on every connected host, so ⌘P from a project's own composer
-  // answered with everyone else's work. `currentProjectKey` is the same rule
-  // the sidebar uses to decide what project a draft belongs to.
   const currentProjectKey = $derived(sidebarStore.currentProjectKey);
   const scopeProjectKey = $derived(resolvePickerScope(session.ui.pickerScope, currentProjectKey));
-  // One row per project, built by the same rule as every other project list.
   const projectOptions = $derived(sidebarStore.pickerProjectOptions);
   const scopeProject = $derived(
     projectOptions.find((option) => option.key === scopeProjectKey) ?? null,
   );
 
-  // ── Records: works, pull requests, automations, projects ──
-  // Each kind is read from its own store, in the scope, and only for a type
-  // that lists it. None depends on the box, so a keystroke builds none again;
-  // the pull requests alone follow the query, because the code host answers it.
   const workRecordsInScope = $derived(
     isGuest || !listsRecords(resultType, "works")
       ? []
@@ -231,10 +198,6 @@
     ...automationRecordsInScope,
     ...projectRecords,
   ]);
-  /** The projects of the scope whose pull requests a connected host can read,
-   *  each asked through the pull request context. A local-only project has
-   *  none. The Solus API serves records, not repositories, so it is never that
-   *  host. */
   function pullRequestProjects(): PullRequestSearchProject[] {
     if (isGuest) return [];
     const options = scopeProject ? [scopeProject] : scopeProjectKey ? [] : projectOptions;
@@ -285,9 +248,7 @@
   const selectedEntry = $derived<PickerEntry | null>(
     list.entries[Math.min(selectedIndex, list.entries.length - 1)] ?? null,
   );
-  // The virtual list needs every row height before paint.
   const rowSizes = $derived(list.rows.map(pickerRowHeight));
-  // A persistent target snaps back on later row-size updates.
   let scrollTargetIndex = $state<number | undefined>(undefined);
   let scrollRequestId = 0;
 
@@ -307,9 +268,6 @@
     if (open) void scrollSelectionIntoView();
   });
 
-  // The hosts are asked by the commands that change what a search names, not
-  // by an effect: a search writes its own results, and an effect that read
-  // them asked again on every answer. The keywords mode asks for names only.
   function searchHosts(): void {
     searches.update({
       query,
@@ -337,12 +295,8 @@
     query = "";
     selectedKey = null;
     untrack(() => {
-      // A type is a choice for one visit: the search opens on every type.
       session.ui.pickerResultType = "all";
       searchHosts();
-      // Every session of the scope: Recents and the Sessions type list them,
-      // and a query matches their names. Read on open and on a new scope, not
-      // on each keystroke.
       void searches.everySession.load(scopeProjectKey);
       if (!isGuest) {
         session.worksStore.ensureListed();
@@ -352,8 +306,6 @@
     void session.issuesStore.ensureLoaded();
     blurActiveTextInputOnMobile();
     tick().then(() => {
-      // The cursor is not pinned to a row here: until the reader moves it, it
-      // stays on the first row while the hosts' answers arrive above it.
       void scrollSelectionIntoView();
       if (!runtime.shouldSuppressFocus) searchEl?.focus();
       else pickerEl?.focus();
@@ -370,10 +322,6 @@
     requestAnimationFrame(() => blurActiveTextInputOnMobile());
   }
 
-  // Not exclusive: the picker's own navigation keys are handled on its dialog
-  // element, and the global bindings behind it stay live as they already were.
-  // The scope exists so this one binding outranks the ⌥A a review surface
-  // underneath the picker also claims.
   useScope("task-picker", { active: () => open });
   useKeybinding("task-picker.choose-project", () => { scopeMenuOpen = true; }, {
     enabled: () => open && projectOptions.length > 0,
@@ -388,9 +336,6 @@
     enabled: () => open && selectedPullRequestUrl !== null,
   });
 
-  /** The order and the search mode are held on the workspace, like the scope,
-   *  so every mounted picker reads the same choice. Both re-run the list, so
-   *  the cursor returns to the top of what is now the best row. */
   function chooseSort(sort: PickerSort): void {
     session.ui.pickerSort = sort;
     selectedKey = null;
@@ -414,14 +359,9 @@
     searchEl?.focus();
   }
 
-  /** The chosen scope is held on the workspace, so it survives a close and
-   *  every other mounted picker. Landing back on the composer's own project
-   *  resumes following it rather than pinning it — see `scopeForChoice`. */
   function chooseProject(projectKey: string | null): void {
     session.ui.pickerScope = scopeForChoice(projectKey, currentProjectKey);
     searchHosts();
-    // For every type: the reader can change the type after the scope, and must
-    // not find the sessions of the scope they left.
     void searches.everySession.load(scopeProjectKey);
     scopeMenuOpen = false;
     selectedKey = null;
@@ -429,22 +369,17 @@
     searchEl?.focus();
   }
 
-  /** The type keeps the query: the same words, read against another kind.
-   *  Every session of the scope was read when the search opened, and each
-   *  type that lists sessions reads that one list. */
   function chooseResultType(type: PickerResultType): void {
     session.ui.pickerResultType = type;
     searchHosts();
     searchEl?.focus();
   }
 
-  /** ⏎ on a task: open its task page. */
   function select(task: Issue): void {
     session.goToTask(task.id, "click");
     close();
   }
 
-  /** ⏎ on a session: the same move as clicking its row in the sidebar. */
   function selectSession(child: SidebarSessionChild): void {
     close();
     void sidebarStore.selectChild(child);
@@ -455,7 +390,6 @@
     void session.opening.openTaskSession(task);
   }
 
-  /** ⏎ on a conversation: resume it where it ran, task or no task. */
   function resumeConversation(meta: SessionMeta): void {
     close();
     session.opening.resumeSession(meta).catch((error) => {
@@ -465,7 +399,6 @@
     });
   }
 
-  /** Move the cursor by row identity. */
   function selectIndex(entryIndex: number, shouldScroll = false): void {
     const boundedIndex = Math.max(0, Math.min(entryIndex, list.entries.length - 1));
     const entry = list.entries[boundedIndex];
@@ -500,7 +433,6 @@
     void localApi.openExternal(url);
   }
 
-  /** The address of the selected pull request, which the browser key opens. */
   const selectedPullRequestUrl = $derived(
     selectedEntry?.kind === "record" && selectedEntry.record.type === "pullRequest"
       ? selectedEntry.record.found.pullRequest.url
@@ -529,7 +461,6 @@
     rowMenu = rowMenuFor(entry, event.clientX, event.clientY);
   }
 
-  /** The row's menu from the keyboard, hung under the row the cursor is on. */
   function openRowActions(): void {
     const entry = selectedEntry;
     const rowEl = pickerEl?.querySelector<HTMLElement>('[role="option"][aria-selected="true"]');
@@ -538,9 +469,6 @@
     rowMenu = rowMenuFor(entry, box.left + 24, box.bottom);
   }
 
-  // Selection follows a pointer that *moves*, not one a row scrolls under:
-  // `pointerenter` fires when the keyboard scrolls the list beneath a resting
-  // mouse and would steal the selection from the key that caused it.
   function hoverEntry(event: PointerEvent, entry: PickerEntry): void {
     if (event.pointerType === "touch") return;
     if (selectedIndex !== entry.entryIndex) selectIndex(entry.entryIndex);
@@ -568,8 +496,6 @@
     else select(entry.task);
   }
 
-  /** A click on a task that has sessions resumes its latest one, as its
-   *  action bar says. ⏎ opens the task's page. */
   function clickEntry(entry: PickerEntry): void {
     if (entry.kind === "task" && entry.sessions[0]) {
       recordPick(entry, "click");
@@ -580,9 +506,6 @@
   }
 
   function handleKeyDown(event: KeyboardEvent): void {
-    // While a menu is up it owns the keyboard, including the Escape that
-    // dismisses it — arrowing the list underneath would move the selection
-    // away from the row the open surface is acting on.
     if (rowMenu || scopeMenuOpen || searchOptionsOpen) return;
     const typeStep = typeStepOf(event);
     if (event.key === "Escape") {
@@ -603,16 +526,6 @@
     }
   }
 
-  /**
-   * Dismiss by the scrim, not by a document listener.
-   *
-   * Everything the picker opens — the row menu, the status and snooze
-   * dropdowns, the sheet — portals into the popover layer and is therefore
-   * outside the panel by construction, so a document-level outside-click test
-   * dismisses the picker on its own menu's click. The scrim already exists to
-   * be the click-away target: a press that lands on the scrim itself, and not
-   * on a child, is unambiguously outside.
-   */
   function handleScrimPointerDown(event: MouseEvent): void {
     if (event.target !== event.currentTarget) return;
     close();
@@ -622,11 +535,8 @@
   const isSearchingHosts = $derived(
     isQueried && (searches.sessions.loading || (listsRecords(resultType, "pullRequests") && searches.pullRequests.loading)),
   );
-  /** A host answered while still reading its sessions for the first time. */
   const isIndexingConversations = $derived(isQueried && !searches.sessions.loading && searches.sessions.indexing);
 
-  // The reads behind the list, for a list that is empty: placeholder rows
-  // while one of them can still fill it, then the reason it is empty.
   const emptyState = $derived<PickerEmptyState>({
     type: resultType,
     query,
@@ -651,19 +561,8 @@
 </script>
 
 {#snippet pickerContent()}
-  <!-- The same band the command palette opens with: one 53px line, the field
-       leading, the controls that act on it at the far end. -->
   <div class="flex h-[3.3125rem] shrink-0 items-center gap-3 px-5">
-    <!-- The scope leads the search the way a project crumb leads a page title:
-         `<project> | search`. The same control every list page scopes with,
-         in its crumb form, which opens its menu from its own left edge — the
-         chip form hangs its menu to the right and the card clipped it. Hidden
-         only when there is no project to offer, where it would do nothing. -->
     {#if projectOptions.length > 0}
-      <!-- The crumb yields width to its neighbours, and the search field takes
-           every pixel it is offered, so unboxed the label shrank to two letters.
-           A box that will not shrink gives the name its full width, capped so
-           a long folder name cannot push the search field off the row. -->
       <div class="max-w-56 shrink-0">
         <ListProjectSwitcher
           projects={projectOptions}
@@ -679,7 +578,6 @@
       <span class="h-4 w-px shrink-0 bg-[var(--hairline-strong)]" aria-hidden="true"></span>
     {/if}
     <MagnifyingGlassIcon size={14} class="shrink-0 text-(--solus-text-tertiary) opacity-65" />
-    <!-- The field inherits the surface's `text-menu` rung. -->
     <Input
       bind:ref={searchEl}
       bind:value={() => query, setQuery}
@@ -689,8 +587,6 @@
       bare
       class="flex-1 caret-black placeholder:text-(--solus-text-tertiary) dark:caret-white"
     />
-    <!-- The order, the mode and the filters, at the far end of the box they
-         act on. The counts live under the list alone. -->
     <PickerSearchOptions
       sort={session.ui.pickerSort}
       mode={session.ui.pickerSearchMode}
@@ -707,13 +603,11 @@
       </Button>
     {/if}
   </div>
-  <!-- The types, under the box: what kind of thing the words are read against. -->
   <div class="flex shrink-0 items-center border-b border-(--solus-menu-hairline) px-4 pb-2.5">
     <PickerTypeTabs types={resultTypes} value={resultType} onChange={chooseResultType} />
   </div>
 
   <div class="flex min-h-0 flex-1 overflow-hidden">
-    <!-- Half the card each: the list and the preview of the row it is on. -->
     <div
       class="flex w-1/2 shrink-0 flex-col overflow-hidden border-r border-(--solus-menu-hairline) px-2 pt-2"
     >
@@ -750,10 +644,6 @@
           </VirtualList>
         {/if}
       </div>
-      <!-- The foot of the list: the keys that work on it, and at its end the
-           total, or what the hosts are still doing. The hosts answer a beat
-           after the title matches paint. Say so, or a list that then grows a
-           section looks like it changed its mind. -->
       <div class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1.5 px-2.5 pt-2 pb-3 text-micro text-muted-foreground">
         <PickerKeyHints
           hasRowActions={hasRowMenu(selectedEntry)}
@@ -766,7 +656,6 @@
             {#if isSearchingHosts}
               Searching the hosts…
             {:else if isIndexingConversations}
-              <!-- A machine's first index sweep: its hits are real but not all of them. -->
               Indexing sessions… Some may be missing
             {:else}
               {counts}
@@ -813,8 +702,6 @@
   </div>
 {:else if open && layer.el}
   <div use:portal={layer.el} class="pointer-events-auto fixed inset-0 z-[200] flex items-center justify-center overflow-hidden overscroll-contain modal-backdrop motion-safe:animate-[backdrop-fade_140ms_ease-out]" role="presentation" onmousedown={handleScrimPointerDown}>
-    <!-- `text-menu`, not the chrome rung, for the same reason the command
-         palette holds it: this is a decision surface. -->
     <div bind:this={pickerEl} style={resizable.style} class="relative flex h-[70%] w-[76%] max-w-full origin-top flex-col overflow-hidden overscroll-contain rounded-3xl text-menu bg-popover text-popover-foreground shadow-[var(--solus-popover-shadow),0_0_0_0.5px_var(--hairline-strong),inset_0_0.0625rem_0_rgba(255,255,255,0.14)] outline-none motion-safe:animate-[picker-enter_180ms_cubic-bezier(0.22,1,0.36,1)_backwards]" role="dialog" aria-label="Search" tabindex="-1" onkeydown={handleKeyDown}>
       {@render pickerContent()}
       <ModalResizeHandles modal={resizable} label="Resize session picker" />

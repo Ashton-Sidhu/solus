@@ -5,31 +5,17 @@ import type { SessionRecord } from '@solus/contracts/types'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { keepEqual } from '@solus/client-core/keep-equal'
 
-/**
- * The pull requests sessions work on (docs/plans/session-pull-requests.md).
- *
- * A session's home keeps its links (docs/plans/session-archive.md): the
- * organization's Solus API for an organization session, else its machine. The
- * session list carries each session's links; a change is read again from the
- * home that announced it. A task's pull requests are not here: the home
- * answers those with the task, from the links of the task's sessions.
- */
 type SessionPullRequestRecord = Pick<SessionRecord, 'sessionId' | 'pullRequests' | 'dismissedPullRequests'>
 
-/** Limit the open-session history independently of the session list. */
 const MAX_SHOWN_SESSIONS = 64
 
 export class SessionPullRequestsStore {
   private stateBySession = new SvelteMap<string, SessionPullRequestState>()
   private reads = new Map<string, symbol>()
-  /** The home each listed session's links came from. */
   private homeBySession = new Map<string, string>()
   private watchedServerIds = new Set<string>()
-  /** Recent sessions a surface has read, including sessions outside the list. */
   private shownSessions = new Set<string>()
 
-  /** Take the links a home's session list carries. A listed session of this
-   *  home that has none now has none here. */
   adopt(homeServerId: string, records: readonly SessionPullRequestRecord[]): void {
     this.watchHost(homeServerId)
     const answered = new Set(records.map((record) => record.sessionId))
@@ -45,7 +31,6 @@ export class SessionPullRequestsStore {
     for (const record of records) this.take(homeServerId, record)
   }
 
-  /** Take one session a home read again on its own; null when that home no longer supplies it. */
   adoptSession(homeServerId: string, sessionId: string, record: SessionPullRequestRecord | null): void {
     this.watchHost(homeServerId)
     if (record) {
@@ -61,10 +46,6 @@ export class SessionPullRequestsStore {
     this.write(record.sessionId, { items: record.pullRequests ?? [], dismissed: record.dismissedPullRequests })
   }
 
-  /** Each home announces its own changes, so each is subscribed once. A host
-   *  announces the change of every session, so only a session this client
-   *  shows is read again: one listed from that home, or one a surface asked
-   *  for before a list named it — a tab of a new session. */
   private watchHost(serverId: string): void {
     if (this.watchedServerIds.has(serverId)) return
     this.watchedServerIds.add(serverId)
@@ -74,7 +55,6 @@ export class SessionPullRequestsStore {
     })
   }
 
-  /** Remember sessions read by a surface, in case they leave the list while open. */
   private rememberShown(sessionId: string): void {
     if (this.shownSessions.has(sessionId)) return
     this.shownSessions.add(sessionId)
@@ -83,7 +63,6 @@ export class SessionPullRequestsStore {
     if (oldest !== undefined) this.shownSessions.delete(oldest)
   }
 
-  /** The home of a session's links: the one its list named, else the machine the caller acts through. */
   private homeFor(serverId: string, sessionId: string): string {
     return this.homeBySession.get(sessionId) ?? serverId
   }
@@ -100,7 +79,6 @@ export class SessionPullRequestsStore {
     this.write(sessionId, state)
   }
 
-  /** Equal links keep the held list, so a reload changes no linked pull request reader. */
   private write(sessionId: string, { items, dismissed }: SessionPullRequestState): void {
     if (!items.length && !dismissed?.length) {
       this.stateBySession.delete(sessionId)
@@ -111,7 +89,6 @@ export class SessionPullRequestsStore {
     this.stateBySession.set(sessionId, keepEqual(next, held ?? next))
   }
 
-  /** The links of one session. */
   linksFor(sessionId: string | null | undefined): SessionPullRequestLink[] {
     if (!sessionId) return []
     this.rememberShown(sessionId)
@@ -124,7 +101,6 @@ export class SessionPullRequestsStore {
     return isSessionPullRequestDismissed(this.stateBySession.get(sessionId)?.dismissed, url)
   }
 
-  /** Link a pull request to a session by its URL, at the session's home. */
   async link(serverId: string, sessionId: string, url: string): Promise<void> {
     const home = this.homeFor(serverId, sessionId)
     this.watchHost(home)
@@ -132,7 +108,6 @@ export class SessionPullRequestsStore {
     await this.refresh(home, sessionId)
   }
 
-  /** Remove a pull request from a session, at its home. PR sync does not link it again. */
   async unlink(serverId: string, link: Pick<SessionPullRequestLink, 'sessionId' | 'repository' | 'number'>): Promise<void> {
     const home = this.homeFor(serverId, link.sessionId)
     this.watchHost(home)
@@ -140,9 +115,6 @@ export class SessionPullRequestsStore {
     await this.refresh(home, link.sessionId)
   }
 
-  /** Watch one of a session's pull requests, or stop (docs/plans/pr-watch.md).
-   *  A watch is a record of the host that runs the session, so the request
-   *  goes there; the links are then read again from their home. */
   async setWatch(serverId: string, link: Pick<SessionPullRequestLink, 'sessionId' | 'repository' | 'number'>, watching: boolean): Promise<SessionPullRequestWatchOutcome> {
     const home = this.homeFor(serverId, link.sessionId)
     this.watchHost(home)
@@ -154,7 +126,6 @@ export class SessionPullRequestsStore {
 
 export const sessionPullRequestsStore = new SessionPullRequestsStore()
 
-/** A session's link in the shape the linked pull request reads take. */
 export function sessionPrLink(link: SessionPullRequestLink): IssueSidebarPrLink {
   const prLink: IssueSidebarPrLink = {
     number: link.number,

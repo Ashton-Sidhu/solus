@@ -8,10 +8,6 @@ import { cn } from "../../lib/cn";
 import { useSideChats } from "../../state/entities";
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 
-/**
- * The thread's side chats, started on web or desktop. Each opens as a normal thread, so its
- * approvals and questions can be answered from the phone.
- */
 export function ThreadSideChatsRow(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;

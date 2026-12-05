@@ -10,22 +10,10 @@ import type { SessionRuntime, SessionRunRequest } from '../session-runtime'
 
 const log = createLogger('SessionRuntime', 'session-checkouts.ts')
 
-/**
- * The checkout each session works in, and a move into another worktree.
- */
 export class SessionCheckouts {
-  /** A move of a session into another worktree (`WorktreeMover`) while its
-   *  checkout is set up. Stop aborts it. It is kept apart from
-   *  `pendingSetupControllers` because a move can run inside a live turn, and
-   *  Stop must then end that turn too. */
   worktreeMoves = new Map<string, AbortController>()
-  /** Sessions moved into another checkout since their last turn. The next turn
-   *  forks the active thread into the new directory, as a user move does. */
   private movedCheckouts = new Set<string>()
-  /** Sessions attach to a checkout path; the Git service owns its identity. */
   sessionCheckoutPaths = new Map<string, string>()
-  /** A move an agent asked for that finishes when its turn ends
-   *  (`WorktreeMover.moveForAgent`). The session's next turn waits for it. */
   private heldMoves = new Map<string, () => Promise<void>>()
 
   constructor(private readonly rt: SessionRuntime) {
@@ -49,15 +37,9 @@ export class SessionCheckouts {
     })
   }
 
-  /**
-   * Replace a new worktree's temporary branch with a name generated from the
-   * prompt. It runs beside the agent's first turn and only logs a failure:
-   * the temporary branch is a correct branch, only a less readable one.
-   */
   async nameWorktreeBranch(sessionId: string, checkout: GitCheckout, prompt: string, actor: Actor | undefined, preferences?: ExecutionPreferences): Promise<void> {
     if (!checkout.worktreePath) return
     this.setSessionGitEnvironment(sessionId, checkout.worktreePath, checkout)
-    // The branch of a task folder gets one name in each of its repositories, or in none (docs/plans/codebases.md §7).
     if (isTaskFolderPath(checkout.worktreePath)) {
       await this.rt.taskFolders.nameBranch(sessionId, checkout.worktreePath, prompt, actor, preferences)
       return
@@ -65,41 +47,27 @@ export class SessionCheckouts {
     await this.rt.checkouts.name(checkout.worktreePath, prompt, this.rt, (provider) => this.rt.seatForTurn(actor, provider), preferences, await organizationOfSession(sessionId))
   }
 
-  /** Register a worktree move so Stop can abort it. Call the returned
-   *  function when the move ends. */
   trackWorktreeMove(sessionId: string, controller: AbortController): () => void {
     if (this.rt.workspaceMoves.has(sessionId)) throw new Error('Wait for the session to move before changing its worktree.')
     this.worktreeMoves.set(sessionId, controller)
     return () => { if (this.worktreeMoves.get(sessionId) === controller) this.worktreeMoves.delete(sessionId) }
   }
 
-  /**
-   * Bind a session to the checkout it moved into: a linked worktree, or the
-   * project folder. Clients get the new checkout at once, and the next turn
-   * forks the active thread into that directory: a provider thread cannot
-   * change its directory in place.
-   */
   moveSessionCheckout(sessionId: string, directory: string, checkout: GitCheckout): void {
     this.setSessionGitEnvironment(sessionId, directory, checkout)
     this.movedCheckouts.add(sessionId)
     this.rt.publish(sessionId, { type: 'git_context', cwd: this.sessionCheckoutPaths.get(sessionId) ?? directory, gitContext: this.getGitContext(sessionId) ?? checkout })
   }
 
-  /** The session's next turn waits for `finish`; null releases it. */
   holdNextTurn(sessionId: string, finish: (() => Promise<void>) | null): void {
     if (finish) this.heldMoves.set(sessionId, finish)
     else this.heldMoves.delete(sessionId)
   }
 
-  /** Finish the move the last turn left waiting, before the next turn starts. */
   async finishHeldMove(sessionId: string): Promise<void> {
     await this.heldMoves.get(sessionId)?.()
   }
 
-  /** The first turn after a move continues the active thread in the new
-   *  checkout: it resumes there when its backend can, else it forks there.
-   *  A client that already asked for the fork keeps its own request unless
-   *  the backend resumes in another directory instead of forking. */
   continueInMovedCheckout(request: SessionRunRequest): SessionRunRequest {
     const { sessionId, input } = request
     const moved = this.movedCheckouts.delete(sessionId)

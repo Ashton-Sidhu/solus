@@ -10,22 +10,9 @@
     BrowserPage,
   } from "@solus/contracts/browser-types";
 
-  /**
-   * The tools, and nothing else.
-   *
-   * A pill floating over the page, bottom-centred: the tools belong to the page,
-   * not to the workspace. Which of two places it is mounted in is the stage's
-   * business — over a native `<webview>` it goes through the app-root layer,
-   * over a streamed canvas the stage floats it directly.
-   *
-   * Fixed height, and no list. The completed annotation attaches to the active
-   * draft composer. The browser keeps its full canvas and does not open a second
-   * comment surface beside the page.
-   */
 
   interface Props {
     page: BrowserPage;
-    /** How many marks are already on the draft. */
     marked: number;
     onTool: (tool: BrowserAnnotationTool | null) => void;
     onClear: () => void;
@@ -34,9 +21,6 @@
 
   let { page, marked, onTool, onClear, onClose }: Props = $props();
 
-  // Select · pick · freehand · box. Box is a marquee: one drag collects
-  // every visible element fully inside it as one grouped mark. Clear removes
-  // the current set without leaving an erase tool armed over the page.
   const TOOLS: { id: BrowserAnnotationTool; label: string; hint: string }[] = [
     {
       id: "select",
@@ -57,8 +41,6 @@
   ];
 </script>
 
-<!-- A pill, the way every drawing tool puts its tools: close to the marks, off
-     the chrome, and one of the two ways out of annotate mode. -->
 <div
   class="text-workspace-chrome flex h-10 max-w-full shrink-0 items-center gap-[3px] overflow-hidden rounded-full bg-[var(--popover)] p-1 shadow-[shadow:0_0_0_0.5px_var(--hairline-strongest),0_0.125rem_0.25rem_-0.125rem_rgba(0,0,0,0.14),0_1.25rem_2.5rem_-1rem_rgba(0,0,0,0.36)]"
 >

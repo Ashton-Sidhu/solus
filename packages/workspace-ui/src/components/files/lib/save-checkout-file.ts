@@ -40,7 +40,6 @@ export async function saveCheckoutFile(input: {
       if (!await localApi.downloadHostAsset(url.href)) throw new Error('The desktop could not start the download.')
       return
     }
-    // The host sets Content-Disposition. The browser streams the download to disk.
     const link = document.createElement('a')
     link.href = url.href
     link.download = ''

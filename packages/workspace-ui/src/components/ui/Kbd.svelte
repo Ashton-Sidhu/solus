@@ -15,9 +15,6 @@
     children,
   }: Props = $props()
 
-  // A keycap annotates the row it sits in, so it takes the micro rung and
-  // ignores `size` — two font-size classes on one element are decided by sheet
-  // order, not by which one is written last.
   const sizeClass = $derived(
     variant === 'keycap' ? 'text-micro' : size === 'md' ? 'text-workspace-chrome' : 'text-chrome-shelf',
   )
@@ -29,9 +26,6 @@
     if (variant === 'hint') {
       return 'h-4 min-w-4 rounded bg-(--solus-surface-hover) px-1 text-(--solus-text-tertiary)'
     }
-    // A physical key: hairline ring plus a bottom bevel, so it reads as raised
-    // rather than as a flat tinted chip. Mono, 500 and open tracking are what
-    // separate a key from the prose beside it (DESIGN.md §6).
     if (variant === 'keycap') {
       return 'font-mono font-medium tracking-[0.04em] h-4 min-w-4 rounded-md bg-(--wash-2) px-[0.4375rem] text-muted-foreground shadow-[shadow:0_0_0_0.03125rem_color-mix(in_oklch,var(--foreground)_12%,transparent),inset_0_-0.0625rem_0_color-mix(in_oklch,var(--foreground)_9%,transparent)]'
     }

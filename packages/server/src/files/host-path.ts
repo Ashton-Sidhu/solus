@@ -1,12 +1,10 @@
 import { homedir } from 'os'
 import { posix, resolve as pathResolve, win32 } from 'path'
 
-/** Whether a path starts at the home folder: `~`, `~/x`, and `~\x` on Windows. */
 export function startsAtHome(rawPath: string, platform: NodeJS.Platform = process.platform): boolean {
   return rawPath === '~' || rawPath.startsWith('~/') || (platform === 'win32' && rawPath.startsWith('~\\'))
 }
 
-/** `~` is expanded on the host that owns the filesystem being browsed. */
 export function expandHome(
   rawPath: string,
   homeDirectory = homedir(),

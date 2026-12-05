@@ -6,7 +6,6 @@ export interface AgentAvailabilityRow {
   id: AgentId;
   label: string;
   enabled: boolean;
-  /** Selectable, but the person must connect it before a turn runs (`needsOnlyConnection`). */
   locked: boolean;
   reason: string;
 }

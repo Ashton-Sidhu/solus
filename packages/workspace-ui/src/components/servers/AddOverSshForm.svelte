@@ -1,13 +1,9 @@
 <script lang="ts">
-  /** The SSH tab of the add-host dialog: a machine that was not found on the
-   *  network (docs/plans/host-routes.md D6). The flow and its decisions live in
-   *  `addOverSshStore`; this is the form, the live progress, and the result. */
   import { tick } from "svelte";
   import { LoaderCircle as LoaderIcon } from "@lucide/svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
-  import { Switch } from "../ui/switch";
   import StatusCard from "../conversation/StatusCard.svelte";
   import DirectoryPicker from "../pickers/DirectoryPicker.svelte";
   import { addOverSshStore as store } from "./add-over-ssh.store.svelte";
@@ -22,12 +18,8 @@
   let closeButton = $state<HTMLElement | null>(null);
 
   const isRunning = $derived(store.phase === "running");
-  /** Once an add starts, its steps replace the fields; a failed add shows both, to edit and try again. */
   const showsFields = $derived(store.phase === "form");
 
-  // The next thing to type gets the focus: the target on open, the password
-  // when SSH asks for it, and Done once the machine is added. While the add
-  // runs the fields are gone, so Close keeps the focus in the dialog for Escape.
   $effect(() => {
     if (store.phase === "done") void tick().then(() => doneButton?.focus());
     else if (store.phase === "running") void tick().then(() => closeButton?.focus());
@@ -37,7 +29,6 @@
     }
   });
 
-  // The key is a file on the host that runs SSH, so the picker browses that host.
   function closeKeyPicker() {
     isKeyPickerOpen = false;
     void tick().then(() => identityInput?.focus());
@@ -83,8 +74,6 @@
         <span class="mt-1 block text-pretty text-chrome-dense text-(--solus-text-tertiary)">
           {#if store.passwordIssue}
             {store.passwordIssue}
-          {:else if store.linkToAccount}
-            Used once and never stored.
           {:else}
             Kept in memory on {store.sshHostName} until it restarts. Never stored on disk.
           {/if}
@@ -116,25 +105,6 @@
       </span>
     </div>
 
-    <!-- A quiet option, not a decision: one line, its effect said once beside it. -->
-    <label class="flex min-w-0 items-center gap-2 text-chrome-dense text-(--solus-text-tertiary)">
-      <Switch
-        size="sm"
-        checked={store.linkToAccount}
-        onCheckedChange={(next) => store.setLinkToAccount(next)}
-        disabled={!store.canLink}
-      />
-      <span class="shrink-0 text-(--solus-text-secondary)">Link to my Solus account</span>
-      <span class="min-w-0 truncate">
-        {#if !store.canLink}
-          · Sign in to Solus Cloud to link it
-        {:else if store.linkToAccount}
-          · every device you sign in on can use it
-        {:else}
-          · only {store.sshHostName} can use it, through SSH
-        {/if}
-      </span>
-    </label>
   {/if}
 
   {#if store.keyPermissions}
@@ -147,7 +117,6 @@
   {/if}
 
   {#if store.statusCard}
-    <!-- The same card a run's setup draws; its last step is the result. -->
     <StatusCard card={store.statusCard} keepsStepsOpen />
   {:else if store.error}
     <p class="cursor-text select-text text-pretty text-chrome-dense text-destructive" role="alert">{store.error}</p>
@@ -155,7 +124,6 @@
 
   <div class="flex items-center justify-end gap-2">
     {#if isRunning}
-      <!-- Closing does not stop the add: the host finishes it, and the machine is saved. -->
       <span class="mr-auto text-chrome-dense text-(--solus-text-tertiary)">You can close this; the add goes on.</span>
     {/if}
     {#if store.phase === "done"}

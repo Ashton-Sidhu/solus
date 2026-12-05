@@ -7,21 +7,9 @@
   } from "./list-page";
   import { FILTER_CHIP, FILTER_CHIP_OFF, FILTER_CHIP_ON } from "./filter-styles";
 
-  /** The filter bar's lifecycle picker: which statuses the list is showing.
-   *
-   *  A menu rather than a run of toggle chips, because every list page has five
-   *  or six states and that many chips would push the search field out of the
-   *  bar. It takes the chips' shape so it still reads as one of them, and takes
-   *  their active tint whenever it is hiding something — a list that is not
-   *  showing everything must say so on its face, not only when opened.
-   *
-   *  Selecting nothing is allowed and shows an empty list; that is a legible
-   *  state the user asked for, and "Show all" is one click away inside. */
   interface Props {
     options: ListStatusOption[];
-    /** The statuses currently shown. */
     selected: string[];
-    /** Pages own the change so a status can also widen a fetch (PRs page). */
     onChange: (next: string[]) => void;
     ariaLabel?: string;
     compactText?: boolean;

@@ -1,5 +1,4 @@
 <script module lang="ts">
-  /** Where a render sits in its revision chain, and how to move along it. */
   export interface ArtifactVersions {
     number: number;
     count: number;
@@ -25,25 +24,13 @@
   import TaskLinkControl from "../tasks/link-control/TaskLinkControl.svelte";
   import type { TaskLinkContext } from "../tasks/link-control/lib/task-link-control";
 
-  /**
-   * The persisted work behind a render: named, shareable, linkable to a task
-   * when there is one to name, and one click from a pane where it has the full
-   * works chrome (rename, history, export). It is the one header row of an
-   * artifact card, and of an HTML block once the reader has saved it as an
-   * artifact: the version controls and the frame's controls sit in it too.
-   */
   interface Props {
     workId: string;
     title: string;
     contentVersion?: number;
-    /** Where the conversation lives, for the Link control. */
     linkContext?: TaskLinkContext;
-    /** The revision chain this render is one version of. */
     versions?: ArtifactVersions;
-    /** From `SandboxFrame`'s header: draws content in the frame's pill. */
     pill?: Snippet<[Snippet]>;
-    /** From `SandboxFrame`'s header: the frame's own pill, starting with the
-     *  rail's actions. Without it, the rail's actions stand alone. */
     controls?: Snippet<[Snippet]>;
   }
 
@@ -87,8 +74,6 @@
     conversationTaskId={linkContext?.conversationTaskId}
     onlyWithTask
   />
-  <!-- A scoped class would not reach the child, so the action's look is
-       restated as utilities. In the frame's pill, its style wins. -->
   <ShareButton
     serverId={shareServerId}
     resource={{ kind: "work", id: workId }}

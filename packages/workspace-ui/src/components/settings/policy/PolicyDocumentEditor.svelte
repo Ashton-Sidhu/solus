@@ -1,10 +1,4 @@
 <script lang="ts">
-  /** One `policy.json` document: its building blocks, its text, its check
-   *  against the one validator, what the edit changes, Export in the three
-   *  formats, Import JSON with a confirmation that lists the changes, and the
-   *  Outside apps limit as a control. An editable document opens on its
-   *  blocks, with the JSON one click away. Read-only shows the text, the
-   *  limit, and Export. */
   import type { Snippet } from "svelte";
   import { CircleAlert as ProblemIcon, Code as CodeIcon, Download as DownloadIcon, Upload as UploadIcon } from "@lucide/svelte";
   import type { PolicyDocument, PolicyKind } from "@solus/contracts/policy";
@@ -21,15 +15,12 @@
   import { blockDocument } from "./lib/policy-blocks";
 
   interface Props {
-    /** Names the text field for a screen reader. */
     label: string;
     kind: PolicyKind;
     text: string;
-    /** The document that was read; the edit is compared with it. Null: it does not decode here. Absent: no comparison. */
     base?: PolicyDocument | null;
     readOnly?: boolean;
     onChange?: (text: string) => void;
-    /** Save, Cancel, and other verbs of the owner of the document. */
     actions?: Snippet;
   }
 
@@ -44,7 +35,6 @@
   let exportError = $state<string | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
   let isJsonOpen = $state(false);
-  // The JSON shows by itself when the blocks cannot read the text, so it can be fixed.
   const showsJson = $derived(readOnly || !onChange || isJsonOpen || blockDocument(text) === null);
 
   function exportAs(format: PolicyExportFormat) {

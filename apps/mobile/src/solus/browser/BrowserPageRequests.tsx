@@ -1,5 +1,4 @@
-// Adapted from T3 Code apps/mobile/src/features/browser/PreviewStreamWebView.tsx (MIT, see UPSTREAM.md):
-// its dialog card, file chooser card, and download offer.
+
 import type {
   BrowserBasicAuthChallenge,
   BrowserDownload,
@@ -16,12 +15,6 @@ import { ControlPill } from "../../components/ui/ControlPill";
 import { downloadAndShareAttachment } from "../../lib/attachmentDownload";
 import { pickComposerFiles } from "@solus-mobile/features/threads/composer-attachment-pickers";
 
-/**
- * What the page asks of the person watching: a JavaScript dialog, files for
- * its file chooser, and the files it downloaded. A page the host renders
- * headless shows no system dialog or picker anyone could see, so the page
- * itself carries the question and the first answer from any client wins.
- */
 export function BrowserPageRequests(props: {
   readonly hostId: string;
   readonly page: BrowserPage;
@@ -52,7 +45,6 @@ export function BrowserPageRequests(props: {
   return null;
 }
 
-// The credential controls follow the T3 PreviewStreamWebView in #35046.
 function BasicAuthCard({ hostId, browserPageId, challenge }: {
   readonly hostId: string;
   readonly browserPageId: string;
@@ -74,7 +66,6 @@ function BasicAuthCard({ hostId, browserPageId, challenge }: {
       const { id, origin } = challenge;
       if (await app.browser.answerBasicAuth(hostId, browserPageId, { id, origin, credentials })) return;
     } catch {
-      // Show a fixed error. The credential reply stays in the host RPC.
     }
     setError(true);
     setBusy(false);
@@ -206,7 +197,6 @@ function FileChooserCard(props: { readonly hostId: string; readonly page: Browse
     setBusy(true);
     void (async () => {
       const files = pick ? await pickComposerFiles() : null;
-      // A picker the person closed gives no files; the page keeps asking.
       if (pick && files?.length === 0) return;
       await app.browser.answerFileChooser(
         props.hostId,
@@ -240,14 +230,12 @@ function FileChooserCard(props: { readonly hostId: string; readonly page: Browse
   );
 }
 
-/** Offers each download that finishes while the viewer is open, as T3 does. */
 function useDownloadOffers(hostId: string, page: BrowserPage) {
   const known = useRef<Set<string> | null>(null);
   const downloads = page.downloads;
   useEffect(() => {
     const seen = known.current;
     known.current = new Set(downloads?.map((download) => download.downloadId));
-    // The downloads already on the page when the viewer opened are in its menu, not offered again.
     if (seen === null) return;
     for (const download of downloads ?? []) {
       if (!seen.has(download.downloadId))

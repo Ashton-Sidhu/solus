@@ -13,7 +13,6 @@
     multiple?: boolean;
     emptyLabel?: string;
     showAll?: boolean;
-    /** A mark drawn before each option's label, such as a host's operating system. */
     optionIcon?: Snippet<[T]>;
   } = $props();
   const narrowViewport = new MediaQuery("(max-width: 40rem)");

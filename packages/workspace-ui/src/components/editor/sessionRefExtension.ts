@@ -8,8 +8,6 @@ export interface SessionRefAttrs {
   provider: AgentId
   title: string
   cwd: string
-  /** The host the session came from. Insert callers leave it unset when the
-   *  session is on the primary host. */
   serverId?: string | null
 }
 

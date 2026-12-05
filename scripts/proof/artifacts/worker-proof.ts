@@ -32,7 +32,6 @@ try {
   const env = { CI: 'true', WRANGLER_SEND_METRICS: 'false' }
   const generated = await command('node', [wrangler, 'types', join(outdir, 'worker-configuration.d.ts'), '--config', config], { env })
   await writeFile(join(outdir, 'types-output.txt'), generated.stdout)
-  // Mark before deployment so an upload with a lost response still receives cleanup.
   deployed = true
   const upload = await command('node', [wrangler, 'deploy', '--config', config], { env })
   const origin = upload.stdout.match(/https:\/\/[a-z0-9.-]+\.workers\.dev/)?.[0]

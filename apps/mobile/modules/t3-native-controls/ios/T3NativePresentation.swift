@@ -7,7 +7,6 @@ final class T3PresentationSources {
     init(_ view: UIView) { self.view = view }
   }
 
-  /// The same file embedded twice registers twice; removing one copy keeps the other.
   private var entries: [String: [Entry]] = [:]
 
   func register(_ view: UIView, identifier: String) {
@@ -23,7 +22,6 @@ final class T3PresentationSources {
 
   func view(for identifier: String) -> UIView? {
     let views = (entries[identifier] ?? []).compactMap(\.view)
-    // Prefer an on-screen copy, the latest first; use the child bounds, not the wrapper's stretched ones.
     let source = views.last(where: { view in
       guard let window = view.window else { return false }
       return window.bounds.intersects(view.convert(view.bounds, to: window))
@@ -55,7 +53,6 @@ final class T3ContextSheetSizeView: ExpoView {
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
-    // The modal's presentation controller is attached after the content view.
     DispatchQueue.main.async { [weak self] in self?.updateSheet() }
   }
 
@@ -124,7 +121,6 @@ func presentFileShare(
     activity.popoverPresentationController?.sourceRect = source?.bounds
       ?? CGRect(x: origin.bounds.midX, y: origin.bounds.midY, width: 1, height: 1)
   } else {
-    // Let UIKit adapt the remote share scene to the phone, not an anchored popover.
     activity.modalPresentationStyle = .automatic
   }
   presenter.present(activity, animated: true)

@@ -1,9 +1,3 @@
-/**
- * The pull request row's tones: each state at full strength
- * in its own hue, lifted for dark mode rather than mixed toward the text
- * colour. Shared by the list row and its state glyph, so they live here rather
- * than in markup.
- */
 import type { ListChecksSpec } from '../../ui/list-page/list-page'
 import type { PrStatusKey, PrVerdict } from './prs-list-view'
 

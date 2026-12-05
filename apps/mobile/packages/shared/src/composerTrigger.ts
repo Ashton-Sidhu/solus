@@ -15,8 +15,7 @@ function composerFileLinkBasename(path: string): string {
   return separatorIndex >= 0 ? path.slice(separatorIndex + 1) : path;
 }
 
-// Emphasis markers too: `__init__.py` would otherwise render as bold "init.py",
-// which no longer matches the path, so the label shows beside the chip.
+
 function escapeMarkdownLinkLabel(label: string): string {
   return label.replace(/[\\[\]*_&]/g, "\\$&");
 }
@@ -33,7 +32,6 @@ function encodeMarkdownLinkDestination(path: string): string {
 
 const URI_OR_ROOTED_PATH_PATTERN = /^(?:[a-z][a-z\d+.-]*:|[\\/])/i;
 
-// A relative destination the parser rejects (`C%23/Program.cs`) gets `./`, as codexFileCitations does.
 function needsDotSlashPrefix(path: string): boolean {
   return (
     path.length > 0 &&
@@ -48,7 +46,6 @@ export function serializeComposerFileLink(path: string): string {
   return `[${label}](${needsDotSlashPrefix(path) ? `./${destination}` : destination})`;
 }
 
-/** The file a composer link names. Drops only the `./` serializeComposerFileLink adds, not one the author wrote. */
 export function composerFileLinkPath(encodedDestination: string, decodedPath: string): string {
   if (!encodedDestination.startsWith("./")) return decodedPath;
   const bare = decodedPath.slice(2);
@@ -67,7 +64,6 @@ function isWhitespace(char: string): boolean {
   return /\s/.test(char);
 }
 
-/** A second slash or backslash makes the whole word a path, even when the caret precedes it. */
 export function isPathWord(
   text: string,
   wordStart: number,
@@ -81,11 +77,6 @@ export function isPathWord(
   return /[/\\]/.test(text.slice(wordStart + 1, wordEnd));
 }
 
-/**
- * `$5`, `€9.99` and `$10k` are money, not skills. Matches the amounts the inline skill
- * token regexes already refuse to render as skills, plus the punctuation prose puts after
- * one (`$10k.`, `($5)`).
- */
 export function isCurrencyAmountQuery(query: string): boolean {
   return /^\.?[0-9][0-9,._]*(?:[kKmMbBtT]|[eE][0-9]+)?[.,;:!?)]*$/.test(query);
 }
@@ -162,7 +153,6 @@ export function replaceTextRange(
   return { text: nextText, cursor: safeStart + replacement.length };
 }
 
-/** A message that only invokes a slash command, such as `/context all`, not a path like `/src/a.ts`. */
 export function isSlashCommand(message: {
   readonly text: string;
   readonly attachments: ReadonlyArray<unknown>;
@@ -170,12 +160,10 @@ export function isSlashCommand(message: {
   return message.attachments.length === 0 && /^\/[\w:-]+(?:\s|$)/u.test(message.text.trim());
 }
 
-/** `/clear` as the whole message arms a fresh session instead of sending. */
 export function isClearComposerCommand(text: string): boolean {
   return /^\/clear\s*$/i.test(text.trim());
 }
 
-/** `/side [prompt]`, or its alias `/btw [prompt]`, as the whole message. */
 export function parseSideChatCommand(text: string): { prompt: string } | null {
   const match = /^\/(?:side|btw)(?:\s+([\s\S]*))?$/i.exec(text.trim());
   return match ? { prompt: match[1]?.trim() ?? "" } : null;

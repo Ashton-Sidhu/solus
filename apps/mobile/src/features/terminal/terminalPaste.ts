@@ -10,7 +10,6 @@ interface TerminalPasteInput {
 
 export interface TerminalPasteSession {
   readonly reset: (active: boolean) => void;
-  /** True until the terminal's liveness changes (stop, start or restart) after this call. */
   readonly liveness: () => () => boolean;
   readonly paste: (input: TerminalPasteInput) => Promise<void>;
 }

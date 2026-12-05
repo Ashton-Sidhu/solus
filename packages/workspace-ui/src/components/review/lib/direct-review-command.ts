@@ -11,9 +11,6 @@ function withInstructions(target: ReviewGuideTarget, value: string): DirectRevie
   return instructions ? { target, instructions } : { target }
 }
 
-/** Resolve the review commands Solus owns before they reach a provider. Raw
- * skill syntax remains accepted for people who type it manually, although the
- * author-only skill is hidden from provider command discovery. */
 export function directReviewRequest(prompt: string): DirectReviewRequest | null {
   const trimmed = prompt.trim()
   const rawSkill = trimmed.match(/^\/(?:solus:)?solus-review(?:[ \t]+([^\n]*))?(?:\n([\s\S]*))?$/i)

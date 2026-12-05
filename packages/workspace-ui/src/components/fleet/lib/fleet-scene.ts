@@ -3,9 +3,7 @@ import { isZoneFull, mapLayout, OPEN_ZONE_CARDS, ZONES, type FleetZoneId, type M
 import { reachLanes, reachPaths, type ReachEdge, type ReachPath } from './fleet-reach'
 import { fanRoutes, type FannedRoutes, type WireRoute } from './fleet-routes'
 
-/** The space between two wires where they leave this device, and where they reach a card, in rem. */
 const WIRE_SPREAD = { start: 0.3, end: 0.6 }
-/** The space between two lines between your hosts where they meet one card, in rem. */
 const REACH_END_SPREAD = 0.55
 
 export interface FleetScene {
@@ -14,12 +12,6 @@ export interface FleetScene {
   reachPaths: ReachPath[]
 }
 
-/**
- * Everything the map draws for one shape of the fleet: the layout, with room for
- * the lanes of the lines between your hosts; a wire for each route of each host
- * with a card; and those lines. Only hosts with a card have wires and lines; a
- * host shown as a tile is reached through its zone's one line.
- */
 export function fleetScene(input: {
   byZone: MachinesByZone
   found: readonly FoundMachine[]
@@ -30,7 +22,6 @@ export function fleetScene(input: {
   routesOf: (serverId: string) => readonly WireRoute[]
 }): FleetScene {
   const { byZone, found, widthRem, answers, open, edges, routesOf } = input
-  // The lines run only between cards of Your machines: their order is the order of the cards.
   const ownZone = ZONES.find((zone) => zone.id === 'own')!
   const ownShowsCards = !isZoneFull(ownZone, byZone.own.length) || open.has('own')
   const cardOrder = new Map(ownShowsCards ? byZone.own.slice(0, OPEN_ZONE_CARDS).map((machine, index) => [machine.serverId, index] as const) : [])
@@ -52,7 +43,6 @@ export function fleetScene(input: {
   return { map, wires, reachPaths: paths }
 }
 
-/** Where a host's card sits on the map, in px; null for a host without a card. */
 export function cardCenter(map: MapLayout, serverId: string, scene: { w: number; h: number }): Point | null {
   for (const zone of map.zones) {
     const row = zone.rows.find((entry) => entry.slot.kind === 'host' && entry.slot.machine.serverId === serverId)
@@ -61,7 +51,6 @@ export function cardCenter(map: MapLayout, serverId: string, scene: { w: number;
   return null
 }
 
-/** The top of a zone on the map, in px: what stays put when the zone opens or folds. */
 export function zoneTop(map: MapLayout, zoneId: FleetZoneId, scene: { w: number; h: number }): Point {
   const zone = map.zones.find((entry) => entry.zone.id === zoneId)!
   return { x: (zone.box.x / 100) * scene.w, y: (zone.box.y / 100) * scene.h }

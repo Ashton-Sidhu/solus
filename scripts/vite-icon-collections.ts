@@ -23,8 +23,6 @@ interface LocalIcon {
 
 function readCollection(prefix: string): IconifyJSON {
   const path = require.resolve(`@iconify-json/${prefix}/icons.json`)
-  // SAFETY: `@iconify-json/*` packages ship `icons.json` in the published IconifyJSON
-  // shape; a malformed collection is a broken dependency, not a runtime input.
   return JSON.parse(readFileSync(path, 'utf8')) as IconifyJSON
 }
 
@@ -50,7 +48,6 @@ export function buildLocalIconSubset(): LocalIcon[] {
   })
 }
 
-/** Build-time extraction keeps 12 MB of collection JSON out of both clients. */
 export function solusIconSubset(): Plugin {
   return {
     name: 'solus-icon-subset',

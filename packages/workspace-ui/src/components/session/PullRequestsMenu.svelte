@@ -14,20 +14,10 @@
   import { pullRequestMenuRows } from "./lib/pull-requests-menu";
   import type { PrChoice } from "./lib/sidebar-rows";
 
-  /**
-   * A session's pull requests, as one menu's content: the chip's dropdown and
-   * the session menu's submenu both show it, so a person opens, unlinks, and
-   * links pull requests in one place (docs/plans/session-pull-requests.md).
-   * It is content only: the caller owns the menu it sits in.
-   */
   interface Props {
     choices: readonly PrChoice[];
     onOpen: (choice: PrChoice) => void;
-    /** Removes a link, or null for a pull request the session only reads from
-     *  its checkout's branch, which has no link to remove. */
     onUnlink?: (choice: PrChoice) => (() => void) | null;
-    /** Links a pull request by its URL. Absent where the viewer may not
-     *  change the session. */
     onLink?: (url: string) => Promise<void>;
   }
   let { choices, onOpen, onUnlink, onLink }: Props = $props();
@@ -35,8 +25,6 @@
   const rows = $derived(pullRequestMenuRows(choices));
   const firstSettled = $derived(rows.findIndex((row) => row.isSettled));
 
-  // A session with no pull requests opens straight onto the field: linking
-  // one is the only thing the menu can do.
   let isLinking = $state(choices.length === 0);
   let url = $state("");
   let isSaving = $state(false);
@@ -75,8 +63,6 @@
   {#if index === firstSettled && index > 0}
     <DropdownMenu.Separator />
   {/if}
-  <!-- Delete or Backspace unlinks the highlighted row, so the keyboard needs
-       no second stop. -->
   <DropdownMenu.Item
     class="group/pr items-start text-workspace-chrome"
     textValue={`${row.reference} ${row.title}`}
@@ -155,8 +141,6 @@
 {#if onLink}
   {#if rows.length}<DropdownMenu.Separator />{/if}
   {#if isLinking}
-    <!-- The field is not a menu row, so its keys stay its own: the menu's
-         type-ahead would otherwise take every letter. Escape still closes. -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="flex flex-col gap-1 px-1.5 py-1"

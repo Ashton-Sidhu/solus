@@ -26,17 +26,14 @@ const ROW_COLUMNS = `session_id, repository, head, turn_count, cloud_scope, push
   push_due_at, push_attempts, push_refused_head, pushed_bytes, push_stopped`
 const stoppedRowSchema = z.object({ push_stopped: z.number() })
 type Row = z.infer<typeof rowSchema>
-/** Where the repository of one session goes in the cloud: who pushes it, and from which host. */
 interface PushTarget {
   hostId: string
   identity: SessionCloudIdentity
   provider: SessionRepositoryCard['provider']
 }
 const MAX_BACKOFF_MS = 30 * 60_000
-/** The most bytes this host pushes to one cloud repository. Artifacts can enforce 1 GB for a repository. */
 const MAX_PUSHED_BYTES = 900 * 1024 * 1024
 const CODE_UPLOAD_TIMEOUT_MS = 30 * 60_000
-/** The texts of an Artifacts refusal that a retry cannot change (docs/plans/session-storage.md §5). */
 const PERMANENT_REFUSALS = [
   'artifacts_git_receive_pack_object_too_large',
   'artifacts_git_receive_pack_request_too_large',
@@ -53,15 +50,9 @@ export interface SessionPushDeps {
   decision?: typeof sessionCloudSyncDecision
   accountOf?: typeof cloudAccountOf
   record?: typeof getSessionRecord
-  /** Sends each code bundle upload. */
   fetch?: typeof fetch
 }
 
-/**
- * A host-wide push queue. Commit jobs never await it. A push sends one commit
- * at a time, and uploads the code bundles that a commit adds before the commit
- * (docs/plans/session-storage.md §5).
- */
 export class SessionPusher {
   private readonly database: () => DatabaseSync
   private readonly now: () => number
@@ -77,15 +68,12 @@ export class SessionPusher {
     this.now = deps.now ?? Date.now
   }
 
-  /** A non-null answer stops all later pushes of this session on this host. */
   refusedHead(sessionId: string): string | null {
     return readSessionStorage(sessionId, this.database())?.pushRefusedHead ?? null
   }
 
-  /** A turn commit landed. Add only a push job; do not hold the commit queue. */
   committed(sessionId: string): void { this.enqueue(sessionId) }
 
-  /** A running report does not delay turn admission. */
   running(sessionId: string): void {
     void (async () => {
       const target = await this.target(sessionId)
@@ -93,7 +81,6 @@ export class SessionPusher {
     })().catch(() => { log.warn('session_running_report_failed', { sessionId }) })
   }
 
-  /** Scan persisted work on boot or when a delegation becomes available. */
   resume(): void {
     const rows = rowSchema.array().parse(this.database().prepare(`SELECT ${ROW_COLUMNS} FROM session_storage WHERE head IS NOT NULL AND push_refused_head IS NULL
       AND push_stopped = 0 ORDER BY rowid DESC`).all())
@@ -132,7 +119,6 @@ export class SessionPusher {
     const row = this.row(sessionId)
     if (!row?.head || row.push_refused_head || row.push_stopped) return
     if ((row.push_due_at ?? 0) > this.now()) { this.wake((row.push_due_at ?? 0) - this.now()); return }
-    // A session that began on an older format stays on its host and moves only by the host path.
     if (await this.deps.repositories.named(row.repository).firstManifestVersion().catch(() => null) !== 3) return
     const target = await this.target(sessionId)
     if (!target) return
@@ -142,7 +128,6 @@ export class SessionPusher {
     if (this.row(sessionId)?.head !== row.head) this.enqueue(sessionId)
   }
 
-  /** Null when the session must not go to the cloud from this host now. */
   private async target(sessionId: string): Promise<PushTarget | null> {
     const record = await (this.deps.record ?? getSessionRecord)(ANY_ORGANIZATION, sessionId)
     if (!record) return null
@@ -159,7 +144,6 @@ export class SessionPusher {
     const sessionId = row.session_id
     if (head && head !== row.reported_head) {
       const repository = this.deps.repositories.named(row.repository)
-      // A head inside a turn of several commits is not a turn.
       if (!(await repository.manifestChange(head)).writesManifest) return true
       const manifest = await repository.readManifest(head)
       const lastTurn = manifest.turns.at(-1)
@@ -175,7 +159,6 @@ export class SessionPusher {
     return true
   }
 
-  /** Push each commit after `pushed_head` through `head`, one at a time. True when the remote has `head`. */
   private async pushCommits(row: Row, target: PushTarget): Promise<boolean> {
     const head = row.head
     const sessionId = row.session_id
@@ -206,7 +189,6 @@ export class SessionPusher {
         if (refusal) { this.stopPush(sessionId, commit, `Solus Cloud refused this session (${refusal}).`); return false }
         throw new Error(`Git ${result.reason}`)
       }
-      // The remote can be past this commit: an earlier push whose answer was lost.
       pushedBytes += result.head === commit ? bytes : await repository.newObjectBytes(pushed, result.head)
       if (result.head !== commit) commits = await repository.commitsAfter(result.head, head)
       pushed = result.head
@@ -216,7 +198,6 @@ export class SessionPusher {
     return true
   }
 
-  /** Upload one code bundle from its code ref. An upload of a bundle that is there already is safe. */
   private async upload(repository: SessionRepository, sessionId: string, bundle: { sha256: string; bytes: number }, target: PushTarget): Promise<boolean> {
     const answer = await this.deps.access.codeUrl({ sessionId, sha256: bundle.sha256, bytes: bundle.bytes, access: 'write' }, target.identity)
     if (answer.status === 'unavailable') { this.defer(sessionId, 60 * 60_000, 'Cloud code storage is not available.'); return false }
@@ -224,12 +205,10 @@ export class SessionPusher {
     try {
       const file = join(folder, 'bundle')
       await repository.writeCodeBundle(bundle.sha256, file)
-      // A signed R2 `PUT` needs a Content-Length; `fetch` sends a stream without one. A bundle is at most `CODE_BUNDLE_MAX_BYTES`.
       const body = await readFile(file)
       if (body.length !== bundle.bytes) throw new Error('The code bundle has another size than its manifest.')
       const response = await (this.deps.fetch ?? fetch)(answer.url, {
         method: 'PUT', body, signal: AbortSignal.any([this.active.signal, AbortSignal.timeout(CODE_UPLOAD_TIMEOUT_MS)]),
-        // The store refuses a `PUT` without the length and the SHA-256 that the URL was signed for.
         headers: { 'content-length': String(bundle.bytes), [SESSION_CODE_CHECKSUM_HEADER]: Buffer.from(bundle.sha256, 'hex').toString('base64') },
       })
       if (!response.ok) throw new Error(`Code bundle upload failed (${response.status}).`)
@@ -239,11 +218,6 @@ export class SessionPusher {
     }
   }
 
-  /**
-   * A refusal that a retry cannot change: stop all later pushes of this session
-   * on this host. It is not a divergence: the cloud history is still a part of
-   * the local one, so `push_refused_head` stays null and the session continues here.
-   */
   private stopPush(sessionId: string, commit: string, reason: string): void {
     this.database().prepare('UPDATE session_storage SET push_stopped = 1, push_due_at = NULL, push_error_reason = ? WHERE session_id = ?').run(reason, sessionId)
     log.warn('session_push_stopped', { sessionId, commit, reason })

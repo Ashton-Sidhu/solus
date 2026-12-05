@@ -1,9 +1,7 @@
 import ExpoModulesCore
 import UIKit.UIGestureRecognizerSubclass
 
-/// UIKit menu-dismiss taps still reach RN's surface handler (react-native#58983).
-/// Adapted from expo-modules-core's SystemMenuTouchGate (MIT), which only covers SwiftUI windows;
-/// this also covers MenuView buttons and header menus.
+
 final class T3MenuDismissTouchGate: UIGestureRecognizer, UIGestureRecognizerDelegate {
   static func install(in window: UIWindow) {
     guard !(window.gestureRecognizers ?? []).contains(where: { $0 is T3MenuDismissTouchGate }) else {
@@ -19,8 +17,6 @@ final class T3MenuDismissTouchGate: UIGestureRecognizer, UIGestureRecognizerDele
     delegate = self
   }
 
-  // UIKit asks this before delivering the event's touches to any recognizer, so an ignored touch
-  // never reaches JS as touchStart, pressIn, or press.
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive event: UIEvent) -> Bool {
     if let touches = event.allTouches {
       ignoreSurfaceTouches(touches.filter { $0.phase == .began }, for: event)
@@ -50,8 +46,6 @@ final class T3MenuDismissTouchGate: UIGestureRecognizer, UIGestureRecognizerDele
     }
   }
 
-  // UIKit adds this container to the window while a menu is presented, and turns its interaction
-  // off once dismissal commits so taps during the dismiss animation reach the app again.
   private static func isOpenMenuContainer(_ view: UIView) -> Bool {
     view.isUserInteractionEnabled
       && NSStringFromClass(type(of: view)) == "_UI".appending("ContextMenuContainerView")

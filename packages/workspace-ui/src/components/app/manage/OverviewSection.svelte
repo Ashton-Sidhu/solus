@@ -19,13 +19,6 @@
   import type { AppProblem } from "../lib/app-view";
   import { isHostUnreachable } from "../../../lib/sessionUtils";
 
-  /**
-   * The first section of the Manage page (docs/plans/apps.md §9.2). Top to
-   * bottom: whether the app runs and its commands, what needs the owner, how
-   * its last day went, its operations beside its status, then what the owner
-   * calls it, where its source is, and what it may use. Delete is last.
-   * Nothing here is a card: each part sits plain on the page.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
@@ -36,7 +29,6 @@
     onSelectSection: (section: AppManageSection) => void;
     onToggleStopped: () => void;
     onTogglePinned: () => void;
-    /** Absent for an app with no UI. */
     onOpenApp?: () => void;
     onDelete: () => void;
   }
@@ -48,7 +40,6 @@
     return untrack(() => {
       const releases = [
         appsStore.metrics.watch(hostId, appId),
-        // The versions also say whether the host builds one now.
         appsStore.versions.watch(hostId, appId),
         appsStore.schedules.watch(hostId, appId),
         appsStore.sessions.watch(hostId, appId),
@@ -62,7 +53,6 @@
   const hostLabel = $derived(serversStore.hostFor(serverId)?.label ?? serverId);
   const hostUnreachable = $derived(isHostUnreachable(serversStore.readinessFor(serverId).readiness));
 
-  /** The Activity section opens on the failed calls: its filter is the call log's query. */
   function showFailures() {
     void appsStore.calls.load(serverId, app.id, { outcome: "failed" });
     onSelectSection("activity");
@@ -76,7 +66,6 @@
     <OverviewProblems {serverId} {app} {problems} {onSelectSection} />
   {/if}
 
-  <!-- An app with no version and no build has no day and no status to show: the empty state says how to start it. -->
   <ManageSectionState
     {serverId}
     {app}
@@ -93,7 +82,6 @@
     </div>
   </ManageSectionState>
 
-  <!-- Three plain columns, set apart by space, not a rule. They stack when the pane is narrow. -->
   <div class="grid grid-cols-3 gap-6 pt-4 @max-[56rem]/pane:grid-cols-1 @max-[56rem]/pane:gap-8">
     <OverviewAbout {serverId} {app} />
     <OverviewSource {serverId} {app} state={appState} {onSelectSection} />

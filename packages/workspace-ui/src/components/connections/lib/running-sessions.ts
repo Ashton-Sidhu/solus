@@ -12,12 +12,6 @@ import { prChipForChoices } from '../../session/lib/sidebar-rows'
 import { activeTurnAuthorOf } from '../../presence/lib/presence-people'
 import { providerMark } from '../../insights/lib/provider'
 
-/**
- * The sessions with a turn open on one host, each with the facts its sidebar
- * row states: the same state mark, the model and its effort, the branch and
- * whether it is a worktree, the codebase and the project, the task and pull
- * request, when the turn started, and who is in it.
- */
 export function runningSessionRows(workspace: WorkspaceContext, sidebarStore: SessionSidebarStore, hostId: string) {
   return Object.values(workspace.sessions.byId)
     .filter((session) => runHost(session.run) === hostId && isSessionBusyStatus(session.status))

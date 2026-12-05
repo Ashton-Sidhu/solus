@@ -8,7 +8,6 @@ export interface DraftCodebaseContext {
   readonly codebaseId: string | null;
 }
 
-/** The folder a codebase opens on each known host. */
 export function codebasePickerDestinations(
   codebase: Codebase,
   hosts: readonly CodebaseHost[],

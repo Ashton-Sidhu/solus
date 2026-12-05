@@ -30,20 +30,11 @@
   } from "./lib/host-gate";
   import { HOST_READINESS_ACTION_LABELS, isWaitingForHost } from "@solus/client-core/host-readiness";
 
-  /**
-   * What a draft pane shows in place of its composer while no host can run the
-   * draft (docs/plans/draft-connect-host.md): every saved host and its state,
-   * hosts found nearby, and the ways to add one. The draft's text is kept, and
-   * the composer comes back the moment a host answers.
-   */
   interface Props {
     hosts: readonly GatedHost[];
-    /** The text the person wrote before every host went away. */
     draftText: string;
     surfaceVisible: boolean;
-    /** Beside another pane: smaller type, same content. */
     compact: boolean;
-    /** The pane's clock, so "last seen" stays current. */
     now: number;
   }
 
@@ -53,26 +44,19 @@
   const isSmall = $derived(compact || isStackedPane(paneWidth));
   let optionList = $state<HTMLElement | null>(null);
 
-  /** The host the person asked to connect; the page waits on it alone. */
   let connectingHostId = $state<string | null>(null);
-  /** The last host that did not answer when asked, so its card says so. */
   let failedHostId = $state<string | null>(null);
   const connectingHost = $derived(hosts.find((host) => host.id === connectingHostId) ?? null);
   const rows = $derived(hosts.map((host) => connectHostRow(host, now)));
   const nearby = $derived(serversStore.nearbyHosts);
   const headline = $derived(connectHostHeadline(hosts, connectingHost?.label ?? null));
-  /** A host is setting this person up (docs/plans/member-isolation.md §8.1): nothing to choose, only to wait. */
   const isSettingUp = $derived(isSettingUpWorkspace(hosts));
 
   onMount(() => {
-    // Opening the page is a refresh point, as opening Connections is.
     void serversStore.refreshDirectory();
-    // The nearby list is on screen: discovery scans often while it shows.
     return serversStore.showNearby();
   });
 
-  // The first card takes focus so Enter runs it. Re-run when the list returns
-  // from the connecting view, which unmounts it.
   $effect(() => {
     if (!surfaceVisible || !optionList || runtime.shouldSuppressFocus) return;
     const frame = requestAnimationFrame(() =>
@@ -99,7 +83,6 @@
     }
   }
 
-  /** Arrow keys walk the cards; Enter is each card's own button. */
   function moveFocus(event: KeyboardEvent) {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     const options = [...(optionList?.querySelectorAll<HTMLElement>("[data-connect-option]") ?? [])];
@@ -112,8 +95,6 @@
 </script>
 
 {#snippet tile(Icon: typeof PairIcon | null, host: GatedHost | null)}
-  <!-- No status dot: the line under the name says the state in words. Solus
-       Cloud, and a cloud host, wear the Solus mark. -->
   <span class="grid size-8 shrink-0 place-items-center rounded-[0.5625rem] bg-(--solus-surface-hover) text-(--solus-text-tertiary)">
     {#if host ? isCloudHost(host.uplink) : !Icon}
       <WorkspaceMark class="size-[1.125rem]" />
@@ -135,8 +116,6 @@
   isConnecting = false,
 )}
   {@const body = `${label}. ${detail}`}
-  <!-- A card with nothing to do (a host still dialing) stays a disabled
-       button, so it reads as a status and the arrow keys pass over it. -->
   <button
     type="button"
     disabled={!onSelect}
@@ -156,7 +135,6 @@
       <span class="mt-0.5 block truncate text-chrome-dense text-(--solus-text-tertiary)">{detail}</span>
     </span>
     {#if isConnecting}
-      <!-- Turns only while a dial is under way; the dial has a time limit. -->
       <SpinnerIcon size={14} class="shrink-0 animate-spin text-(--solus-text-tertiary) motion-reduce:animate-none" aria-hidden="true" />
     {:else if actionLabel}
       <span class="flex shrink-0 items-center gap-1 rounded-full bg-(--solus-accent-soft) px-2.5 py-0.5 text-xs text-(--solus-accent)">
@@ -197,7 +175,6 @@
     </p>
 
     {#if isSettingUp}
-      <!-- Turns only while the host makes this person's user; the host's ready event ends it. -->
       <div class="flex justify-center" role="status" aria-label="Setting up your workspace">
         <SpinnerIcon size={18} class="animate-spin text-(--solus-text-tertiary) motion-reduce:animate-none" aria-hidden="true" />
       </div>
@@ -284,7 +261,6 @@
             Add host
           </Button>
         {/if}
-        <!-- A host scans its network, so with the local host off and no saved host nothing can. -->
         {#if hosts.length > 0 || !localHostStore.isOff}
           <Button
             variant="ghost"

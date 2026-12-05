@@ -14,23 +14,11 @@
   import { githubMediaRepository } from "@solus/contracts/github-media";
   import { setGithubMediaLocation } from "../github-markdown/lib/github-media.svelte";
 
-  // The review's change, popped out beside it. Reading a diff is a two-handed
-  // job — the conversation on one side, the code on the other — so this is a
-  // pane rather than a tab that would replace what you were reading.
-  //
-  // It owns no review data of its own: threads, draft comments, the interdiff
-  // and the diff base all come from the shared `PrReviewState` the review pane
-  // filled. Two `ReviewDrafts` over one review-state file would silently
-  // diverge, and a comment written here has to be one the review submits.
   let { params, paneId }: RouteSurfaceProps<"prDiff"> = $props();
 
   const session = getWorkspaceContext();
   const pane = paneActions(() => paneId);
 
-  // Never created here: this pane exists only alongside a review that already
-  // opened, and state it invented would have no worktree to read. The review's
-  // host comes from the open review route, or this pane's own params; with
-  // neither there is no review state to find.
   const reviewServerId = $derived(
     session.router.params("prReview")?.serverId ?? params.serverId ?? null,
   );
@@ -40,8 +28,6 @@
       : undefined,
   );
   const pr = $derived<PrReviewTarget | null>(review?.pr ?? null);
-  // The review pane read the pull request and its viewed marks; this pane
-  // shows the same marks.
   const pullRequests = getPullRequestsContext();
   const detail = $derived(
     reviewServerId ? pullRequests.projects.at(reviewServerId, params.cwd ?? "")?.prFor(params.number) : null,
@@ -53,8 +39,6 @@
 
   let diffPanelRef: DiffPanel | null = $state(null);
 
-  // A jump asked for while this pane was still opening. `epoch` is what makes
-  // asking for the same file twice move the panel again.
   let consumedJump = $state(0);
   $effect(() => {
     const jump = review?.pendingJump;
@@ -146,17 +130,11 @@
     </div>
   </div>
 {:else}
-  <!-- The waiting state still draws the chrome row. DiffPanel's toolbar supplies
-       it once the checkout lands, and without a stand-in here the seam between
-       this pane and the review's band simply stops at the divider — the header
-       line breaks in half while the diff is on its way. -->
   <div class="flex h-full min-h-0 flex-col">
     <ReviewLoadingSurface view="diff" />
   </div>
 {/if}
 
-<!-- After the content: the chrome rows above are window drag regions, and a
-     drag rect later in the DOM would re-cover this cluster's no-drag holes. -->
 <PaneChrome
   onClose={close}
   onToggleMaximize={pane.toggleMaximize}

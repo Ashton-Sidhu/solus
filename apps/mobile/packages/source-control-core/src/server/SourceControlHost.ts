@@ -27,17 +27,8 @@ export interface SourceControlProcessInput {
   readonly maxOutputBytes?: number;
   readonly outputMode?: "error" | "truncate" | undefined;
   readonly appendTruncationMarker?: boolean;
-  /**
-   * Reads a failure the generic rules cannot, such as a host CLI's sign-in hint, from its stderr.
-   * Null leaves it to them.
-   */
   readonly classifyFailure?: (stderr: string) => VcsProcessExitFailureKind | null;
-  /** The error's detail when the command reports something it was asked for as missing. */
   readonly notFoundDetail?: string;
-  /**
-   * Runs sharing a key run at most `limit` at a time, for a host that throttles bursts of its CLI.
-   * The first run of a key fixes its limit.
-   */
   readonly concurrency?: { readonly key: string; readonly limit: number };
 }
 
@@ -66,16 +57,8 @@ export class SourceControlHost extends Context.Service<
   SourceControlHost,
   {
     readonly settings: {
-      /** Read fresh on each call to pick up credential changes. */
       readonly get: Effect.Effect<ServerSettings, ServerSettingsError>;
-      /**
-       * Like `get`, with each secret provider reference in one host kind's credentials replaced
-       * by the secret it names. An unreadable reference stays in place; read the field with
-       * `requireSettingsSecretLiteral` so it fails rather than passing for an unset credential.
-       * Only a reader of that kind should call it: resolving can wait on a secret provider.
-       */
       readonly getWithSecrets: (kind: string) => Effect.Effect<ServerSettings, ServerSettingsError>;
-      /** For credentials the host obtains itself, such as a sign-in it refreshes. */
       readonly update: (
         patch: ServerSettingsPatch,
       ) => Effect.Effect<ServerSettings, ServerSettingsError>;
@@ -97,7 +80,6 @@ export class SourceControlHost extends Context.Service<
         readonly cwd: string;
         readonly revision: string;
       }) => Effect.Effect<{ readonly commitSha: string }, GitCommandError>;
-      /** The outer effect resolves the repository; the inner effect lists its remotes. */
       readonly remotes: (
         cwd: string,
       ) => Effect.Effect<Effect.Effect<VcsListRemotesResult, VcsError>, VcsError>;
@@ -121,10 +103,6 @@ export class SourceControlHost extends Context.Service<
       readonly setBranchUpstream: (
         input: SourceControlGitRemoteBranch & { readonly branch: string },
       ) => Effect.Effect<void, GitCommandError>;
-      /**
-       * Writes to .git/config, which every worktree shares, go through these rather than
-       * `execute`: the host serializes them per repository.
-       */
       readonly createBranch: (input: {
         readonly cwd: string;
         readonly branch: string;

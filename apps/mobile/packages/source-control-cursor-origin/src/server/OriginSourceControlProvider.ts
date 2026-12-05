@@ -51,10 +51,6 @@ const discovery = {
     "Install the Origin CLI with `curl -fsSL https://downloads.cursor.com/origin/install.sh | sh`, then run `origin auth login`.",
 } satisfies SourceControlCliDiscoverySpec;
 
-/**
- * Discovery names the account by its namespace slug, which is what owns its repositories (and so
- * what Publish fills in), rather than the email `origin auth status` reports.
- */
 export const makeDiscovery = Effect.gen(function* () {
   const cli = yield* OriginCli.OriginCli;
   const { process } = yield* SourceControlHost.SourceControlHost;
@@ -69,7 +65,6 @@ export const makeDiscovery = Effect.gen(function* () {
       const namespace = yield* cli.personalNamespace(cwd).pipe(Effect.option);
       return { ...item, auth: { ...item.auth, account: namespace } };
     }),
-    // `origin.cursor.com` is recognised from the remote alone, so there is nothing to refine.
     refineUnknownRemote: () => Effect.succeed(null),
   } satisfies SourceControlManagedCliDiscoverySpec;
 });
@@ -79,8 +74,6 @@ const cloneUrls = (repository: OriginRepository, fallbackName: string) => {
     repository.fullName ??
     (repository.owner ? `${repository.owner.slug}/${repository.name}` : fallbackName);
   const url = repository.cloneUrl ?? `https://origin.cursor.com/${nameWithOwner}.git`;
-  // Origin documents no SSH clone URL, and `origin auth login` already configures git's HTTPS
-  // credential helper, so HTTPS stands in for both.
   return { nameWithOwner, url, sshUrl: url };
 };
 
@@ -129,7 +122,6 @@ export const make = Effect.gen(function* () {
   return SourceControlProvider.SourceControlProvider.of({
     kind: SourceControlProviderKind.make("cursor-origin"),
 
-    /** Origin's browser pages live on cursor.com, not on the git host the remote names. */
     refineRepositoryIdentity: Effect.fn("OriginSourceControlProvider.refineRepositoryIdentity")(
       ({ identity }) => {
         const path = SourceControlProvider.repositoryPathFromRemoteUrl(identity.locator.remoteUrl);
@@ -197,7 +189,6 @@ export const make = Effect.gen(function* () {
     createChangeRequest: Effect.fn("OriginSourceControlProvider.createChangeRequest")(
       function* (input) {
         const repository = input.target?.repository ?? (yield* cli.resolveRepository(input));
-        // Origin creates drafts unless told otherwise, so `draft` is always sent.
         yield* cli.api(
           {
             cwd: input.cwd,
@@ -263,8 +254,6 @@ export const make = Effect.gen(function* () {
           },
           OriginRepositorySchema,
         );
-        // Origin creates repositories internal (visible to the whole team) and only takes a
-        // visibility on update, so the repository is made private straight after.
         const madePrivate = yield* cli
           .api(
             {
@@ -316,8 +305,6 @@ export const make = Effect.gen(function* () {
         const repository = yield* cli.resolveRepository(input);
         const { repository: linked, number } = pullReference(input.reference);
         const reference = input.reference.trim();
-        // The CLI reads a leading dash as a flag and ignores a target after `--`; no branch starts
-        // with one.
         if (number === null && reference.startsWith("-"))
           return yield* new OriginCli.OriginCliError({
             operation: "checkoutChangeRequest",

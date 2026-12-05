@@ -47,7 +47,6 @@ function useThreadProjection(target: ThreadDetailTarget): EnvironmentThread | nu
   );
 }
 
-/** Keeps its value through streamed text; runs, sessions, and item status still update. */
 export function useQuietThreadStructure(
   ref: ScopedThreadRef | null,
 ): EnvironmentThreadStructure | null {

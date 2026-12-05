@@ -3,6 +3,7 @@
   import {
     AppWindow as AppsIcon,
     Bot as AgentsIcon,
+    CircleDot as IssuesIcon,
     Boxes as ArtifactsIcon,
     FileDiff as ChangesIcon,
     FileText as FilesIcon,
@@ -55,14 +56,6 @@
   import { SessionOverview } from "./session-overview.svelte";
   import { appsStore } from "../../../contexts/apps/apps.store.svelte";
 
-  /**
-   * The Threads surface (docs/plans/session-artifacts.md): what a session made,
-   * as a row of pictures, the latest viewed first; its turns as a timeline of
-   * tool calls; then its changed files, the agents it started,
-   * its pull requests, and its works and files. Selecting a turn scopes
-   * everything below the timeline to that turn. A row opens its record as a
-   * surface of its own.
-   */
   let { params, paneId }: RouteSurfaceProps<"artifacts"> = $props();
 
   const session = getWorkspaceContext();
@@ -77,21 +70,17 @@
     () => serverId,
   );
   const sess = $derived(overview.session);
-  // The conversation's tab, which the diff pane and the history read go through.
   const tabId = $derived(session.tabIdForSession(params.sessionId));
 
   $effect(() => {
     sessionArtifactsStore.ensure(serverId, params.sessionId);
   });
-  // An app in the recent row draws its tile from the apps store, so the surface watches it only while one is there.
   const hasRecentApp = $derived(overview.recent.some((item) => item.artifact.kind === "app"));
   $effect(() => {
     if (hasRecentApp) return appsStore.watch();
   });
-  // The session and the sessions it started: what each did and linked (docs/plans/session-digests.md).
   $effect(() => sessionTreeStore.retain(serverId, params.sessionId));
 
-  // A running turn and a running agent count up; nothing ticks when the session is at rest.
   const desktopLineage = getClientShellContext().supportsNativeSettings;
   const execution = $derived(session.sessions.executionFor(serverId, params.sessionId));
   const statusLink = $derived(agentExecutionLink(execution, {
@@ -106,7 +95,6 @@
     });
   });
 
-  // Checkpoints otherwise load when a live turn settles, so a session opened from history asks for its own once.
   $effect(() => {
     if (!sess?.agentSessionId || sess.id in session.lifecycle.turnSnapshots) return;
     const sessionId = sess.id;
@@ -119,7 +107,6 @@
     diffSummaryStore.refresh(session, params.sessionId, scope, scope.kind === "session" ? sess?.sessionChangedFiles : undefined);
   });
 
-  // Keep the index's record of each started session (its title and provider) while a row lists it.
   $effect(() => {
     if (desktopLineage) return;
     const keys = overview.startedSessionKeys;
@@ -148,7 +135,6 @@
     searchEl?.focus();
   }
 
-  /** Escape empties the search first, then closes the field; with the field closed it goes on to the pane. */
   function handleSearchKeydown(event: KeyboardEvent) {
     if (event.key !== "Escape") return;
     event.preventDefault();
@@ -158,15 +144,12 @@
   }
 
   const changeLines = $derived(changeTotals(overview.changes));
-  // Git has answered when the rows carry counts; until then they are paths alone.
   const changesCounted = $derived(changeLines !== null);
   const changeKinds = $derived(changeKindShares(overview.changes));
   let pickedChangeKind = $state<ChangeKind | null>(null);
-  // A kind the scope no longer holds is no filter: the tree shows every kind again.
   const changeKind = $derived(changeKinds.some((entry) => entry.kind === pickedChangeKind) ? pickedChangeKind : null);
   const treeChanges = $derived(changesOfKind(overview.changes, changeKind));
   const changesTree = $derived(changeTree(treeChanges, overview.fileRepositories));
-  // A small change, or a search, shows its files at once; a larger one opens on its folders.
   const changeTreesOpen = $derived(treeChanges.length <= OPEN_TREE_FILE_LIMIT || overview.query.trim().length > 0);
   const runningAgents = $derived(desktopLineage ? 0 : overview.agents.filter((row) => row.standing === "live").length);
 
@@ -186,6 +169,7 @@
   const filterOptions = $derived(agentFilterOptions(params.sessionId, overview.agentChoices));
   const LINK_ICONS = {
     "pull-request": PullRequestsIcon,
+    issue: IssuesIcon,
     work: WorksIcon,
     app: AppsIcon,
     automation: AutomationsIcon,
@@ -195,7 +179,6 @@
 
   const highlightKey = $derived(highlightedArtifactKey(sessionArtifactsStore.lastChangeFor(params.sessionId), Date.now()));
 
-  /** This session's file opens its diff; a file a started session changed opens that session's Threads surface, where its own diff is. */
   function openChange(path: string) {
     const owner = overview.changeOwners.get(path) ?? params.sessionId;
     if (owner !== params.sessionId) {
@@ -205,7 +188,6 @@
     if (tabId) session.showDiff(tabId, overview.changeScope ?? { kind: "session" }, path);
   }
 
-  /** One repository's share of the change, in the diff pane with its repository picker on that repository. */
   function openRepositoryChange(repositoryPath: string) {
     if (tabId) session.showRepositoryDiff(tabId, repositoryPath, overview.changeScope ?? { kind: "session" });
   }
@@ -236,7 +218,6 @@
 
 <div class="flex h-full min-h-0 w-full flex-col bg-(--solus-container-bg)" data-testid="artifacts-surface">
   <div class="min-h-0 flex-1 overflow-y-auto overscroll-y-contain pb-4 [scrollbar-width:none] [&::-webkit-scrollbar]:w-0">
-    <!-- The head: the session's name, then one quiet line for how it stands and where it works. -->
     <header class="px-5 pt-4">
       <div class="flex h-7 min-w-0 items-center gap-2 pr-[max(0px,var(--solus-pane-chrome-inset,0px))]">
         <h2 class="m-0 min-w-0 flex-1 truncate text-[17px] leading-7 font-semibold tracking-[-0.014em] text-foreground" {title}>{title}</h2>
@@ -312,19 +293,16 @@
         The session's turns, its changed files, the agents it starts, and the pull requests, works, and files it links appear here.
       </PageEmpty>
     {:else}
-      <!-- What the session made, the latest viewed first, as a card of its own: the whole session's, whatever the scope. -->
       {#if overview.recent.length > 0}
         <div class="px-3.5 pt-4">
           <RecentArtifactsRow items={overview.recent} serverIdOf={() => serverId} isDark={settings.isDark} onOpen={(item) => openLinked(item.owned)} />
         </div>
       {/if}
-      <!-- The agent filter: the whole tree, this session, or one session it started. It narrows the timeline and every card. -->
       {#if filterOptions.length > 0}
         <div class="px-3.5 {overview.recent.length > 0 ? 'pt-2.5' : 'pt-4'}">
           <AgentFilter options={filterOptions} selected={overview.agentScope} onSelect={(scope) => overview.selectAgent(scope)} />
         </div>
       {/if}
-      <!-- The scope: the timeline, whose turn narrows every card under it. -->
       <div class="px-3.5 {overview.recent.length > 0 || filterOptions.length > 0 ? 'pt-2.5' : 'pt-4'}">
         {#if overview.turns.length > 0}
           <div class="rounded-2xl bg-(--solus-tx-card-bg) shadow-[shadow:var(--solus-tx-card-shadow)]">
@@ -356,7 +334,6 @@
           {/snippet}
         </PageEmpty>
       {:else}
-        <!-- Two columns on a wide pane, so a row is never wider than the eye can follow. -->
         <div class="px-3.5 pt-2.5 {cardCount > 1 ? '@min-[44rem]/pane:columns-2 @min-[44rem]/pane:gap-2.5' : ''}">
           {#if showsChanges}
             <ArtifactCard icon={ChangesIcon} title="Changes" count={overview.changes.length}>
@@ -394,7 +371,6 @@
               <AgentGroups rows={overview.agents} {serverId} onOpen={openAgent} />
             </ArtifactCard>
           {/if}
-          <!-- One card for each kind of link the scope holds. -->
           {#each overview.linkCards as section (section.kind)}
             <ArtifactCard icon={LINK_ICONS[section.kind]} title={section.title} count={section.items.length}>
               <LinkedRows entries={section.items} query={overview.query} {highlightKey} onOpen={openLinked} />
@@ -405,8 +381,6 @@
     {/if}
   </div>
 </div>
-<!-- After the content, as the other surfaces do: the cluster's no-drag holes
-     must come after any drag rect. Under the strip it draws nothing. -->
 <PaneChrome
   onClose={pane.close}
   onToggleMaximize={pane.toggleMaximize}

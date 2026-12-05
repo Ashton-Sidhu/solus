@@ -5,9 +5,6 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import { Button } from "../ui/button";
 
-  // The question a pull request action asks before it does something the host
-  // cannot take back on its own: a merge that may land at once, a new pull
-  // request that reverses a merged one.
   let {
     open = $bindable(false),
     title,
@@ -21,12 +18,9 @@
     description: string;
     confirmLabel: string;
     onConfirm: () => void;
-    /** What the action touches, under the description: the layers a stack
-     *  merge lands. */
     details?: Snippet;
   } = $props();
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => open });
 </script>
 

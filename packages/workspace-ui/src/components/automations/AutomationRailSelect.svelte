@@ -3,22 +3,12 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { LABEL, ROW_BUTTON, VALUE } from "./lib/rail-styles";
 
-  /** An editable row in the detail view's rail.
-   *
-   *  Same language as the model picker: the whole row is the target, the label
-   *  sits quiet opposite its value, a caret marks it editable, and a radio menu
-   *  opens on the shared menu surface. Selection commits immediately, so this
-   *  emits `onSelect` rather than binding a value. */
   interface Props {
-    /** The row's visible label and the heading of its menu. */
     label: string;
     value: T;
     options: { value: T; label: string; disabled?: boolean }[];
     onSelect: (value: T) => void;
-    /** Menu width. Long label sets (models, agents) need more room than the
-     *  default; the caller knows which. */
     menuClass?: string;
-    /** Shown when the value matches no option. */
     placeholder?: string;
   }
   let { label, value, options, onSelect, menuClass = "w-[176px]", placeholder = "" }: Props = $props();

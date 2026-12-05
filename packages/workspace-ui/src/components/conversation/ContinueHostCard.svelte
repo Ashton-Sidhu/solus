@@ -1,10 +1,4 @@
 <script lang="ts">
-  /** The card of `continue_on_host` (docs/plans/continue-on-another-host.md
-   *  decision 3): the agent asks to continue the session on another host, and
-   *  only the person's click moves the code. The host that the agent's words
-   *  matched is chosen; with no match, the person picks one. Continue answers
-   *  with that host, Not now declines. The answered card stays as one line
-   *  (`ContinueHostReceipt`). */
   import { Server as HostIcon } from "@lucide/svelte";
   import type { QuestionRequest } from "@solus/contracts/types";
   import { continueHostAnswers, type ContinueHostAnswer, type ContinueHostAsk } from "@solus/contracts/session-continuation";
@@ -22,7 +16,6 @@
     tabId: string;
     request: QuestionRequest;
     ask: ContinueHostAsk;
-    /** Answers another session's card. Unset, the answer goes to this tab's session. */
     answer?: (questionId: string, answers: Record<string, string>) => Promise<boolean>;
   }
   let { tabId, request, ask, answer }: Props = $props();
@@ -34,7 +27,6 @@
   let picked = $state<number | null>(null);
   const selected = $derived(picked ?? (chosenIndex >= 0 ? chosenIndex : nextOpenTarget(ask.targets, -1, 1)));
   const selectedTarget = $derived(ask.targets[selected]);
-  // One host that the agent's words matched: the card names it, with no list to pick from.
   const isOneChoice = $derived(chosenIndex >= 0);
   const title = $derived(isOneChoice && selectedTarget ? `Continue on ${selectedTarget.label}?` : "Continue on another host?");
   let isSending = $state(false);
@@ -48,7 +40,6 @@
       ? await answer(request.questionId, answers)
       : await session.controls.respondQuestion(tabId, request.questionId, answers);
     isSending = false;
-    // A refused answer says why in a toast (`respondQuestion`).
     if (answered) requestInputFocus({ tabId });
   }
 

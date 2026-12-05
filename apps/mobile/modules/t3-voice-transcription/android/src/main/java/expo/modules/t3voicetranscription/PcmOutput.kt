@@ -30,7 +30,6 @@ private suspend fun replayPcm(file: File, output: PcmOutput) {
       requireCompleteAudio(count > 0 && count % 2 == 0) {
         "Recorded PCM contains an incomplete audio frame."
       }
-      // STREAMING requires real-time delivery, including the final short buffer.
       delay((count * 1000L + 31999) / 32000)
       output.write(buffer, count)
       sent += count

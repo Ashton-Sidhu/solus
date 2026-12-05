@@ -7,15 +7,8 @@ import { getFinder } from './file-finder'
 
 const log = createLogger('main', 'file-search')
 
-/** A small page: results render ranked by match score, and a large page buries good matches in noise. */
 export const FILE_SEARCH_PAGE_SIZE = 25
 
-/**
- * A match in the working directory ranks a little higher than the same match
- * in another folder of the session: about one folder level of fff's distance
- * penalty, never more than a better match. The boost is a fraction of the
- * score's size, so it also lifts a negative score.
- */
 export const WORKING_DIRECTORY_BOOST = 0.1
 
 interface RankedMatch {
@@ -23,12 +16,6 @@ interface RankedMatch {
   score: number
 }
 
-/**
- * The roots to index: each root once, and no other root inside another root:
- * a member inside a container is in the container's index already. The
- * working directory (`roots[0]`) always stays, also inside a container root:
- * its matches are boosted, so they win when the same file comes twice.
- */
 export function searchRoots(roots: readonly string[]): string[] {
   const kept: string[] = []
   for (const [index, root] of roots.entries()) {
@@ -39,13 +26,6 @@ export function searchRoots(roots: readonly string[]): string[] {
   return kept
 }
 
-/**
- * Search the file index of each root and merge the matches by score.
- * `roots[0]` is the working directory: its matches get a boost, and its paths
- * show relative to it. A match in another root shows as `<folder>/<path>` and
- * keeps its absolute path in `display`, so a mention resolves from any
- * checkout of the session.
- */
 export async function searchFileRoots(query: string, roots: readonly string[]): Promise<FileMatch[]> {
   const workingDirectory = roots[0]
   if (!workingDirectory) return []
@@ -88,7 +68,6 @@ async function searchRoot(query: string, root: string, workingDirectory: string)
   })
 }
 
-/** Relative to the working directory, so an `@` mention resolves in the session's own checkout. */
 export function displayFromWorkingDirectory(workingDirectory: string, path: string): string {
   return relativeHostPath(workingDirectory, path) || (sameHostPath(workingDirectory, path) ? hostPathBaseName(path) : path)
 }

@@ -1,8 +1,3 @@
-/**
- * The task row's state glyph. It borrows the pull request row's inks, so a
- * colour means the same thing on both lists: green is open work, violet is
- * finished work. Work in progress takes the running tint.
- */
 import { CircleCheck, CircleDot, CircleDotDashed } from '@lucide/svelte'
 import type { IssueStatusCategory } from '@solus/contracts/task-sources'
 import type { ListIcon } from '../../ui/list-page/list-page'
@@ -11,7 +6,6 @@ import { CATEGORY_META } from './tasks-api'
 export interface TaskStatusGlyph {
   icon: ListIcon
   label: string
-  /** The state's tone as text-colour classes, light and dark. */
   toneClass: string
 }
 

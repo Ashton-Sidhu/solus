@@ -1,6 +1,5 @@
 import type { ThreadLinkedPullRequest, ThreadPullRequestLink } from "@t3tools/contracts";
 
-/** Tombstones prevent sync from re-adding hidden members. */
 export function visibleThreadPullRequests(
   links: ReadonlyArray<ThreadPullRequestLink>,
 ): ReadonlyArray<ThreadPullRequestLink> {
@@ -16,13 +15,11 @@ export function threadPullRequestUpdatedAtMs(link: ThreadPullRequestLink): numbe
 export interface ThreadSearchPullRequest {
   readonly number: number;
   readonly title: string | null;
-  /** `owner/repo#123` and the pull request URL, matched only by a whole query. */
   readonly references: ReadonlyArray<string>;
 }
 
 const SEARCHED_PULL_REQUEST_TITLES = 3;
 
-/** Pull requests thread search matches by number, title, and reference. */
 export function threadSearchPullRequests(thread: {
   readonly pullRequests?: ReadonlyArray<ThreadPullRequestLink> | undefined;
   readonly linkedPullRequest?: ThreadLinkedPullRequest | null | undefined;
@@ -38,8 +35,6 @@ export function threadSearchPullRequests(thread: {
   });
   const branch = thread.branchPullRequest ? [entry(thread.branchPullRequest, null)] : [];
   if (thread.pullRequests !== undefined && thread.pullRequests.length > 0) {
-    // Every pull request matches by number and link, but only the newest few
-    // by title: a triage thread linked to dozens would match almost any word.
     const newestFirst = [...visibleThreadPullRequests(thread.pullRequests)].sort(
       (left, right) => threadPullRequestUpdatedAtMs(right) - threadPullRequestUpdatedAtMs(left),
     );

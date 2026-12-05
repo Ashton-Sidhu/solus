@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The dialog an Integrations row opens to take a key or a token, in the
-   *  shell of `McpConnectDialog`: the logo, a title and one line, then the
-   *  form. It opens on the form's first field, not on the close button. */
   import type { Snippet } from "svelte";
   import { Dialog } from "bits-ui";
   import Icon from "@iconify/svelte";
@@ -12,9 +9,7 @@
     isOpen: boolean;
     title: string;
     description: string;
-    /** An Iconify name from `PROVIDER_LOGOS`. */
     logo: string;
-    /** Runs when the person closes the dialog, before it animates out. */
     onClose?: () => void;
     children: Snippet;
     testId?: string;
@@ -34,7 +29,6 @@
 <Dialog.Root bind:open={isOpen} onOpenChange={(open) => { if (!open) onClose?.(); }}>
   <Dialog.Portal>
     <Dialog.Overlay class="fixed inset-0 z-[10001] modal-backdrop duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none" />
-    <!-- Centred with margins, not a translate, so the zoom of the animation does not fight the position. -->
     <Dialog.Content
       bind:ref={contentEl}
       onOpenAutoFocus={focusFirstField}

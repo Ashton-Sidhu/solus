@@ -2,24 +2,13 @@
   import type { ChangeKind } from "@solus/client-core/change-breakdown";
   import type { ChangeKindShare } from "./lib/change-kinds";
 
-  /**
-   * The kinds of a change, over the Changes card's tree: a thin line that
-   * shows each kind's part of the change, and a chip for each kind under it.
-   * Selecting a chip shows only that kind in the tree: the chip takes a blue
-   * tint, and the other parts of the line fade. Selecting it again shows every
-   * kind.
-   */
   interface Props {
     kinds: readonly ChangeKindShare[];
-    /** The one kind the tree shows. Null shows every kind. */
     selected: ChangeKind | null;
     onSelect: (kind: ChangeKind | null) => void;
   }
   let { kinds, selected, onSelect }: Props = $props();
 
-  // One colour family, blue, in steps a reader can tell apart side by side:
-  // the deep blue, the sky, then lighter ones. Greys of one hue were too close,
-  // and a hue for each kind was too loud.
   const SHARE_TONE = [
     "bg-(--solus-art-5)",
     "bg-(--solus-art-7)",

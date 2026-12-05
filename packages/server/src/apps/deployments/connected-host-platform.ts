@@ -2,11 +2,9 @@ import { APP_MANAGEMENT_SIGNATURE_HEADER, appContainerManageRequestSchema } from
 import type { HostApi } from '@solus/client-core/host-api'
 import type { AppContainerStatus, AppDeploymentEndpoint, AppDeploymentSpec, AppPlatform, AppPlatformReadiness, ManagementFetch } from './app-platform'
 
-/** A container with a Tailscale address waits for its name on the tailnet. */
 const RUN_TIMEOUT_MS = 3 * 60_000
 const CALL_TIMEOUT_MS = 30_000
 
-/** What this Solus asks of the host that runs the container. */
 export type ContainerHostApi = Pick<HostApi, 'appContainerRun' | 'appContainerStatus' | 'appContainerLogs' | 'appContainerRemove' | 'appContainerManage'>
 
 function within<T>(work: Promise<T>, ms: number, problem: string, signal?: AbortSignal): Promise<T> {
@@ -18,13 +16,6 @@ function within<T>(work: Promise<T>, ms: number, problem: string, signal?: Abort
   return Promise.race([work, late]).finally(() => clearTimeout(timer))
 }
 
-/**
- * The `docker` platform of a connected host (docs/plans/app-deploy.md §8.5):
- * the container of a deployment runs on another host of the owner, and this
- * Solus asks that host for each step. The app, its record, and its key stay
- * here. A request of the management API goes through the same connection,
- * because this Solus does not reach a loopback port of the other host.
- */
 export class ConnectedHostPlatform implements AppPlatform {
   readonly kind = 'docker'
 
@@ -34,14 +25,12 @@ export class ConnectedHostPlatform implements AppPlatform {
     return within(work, ms, `${this.label} did not answer ${what} in ${Math.round(ms / 1000)} s.`, signal)
   }
 
-  /** The other host says what it lacks when it runs the container. */
   async readiness(): Promise<AppPlatformReadiness> {
     return { ready: true }
   }
 
   async run(spec: AppDeploymentSpec): Promise<AppDeploymentEndpoint> {
     const { address } = await this.ask('the run of the container', this.api.appContainerRun({ appId: spec.appId, slug: spec.slug, env: spec.env, tailscaleAddress: spec.tailscaleAddress }), RUN_TIMEOUT_MS)
-    // The origin is a name only: each request of the management API goes through `management`.
     return { origin: address, address }
   }
 

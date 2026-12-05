@@ -1,4 +1,3 @@
-// Adapted from T3 Code McpAppWebView.tsx (MIT, see UPSTREAM.md).
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ActivityIndicator, Alert, Modal, Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,15 +22,12 @@ import { useTranscriptItem } from "./use-transcript-items";
 const INITIAL_HEIGHT = 320;
 const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
 
-/** A Solus integration tool: its call can show its MCP App while it runs. */
 export function canShowLiveApp(item: TranscriptItem): boolean {
   return item.kind === "tool" && mcpAppLiveToolName(item.toolName) !== null;
 }
 
-/** An MCP App row of the feed: the app a tool call saved, or the live app of a Solus integration tool's call. */
 export function ThreadMcpApp({ store, id }: { store: ConversationStore; id: string }) {
   const item = useTranscriptItem(store, id);
-  // No card while the host is not ready: an app's calls would fail.
   const api = useHostApi(store.controller.hostId);
   if (!api) return null;
   if (item?.kind === "tool") return <ThreadMcpLiveApp store={store} api={api} tool={item} />;
@@ -51,7 +47,6 @@ function SavedMcpApp(props: {
   const request = useMemo(() => ({ sessionId, activityId }), [sessionId, activityId]);
   const closedKeys = useMemo(() => (reference.toolUseId ? [activityId, reference.toolUseId] : [activityId]), [activityId, reference.toolUseId]);
   const [isClosed, setIsClosed] = useState(() => closedKeys.some((key) => store.closedMcpApps.has(key)));
-  // While the live card of this call is mounted, it shows this app in its own frame.
   const readHeld = useCallback(() => live.isHeld(sessionId, reference.toolUseId), [live, sessionId, reference.toolUseId]);
   const isHeldLive = useSyncExternalStore(useCallback((listener) => live.subscribe(listener), [live]), readHeld, readHeld);
   useEffect(() => {
@@ -59,11 +54,15 @@ function SavedMcpApp(props: {
   }, [isHeldLive, live, sessionId, reference.toolUseId, activityId]);
 
   const { app: state, reload } = useSavedMcpApp(api, !isClosed && !isHeldLive ? request : null);
+  const reservedHeight = store.mcpAppHeights.get(closedKeys[0]!) ?? INITIAL_HEIGHT;
 
   if (isHeldLive) return null;
   if (!isClosed && state.phase !== "ready") {
     return (
-      <View className="min-h-28 items-center justify-center gap-2">
+      <View
+        style={{ height: reservedHeight, marginBottom: 8 }}
+        className="items-center justify-center gap-2 rounded-lg border border-border"
+      >
         {state.phase === "error" ? (
           <>
             <Text accessibilityRole="alert" className="text-sm text-foreground-muted">{state.message}</Text>
@@ -91,30 +90,19 @@ function SavedMcpApp(props: {
   );
 }
 
-/**
- * The card of one app, saved or live: the frame, its full-screen
- * presentation, and what the app gave the agent. `closedKeys` name the card in
- * the conversation store; the first one keeps its height. A saved app can be
- * docked above the composer (`docked`, `ThreadMcpPipDock`); its card in the
- * feed then shows a line in its place.
- */
 export function McpAppCard(props: {
   readonly store: ConversationStore;
   readonly api: HostApi;
   readonly request: McpAppRequest;
   readonly title: string;
-  /** Null only while the card is closed and shows no frame. */
   readonly document: McpAppSnapshot | McpAppLiveDocument | null;
   readonly closedKeys: readonly string[];
   readonly isClosed: boolean;
   readonly onClosedChange: (isClosed: boolean) => void;
   readonly call?: McpAppLiveCall | null;
   readonly savedCall?: Pick<McpAppSnapshot, "toolInputJson" | "toolResultJson">;
-  /** A live card's call gave no result. */
   readonly onCancelled?: (reason: McpAppCancelReason) => void;
-  /** The card is the docked frame above the composer, not the card in the feed. */
   readonly docked?: boolean;
-  /** The keyboard is open: a docked card shows its title bar only. */
   readonly isFolded?: boolean;
 }) {
   const { store, api, request, title, document, closedKeys, isClosed, onClosedChange, docked = false } = props;
@@ -124,30 +112,25 @@ export function McpAppCard(props: {
   const [modelContext, setModelContext] = useState(() => (request.activityId ? store.mcpAppContexts.get(request.activityId) : undefined));
   const [declaredModes, setDeclaredModes] = useState<readonly McpAppDisplayMode[] | null>(null);
   const insets = useSafeAreaInsets();
-  // The frame shown now: closing through it gives the app its teardown first.
   const host = useRef<McpAppHost | null>(null);
   const readPip = useCallback(() => store.mcpAppPip?.activityId, [store]);
   const pipActivityId = useListened(store.mcpAppPipChanges, readPip);
   const isPip = !!request.activityId && pipActivityId === request.activityId;
-  // The docked frame is a new frame of the saved app, so only a saved app can be docked.
   const availableModes = mcpAppAvailableDisplayModes({ isSaved: !!request.activityId });
   const offersPip = !docked && mcpAppOffersDisplayMode("pip", availableModes, declaredModes);
   const offersFullscreen = mcpAppOffersDisplayMode("fullscreen", availableModes, declaredModes);
 
-  // The docked frame may close the app; its card in the feed reads that when the dock goes.
   useEffect(() => {
     if (docked) return;
     return store.mcpAppPipChanges.subscribe(() => onClosedChange(closedKeys.some((key) => store.closedMcpApps.has(key))));
   }, [docked, store, closedKeys, onClosedChange]);
 
-  // The conversation store keeps these across a remount of the row.
   const setClosed = (next: boolean) => {
     if (next) store.closedMcpApps.add(closedKeys[0]!);
     else for (const key of closedKeys) store.closedMcpApps.delete(key);
     onClosedChange(next);
   };
   const rememberHeight = (next: number) => {
-    // A docked frame has a fixed height; the card keeps the height the app asked for inline.
     if (docked) return;
     store.mcpAppHeights.set(heightKey, next);
     setHeight(next);
@@ -158,7 +141,6 @@ export function McpAppCard(props: {
     else store.mcpAppContexts.delete(request.activityId);
     setModelContext(text || undefined);
   };
-  // Closing an app takes back what it gave the agent, so the agent never acts on an app the person no longer sees.
   const close = (cancelled?: McpAppCancelReason) => {
     setIsFullscreen(false);
     if (cancelled) {
@@ -169,9 +151,7 @@ export function McpAppCard(props: {
     if (request.activityId && store.mcpAppContexts.delete(request.activityId)) void api.mcpAppUpdateModelContext({ ...request, text: "" }).catch(() => {});
     setModelContext(undefined);
   };
-  /** A mode the bridge granted, or the person chose. Answers the mode that results. */
   const setMode = (mode: McpAppDisplayMode): McpAppDisplayMode => {
-    // Only a saved app is docked; the bridge does not grant `pip` before (`availableModes`).
     if (mode === "pip" && !request.activityId) return isFullscreen ? "fullscreen" : "inline";
     setIsFullscreen(mode === "fullscreen");
     if (mode === "pip") store.setMcpAppPip({ activityId: request.activityId, title });
@@ -183,7 +163,6 @@ export function McpAppCard(props: {
     return <McpAppCardLine title={title} height={height} isPip={isPip && !isClosed} onReturn={() => store.setMcpAppPip(null)} onShow={() => setClosed(false)} />;
   }
 
-  // Each presentation is its own frame: the inline or docked one, and the full-screen one.
   const frame = (displayMode: McpAppDisplayMode) => (
     <McpAppWebView
       snapshot={document}
@@ -206,7 +185,7 @@ export function McpAppCard(props: {
   );
   const fullscreen = (
     <Modal visible={isFullscreen} animationType="slide" onRequestClose={() => setIsFullscreen(false)}>
-      {/* The app runs under the home indicator and reads the covered part from its safe area insets. */}
+      { }
       <View className="flex-1 bg-screen" style={{ paddingTop: insets.top }}>
         <View className="min-h-12 flex-row items-center gap-2 px-4">
           <Text numberOfLines={1} className="flex-1 font-t3-medium text-base text-foreground">{title}</Text>
@@ -300,7 +279,6 @@ export function McpAppCard(props: {
   );
 }
 
-/** The card's place in the feed while it shows no frame: the app was closed, or it is docked in picture-in-picture. */
 function McpAppCardLine(props: { readonly title: string; readonly height: number; readonly isPip: boolean; readonly onReturn: () => void; readonly onShow: () => void }) {
   const { title, height, isPip } = props;
   return (
@@ -314,7 +292,6 @@ function McpAppCardLine(props: { readonly title: string; readonly height: number
   );
 }
 
-/** The docked frame above the composer: a title bar with its controls, and the app below it, folded while the keyboard is open. */
 function DockedMcpApp(props: {
   readonly title: string;
   readonly isFolded: boolean;
@@ -341,7 +318,7 @@ function DockedMcpApp(props: {
           <SymbolView name="xmark" size={16} tintColorClassName="accent-icon-muted" />
         </Pressable>
       </View>
-      {/* The frame keeps running while it is folded to its title. */}
+      { }
       <View style={{ height: props.isFolded ? 0 : MCP_APP_DOCKED_HEIGHT }}>{props.frame}</View>
       {props.children}
     </View>

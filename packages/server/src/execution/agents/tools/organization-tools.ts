@@ -24,15 +24,9 @@ import {
   type CloudPerson,
 } from './cloud-machine-tools'
 
-/**
- * The organization tools (plans/035-cloud-machine-tools.md §10): the people and teams of
- * an organization, and its name and host rules. Each request goes to Solus Cloud as the
- * person of the turn, as the cloud machine tools do; the same people get them.
- */
 
 const organizationField = z.string().max(200).optional().describe('An organization id or name; the session\'s organization, or your only one, when absent.')
 
-/** The person and the organization a call is for, or the sentence that says why not. */
 async function personAndOrganization(context: AgentToolContext, named: string | undefined): Promise<{ person: CloudPerson; organization: CloudMachineOrganization } | AgentToolResult> {
   const person = await cloudPerson(context)
   if (!person) return failed(SIGN_IN)
@@ -97,7 +91,6 @@ const updatePolicyFields = {
   default_setup_script: z.string().max(MAX_MANAGED_HOST_SETUP_SCRIPT_LENGTH).nullable().optional().describe('The setup script a new cloud machine starts with; null clears it.'),
 }
 
-/** The rules the person asked for, on the rules that were read: a field not given keeps its value. */
 function mergedRules(rules: OrganizationHostRules, input: z.output<z.ZodObject<typeof updatePolicyFields>>): OrganizationHostRules {
   return {
     allowCloudHosts: input.allow_cloud_hosts ?? rules.allowCloudHosts,
@@ -107,14 +100,12 @@ function mergedRules(rules: OrganizationHostRules, input: z.output<z.ZodObject<t
   }
 }
 
-/** A 409 of a settings write carries the current settings. */
 const conflictSchema = z.object({ document: organizationSettingsResponseSchema })
 
 export const updateOrganizationPolicyAgentTool: AgentTool<typeof updatePolicyFields> = {
   name: 'update_organization_policy',
   description: 'Rename an organization or change its host rules. Give only what the person asked to change; the other rules stay. It applies to every member and host of the organization at once. Organization owners only.',
   inputFields: updatePolicyFields,
-  // A change applies to every member and every host of the organization at once (§10).
   requiresApproval: true,
   isOffered: isCloudPersonOffered,
   async execute(input, context) {
@@ -129,7 +120,6 @@ export const updateOrganizationPolicyAgentTool: AgentTool<typeof updatePolicyFie
       || input.default_packages !== undefined || input.default_setup_script !== undefined
     if (!changesRules && input.name === undefined) return failed('Give a name or a host rule to change.')
     const path = organizationSettingsPath(organization.id)
-    // The rules are read first, and the write names their revision: it never writes over another owner's newer save.
     const current = await cloudRequest(person, path, organizationSettingsResponseSchema)
     if (!current.ok) return failed(current.text)
     if (current.value.role !== 'owner') return failed('Only an organization owner can change its settings.')

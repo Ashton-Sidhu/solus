@@ -1,4 +1,3 @@
-// Project IDs in the mobile adapter are host paths. The host reports the repository identity.
 import {
   IssueTrackerKind,
   ProjectId,

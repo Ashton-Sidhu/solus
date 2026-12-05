@@ -23,7 +23,6 @@ export const MuseItem = Schema.Struct({
         label: Schema.optional(Schema.String),
         terminal: Schema.optional(Schema.String),
         durationMs: Schema.optional(Schema.Finite),
-        /** Present on a failed attempt, even one whose `terminal` is `completed`. */
         failureKind: Schema.optional(Schema.String),
         failureReason: Schema.optional(Schema.String),
       }),
@@ -93,7 +92,6 @@ export const MuseApproval = Schema.Struct({
   itemId: Schema.optional(Schema.String),
   toolName: Schema.optional(Schema.String),
   rawArgs: Schema.optional(Schema.String),
-  /** Set when a workflow child asks; `turnId` is then the child's run, not a session turn. */
   subagentOrigin: Schema.optional(Schema.Struct({ subagentId: NonEmptyString })),
   currentRequirementId: Schema.Struct({ approvalId: NonEmptyString, sourceIndex: Schema.Int }),
   availableChoices: Schema.Array(
@@ -161,13 +159,11 @@ export const MuseTurnCompleted = Schema.Struct({
   ),
   usage: Schema.optional(MuseUsage),
 });
-/** The latest instant a JavaScript Date holds; formatting a later one throws. */
 export const LATEST_DATE_MS = 8.64e15;
 const DateMillis = Schema.Finite.check(
   Schema.isGreaterThan(0),
   Schema.isLessThanOrEqualTo(LATEST_DATE_MS),
 );
-/** Latest response subscription windows; verbatim Meta percentages may exceed 100. */
 export const MuseSubscriptionUsage = Schema.Struct({
   observedAtMs: DateMillis,
   tier: Schema.String,
@@ -182,7 +178,6 @@ export const MuseSubscriptionUsage = Schema.Struct({
   }),
 });
 export type MuseSubscriptionUsage = typeof MuseSubscriptionUsage.Type;
-/** `turn/retryScheduled` carries `reason`; `turn/modelRetryScheduled` carries the HTTP failure. */
 export const MuseRetryScheduled = Schema.Struct({
   turnId: NonEmptyString,
   attempt: Schema.Int.check(Schema.isGreaterThan(0)),
@@ -230,7 +225,6 @@ export function museApprovalDecision(
   }
 }
 
-/** Shell approvals offer abort instead of denied; decline falls back to abort. */
 export function museApprovalChoices(approval: Pick<MuseApproval, "availableChoices">) {
   const choices = new Map<ProviderApprovalDecision, MuseApproval["availableChoices"][number]>();
   const rank = (choice: MuseApproval["availableChoices"][number]) =>

@@ -13,8 +13,6 @@ export const DPOP_CLOCK_HINT = msg(
   "Hint: Check that automatic date and time is enabled on both devices, then try again.",
 );
 
-/** Older servers omit the DPoP category, but newer servers can also omit it for
- * a credential failure that happens after proof verification. */
 export const DPOP_UNKNOWN_HINT = msg(
   "Hint: Try again. If it still fails, clock skew may be the cause; check that automatic date and time is enabled on both devices.",
 );
@@ -34,7 +32,6 @@ export function dpopFailureText(
   return [message, dpopFailureHint(reason)];
 }
 
-/** The relay's refusal as marked sentences, for errors that carry `i18nMessage`. */
 export function relayProtectedErrorText(error: RelayProtectedError): MarkedText {
   switch (error._tag) {
     case "RelayAuthInvalidError":
@@ -54,8 +51,6 @@ export function relayProtectedErrorText(error: RelayProtectedError): MarkedText 
         msg("Relay rejected the environment link proof ({reason}).", { reason: error.reason }),
       ];
     case "RelayEnvironmentConnectNotAuthorizedError":
-      // "Not authorized" covers non-auth causes too; surface the reason so a
-      // missing link does not read as a credential problem.
       if (error.reason === "environment_link_not_found") {
         return [
           msg(
@@ -139,8 +134,7 @@ export function relayProtectedErrorMessage(
   return resolveMarkedText(relayProtectedErrorText(error), resolve);
 }
 
-// The relay cuts off a request it cannot finish in time with a 504 that no
-// endpoint declares, so the client sees only the status.
+
 export const RELAY_GATEWAY_TIMEOUT_MESSAGE = msg(
   "Relay timed out before it finished the request (HTTP 504). Try again in a few minutes. If it keeps failing, copy the trace ID when you report it.",
 );

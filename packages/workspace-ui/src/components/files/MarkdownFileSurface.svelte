@@ -114,8 +114,6 @@
     }
   }
 
-  // The rendered editor has no find of its own, so without this ⌘F reaches the
-  // global dispatcher and opens find in the conversation instead.
   function openFindOnShortcut(event: KeyboardEvent) {
     if (!isFileFindShortcut(event) || !richEditorRef?.getEditor()) return;
     event.preventDefault();
@@ -137,7 +135,6 @@
     renderedContents = sourceEditorRef?.getCurrentContents() ?? renderedContents;
   }
 
-  /** The text as the reader sees it now, before any pending save. */
   export function currentContents(): string {
     if (mode === "rendered") return richEditorRef?.getCurrentMarkdown() ?? renderedContents;
     return sourceEditorRef?.getCurrentContents() ?? renderedContents;

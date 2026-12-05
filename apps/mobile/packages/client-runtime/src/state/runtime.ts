@@ -43,17 +43,10 @@ import type * as RpcSession from "../rpc/session.ts";
 
 const isEnvironmentRpcUnavailable = Schema.is(EnvironmentRpcUnavailableError);
 
-/**
- * Holds back the unavailable failure of a query whose session went away. The
- * query atom reruns when it sees that session change, so settling first would
- * show a failure for a query that is about to retry. While `session` is still
- * current no rerun is coming, and the failure stands.
- */
 const pendingOnceSessionReplaced =
   (session: RpcSession.RpcSession) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(
-      // The query's error type is generic, so its tags are unknown to `catchTags`.
       Effect.catchIf(isEnvironmentRpcUnavailable, (error) =>
         EnvironmentSupervisor.EnvironmentSupervisor.pipe(
           Effect.flatMap((supervisor) => SubscriptionRef.get(supervisor.session)),
@@ -89,10 +82,6 @@ interface EnvironmentQueryAtomOptions<Input, A, E, R> extends Omit<
   EnvironmentAtomOptions<Input, A, E, R>,
   "execute"
 > {
-  /**
-   * `emit` shows a provisional value while the query keeps waiting. The settled
-   * result replaces it, so catch failures that should keep it on screen.
-   */
   readonly execute: (
     input: Input,
     emit: (value: A) => Effect.Effect<void>,
@@ -102,7 +91,6 @@ interface EnvironmentQueryAtomOptions<Input, A, E, R> extends Omit<
   readonly staleTimeMs?: number;
   readonly idleTtlMs?: number;
   readonly refreshIntervalMs?: number;
-  /** Each change of the returned signal refreshes the query; `query` is the data it refreshes. */
   readonly refreshTrigger?: (
     target: {
       readonly environmentId: EnvironmentIdType;
@@ -111,11 +99,6 @@ interface EnvironmentQueryAtomOptions<Input, A, E, R> extends Omit<
     query: Atom.Atom<AsyncResult.AsyncResult<A, unknown>>,
   ) => Atom.Atom<unknown> | undefined;
   readonly isFinal?: (value: A) => boolean;
-  /**
-   * Runs where each server answer lands, before readers see it, so derived records (summaries,
-   * snapshots, watches) come from the producer instead of from components watching the data.
-   * Cached and emitted provisional values are not answers.
-   */
   readonly onAnswer?: QueryAnswerHandler<Input, A>;
 }
 
@@ -131,7 +114,6 @@ interface EnvironmentSubscriptionAtomOptions<Input, A, E, R> {
   readonly subscribe: (input: Input) => Stream.Stream<A, E, R>;
   readonly completeWhen?: (value: A) => boolean;
   readonly idleTtlMs?: number;
-  /** Keeps a completed value this long after its last reader leaves, so reopening skips a resubscribe. */
   readonly completedTtlMs?: number;
 }
 
@@ -147,7 +129,6 @@ export interface AtomCommandOptions {
   readonly label?: string;
   readonly reportFailure?: boolean;
   readonly reportDefect?: boolean;
-  /** Aborting interrupts the run. */
   readonly signal?: AbortSignal | undefined;
 }
 
@@ -158,10 +139,6 @@ export interface AtomCommandReporter {
 
 export interface AtomCommand<W, A, E> {
   readonly label: string;
-  /**
-   * Runs on the calling fiber, so interrupting the caller stops the command. Code outside
-   * Effect starts it with `runAtomCommand`.
-   */
   readonly run: (registry: AtomRegistry.AtomRegistry, input: W) => Effect.Effect<A, E>;
 }
 
@@ -172,7 +149,6 @@ export type AtomCommandConcurrency<W> =
       readonly key: (input: W) => string;
     };
 
-/** One run that several callers wait on. It is interrupted once the last of them stops waiting. */
 interface SharedRun {
   readonly result: Deferred.Deferred<unknown, unknown>;
   waiters: number;
@@ -287,7 +263,6 @@ export function createAtomCommandScheduler(): AtomCommandScheduler {
           joined,
           restore,
           Effect.suspend(() => {
-            // Left the map first, so a caller arriving during the interrupt starts a fresh run.
             if (flights.get(key) === joined) flights.delete(key);
             return interruptSharedRun(joined);
           }),
@@ -306,7 +281,6 @@ export function createAtomCommandScheduler(): AtomCommandScheduler {
         const existing = lanes.get(key);
         const lane = existing ?? { pending: undefined };
         lanes.set(key, lane);
-        // Callers that queue behind a run share the next one, which runs the newest of them.
         const batch = lane.pending ?? {
           result: Deferred.makeUnsafe(),
           waiters: 0,
@@ -373,7 +347,6 @@ const settleAtEdge = <A, E>(
     return result;
   });
 
-/** Starts a command from outside Effect. Effect callers yield `command.run` instead. */
 export function runAtomCommand<W, A, E>(
   registry: AtomRegistry.AtomRegistry,
   command: AtomCommand<W, A, E>,
@@ -405,7 +378,6 @@ export function squashAtomCommandFailure(result: {
   readonly cause: Cause.Cause<unknown>;
 }): unknown {
   const squashed = Cause.squash(result.cause);
-  // A server `Effect.die("text")` decodes over RPC as a bare string; callers read `Error`s.
   return typeof squashed === "string" ? new Error(squashed) : squashed;
 }
 
@@ -420,18 +392,9 @@ export async function settleAsyncResult<A, E>(
 }
 
 export interface AtomQueryOptions extends AtomCommandOptions {
-  /**
-   * Force a fresh execution instead of accepting a value the atom already
-   * holds (e.g. an SWR-cached result within its stale window). Used by
-   * verification flows where a cached failure must not satisfy a retry.
-   */
   readonly refresh?: boolean;
 }
 
-/**
- * A query atom's settled value. The atom stays mounted while the caller waits, and
- * interrupting the caller releases it.
- */
 export const awaitAtomResult = <A, E>(
   registry: AtomRegistry.AtomRegistry,
   atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
@@ -454,7 +417,6 @@ export const awaitAtomResult = <A, E>(
     }),
   );
 
-/** Reads a query atom from outside Effect. Effect callers yield `awaitAtomResult` instead. */
 export function executeAtomQuery<A, E>(
   registry: AtomRegistry.AtomRegistry,
   atom: Atom.Atom<AsyncResult.AsyncResult<A, E>>,
@@ -464,7 +426,6 @@ export function executeAtomQuery<A, E>(
   return settleAtEdge(awaitAtomResult(registry, atom, options), options, reporter);
 }
 
-/** Runs an effect on the calling fiber with the services of an atom runtime. */
 export const provideAtomRuntime =
   <R, ER>(registry: AtomRegistry.AtomRegistry, runtime: Atom.AtomRuntime<R, ER>) =>
   <A, E>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E | ER> =>
@@ -529,7 +490,6 @@ export async function settlePromise<A>(
   }
 }
 
-/** Where a query's answer is persisted, so an action's reply can be saved where a read would be. */
 export const queryPersistenceKey = (label: string, input: unknown): string =>
   JSON.stringify([label, input]);
 
@@ -564,18 +524,9 @@ function runInEnvironment<A, E, R>(
   );
 }
 
-/**
- * `Atom.makeRefreshOnSignal` subscribes to the signal, so a query that outlives its view on an
- * idle TTL still re-runs on every change. Reading the signal as a dependency instead lets the
- * registry re-run a mounted query right away and only mark an idle one stale, which then
- * refreshes on its next read.
- */
 const refreshOnSignalWhileRead =
   <V>(signal: Atom.Atom<unknown>, isFinal: (value: V) => boolean) =>
   <A extends V>(self: Atom.Atom<A>): Atom.Atom<A> => {
-    // The signal value each registry's data was read under. Held outside the node because the
-    // registry can sweep this node while `self` keeps the data, and the rebuilt node must still
-    // see a change it missed.
     const readUnder = new WeakMap<AtomRegistry.AtomRegistry, unknown>();
     return Atom.transform(
       self,
@@ -618,11 +569,6 @@ const isStale = (result: AsyncResult.AsyncResult<unknown, unknown>, staleTimeMs:
   return Date.now() - success.timestamp >= staleTimeMs;
 };
 
-/**
- * Stale-while-revalidate on every mount. `Atom.swr` checks only when its node builds, which an idle
- * TTL skips on a remount; this layer has no TTL (a transform drops it) while `self` keeps the cache.
- * It reads `self` as a dependency, not a subscription, so `self` goes idle with its last reader.
- */
 export const revalidateOnMount =
   (staleTimeMs: number) =>
   <A, E>(
@@ -637,8 +583,6 @@ export const revalidateOnMount =
           get.addFinalizer(() => {
             active = false;
           });
-          // Deferred out of the build, which runs while React renders. A plain read drops this
-          // node before the task runs, so only a mount refetches.
           get.registry.schedulerAsync.makeDispatcher().scheduleTask(() => {
             if (active && isStale(get.once(self), staleTimeMs)) get.refresh(self);
           }, 0);
@@ -648,11 +592,6 @@ export const revalidateOnMount =
       { initialValueTarget: self },
     );
 
-/**
- * A query result's data alone. A refetch always publishes a new result (a new
- * timestamp, `waiting` on and off), while equal data keeps its identity, so a
- * reader of only this skips the refetches that changed nothing.
- */
 export const selectEnvironmentQueryData = <A, E>(result: AsyncResult.AsyncResult<A, E>): A | null =>
   AsyncResult.getOrElse(result, () => null);
 
@@ -668,10 +607,6 @@ const connectionAtomsByRuntime = new WeakMap<
   ) => Atom.Atom<AsyncResult.AsyncResult<EnvironmentConnection | null>>
 >();
 
-/**
- * One connection atom per environment for every query on a runtime, so a reader of the session
- * generation and a query it re-runs see the same connection change at once.
- */
 function environmentConnectionAtoms<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
 ) {
@@ -712,11 +647,6 @@ const sessionGenerationAtomsByRuntime = new WeakMap<
   (environmentId: EnvironmentIdType) => Atom.Atom<number>
 >();
 
-/**
- * Counts established sessions; it changes only when a new one comes up, so failed one-shot reads
- * can watch it to run again. Keyed on the session object because the supervisor's `generation`
- * restarts when the registry installs a new supervisor (re-pairing, route edits).
- */
 export function environmentSessionGenerationAtom<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   environmentId: EnvironmentIdType,
@@ -766,8 +696,6 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
   mountScope?: string,
 ) => Atom.Atom<AsyncResult.AsyncResult<A, E | ER | Error>> {
   const connectionAtom = environmentConnectionAtoms(runtime);
-  // `Atom.family` holds members weakly and the mounted layer has no TTL, so each member lives
-  // as long as its cache: keyed weakly, this lets both go once the cache's TTL ends.
   const cacheFamily = Atom.family((key: string) => {
     const target = parseEnvironmentRpcKey<Input>(key);
     const idleTtlMs = options.idleTtlMs ?? 5 * 60_000;
@@ -783,8 +711,6 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
           get(connectionAtom(target.environmentId)),
           () => null,
         );
-        // A refetch that returns equal content keeps the previous value's
-        // references, so readers of the data skip re-rendering on idle polls.
         const share = (value: A): A =>
           reuseUnchanged(
             Option.getOrUndefined(
@@ -794,10 +720,6 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
           );
         const emit = (value: A) =>
           Effect.sync(() => get.setSelf(AsyncResult.success(share(value), { waiting: true }))).pipe(
-            // A value set while the atom builds wins over the build's own
-            // result, so a query that then settled synchronously would stay
-            // waiting forever. Suspend on a promise (`yieldNow` is drained
-            // inside the build) so the settled result arrives asynchronously.
             Effect.andThen(Effect.promise(() => Promise.resolve())),
           );
         const execute = (): Effect.Effect<
@@ -831,9 +753,6 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
                 : Effect.never;
             case "connecting":
             case "backoff":
-              // A retry can take minutes. A query with an answer keeps showing it while it
-              // waits; one with nothing to show reports the failure the retry is recovering
-              // from, so its reader stops loading, and re-runs when the connection settles.
               return connectionState.lastFailure !== null &&
                 Option.isNone(
                   Option.flatMap(
@@ -961,7 +880,6 @@ export function createEnvironmentSubscriptionAtomFamily<R, ER, Input, A, E>(
       Atom.withLabel(`${label(key)}:completed`),
     ),
   );
-  // Reading `completed` first drops the live subscription once its value is final.
   const family = Atom.family((key: string) =>
     Atom.make((get) => {
       const done = get(completed(key));
@@ -1102,7 +1020,6 @@ export function createEnvironmentRpcCommand<
   options: {
     readonly label: string;
     readonly tag: TTag;
-    /** Runs once authorized, as the request starts; what it returns reaches `onSuccess`. */
     readonly onStart?: (
       target: {
         readonly environmentId: EnvironmentIdType;
@@ -1154,8 +1071,6 @@ export function createEnvironmentRpcCommand<
         input,
       };
       let started: Started | undefined;
-      // Routing requires consent on the origin as well as the actual destination.
-      // The transport check below deliberately checks the destination again.
       return permissions.authorize(registry, environmentId, input).pipe(
         Effect.andThen(() => {
           started = options.onStart?.(target, registry);

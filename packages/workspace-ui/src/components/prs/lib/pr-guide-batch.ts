@@ -1,9 +1,3 @@
-/**
- * Queue review guides for the checked pull requests, in the background, and
- * say what happened. Guides no longer generate on their own; this is the one
- * way the list asks for a batch, so they are ready by the time each review
- * opens. The host-ready event owns the success toast and its guide action.
- */
 import type { PrGuidesStore } from '../../../contexts/prs/pr-guides.store.svelte'
 import { toasts } from '../../../lib/toasts'
 import type { PrTarget } from './pr-cross-project'

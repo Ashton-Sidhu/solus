@@ -7,22 +7,14 @@ import {
 } from '../../../lib/diffTreeAdapter'
 
 export type HeatMapNode = {
-  /** Display segment; a collapsed single-child chain reads as "src/renderer". */
   name: string
-  /** Full display path from the repo root; '' for the root node. */
   path: string
   kind: 'folder' | 'file'
   additions: number
   deletions: number
-  /** Files under this node the change touched (1 for a changed file itself). */
   changedFileCount: number
-  /** All files under this node, including unchanged repo files when the repo
-   *  listing was provided; equals changedFileCount otherwise. */
   totalFileCount: number
-  /** Whether the change touched this node at all — explicit rather than derived
-   *  from line counts so pure renames still read as changed. */
   changed: boolean
-  /** Git status letter for changed files; null for folders and repo files. */
   status: 'A' | 'M' | 'D' | 'R' | null
   children: HeatMapNode[]
 }
@@ -46,13 +38,6 @@ function makeNode(name: string, path: string, kind: 'folder' | 'file'): HeatMapN
   }
 }
 
-/**
- * Merge folders that contain exactly one child folder and nothing else, so a
- * drill into `src` never lands on a level with a single `renderer` entry. The
- * merged node keeps the deepest path and joins the segment names for display.
- * When the repo listing was merged in, chains only collapse where the repo
- * genuinely has a single child at that level.
- */
 function collapseChains(node: HeatMapNode): void {
   for (let i = 0; i < node.children.length; i++) {
     let child = node.children[i]
@@ -72,7 +57,6 @@ function collapseChains(node: HeatMapNode): void {
   }
 }
 
-/** Changed entries lead, hottest first; unchanged follow, largest first. */
 function sortByHeat(node: HeatMapNode): void {
   node.children.sort(
     (a, b) =>
@@ -90,24 +74,14 @@ type FileEntry = {
   status: HeatMapNode['status']
 }
 
-/**
- * Aggregate changed files into a drillable folder tree. When `repoFilePaths`
- * (repo-relative, gitignore-filtered) is provided, unchanged repo files are
- * merged in with zero heat so the map reads as a whole-repository overview
- * rather than a changed-files-only view. Children are sorted hottest-first and
- * single-child folder chains are collapsed.
- */
 export function buildHeatMapTree(
   files: FileDiffMetadata[],
   repoFilePaths?: readonly string[],
 ): HeatMapNode {
   const root = makeNode('', '', 'folder')
-  // O(1) child lookup during construction: a hot directory would otherwise pay
-  // a linear scan per inserted file (quadratic on 1k-file folders).
   const nodeByKey = new Map<string, HeatMapNode>()
 
   function insert(displayPath: string, entry: FileEntry): void {
-    // A diff path is git's, written with `/` on every host.
     // oxlint-disable-next-line solus/host-path-separators
     const segments = displayPath.split('/')
     root.additions += entry.additions
@@ -163,7 +137,6 @@ export function buildHeatMapTree(
   return root
 }
 
-/** Resolve a drill path to its (possibly chain-collapsed) folder node. */
 export function heatNodeAtPath(root: HeatMapNode, path: string): HeatMapNode | null {
   if (!path) return root
   let node = root
@@ -177,7 +150,6 @@ export function heatNodeAtPath(root: HeatMapNode, path: string): HeatMapNode | n
   return node
 }
 
-/** Folder nodes from the root (exclusive) down to `path` (inclusive). */
 export function heatBreadcrumb(root: HeatMapNode, path: string): HeatMapNode[] {
   if (!path) return []
   const trail: HeatMapNode[] = []
@@ -193,24 +165,14 @@ export function heatBreadcrumb(root: HeatMapNode, path: string): HeatMapNode[] {
   return trail
 }
 
-/**
- * Relative heat of a node against the hottest sibling at the current level,
- * log-scaled so one huge lockfile change doesn't wash every other cell out.
- */
 export function heatIntensity(node: HeatMapNode, siblingMaxChanges: number): number {
   const changes = heatChanges(node)
   if (siblingMaxChanges <= 0 || changes <= 0) return 0
   return Math.log1p(changes) / Math.log1p(siblingMaxChanges)
 }
 
-/** What a changed node's lines are: mostly new code, mostly removed code, or
- *  a rewrite. The tint's hue, where its strength is the heat. */
 export type HeatTone = 'added' | 'removed' | 'mixed'
 
-/**
- * A node is "added" or "removed" when three quarters of its changed lines go
- * one way. A pure rename changes no lines and reads as mixed.
- */
 export function heatTone(node: HeatMapNode): HeatTone {
   const changes = heatChanges(node)
   if (changes === 0) return 'mixed'
@@ -228,14 +190,6 @@ export type TreemapRect = {
   height: number
 }
 
-/**
- * Squarified treemap layout (Bruls et al.): lays hottest-first children into
- * rows along the shorter side, keeping cell aspect ratios near 1. Cell area
- * grows with the square root of (change volume + file count): change mass
- * dominates for touched entries without crushing siblings into slivers, while
- * untouched folders keep an area proportional to their size in the repo. Heat
- * itself is carried by the tint, not the area.
- */
 export function layoutTreemap(
   children: HeatMapNode[],
   width: number,

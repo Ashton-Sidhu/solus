@@ -10,9 +10,7 @@ interface ObserverProps extends ViewProps {
 
 const Observer = requireNativeView<ObserverProps>("T3FoldPosture");
 
-/** Reports a vertical hinge in this view's coordinates while the device is bent like a book. */
 export function AndroidHingeObserver(props: {
-  /** Receives the hinge in this view's coordinates and in window coordinates. */
   readonly onChange: (hinge: VerticalHinge | null, windowHinge: VerticalHinge | null) => void;
 }) {
   return (

@@ -4,10 +4,6 @@ import type { ProviderUpdateOperation } from '@solus/contracts/host-update-types
 import { hostSetupStore } from '../../components/servers/host-setup.store.svelte'
 import { hostUpdatesStore, type HostUpdateItem } from './host-updates.store.svelte'
 
-/**
- * `started`: the host accepted a Solus update; its operation answers how it ends,
- * after the restart, so the updater follows the operation rather than the request.
- */
 export interface HostUpdateRunItem extends HostUpdateItem {
   state: 'queued' | 'running' | 'started' | 'succeeded' | 'failed'
   error: string | null
@@ -17,11 +13,8 @@ export interface HostUpdateRunItem extends HostUpdateItem {
 export type HostUpdateOutcome = { phase: 'running'; operation: ServerUpdateOperation | null } | { phase: 'succeeded' } | { phase: 'failed'; error: string }
 
 interface HostUpdateInstallers {
-  /** Answers the failure, or null. */
   installProvider(serverId: string, agent: SetupAgent, installation?: 'native'): Promise<string | ProviderUpdateOperation | null>
-  /** Answers why the update did not start, or null. */
   installSolus(serverId: string): Promise<string | null>
-  /** Answers why the update was not cancelled, or null. */
   cancelSolus(serverId: string): Promise<string | null>
   operationFor(serverId: string): ServerUpdateOperation | undefined
   providerOperationFor?(serverId: string, agent: SetupAgent): ProviderUpdateOperation | undefined
@@ -35,23 +28,12 @@ const hostInstallers: HostUpdateInstallers = {
   providerOperationFor: (serverId, agent) => hostUpdatesStore.providerUpdatesFor(serverId).find((provider) => provider.agent === agent)?.update,
 }
 
-/**
- * The one way this client updates software on its hosts: a Settings row, the
- * notice, the palette, and the header button all call `update`. Every update
- * started before the last result was reported belongs to one batch, which the
- * notice shows as one toast.
- *
- * Each host has a lock: its updates run one at a time, in the order they were
- * asked for, and an update already queued or running is not asked for again.
- * While Solus updates a host, nothing more starts there: the host restarts.
- */
 export class HostUpdater {
   constructor(private readonly installers: HostUpdateInstallers = hostInstallers) {}
   readonly items = $state<HostUpdateRunItem[]>([])
   private readonly hostLocks = new Map<string, Promise<void>>()
 
   get isRunning(): boolean { return this.items.some((item) => this.outcomeOf(item).phase === 'running') }
-  /** True once every update in the batch has an end, and until the notice reports it. */
   get isSettled(): boolean { return this.items.length > 0 && !this.isRunning }
 
   isUpdating(serverId: string, target: HostUpdateItem['target']): boolean {
@@ -78,13 +60,11 @@ export class HostUpdater {
 
   update(updates: HostUpdateItem[]): Promise<void> {
     const hosts = new Map<string, HostUpdateRunItem[]>()
-    // Only a Solus update asked for earlier closes the host: one in this request runs after its providers.
     const restartingHosts = new Set(updates.filter((update) => this.isUpdating(update.serverId, 'solus')
       || isServerUpdateActive(this.installers.operationFor(update.serverId))).map((update) => update.serverId))
     for (const update of updates) {
       if (restartingHosts.has(update.serverId) || this.isUpdating(update.serverId, update.target)) continue
       this.items.push({ ...update, state: 'queued', error: null, operationId: null })
-      // The proxy `$state` made, not the object pushed: only its writes are seen.
       hosts.set(update.serverId, [...(hosts.get(update.serverId) ?? []), this.items[this.items.length - 1]])
     }
     return Promise.all([...hosts].map(([serverId, items]) => {
@@ -94,7 +74,6 @@ export class HostUpdater {
     })).then(() => {})
   }
 
-  /** Updates one thing on one host, as a Settings row asks; nothing happens if it has no release to install. */
   updateTarget(serverId: string, target: HostUpdateItem['target']): Promise<void> {
     return this.update(hostUpdatesStore.installableUpdatesFor(serverId).filter((item) => item.target === target))
   }
@@ -105,19 +84,15 @@ export class HostUpdater {
     return this.update([{ serverId, target: agent, version: check.latestVersion, installation: 'native' }])
   }
 
-  /** Stops each Solus update in the batch that still waits for work to finish. Answers the failures. */
   async cancelWaiting(): Promise<string[]> {
     const waiting = this.items.filter((item) => item.target === 'solus' && this.outcomeOf(item).phase === 'running' && this.installers.operationFor(item.serverId)?.phase === 'waiting')
     const failures = await Promise.all(waiting.map((item) => this.installers.cancelSolus(item.serverId)))
     return failures.filter((failure) => failure !== null)
   }
 
-  /** Called once the result is reported, so the next update starts a new batch. */
   finish(): void { this.items.splice(0) }
 
   private async runHost(items: HostUpdateRunItem[]): Promise<void> {
-    // Providers first: the Solus update restarts the host, which would cut a
-    // provider update short.
     for (const item of items) {
       if (item.target === 'solus') continue
       item.state = 'running'
@@ -131,6 +106,7 @@ export class HostUpdater {
     const failure = await this.installers.installSolus(solus.serverId)
     const operation = this.installers.operationFor(solus.serverId)
     if (failure !== null || !operation) return this.settle(solus, failure ?? 'The host did not start the update.')
+    solus.version = operation.version
     solus.operationId = operation.operationId
     solus.state = 'started'
   }

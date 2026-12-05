@@ -13,11 +13,10 @@
   import { fileDrag } from "../../lib/file-drag";
   import { getMarkdownImageContext } from "./lib/markdown-image";
   import { requestFilePreview } from "../../lib/filePreview";
+  import FileChipMenu from "./FileChipMenu.svelte";
 
   let { text = "" }: { text?: string } = $props();
 
-  // A file token previews on the person's session; a client with none (the
-  // cloud console) shows the token alone.
   const session = getSurfaceContext().workspace;
   const host = getMarkdownImageContext();
 
@@ -33,7 +32,8 @@
 </script>
 
 {#each segments as seg, i (i)}
-  {#if seg.type === "text"}{seg.value}{:else if seg.type === "file"}{@const parts = fileChipParts(seg.path)}<button
+  {#if seg.type === "text"}{seg.value}{:else if seg.type === "file"}{@const parts = fileChipParts(seg.path)}<FileChipMenu path={fileMentionTarget(seg.path).path}>{#snippet chip(trigger)}<button
+      {...trigger}
       type="button"
       class={tokenClassName("file")}
       data-solus-reference={fileReferenceText(seg.path)}
@@ -45,5 +45,5 @@
       onclick={() => handleFileClick(seg.path)}
     ><span class="solus-token__icon"><FileIcon path={seg.path} size={12} /></span><span
         class="solus-token__copy-only">{parts.prefix}</span>{parts.label}<span
-        class="solus-token__copy-only">{parts.suffix}</span></button>{:else}<span class={tokenClassName("slash", true)} data-solus-reference={seg.command}>{seg.command}</span>{/if}
+        class="solus-token__copy-only">{parts.suffix}</span></button>{/snippet}</FileChipMenu>{:else}<span class={tokenClassName("slash", true)} data-solus-reference={seg.command}>{seg.command}</span>{/if}
 {/each}

@@ -1,11 +1,3 @@
-/**
- * Generates the macOS app icon from a single source of truth.
- *
- * Writes resources/icon-master.svg, resources/icon.png, the full
- * resources/icon.iconset/, and packs resources/icon.icns via iconutil.
- *
- *   bun run generate:icon
- */
 import sharp from 'sharp'
 import { execFileSync } from 'child_process'
 import { mkdirSync, writeFileSync } from 'fs'
@@ -15,39 +7,25 @@ import { fileURLToPath } from 'url'
 const RESOURCES = join(dirname(fileURLToPath(import.meta.url)), '..', 'resources')
 const ICONSET = join(RESOURCES, 'icon.iconset')
 
-// macOS Big Sur+ icon grid: a 742pt body centred on a 1024pt canvas. The
-// surrounding padding is what makes the icon sit at the same visual weight as
-// native apps in the Dock — without it the artwork reads oversized.
+
 const SIZE = 1024
 const CENTER = SIZE / 2
 const BODY_HALF = 742 / 2
 
-// The mark is favicon.svg verbatim — a solid core inside three broken arcs,
-// authored on a 32pt grid. Drawing it in its own coordinates and scaling the
-// whole group keeps this file and the favicon a single design, not two drifting
-// copies. The scale is derived per slot from the arc's outer edge so a heavier
-// small-size stroke thickens inward instead of growing the mark's footprint,
-// which stays at 500pt — about two-thirds of the 742pt body.
+
+
+
 const FAVICON_GRID = 32
 const ARC_R = 11
 const ARC_STROKE = 2.2
-const MARK_HALF = 250 // outer half-extent of the mark on the 1024pt canvas
+const MARK_HALF = 250
 
-// Surface: the white badge behind the Codex mark in the input-bar model picker.
 const SURFACE = '#ffffff'
-const EDGE = '#d2cfc5' // --solus-container-border
-const MARK: [string, string] = ['#D97757', '#B45A3C'] // arcs, core — --solus-accent clay
+const EDGE = '#d2cfc5'
+const MARK: [string, string] = ['#D97757', '#B45A3C']
 
 type Variant = { stroke: number; core: number; arcs: boolean; mark: [string, string] }
 
-/**
- * The mark cannot be drawn identically across the whole iconset. A thin
- * light-on-light stroke greys out as the slot shrinks, so smaller slots need a
- * heavier stroke and a darker clay — but a heavier stroke also eats the gap
- * between the arcs and the core, so the core shrinks to keep them apart. Below
- * 32px there is no gap left to defend (the body is only 13px wide), so the arcs
- * drop entirely and the mark reduces to its core.
- */
 function variantFor(size: number): Variant {
   const dark: [string, string] = ['#C05939', '#A8492C']
   if (size >= 256) return { stroke: ARC_STROKE, core: 6.6, arcs: true, mark: MARK }
@@ -57,10 +35,6 @@ function variantFor(size: number): Variant {
   return { stroke: 0, core: 8, arcs: false, mark: dark }
 }
 
-/**
- * Apple's continuous-corner shape is a superellipse, not a rounded rect.
- * An exponent of 5 matches the silhouette of the stock system icons.
- */
 function squircle(half: number, exponent = 5): string {
   const steps = 1440
   const e = 2 / exponent
@@ -76,7 +50,6 @@ function squircle(half: number, exponent = 5): string {
   return `M${points[0]}L${points.slice(1).join('L')}Z`
 }
 
-// The three broken arcs of favicon.svg, in its own 32pt coordinates.
 const ARCS = [
   'M16,5 A11,11 0 0 1 27,16',
   'M25.24,23.48 A11,11 0 0 1 12.48,26.56',
@@ -124,7 +97,6 @@ mkdirSync(ICONSET, { recursive: true })
 writeFileSync(join(RESOURCES, 'icon-master.svg'), buildSvg(variantFor(SIZE)))
 await write(join(RESOURCES, 'icon.png'), SIZE)
 
-// iconutil requires every slot of the standard iconset.
 const slots: [string, number][] = [
   ['icon_16x16', 16],
   ['icon_16x16@2x', 32],

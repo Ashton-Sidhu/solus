@@ -36,74 +36,24 @@
     isRenderShortcut,
   } from "./lib/render-input";
 
-  /**
-   * The one place agent HTML runs: a sandboxed iframe carrying a
-   * mirror of the live Solus theme, growing to the height its content reports,
-   * and expanding to a fullscreen overlay without ever being re-created.
-   *
-   * Every render surface in Solus goes through this component — the artifact
-   * card, an HTML block in a reply, a document or plan embed, an `.html` file
-   * preview. Image artifacts are the one render that is not HTML; they reuse
-   * the frame's chrome through `children` rather than growing a second one.
-   */
   interface Props {
-    /** The markup to run. Undefined renders nothing — the caller owns its own
-     *  loading state, which must not sit inside an expandable frame. */
     html?: string;
-    /** The text the frame's last height is remembered under. Defaults to
-     *  `html`. A caller that rewrites its markup before the frame runs it
-     *  passes the original, so it can reserve that height while it waits. */
     heightKey?: string;
-    /** Rendered in place of the iframe. The image artifact's one use. */
     children?: Snippet;
-    /** Extra buttons for the hover action cluster, before Expand. */
     actions?: Snippet;
-    /** A header row above the frame, such as the artifact rail. It gets
-     *  `pill(content)`, which draws content in a pill of the frame's style,
-     *  and `controls(lead)`, the frame's own pill: `lead`, then the actions,
-     *  Widen, and Expand. The header then holds the controls, so no pill
-     *  floats over the render. */
     header?: Snippet<[pill: Snippet<[Snippet]>, controls: Snippet<[Snippet]>]>;
-    /** Shown in place of the default skeleton until the render loads. */
     loading?: Snippet;
-    /** Let a pane render use all available height while transcript, task, and
-     *  document renders continue to size themselves to their content. */
     fillAvailable?: boolean;
     expandable?: boolean;
-    /** Hold the iframe back until the frame is near the viewport. A document or
-     *  transcript full of renders then costs one frame per render the reader
-     *  actually reaches. Once mounted it stays mounted. */
     lazy?: boolean;
-    /** Bumping this is the only thing that re-creates the iframe: a retry or an
-     *  explicit reload. Theme messages update the palette without reloading the document. */
     reloadKey?: number;
     onError?: () => void;
-    /** Where Expand goes on a touch client: the fullscreen overlay duplicates
-     *  a work's own mobile surface and can trap the reader in it, so a render
-     *  that HAS a work opens the work instead. A render with no work — an
-     *  ephemeral HTML block — has nowhere else to go and keeps the overlay. */
     onExpandOnTouch?: () => void;
-    /* The two props below exist for one reason: a Tiptap node view is mounted
-       with `mount()`, outside the component tree, so neither the settings
-       context nor the app's tooltip provider is reachable from it. Those
-       callers hand the theme in and ask for plain titles instead. */
     isDark?: boolean;
     tooltips?: boolean;
-    /** HTML someone other than the user can influence (a review lens): no
-     *  network, no popups, no forms, no downloads. */
     isolated?: boolean;
-    /** Makes the frame an app frame (docs/plans/apps.md §9): the network hosts
-     *  the app may reach, and what runs its calls on the host. `call` answers
-     *  the host's `{ "value": ... }` as JSON text. Without it the frame is a
-     *  plain artifact frame and relays no calls. `desktop` is given only in a
-     *  desktop app window (docs/plans/app-desktop-capabilities.md). */
     app?: { network: readonly string[]; call(name: string, argumentsJson: string): Promise<string>; desktop?: AppFrameDesktop };
-    /** Rises when the app's data changed on the host. The frame tells the UI,
-     *  so its queries run again. */
     dataVersion?: number;
-    /** Heights a host stored for this render by frame width: the frame starts
-     *  at the one for its width, so an opening conversation does not wait for
-     *  the render. A height it measures is sent back through `report`. */
     storedSizes?: StoredFrameSizes;
   }
 
@@ -128,30 +78,18 @@
     storedSizes,
   }: Props = $props();
 
-  // The caller decides: a frame that shows an app is an app frame. An app is
-  // an application, not a document: its frame is a window of a fixed size (all
-  // of a pane, a fixed height elsewhere) and the UI scrolls inside it, so it
-  // reports no height.
   const isApp = $derived(app !== undefined && !isolated);
   const appNetwork = $derived(isApp ? (app?.network ?? []) : null);
   const appDesktop = $derived(isApp ? app?.desktop : undefined);
 
-  // A caller is either inside the component tree or outside it for its whole
-  // life, so this choice is made once and never re-made.
   const settings = untrack(() => isDark) === undefined ? getSettingsContext() : null;
-  // Theme updates are messages: assigning srcdoc would reset live state.
   const dark = $derived(isDark ?? settings!.isDark);
 
-  // Built when the frame mounts, not before: a frame still waiting for the
-  // viewport needs only its placeholder.
   const srcdoc = $derived(html === undefined ? null : wrapSandboxSrcdoc(html, untrack(() => dark), isolated, appNetwork ? { network: appNetwork, desktop: appDesktop !== undefined } : undefined));
 
   let frameResult = $state<{ srcdoc: string; reloadKey: number; failed: boolean } | null>(null);
   const frameSettled = $derived(frameResult !== null && frameResult.srcdoc === srcdoc && frameResult.reloadKey === reloadKey);
   let iframeEl = $state<HTMLIFrameElement | null>(null);
-  // A frame mounted outside the component tree (a Tiptap node view) has no
-  // workspace and no keybindings: its links leave for the browser, and it
-  // passes on no shortcuts.
   const workspace = hasSurfaceContext() ? getSurfaceContext().workspace : null;
   const shortcutChords = $derived(settings ? renderShortcutChords(settings.keybindings, isMac) : []);
   function syncShortcuts() {
@@ -168,7 +106,6 @@
   $effect(() => {
     void dark;
     let cancelled = false;
-    // Let the host's CSS theme settle before reading its computed palette.
     void tick().then(() => { if (!cancelled) syncTheme(); });
     return () => { cancelled = true; };
   });
@@ -179,11 +116,7 @@
     return key === undefined ? undefined : lastReportedHeight(key);
   });
   let contentHeight = $state(rememberedHeight ?? 120);
-  // A frame with no remembered height grows when it reports one. Until then a
-  // conversation that opens waits for it, if it is in view.
   let hasHeight = $state(rememberedHeight !== undefined);
-  // Read by a resize observer once the frame is laid out, before it paints:
-  // the stored height for this width is the one the first frame shows.
   let frameWidth = $state(0);
   const storedHeight = $derived(hasHeight ? undefined : storedHeightAt(storedSizes?.heights, frameWidth));
   const frameHeight = $derived(storedHeight ?? contentHeight);
@@ -192,9 +125,6 @@
   });
   let expanded = $state(false);
 
-  // In a conversation a render can grow past the reading column into the
-  // pane's gutters. The choice belongs to the conversation, so it survives
-  // the row unmounting as the reader scrolls past it.
   const origin = getHtmlBlockOrigin();
   const disclosures = getTranscriptDisclosure();
   const widthKey = $derived(heightKey ?? html);
@@ -210,12 +140,7 @@
   }
 
   let isNearViewport = $state(untrack(() => !lazy));
-  // Inline content width, captured the moment we expand. Fullscreen pins the
-  // iframe to this width and scales the whole render up with a CSS transform, so
-  // the result is a true zoom of the inline layout rather than a reflow.
   let nativeWidth = $state(0);
-  // Inner size of the fullscreen overlay, tracked while expanded so the zoom
-  // factor follows window resizes.
   let avail = $state({ w: 0, h: 0 });
 
   $effect(() => {
@@ -233,14 +158,6 @@
           observer.disconnect();
         }
       },
-      // The margin must apply to the frame's own scroller: against the page,
-      // the scroller clips the frame and it only counts as intersecting once
-      // it is on screen. Wider than the transcript's 600px overscan, so a
-      // frame starts loading as its row mounts and has reported its height
-      // before the reader reaches it. A frame that grows on screen moves what
-      // the reader sees.
-      // A transcript frame names its scroller by marker: walking up with
-      // getComputedStyle forced a style recalculation for each frame mounted.
       { root: element.closest("[data-conversation-tab-id]") ?? scrollContainerOf(element), rootMargin: "1000px 0px" },
     );
     observer.observe(element);
@@ -252,30 +169,17 @@
       if (!iframeEl || e.source !== iframeEl.contentWindow) return;
       if (isApp) return;
       const parsed = artifactHeightMessageSchema.safeParse(e.data);
-      // Zero is "not laid out yet", not a height: Chromium throttles an
-      // off-screen cross-origin frame, which is exactly where a frame now
-      // loads. Taking it collapsed the frame above the reader and grew it
-      // back a moment later.
       if (!parsed.success || parsed.data.h <= 0) return;
-      // ceil (no additive buffer) keeps the height a stable fixed point. Any
-      // positive padding feeds back forever for renders whose body tracks the
-      // viewport (min-height:100vh, html/body{height:100%}): the taller frame
-      // makes the body taller, which reports taller, which we pad again — the
-      // perpetual creep that read as a resize stutter. Fullscreen keeps the
-      // iframe pinned to its inline width, so the reported height stays the
-      // inline content height even while expanded.
       contentHeight = Math.max(40, Math.ceil(parsed.data.h));
       hasHeight = true;
       const key = heightKey ?? html;
       if (key !== undefined) rememberReportedHeight(key, contentHeight);
-      // An expanded or widened frame is not at the reply column's width.
       if (!expanded && !isWide && frameWidth > 0) storedSizes?.report?.(frameWidth, contentHeight);
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   });
 
-  // An app's call. It is answered for this frame's own UI only.
   $effect(() => {
     const calls = isApp ? app : undefined;
     if (!calls) return;
@@ -293,14 +197,10 @@
     return () => window.removeEventListener("message", onCall);
   });
 
-  // A desktop app window's events for the app's page: a shortcut press, a
-  // focus change, a notification's route.
   $effect(() => appDesktop?.subscribe(({ event, detail }) => {
     iframeEl?.contentWindow?.postMessage({ type: "solus-app-event", event, detail }, "*");
   }));
 
-  // The app's data changed on the host. A frame that has not loaded yet runs
-  // its queries when it does, so it needs no message.
   let postedDataVersion = untrack(() => dataVersion);
   $effect(() => {
     if (dataVersion === postedDataVersion) return;
@@ -308,9 +208,6 @@
     if (isApp) iframeEl?.contentWindow?.postMessage(APP_DATA_CHANGED_MESSAGE, "*");
   });
 
-  // A link click or a shortcut the render passes on. The page can post either
-  // at any time, so each must come from this frame while it has focus and the
-  // reader has just acted in it.
   $effect(() => {
     function onInput(e: MessageEvent) {
       const frame = iframeEl;
@@ -320,8 +217,6 @@
       if (link?.success) return openRenderLink(link.data.url, workspace);
       const key = artifactKeyMessageSchema.safeParse(e.data);
       if (!key.success || !isRenderShortcut(shortcutChords, key.data)) return;
-      // Replayed on the frame element, so it bubbles to the app's keybinding
-      // dispatcher as the reader's own key would.
       const { code, key: keyName, metaKey, ctrlKey, altKey, shiftKey, repeat } = key.data;
       frame.dispatchEvent(new KeyboardEvent("keydown", {
         code, key: keyName, metaKey, ctrlKey, altKey, shiftKey, repeat, bubbles: true, cancelable: true,
@@ -342,8 +237,6 @@
       expanded = false;
       requestInputFocus();
     } else {
-      // Capture the inline width before the frame goes fixed and the iframe's
-      // width:100% would resolve against the larger overlay instead.
       nativeWidth = iframeEl?.offsetWidth ?? 0;
       expanded = true;
     }
@@ -353,9 +246,6 @@
     if (handsOffOnTouch) expanded = false;
   });
 
-  // The frame element IS the fixed overlay, so its client box is exactly the
-  // space the zoomed render may fill. Observe it while expanded so the scale
-  // recomputes on window resize.
   $effect(() => {
     if (!expanded || !frameEl) return;
     const update = () => {
@@ -384,8 +274,6 @@
   });
 
   const colorScheme = $derived(dark ? "dark" : "light");
-  // A render is as tall as its content, and zooms when expanded. An app's
-  // window is sized by the stylesheet alone.
   const frameSize = $derived(
     isApp ? "" : expanded ? `width:${nativeWidth}px;height:${frameHeight}px;transform:scale(${scale})` : `height:${frameHeight}px`,
   );
@@ -476,9 +364,6 @@
   ></div>
 {/if}
 
-<!-- The frame element is never re-created or moved between collapsed and
-     expanded: expand only toggles a position:fixed class, so the iframe keeps
-     all live state (no remount/reload). -->
 <div
   class="artifact-frame"
   class:expanded
@@ -525,8 +410,6 @@
         {@render loading()}
       </div>
     {:else if !frameSettled}
-      <!-- The frame has no fill, so a filled skeleton flashed a box before
-           the render. Hold the height empty until the render lands. -->
       <div class="absolute inset-0" role="status" aria-busy="true" aria-label="Loading artifact"></div>
     {:else if frameResult?.failed}
       <div class="absolute inset-0 grid place-items-center text-sm text-destructive" role="alert">
@@ -534,13 +417,9 @@
       </div>
     {/if}
   {:else if html !== undefined}
-    <!-- Reserves the frame's resting height so a scroll past an unmounted
-         render does not jump when the iframe lands. -->
     <div class="artifact-placeholder" style={isApp ? undefined : `height:${frameHeight}px`}></div>
   {/if}
 
-  <!-- With a header, the controls are in its row. An expanded frame covers
-       that row, so it keeps them over the render. -->
   {#if (!header || expanded) && (children || (frameSettled && !frameResult?.failed)) && (actions || expandable || sideRoom > 0)}
     <div class="artifact-actions">
       {@render frameActions()}
@@ -554,21 +433,14 @@
     min-width: 0;
     max-width: 100%;
     overflow: hidden;
-    /* No border, no fill, no radius: the frame itself is invisible. The
-       injected Solus palette lets the render's own markup match the app, so it
-       reads as embedded content rather than a card dropped into the
-       conversation. A radius here would clip content drawn at the corners. */
     border: 0;
     background: transparent;
   }
 
-  /* Widened past the reading column; the width and margins are inline. */
   .artifact-frame.is-wide {
     max-width: none;
   }
 
-  /* In a flex column (the artifact pane), the frame and its iframe grow to
-     the free height; the iframe never goes below its content height. */
   .artifact-frame.fill-available {
     display: flex;
     flex: 1;
@@ -576,9 +448,6 @@
     min-height: 100%;
   }
 
-  /* An app is a window, not a document: a fixed height where it sits among
-     other content (a conversation, a document, a history view), and all of
-     the pane that holds it. Its page scrolls inside. */
   .artifact-frame.is-app {
     height: min(34rem, 80svh);
   }
@@ -605,9 +474,6 @@
     position: fixed;
     inset: 2.5rem;
     z-index: 60;
-    /* Fullscreen sits on a readable surface so renders with transparent areas
-       stay legible above the dimmed backdrop. The zoomed iframe is centered in
-       this box; `safe` keeps the top/left reachable if it ever overflows. */
     display: flex;
     align-items: safe center;
     justify-content: safe center;
@@ -618,12 +484,6 @@
     box-shadow: 0 1.5rem 4rem rgba(0, 0, 0, 0.45);
   }
 
-  /* Expand uses position:fixed to fill the viewport, but the frame's ancestors
-     (.cv-list rows and .tab-slot) carry content-visibility:auto — its paint
-     containment would otherwise make them the containing block and clip the
-     "fullscreen" frame inside the message row. Releasing containment only on the
-     specific ancestors holding the expanded frame lets it reach the viewport
-     without reparenting the iframe (which would reload it and lose live state). */
   :global(.cv-list > *:has(.artifact-frame.expanded)),
   :global(.tab-slot:has(.artifact-frame.expanded)) {
     content-visibility: visible;
@@ -639,23 +499,12 @@
   .artifact-iframe {
     display: block;
     width: 100%;
-    /* The page inside lays out at the frame width rounded to a whole pixel,
-       which can be up to 0.5px wider than the frame. The frame then cut off
-       whatever the page drew at its right edge, such as a card's border.
-       A whole-pixel width makes the page exactly as wide as the frame. */
     width: round(down, 100%, 1px);
     border: 0;
     background: transparent;
-    /* Zoom from the center when fullscreen scales it up. */
     transform-origin: center center;
   }
 
-  /* Animate height changes so the frame growing/shrinking in response to an
-     interaction (content reflow inside the render) glides instead of
-     snapping — the jitter the user saw. contentHeight is a stable fixed
-     point, so this only smooths the transition between settled heights. The
-     first height lands while the frame is still loading and hidden: animating
-     it only stretched the transcript for 180ms around the reader. */
   .artifact-iframe.animates-height {
     transition: height 0.18s cubic-bezier(0.22, 1, 0.36, 1);
   }
@@ -666,11 +515,9 @@
   }
 
   .artifact-frame.expanded .artifact-iframe {
-    /* Fullscreen pins width and scales via transform — no height to animate. */
     transition: none;
   }
 
-  /* An expanded app fills the overlay at its real size: a zoomed window would be an app one cannot read. */
   .artifact-frame.expanded .artifact-iframe.is-app {
     width: 100%;
     height: 100%;
@@ -703,8 +550,6 @@
     top: 0.5rem;
     right: 0.5rem;
     display: inline-flex;
-    /* One pill: the cluster carries the border and the fill, and each action
-       is a glyph inside it. */
     gap: 0.125rem;
     padding: 0.125rem;
     border-radius: 0.5rem;
@@ -720,8 +565,6 @@
       transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* In a header row: always shown, in the flow, and with no blur, because
-     nothing is under it. */
   .artifact-actions.is-inline {
     position: static;
     flex-shrink: 0;
@@ -732,15 +575,10 @@
     -webkit-backdrop-filter: none;
   }
 
-  /* `:global` so a caller's own action button, handed in through the `actions`
-     snippet, wears the same chrome as the frame's Expand. */
-  /* An action whose snippet rendered nothing leaves no empty pill. */
   .artifact-actions:not(:has(> *)) {
     display: none;
   }
 
-  /* Quiet at rest: no shadow, no border, and a muted glyph, so the pill sits
-     over a render's own header without competing with it. */
   .artifact-actions :global(.artifact-action) {
     display: inline-flex;
     align-items: center;
@@ -759,7 +597,6 @@
       transform 0.12s ease;
   }
 
-  /* A labelled action (a file preview's Save) needs room for its word. */
   .artifact-actions :global(.artifact-action.is-labelled) {
     width: auto;
     gap: 0.3125rem;
@@ -775,8 +612,6 @@
     transform: translateY(0) scale(1);
   }
 
-  /* A phone has no hover pass that can reveal these controls before the iframe
-     takes the tap. Keep them present and large enough to operate directly. */
   @media (hover: none), (pointer: coarse) {
     .artifact-actions {
       opacity: 1;

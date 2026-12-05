@@ -7,15 +7,6 @@ import type { RemoteHost } from './remote-hosts'
 
 const log = createLogger('orchestration', 'remote-session-copies.ts')
 
-/**
- * Keeps this host's copy of a session it started on another host, and of the
- * sessions below it there (docs/plans/session-digests.md decision 8): their
- * records, digests, and artifacts, so the parent's session tree is read from
- * this host's database, also while that host is offline. The copy is read
- * again from the other host's `sessionTree` when it announces a change, when
- * the connection comes back, and when `stop` ends the follow; reads never
- * overlap.
- */
 export function copyRemoteSessionTree(host: RemoteHost, sessionId: string, parentSessionId: string): () => void {
   let reading: Promise<void> | null = null
   let again = false
@@ -53,17 +44,14 @@ export function copyRemoteSessionTree(host: RemoteHost, sessionId: string, paren
     if (stopped) return
     stopped = true
     for (const unsubscribe of unsubscribes) unsubscribe()
-    // The exchange ended: one last read keeps what the session did by then.
     refresh()
   }
 }
 
-/** The other host's nodes as this host stores them, each record checked as a runner's report is. */
 function remoteNodes(tree: SessionTree, hostId: string): RemoteSessionNode[] {
   return tree.nodes.map((node) => ({
     record: sessionRecordUpsertWireSchema.parse({
       ...recordFacts(node.record),
-      // That host names its own sessions with no runner; here they are that host's.
       runnerHostId: node.record.runnerHostId ?? hostId,
     }),
     digest: node.digest,
@@ -72,11 +60,9 @@ function remoteNodes(tree: SessionTree, hostId: string): RemoteSessionNode[] {
   }))
 }
 
-/** The facts of a record that a host reports about a session. */
 function recordFacts(record: SessionRecord): SessionRecordUpsert {
   return {
     sessionId: record.sessionId,
-    // The host that runs the session records where it sits, also under a parent on this host.
     parentSessionId: record.parentSessionId,
     provider: record.provider,
     projectPath: record.projectPath,

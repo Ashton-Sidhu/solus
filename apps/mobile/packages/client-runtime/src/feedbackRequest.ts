@@ -9,7 +9,6 @@ export type FeedbackRequestItem = Extract<
 
 export type FeedbackRequestDisplay =
   | { readonly kind: "pending" }
-  /** Inherited by a fork: only the thread that asked can answer it. */
   | { readonly kind: "pending-elsewhere"; readonly label: string }
   | { readonly kind: "answered"; readonly outcome: "sent" | "not-sent"; readonly label: string };
 
@@ -36,7 +35,6 @@ export function feedbackRequestDisplay(
   }
 }
 
-/** Exactly what Send sends: the outline, or with the conversation included, its text too. */
 export function feedbackCardPreview(
   item: Pick<FeedbackRequestItem, "preview" | "conversationTrace">,
   includeConversation: boolean,
@@ -54,7 +52,6 @@ const KIND_LABELS: Record<AgentFeedbackPreview["kind"], string> = {
   other: msg("Other"),
 };
 
-/** The report's fields in reading order, the empty workaround left out. */
 export function feedbackPreviewFields(
   preview: AgentFeedbackPreview,
   resolve: MFunctionType = mFallback,
@@ -70,7 +67,6 @@ export function feedbackPreviewFields(
 
 const seconds = (ms: number) => `${(ms / 1_000).toFixed(ms < 10_000 ? 1 : 0)} s`;
 
-/** One line per outline entry, plus the message text that goes with it. */
 export function feedbackTraceLines(
   trace: NonNullable<AgentFeedbackPreview["trace"]>,
   resolve: MFunctionType = mFallback,
@@ -101,7 +97,6 @@ export function feedbackTraceLines(
 
 type Trace = NonNullable<AgentFeedbackPreview["trace"]>;
 
-// Counted back to the oldest turn with text, so a newer turn without any is still inside it.
 const textSpan = (trace: Trace) => {
   const withText = trace.entries.filter((entry) => entry.text !== undefined);
   return withText.length === 0
@@ -109,7 +104,6 @@ const textSpan = (trace: Trace) => {
     : trace.turns - Math.min(...withText.map((entry) => entry.turn)) + 1;
 };
 
-/** What the outline holds, in one line. */
 export function feedbackTraceSummary(trace: Trace, resolve: MFunctionType = mFallback): string {
   return resolve(
     msg(
@@ -119,7 +113,6 @@ export function feedbackTraceSummary(trace: Trace, resolve: MFunctionType = mFal
   );
 }
 
-/** What the conversation switch adds: the text of the turns the agent said the problem spans. */
 export function feedbackConversationHint(trace: Trace, resolve: MFunctionType = mFallback): string {
   return resolve(
     msg(
@@ -129,7 +122,6 @@ export function feedbackConversationHint(trace: Trace, resolve: MFunctionType = 
   );
 }
 
-/** The server's own message for a failed answer, else a generic one. */
 export function feedbackRequestFailureMessage(
   failure: unknown,
   resolve: MFunctionType = mFallback,

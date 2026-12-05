@@ -108,19 +108,12 @@ export function finishIssueCommentPost(
   }
 }
 
-/** One row's identity across list pages and detail reads; hosts compare case-insensitively. */
 export function issueEntryKey(
   entry: Pick<IssueListEntry, "projectId" | "host" | "scope" | "key">,
 ): string {
   return `${entry.projectId}\u0000${entry.host.toLowerCase()}\u0000${entry.scope.toLowerCase()}\u0000${entry.key}`;
 }
 
-/**
- * Lay a continuation page over the rows already held. A page only covers the scopes it was asked
- * to continue, so rows from other scopes stay; a row the page repeats replaces the held one, so a
- * title or state that moved between reads shows the newer words. Order stays newest-updated first,
- * which is how every tracker hands them over.
- */
 export function mergeIssueListPage(
   held: ReadonlyArray<IssueListEntry>,
   page: ReadonlyArray<IssueListEntry>,
@@ -133,7 +126,6 @@ export function mergeIssueListPage(
   return [...byKey.values()].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
 }
 
-/** Older comments go in front: the detail carries the newest page and pages walk backwards. */
 function prependIssueComments(
   current: ReadonlyArray<IssueComment>,
   older: ReadonlyArray<IssueComment>,
@@ -182,7 +174,6 @@ export function createIssueCommentPager<E>(
 
   return {
     view,
-    /** `read` settles once the detail has been read again, whether or not that read failed. */
     async refresh(registry: AtomRegistry.AtomRegistry, read: () => Promise<unknown>) {
       const current = registry.get(state);
       if (current.refreshing) return;
@@ -194,7 +185,6 @@ export function createIssueCommentPager<E>(
         succeeded = result._tag === "Success" && !result.waiting;
       } finally {
         const latest = registry.get(state);
-        // A successful read invalidates older pages even when the query reuses unchanged detail.
         registry.set(
           state,
           succeeded
@@ -233,12 +223,6 @@ export function createIssueCommentPager<E>(
 
 type IssueListRefreshMode = "manual" | "background";
 
-/**
- * Every read goes to a tracker API over the environment, so results are reused for a short while
- * and refreshed explicitly. Mutations run serially per environment: changes to one issue are
- * order-sensitive. Each confirmed write refreshes the detail it touched; the list is refreshed by
- * the page, which knows which listings it is showing.
- */
 export function createIssueEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
@@ -292,7 +276,6 @@ export function createIssueEnvironmentAtoms<R, E>(
       const intent = pending.get(atom);
       if (intent === undefined) return yield* request(WS_METHODS.issuesList, input);
       return yield* request(WS_METHODS.issuesList, { ...input, refresh: true }).pipe(
-        // Invalidation interrupts the read; its replacement still owes the explicit refresh.
         Effect.onExit((exit) =>
           Effect.sync(() => {
             if (!Exit.hasInterrupts(exit) && pending.get(atom) === intent) pending.delete(atom);
@@ -302,7 +285,6 @@ export function createIssueEnvironmentAtoms<R, E>(
     }),
   });
   return {
-    /** The threads an issue is linked to, reread when the server signals a link changed. */
     linkedThreads: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:issues:linked-threads",
       tag: WS_METHODS.issuesLinkedThreads,
@@ -326,10 +308,6 @@ export function createIssueEnvironmentAtoms<R, E>(
       }
       registry.refresh(atom);
     },
-    /**
-     * A continuation of the listing, run as a command rather than read as a query: a page is
-     * asked for once and laid over the rows held, and a refresh of the first page forgets it.
-     */
     listPage: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:issues:list-page",
       tag: WS_METHODS.issuesList,
@@ -340,7 +318,6 @@ export function createIssueEnvironmentAtoms<R, E>(
       },
     }),
     detail,
-    /** Older comments past the cursor the detail handed over; the panel prepends what arrives. */
     comments: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:issues:comments",
       tag: WS_METHODS.issuesComments,
@@ -351,13 +328,11 @@ export function createIssueEnvironmentAtoms<R, E>(
           JSON.stringify([environmentId, input.projectId, input.scope, input.key, input.cursor]),
       },
     }),
-    /** Read when the composer opens: what a scope offers a new issue changes with a commit. */
     templates: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:issues:templates",
       tag: WS_METHODS.issuesTemplates,
       staleTimeMs: 5 * 60_000,
     }),
-    /** Read when a label or assignee picker opens, not with every issue. */
     candidates: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:issues:candidates",
       tag: WS_METHODS.issuesCandidates,
@@ -406,9 +381,7 @@ export interface IssueListTarget {
 }
 
 export interface MergedIssueList {
-  /** One answer per environment that has one, in target order. */
   readonly answers: ReadonlyArray<readonly [EnvironmentId, IssueListResult]>;
-  /** The first environment that failed outright; the others may still have answered. */
   readonly error: string | null;
   readonly isPending: boolean;
 }
@@ -427,12 +400,6 @@ function refreshFailed<Target, A, E>(
   }
 }
 
-/**
- * One listing read across every environment at once: React cannot subscribe to a list of atoms
- * whose length changes, so the fan-out lives in one derived atom keyed by the targets. An
- * environment that fails contributes nothing rather than blanking the list. Retry reloads only
- * the environments that failed, so a read still in flight elsewhere is not restarted.
- */
 export function createMergedIssueListAtoms<E>(
   {
     list,
@@ -472,8 +439,6 @@ export function createMergedIssueListAtoms<E>(
   ) => {
     for (const target of targets) refreshList(registry, target, mode);
   };
-  // The targets behind each listing atom, so a write made elsewhere can refresh the ones still
-  // shown. Weak, so a closed search goes with its atom once the registry drops it.
   const targetsOf = new WeakMap<Atom.Atom<MergedIssueList>, ReadonlyArray<IssueListTarget>>();
   return {
     atom: (targets: ReadonlyArray<IssueListTarget>) => {
@@ -485,7 +450,6 @@ export function createMergedIssueListAtoms<E>(
     refresh,
     retry: (registry: AtomRegistry.AtomRegistry, targets: ReadonlyArray<IssueListTarget>) =>
       refreshFailed(registry, targets, list),
-    /** Refreshes each listing of `environmentId` that something still reads. */
     refreshEnvironment: (registry: AtomRegistry.AtomRegistry, environmentId: EnvironmentId) => {
       for (const node of registry.getNodes().values()) {
         const targets = targetsOf.get(node.atom);
@@ -505,7 +469,6 @@ export interface IssueCandidatesTarget {
   readonly input: IssueScopeRef;
 }
 
-/** What a list filter can offer: the labels and people of every scope asked, each named once. */
 export interface MergedIssueCandidates {
   readonly labels: ReadonlyArray<IssueLabelCandidate>;
   readonly assignees: ReadonlyArray<IssueAssigneeCandidate>;
@@ -522,10 +485,6 @@ const NO_ISSUE_CANDIDATES: MergedIssueCandidates = {
   truncated: false,
 };
 
-/**
- * Fans out like the merged listing: a scope that fails leaves the others' answers in place.
- * Retry skips scopes that already answered or still have a request in flight.
- */
 export function createMergedIssueCandidatesAtoms<E>(
   candidates: (
     target: IssueCandidatesTarget,

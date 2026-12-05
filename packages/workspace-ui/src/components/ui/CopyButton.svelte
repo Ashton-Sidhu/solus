@@ -4,14 +4,11 @@
   import { requestInputFocus } from "../../lib/inputFocus";
 
   interface Props {
-    /** A callback defers formatting and history loading until the click. */
     getText?: () => string | Promise<string>;
     text?: string;
     onError?: (error: Error) => void;
     refocusInput?: boolean;
-    /** Tooltip naming what gets copied, for callers outside a message. */
     title?: string;
-    /** Show only the icon when the surrounding UI already identifies the value. */
     iconOnly?: boolean;
   }
   let { text = "", getText, title = "Copy response", iconOnly = false, onError, refocusInput = true }: Props = $props();
@@ -29,8 +26,6 @@
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(value);
       } else {
-        // navigator.clipboard is unavailable on non-secure origins (e.g. the web
-        // client served over plain http on a LAN). Fall back to execCommand.
         const ta = document.createElement("textarea");
         ta.value = value;
         ta.style.position = "fixed";

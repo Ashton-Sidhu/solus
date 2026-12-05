@@ -1,4 +1,3 @@
-/** OpenCode stores `<none>` when it cannot read the provider body. */
 export function readableProviderErrorMessage(
   message?: string,
   status?: number,

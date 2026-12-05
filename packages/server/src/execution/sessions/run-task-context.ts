@@ -2,7 +2,7 @@ import { appendFile, mkdir, stat } from 'fs/promises'
 import { dirname, join } from 'path'
 import { createLogger } from '../../logger'
 import { linkTaskSession } from '../../data/tasks/task-attachments'
-import { taskIdForSession } from '../../data/tasks/task-sessions'
+import { workingTaskOfSession } from '../../data/tasks/task-sessions'
 import { loadTask } from '../../data/tasks/task-store'
 import { formatTaskContext } from '../../data/tasks/task-context'
 import { ANY_ORGANIZATION, LOCAL_ORGANIZATION_ID } from '../../admission/principal'
@@ -27,19 +27,6 @@ function csvCell(value: string | null | undefined): string {
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
 }
 
-/**
- * The task the turn ran under, id and title, for telemetry.
- *
- * Only a first dispatch carries a task in its options; every later turn in
- * the same session resumes a provider conversation and arrives with none. It
- * is still the same task's work, so the session's own binding answers for it
- * — otherwise the great majority of turns record no task at all and "how much
- * did this task cost" cannot be asked.
- *
- * The id survives a title that cannot be read: a task shipped from another
- * host without a snapshot is still the id every span should carry. A missing
- * task never blocks the turn.
- */
 export async function taskOfTurn(
   run: SessionRunRequest,
 ): Promise<{ id: string; title?: string } | null> {
@@ -52,14 +39,13 @@ export async function taskOfTurn(
     return titledTask(options.issueId)
   }
   try {
-    const taskId = await taskIdForSession(ANY_ORGANIZATION, run.sessionId)
-    return taskId ? await titledTask(taskId) : null
+    const link = await workingTaskOfSession(ANY_ORGANIZATION, run.sessionId)
+    return link ? await titledTask(link.issueId) : null
   } catch {
     return null
   }
 }
 
-/** The id of a task, and its title when this host has a copy of it. */
 async function titledTask(taskId: string): Promise<{ id: string; title?: string }> {
   const task = await loadTask(taskId).catch(() => null)
   return task ? { id: taskId, title: task.title } : { id: taskId }
@@ -68,13 +54,9 @@ async function titledTask(taskId: string): Promise<{ id: string; title?: string 
 export async function linkPreparedTask(run: SessionRunRequest, sessionId: string): Promise<void> {
   const taskId = run.options.issueId
   if (!taskId) return
-  // A shipped snapshot marks the task as foreign: another host holds its
-  // attachments, and the dispatching client writes this link there itself.
   if (run.options.taskSnapshot) return
   try {
-    // The link takes the organization of the session; Local is for a session with no record yet.
     await linkTaskSession(LOCAL_ORGANIZATION_ID, taskId, sessionId, 'working', {
-      // A run with no actor is the host's own: its person started it.
       startedBy: run.actor ? attributionOf(run.actor) : hostAttribution(),
     })
   } catch (err) {
@@ -82,13 +64,6 @@ export async function linkPreparedTask(run: SessionRunRequest, sessionId: string
   }
 }
 
-/**
- * The packet appended to the run's system prompt: the task's id and title and
- * the instruction to read it. The agent reads the task itself with `read_issue`. When
- * the task is foreign, the snapshot the dispatching client shipped is held
- * for the session so `read_issue` (and op overlays) answer from it.
-
- */
 export async function taskSystemContext(
   taskId: string,
   shipped: IssueSnapshot | null,
@@ -104,9 +79,6 @@ export async function taskSystemContext(
     if (!task) throw new Error('this host has no copy of the task')
     return formatTaskContext(task)
   } catch (err) {
-    // The host has no copy when the provider did not answer the read at the
-    // bind. The id still reaches the agent; read_issue asks the
-    // provider again and says what failed.
     log.warn('task_context_injection_failed', { taskId, sessionId, shippedSnapshot: !!shipped, error: String(err) })
     return formatTaskContext({ id: taskId })
   }

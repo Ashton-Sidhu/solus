@@ -1,8 +1,5 @@
-// Decodes a SCIP index (https://github.com/sourcegraph/scip/blob/main/scip.proto)
-// straight from protobuf wire format. Only the fields Solus reads are decoded;
-// every other field is skipped by wire type, so newer producers stay readable.
-// Hand-rolled on purpose: the schema is small and stable, and a protobuf
-// runtime plus a vendored .proto would be the larger dependency.
+
+
 
 export interface ScipRange {
   startLine: number
@@ -11,7 +8,6 @@ export interface ScipRange {
   endCharacter: number
 }
 
-/** Bit flags on `Occurrence.symbol_roles`. */
 export const SCIP_ROLE_DEFINITION = 0x1
 export const SCIP_ROLE_IMPORT = 0x2
 
@@ -33,10 +29,8 @@ export interface ScipSymbolInformation {
   symbol: string
   documentation: string[]
   relationships: ScipRelationship[]
-  /** `SymbolInformation.Kind` enum value; 0 when the producer left it unset. */
   kind: number
   displayName: string
-  /** `signature_documentation.text`, when the producer emitted one. */
   signature: string
   enclosingSymbol: string
 }
@@ -46,7 +40,6 @@ export interface ScipDocument {
   language: string
   occurrences: ScipOccurrence[]
   symbols: ScipSymbolInformation[]
-  /** `PositionEncoding` enum value; 0 means unspecified (UTF-8 in practice). */
   positionEncoding: number
 }
 
@@ -79,14 +72,12 @@ class WireReader {
     while (true) {
       if (this.pos >= this.end) throw new Error('scip: truncated varint')
       const byte = this.bytes[this.pos++]!
-      // Past 2^53 the shift would lose precision; SCIP never encodes such values.
       if (shift < 53) result += (byte & 0x7f) * 2 ** shift
       if ((byte & 0x80) === 0) return result
       shift += 7
     }
   }
 
-  /** Reads a length-delimited payload and returns a reader scoped to it. */
   message(): WireReader {
     const length = this.varint()
     const start = this.pos
@@ -112,8 +103,6 @@ class WireReader {
         this.pos += 8
         return
       case WIRE_LENGTH: {
-        // Read the length first: `pos += varint()` would capture pos before
-        // the varint advanced it.
         const length = this.varint()
         this.pos += length
         return
@@ -132,8 +121,6 @@ class WireReader {
   }
 }
 
-/** Walks every field in a message, handing (fieldNumber, wireType) to `visit`.
- *  `visit` must consume the field's payload or return false to have it skipped. */
 function forEachField(reader: WireReader, visit: (field: number, wireType: number) => boolean): void {
   while (!reader.done) {
     const tag = reader.varint()
@@ -143,7 +130,6 @@ function forEachField(reader: WireReader, visit: (field: number, wireType: numbe
   }
 }
 
-/** Packed (or, for old producers, unpacked) repeated int32. */
 function readInt32List(reader: WireReader, wireType: number, into: number[]): void {
   if (wireType === WIRE_LENGTH) {
     const packed = reader.message()

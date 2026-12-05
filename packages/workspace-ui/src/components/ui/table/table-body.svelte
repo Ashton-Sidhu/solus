@@ -9,12 +9,6 @@
     children,
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLTableSectionElement>> & {
-    /**
-     * Rows as the cloud site draws them: every other one washed in `--zebra`,
-     * a hover composited over whatever fill the row has, and no rules between.
-     * The wash sits on the cells because a <tr> cannot carry a box-shadow. Off
-     * by default so a table that paints its own rows keeps them.
-     */
     zebra?: boolean
   } = $props()
 </script>

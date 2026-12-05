@@ -1,9 +1,4 @@
 <script lang="ts">
-  /**
-   * Your phone: the existing local-network pairing as one row and a QR code.
-   * The code is made when the step opens; a code that could not be made, or a
-   * host with no network address, says so and offers to try again.
-   */
   import { onMount } from "svelte";
   import { Smartphone as PhoneIcon } from "@lucide/svelte";
   import { connectionsStore as connections } from "../../contexts";
@@ -47,8 +42,6 @@
       <span class="text-[13px] leading-4.5 text-(--solus-text-tertiary)">Scan to install and pair. Works while your phone is on this network.</span>
     {/if}
   </div>
-  <!-- 160px, as Settings' pairing panel: a pairing link's code is too dense to scan at 80px.
-       Black on white in both themes: many phone cameras do not read a light-on-dark code. -->
   <div class="flex size-40 shrink-0 items-center justify-center rounded-lg border border-(--hairline) bg-white p-2.5">
     {#if qr}
       <svg class="size-full text-black" viewBox={qr.viewBox} role="img" aria-label="QR code to pair your phone" shape-rendering="crispEdges">

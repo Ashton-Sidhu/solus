@@ -8,7 +8,6 @@
     ref?: HTMLInputElement | null;
     placeholder?: string;
     onkeydown?: (event: KeyboardEvent) => void;
-    /** Overrides on the field shell — e.g. a denser variant in a settings rail. */
     class?: string;
   }
 

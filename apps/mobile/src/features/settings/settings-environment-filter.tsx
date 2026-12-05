@@ -24,8 +24,7 @@ export type SettingsTarget = EnvironmentPresentation & {
   readonly serverConfig: NonNullable<EnvironmentPresentation["serverConfig"]>;
 };
 
-// Several mounted Settings components read the scope at once (the list, its header, a page and
-// its editor), so share the derived lists across them for the same inputs.
+
 const targetsCache = new WeakMap<readonly EnvironmentPresentation[], readonly SettingsTarget[]>();
 const groupsCache = new WeakMap<
   object,
@@ -73,7 +72,6 @@ interface SettingsEnvironmentSelection {
   readonly selectedProjectKey: string | null;
   readonly setSelectedIds: Dispatch<SetStateAction<ReadonlySet<EnvironmentId> | null>>;
   readonly selectProject: (projectKey: string | null) => void;
-  /** The selection as of now, for async work that outlives the render it started in. */
   readonly getSelectedProjectKey: () => string | null;
 }
 
@@ -81,21 +79,12 @@ const SettingsEnvironmentSelectionContext = createContext<SettingsEnvironmentSel
   null,
 );
 
-/**
- * Holds the Settings scope selection across Settings pages, which are separate root routes.
- * It stays mounted for the whole app, so it keeps only the selection; the environment and
- * project data is derived in the hook, by the Settings pages that are mounted. The selection
- * resets when Settings closes.
- */
 export function SettingsEnvironmentFilterProvider(props: {
   readonly open: boolean;
   readonly children: ReactNode;
 }) {
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<EnvironmentId> | null>(null);
   const [selectedProjectKey, setSelectedProjectKey] = useState<string | null>(null);
-  // Written only by selectProject, so it can keep a key that the close reset below cleared.
-  // Its one reader, a project removal that finishes after Settings closed, then clears an
-  // already empty selection, which is harmless.
   const currentProjectKey = useRef<string | null>(null);
   if (!props.open && (selectedIds !== null || selectedProjectKey !== null)) {
     setSelectedIds(null);
@@ -106,9 +95,6 @@ export function SettingsEnvironmentFilterProvider(props: {
     setSelectedProjectKey(projectKey);
   };
   const getSelectedProjectKey = () => currentProjectKey.current;
-  // Signed out, while Settings is open on one host, the personal settings on screen are that
-  // host's copy, so a person can change a host whose Sync settings is off
-  // (docs/plans/settings-sync-hosts.md decision 7). Otherwise they are the home host's.
   const settingsHostId = props.open && selectedIds?.size === 1 ? [...selectedIds][0]! : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the personal settings store which host Settings shows
   useEffect(() => {
@@ -188,7 +174,6 @@ export function useSettingsEnvironmentFilter() {
   );
 }
 
-// Both the settings index and the detail pages must scope reads to the same Solus hosts.
 export function useSolusSettingsFilter() {
   const scope = useContext(SettingsEnvironmentSelectionContext);
   if (!scope) throw new Error("Settings environment filter provider is missing.");

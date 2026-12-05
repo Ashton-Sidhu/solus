@@ -24,10 +24,6 @@ const NativeSidebarTabBar = requireNativeView<
   }
 >("T3NativeControls", "SidebarTabBar");
 
-/**
- * The workspace tab bar wherever it's drawn. A sidebar column hosts it so it slides with the
- * column; over a page the window hosts it at the column's width, so both draw the same bar.
- */
 export function WorkspaceTabDock(props: { readonly placement: "column" | "window" }) {
   const workspace = useWorkspaceTabs()!;
   const { layout } = useAdaptiveWorkspaceLayout();
@@ -39,7 +35,6 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
   const selectTab = useSelectWorkspaceTab();
   const { colors, colorScheme } = useControlTheme();
   const compose = useWorkspaceCompose();
-  // Floating tabs carry compose beside them, and keep its room when it's gone so the tabs hold still.
   const compact = useFloatingWorkspaceTabs();
   const onCompose = compact ? compose?.onPress : undefined;
   const width =
@@ -50,7 +45,6 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         : layout.usesSplitView
           ? nativeSidebarColumnWidth(layout)
           : windowWidth;
-  // UIKit loses accessible names when updating nil-titled items in place.
   const tabBarKey = tabs.join(":");
   return (
     <View
@@ -81,7 +75,6 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
           const tab = tabs.find((candidate) => candidate === nativeEvent.tab);
           if (tab) selectTab(tab);
         }}
-        // Keep the host stable while UIKit updates the bars' intrinsic size and safe area together.
         style={{
           position: "absolute",
           bottom: 0,

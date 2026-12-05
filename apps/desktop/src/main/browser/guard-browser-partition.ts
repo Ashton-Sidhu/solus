@@ -5,19 +5,11 @@ import { guardBrowserSession, isBrowserPartition, type AskBrowserPermission, typ
 const log = createLogger('browser', 'guard-browser-partition.ts')
 const platform = process.platform
 
-/**
- * Gives a browser partition its permission handlers before a page loads in it.
- * Call it wherever a guest is created with a partition: the `<webview>` the
- * renderer attaches and the hidden window of a headless page. Other partitions
- * are left alone.
- */
 export function guardBrowserPartition(partition: string | undefined): void {
   if (!isBrowserPartition(partition)) return
   guardBrowserSession(session.fromPartition(partition), askInOwningWindow, systemMedia)
 }
 
-/** A `<webview>` guest asks over the workspace window that shows it. A headless
- *  page has no visible window and nobody to ask, so it gets no answer. */
 const askInOwningWindow: AskBrowserPermission = async (requester, prompt, signal) => {
   const window = visibleOwningWindow(requester)
   if (!window) return undefined
@@ -58,7 +50,6 @@ const systemMedia: BrowserSystemMediaAccess | undefined =
       if (canAsk) {
         for (const device of needsAccess) {
           if (signal.aborted) return false
-          // Another partition can receive a system grant while this one waits.
           if (!hasSystemMediaAccess(device) && !await systemPreferences.askForMediaAccess(device)) return false
         }
         return devices.every(hasSystemMediaAccess)

@@ -29,7 +29,6 @@ const log = createLogger('devices', 'ssh-device-host.ts')
 const PROBE_CACHE_MS = 30_000
 const SCRIPT_TIMEOUT_MS = 12 * 60_000
 
-/** The SSH target of a device host. The config schema refuses a target that starts with `-`. */
 export function sshDeviceTarget(config: SshDeviceHostConfig): SshTarget {
   const target: SshTarget = { destination: config.target }
   if (config.port) target.port = config.port
@@ -40,7 +39,6 @@ export function sshDeviceTarget(config: SshDeviceHostConfig): SshTarget {
 const platformSchema = z.object({ platform: z.enum(['ios', 'android']), available: z.boolean(), reason: z.string().max(500).optional().catch(undefined) })
 const toolVersionSchema = z.object({ requiredVersion: z.string(), installedVersions: z.array(z.string()).max(50), runningVersion: z.string().nullable() })
 
-/** One line of JSON from the remote script. Every field is optional: modes report different subsets. */
 const scriptReplySchema = z.object({
   nodeVersion: z.string().max(40).optional().catch(undefined),
   nodeOk: z.boolean().optional().catch(undefined),
@@ -55,7 +53,6 @@ const scriptReplySchema = z.object({
 })
 type ProbeReply = z.infer<typeof scriptReplySchema>
 
-/** The last JSON line a remote script printed. */
 export function parseScriptReply(stdout: string): ProbeReply | null {
   const line = stdout.trim().split('\n').reverse().find((candidate) => candidate.trim().startsWith('{'))
   if (!line) return null
@@ -76,20 +73,12 @@ function hostCheck(name: DeviceHostTestResult['checks'][number]['name'], ok: boo
 export interface SshDeviceHostDeps {
   run: DeviceCommandRunner
   spawn: HelperSpawner
-  /** Distinguishes this Solus host's helpers from another's on the same Mac. */
   ownerSeed?: string
   fetch?: typeof fetch
   reservePort?: () => Promise<number>
   now?: () => number
 }
 
-/**
- * A Mac or Linux machine reached over SSH. Helpers run there under a
- * Solus-owned directory; their loopback ports are forwarded to this machine's
- * loopback, so the manager, streams and actions see the same shape as the
- * local host. Adapted from T3 Code (MIT, pingdotgg/t3code@43bd667,
- * apps/server/src/device/SshDeviceHost.ts).
- */
 export class SshDeviceHost implements DeviceHost {
   readonly kind = 'ssh' as const
   readonly deviceHostId: string
@@ -115,7 +104,6 @@ export class SshDeviceHost implements DeviceHost {
     this.now = deps.now ?? Date.now
   }
 
-  /** Run a command on the device host. Every argument is quoted; nothing is shell text. */
   readonly run: DeviceCommandRunner = (command, args, options) => {
     const runOptions = { command: `sh -c ${quoteRemoteArg(`${REMOTE_ENVIRONMENT}exec "$0" "$@"`)}`, timeoutMs: options?.timeoutMs ?? 30_000 }
     return this.ssh.run(this.target, options?.stdin, [command, ...args], runOptions)
@@ -171,7 +159,6 @@ export class SshDeviceHost implements DeviceHost {
     return summary.platforms.find((entry) => entry.platform === platform) ?? { platform, available: false, reason: 'Not checked.' }
   }
 
-  /** Read-only connection test for the host editor. Installs and starts nothing. */
   async test(): Promise<DeviceHostTestResult> {
     this.probeCache = null
     try {
@@ -217,7 +204,6 @@ export class SshDeviceHost implements DeviceHost {
     const origin = `http://127.0.0.1:${forward.localPort}`
     void forward.exited.then(() => {
       if (this.hubForward === forward) {
-        // Tunnel loss: the hub may still run there; the next request reconnects.
         this.hubForward = null
         this.ready = null
         this.agentForward?.close()
@@ -245,8 +231,6 @@ export class SshDeviceHost implements DeviceHost {
   }
 
   async updateTool(_tool: DeviceToolName): Promise<void> {
-    // The remote script installs the pinned version on start; there is no
-    // separate remote install path that leaves helpers stopped.
     throw new DeviceHostError(this.deviceHostId, 'updating tools', 'Restart device support on this host to install the pinned version.')
   }
 
@@ -257,7 +241,6 @@ export class SshDeviceHost implements DeviceHost {
     await this.script('stop-agent', 60_000).catch((error) => log.warn('device_ssh_stop_agent_unreachable', { deviceHostId: this.deviceHostId, error: error instanceof Error ? error.message : String(error) }))
   }
 
-  /** Close tunnels and stop owned helpers when reachable. Unreachable is reported, not claimed stopped. */
   async stop(): Promise<void> {
     this.hubForward?.close()
     this.agentForward?.close()

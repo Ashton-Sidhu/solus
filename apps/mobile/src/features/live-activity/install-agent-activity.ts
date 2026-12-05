@@ -104,7 +104,6 @@ export function installAgentActivity(app: SolusApp): () => void {
     app.liveActivity.changes.subscribe(() => controller.sync()),
   ];
   if (Platform.OS === "ios") {
-    // A host that reconnected needs the current card, even if the rows match.
     let readyHosts = new Map<string, number>();
     stops.push(
       app.connections.changes.subscribe(() => {

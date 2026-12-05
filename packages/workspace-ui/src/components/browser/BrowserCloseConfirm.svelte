@@ -5,8 +5,6 @@
   import { Button } from "../ui/button";
   import { agentUseSentence } from "./lib/agent-use";
 
-  /** The question the host asked when it refused to close a page an agent is
-   *  working in (ADR 0024). */
 
   interface Props {
     pageLabel: string;
@@ -17,12 +15,9 @@
 
   let { pageLabel, use, onCancel, onConfirm }: Props = $props();
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true });
 </script>
 
-<!-- Escape belongs on the dialog itself: the pane below is a browser guest, and
-     a key pressed over it never reaches the workspace. -->
 <div
   class="absolute inset-0 z-20 flex items-center justify-center bg-[color-mix(in_oklch,var(--solus-container-bg)_72%,transparent)] p-4"
   role="presentation"
@@ -59,8 +54,6 @@
     </p>
 
     <div class="flex items-center justify-end gap-1.5 pt-0.5">
-      <!-- Cancel takes the focus, because the safe answer is the one a user who
-           pressed Return without reading should get. -->
       <!-- svelte-ignore a11y_autofocus -->
       <Button variant="ghost" size="sm" autofocus onclick={onCancel}>
         Keep it open

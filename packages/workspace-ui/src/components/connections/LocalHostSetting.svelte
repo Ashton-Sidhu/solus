@@ -10,8 +10,6 @@
   import { Button } from "../ui/button";
   import { Switch } from "../ui/switch";
 
-  /** Turns this computer's host on or off (docs/plans/desktop-remote-only.md).
-   *  Only the desktop app has one. */
   const session = getWorkspaceContext();
 
   let isConfirmingOff = $state(false);

@@ -1,9 +1,5 @@
 const COMPACT_EDITOR_SLOT_INSET = 4;
 
-/**
- * Places the floating editor over its slot. Layout x is measured from the left,
- * but React Native swaps left and right styles in RTL, so the insets trade places.
- */
 export function compactEditorInsets(input: {
   readonly slotX: number;
   readonly slotWidth: number;

@@ -3,9 +3,6 @@
   import type { WorkReviewDecision } from "@solus/contracts/work-review";
   import { PR_VERDICT_TONE } from "../prs/lib/pr-row-styles";
 
-  // A decision as an icon, in the verdict colors of the pull request list.
-  // No decision reads as waiting; a stale decision keeps its shape but loses
-  // its color, so it does not read as a verdict on the current body.
   let { decision, isStale = false, size = 14, class: className = "" }: {
     decision: WorkReviewDecision | null;
     isStale?: boolean;

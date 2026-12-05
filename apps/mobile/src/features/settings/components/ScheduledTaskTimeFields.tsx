@@ -9,14 +9,12 @@ import { SelectRow } from "./ScheduledTaskFields";
 
 const DAYS = [1, 2, 3, 4, 5, 6, 0].map((index) => ({ index }));
 
-// 2024-01-07 was a Sunday, so day index 0 to 6 maps onto Sunday to Saturday.
 function weekdayLabel(index: number, locale: string): string {
   return new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(
     Date.UTC(2024, 0, 7 + index),
   );
 }
 
-// A stored wall time has no date or time zone.
 export function formatTime(value: string): string {
   const [hours, minutes] = value.split(":").map(Number);
   if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return value;
@@ -37,7 +35,6 @@ export function formatRunAtTime(value: Date): string {
 
 function timePickerValue(value: string): Date {
   const [hours, minutes] = value.split(":").map(Number);
-  // The native picker reads local hours. Use a date away from the DST change.
   const time = new Date(2000, 0, 1);
   time.setHours(
     Number.isInteger(hours) ? (hours ?? 9) : 9,
@@ -210,7 +207,6 @@ export function OnceScheduleFields({
             display={Platform.OS === "ios" ? "spinner" : "default"}
             onDismiss={() => setRunAtPicker(null)}
             onValueChange={(_, selected) => {
-              // Android shows a dialog that closes on pick; iOS stays inline.
               if (Platform.OS === "android") setRunAtPicker(null);
               onChange(selected);
             }}

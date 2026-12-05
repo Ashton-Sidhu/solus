@@ -3,21 +3,10 @@ import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import packageJson from '../package.json'
 
-/**
- * Builds what the `solus-apps-runtime` image holds (docs/plans/app-deploy.md
- * §5.1): the runtime as one file for Node, the SQLite migrations it reads
- * beside itself, and the Dockerfile. The output is the build context:
- *
- *   bun scripts/build-apps-runtime.ts
- *   docker build -t solus-apps-runtime:<release> dist/apps-runtime
- *
- * esbuild only: no Electron, no Vite, and no client build.
- */
 
 const repoRoot = resolve(import.meta.dir, '..')
 const output = join(repoRoot, 'dist', 'apps-runtime')
 
-/** The server modules name these at build time. The image is public, so each one is empty here whatever the build machine has. */
 const NO_BUILD_SECRETS = ['SOLUS_GOOGLE_CLIENT_ID', 'SOLUS_GOOGLE_CLIENT_SECRET', 'SOLUS_GOOGLE_WORKSPACE_CLIENT_ID', 'SOLUS_GOOGLE_WORKSPACE_CLIENT_SECRET', 'SOLUS_GITHUB_CLIENT_ID', 'SOLUS_ATLASSIAN_CLIENT_ID', 'SOLUS_ATLASSIAN_CLIENT_SECRET']
 
 function run(command: string, args: string[]): Promise<void> {
@@ -49,7 +38,6 @@ async function main(): Promise<void> {
     '--external:playwright-core',
     '--external:*.node',
   ])
-  // The bundle reads its migrations beside itself (packages/server/src/db/migration-files.ts).
   cpSync(join(repoRoot, 'packages', 'server', 'drizzle', 'sqlite'), join(output, 'drizzle', 'sqlite'), { recursive: true })
   cpSync(join(repoRoot, 'packaging', 'apps-runtime', 'Dockerfile'), join(output, 'Dockerfile'))
   console.log(`Built solus-apps-runtime ${packageJson.version} in ${output}`)

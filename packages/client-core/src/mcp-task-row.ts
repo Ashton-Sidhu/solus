@@ -1,7 +1,6 @@
 import { mcpTaskIsLive, type McpTask } from '@solus/contracts/integrations/mcp-task'
 import type { BackgroundItem, BackgroundItemAction, BackgroundKind } from './background-item'
 
-// An MCP task as a background work row (docs/plans/mcp-first-class.md §12.5).
 
 export const MCP_TASK_CANCEL: BackgroundItemAction = { id: 'cancel', label: 'Cancel', busyLabel: 'Cancelling…', stops: true }
 export const MCP_TASK_ANSWER: BackgroundItemAction = { id: 'answer', label: 'Answer', busyLabel: 'Answer' }

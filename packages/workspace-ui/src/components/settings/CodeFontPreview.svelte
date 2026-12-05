@@ -1,9 +1,4 @@
 <script lang="ts">
-  /** A real diff card: the same `Diff` renderer, syntax theme, and file header
-   *  the conversation and the review pane draw, so the code face and size are
-   *  judged where they are read. The changed line keeps `0O` and `1lI`
-   *  together, which is where a monospace face earns its keep. The renderer
-   *  loads on demand, as it does in the permission card. */
   import ContentSkeleton from "../ui/ContentSkeleton.svelte";
   import DiffFileTypeBadge from "../diff/DiffFileTypeBadge.svelte";
   import { dirName, fileName } from "../diff/lib/diff-file-path";

@@ -51,7 +51,6 @@ export function installPullRequestToolHost(next: PullRequestToolHost): void {
 
 interface AdmittedToolSession {
   cwd: string
-  /** The calling session; none for an outside app, which works in a project it names. */
   sessionId: string | undefined
   principal: Principal
   host: PullRequestToolHost
@@ -63,7 +62,6 @@ interface ToolSession extends AdmittedToolSession, CodeHost {
 
 const SESSION_REQUIRED = 'This tool requires an active Solus session.'
 
-/** The person of the call and this host, when the person holds the host permission of `method`, the RPC a client sends. */
 async function callerAdmission(method: 'gitRunAction' | 'prGetDetail'): Promise<{ principal: Principal; host: PullRequestToolHost }> {
   const principal = workspaceToolAuthority()
   if (!host || !principal) throw new Error(SESSION_REQUIRED)
@@ -71,12 +69,6 @@ async function callerAdmission(method: 'gitRunAction' | 'prGetDetail'): Promise<
   return { principal, host }
 }
 
-/**
- * A session works in its checkout, and its person must be allowed the session.
- * A caller with no session (an outside app, plans/035 §8) works in the project
- * it names, which must be one its person may use; only the host permission of
- * the RPC applies, as for a client.
- */
 async function toolAdmission(context: AgentToolContext, writes: boolean, project: string | undefined): Promise<AdmittedToolSession> {
   const method = writes ? 'gitRunAction' : 'prGetDetail'
   const { principal, host } = await callerAdmission(method)
@@ -90,7 +82,6 @@ async function toolAdmission(context: AgentToolContext, writes: boolean, project
   return { cwd, sessionId, principal, host }
 }
 
-/** The folder of the project an outside app names, when its person may use it. */
 async function namedProject(context: AgentToolContext, project: string | undefined): Promise<string> {
   if (!project) throw new Error('Pass project: this app is not running inside a Solus session. list_projects lists the projects.')
   const folder = resolveHomePath(project)
@@ -110,12 +101,9 @@ async function toolSession(admission: AdmittedToolSession, input: { repository?:
   const target = await toolCodeHost(admission.cwd)
   if (!target) throw new Error('This checkout has no supported code host.')
   const session = { ...admission, ...target.scoped, syncHost: target.syncHost }
-  // An outside app names the project, so the repository must be the project's.
   if (!admission.sessionId && input.repository && !matchesRepository(session, input.repository)) {
     throw new Error(`${input.repository} is not the repository of the project ${admission.cwd}.`)
   }
-  // Like upstream, a repository without a number does not retarget the
-  // implicit branch PR.
   if (!input.repository || input.number === undefined || matchesRepository(session, input.repository)) return session
   if (!admission.sessionId) throw new Error(SESSION_REQUIRED)
   const { operations, context } = await workspaceToolContext(admission.sessionId)
@@ -198,7 +186,6 @@ async function refreshMergedRows(session: ToolSession, numbers: number[]): Promi
     const rows = await session.provider.review.getPullRequests(session.repo, numbers)
     for (const row of rows.values()) if (row) await syncMerge(session, row)
   } catch (error) {
-    // The forge already accepted the merge. A failed refresh must not invite another write.
     log.warn('pr_merge_refresh_failed', { sessionId: session.sessionId, numbers, error: String(error) })
   }
 }
@@ -210,7 +197,6 @@ function tool<T extends Fields>(
   inputFields: T,
   writes: boolean,
   run: (input: z.output<z.ZodObject<T>>, session: ToolSession, context: AgentToolContext) => Promise<object>,
-  /** The tool needs a calling session because it pushes or starts a run. */
   needsSession = false,
 ): AgentTool<T> {
   return {
@@ -290,7 +276,6 @@ const threadLinks: AgentTool<typeof threadLinkFields> = {
       const callerSessionId = agent.sessionId()
       const sessionId = input.threadId ?? callerSessionId
       if (!sessionId) throw new Error('Pass threadId: this app is not running inside a Solus session.')
-      // An outside app reads a session it names, in a project it may name (plans/035 §8).
       const admitted = callerSessionId || input.project ? await toolAdmission(agent, false, input.project) : null
       const caller = admitted ?? await callerAdmission('prGetDetail')
       if (input.environmentId !== undefined && input.environmentId !== getInstallationId()) {
@@ -318,7 +303,6 @@ const threadLinks: AgentTool<typeof threadLinkFields> = {
 
 async function pullRequestWorktree(session: ToolSession, branch: string): Promise<ToolSession> {
   const ref = `refs/heads/${branch}`
-  // Git can match refs below this prefix. Require the full local ref.
   const match = await runAsync('git', ['for-each-ref', '--format=%(refname)%00%(worktreepath)', '--', ref], session.cwd, { raw: true })
   const prefix = `${ref}\0`
   if (!match.startsWith(prefix)) throw new Error(`No local branch named "${branch}" in this repository.`)
@@ -428,7 +412,6 @@ const prCreate = tool(
         })
         created = true
       } catch (error) {
-        // Another caller can open the PR between the lookup and creation.
         pr = await existing().catch(() => undefined)
         if (pr?.state !== 'open') throw error
       }
@@ -436,7 +419,6 @@ const prCreate = tool(
     let note: string | undefined
     if (input.labels) {
       try {
-        // Check the existing links before adding this session's link.
         await assertMayWrite(session, pr.number)
         await updateMetadata(session, pr, { addLabels: input.labels })
       } catch (error) {
@@ -742,7 +724,6 @@ const ciRerun = tool(
     const checks = checksFor(pr, input.check)
     if (!checks.length) return { ...identity({ ...pr, baseRepo: repo }), checks: [] }
     const repository = repositoryKeyOf(repo)
-    // Only a session watches pull requests.
     const original = session.sessionId ? (await readPullRequestWatches([session.sessionId])).find(watch => watch.repository === repository && watch.number === number) : undefined
     try {
       const result = await review.rerunChecks(repo, checks, pr.headSha)
@@ -751,7 +732,6 @@ const ciRerun = tool(
         return result[index]?.rerun && originalCheck ? [{ name: originalCheck.name, previous: checkAttempt(originalCheck) }] : []
       })
       if (original && restarted.length) {
-        // Preserve any newer remark watermark. A replacement watch or head is left alone.
         try {
           const watch = (await readPullRequestWatches([original.sessionId])).find(watch => watch.watchId === original.watchId)
           if (watch) await reopenPullRequestWatchChecks(watch, pr.headSha, restarted)
@@ -768,5 +748,4 @@ const ciRerun = tool(
 
 export const pullRequestTools = { prRead, prList, prCreate, prUpdate, prRespond, prReview, prMerge, ciLogs, ciRerun, threadLinks }
 
-/** The admission, checkout, and target rules of the PR tools, for the PR guide tools (`pull-request-guide-tools.ts`). */
 export { tool as pullRequestTool, targetFields, environmentFields, targetNumber, type ToolSession }

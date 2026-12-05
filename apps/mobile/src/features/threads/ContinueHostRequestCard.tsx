@@ -14,19 +14,11 @@ import { Button } from "../../components/ui/Button";
 import { ListChoiceRow } from "../../components/ui/ListChoiceRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
 
-/**
- * An agent's ask to continue its session on another host (port of T3
- * `HandoffRequestCard`, #44775): the person picks the host and continues, or
- * declines. The answer goes through `respondQuestion`; an answered card stays
- * as one line, "Continued on {host}" or "Stayed here", as on desktop and web.
- */
 export function ContinueHostRequestCard(props: {
   readonly question: PendingQuestion;
-  /** Set once the host recorded an answer. */
   readonly answers: Readonly<Record<string, string>> | undefined;
   readonly responding: boolean;
   readonly mayDrive: boolean;
-  /** A prompt waits on this device: it would go to the host the session leaves. */
   readonly hasUnsentPrompts: boolean;
   readonly onAnswer: (answers: Record<string, string>) => void;
 }) {
@@ -61,7 +53,6 @@ function PendingContinueHostCard(props: Parameters<typeof ContinueHostRequestCar
   const { ask } = props;
   const [picked, setPicked] = useState<string | null>(null);
   const chosen = continueHostChoice(ask, picked);
-  // One host that the agent's words matched: the card names it, with no list to pick from.
   const named = continueHostChoice(ask, null);
   const expired = props.question.expired !== undefined;
   const locked = props.responding || !props.mayDrive || expired;

@@ -12,7 +12,6 @@ export function richTextInput(
   let pasteAsText = false;
   return EditorView.domEventHandlers({
     keydown(event) {
-      // The browser still dispatches paste. ClipboardEvent carries no modifiers.
       pasteAsText = isPasteAsTextChord(event);
       return false;
     },

@@ -13,18 +13,10 @@
   import { canCancelModelCall } from "./lib/model-calls";
   import { callState } from "./lib/states";
 
-  /**
-   * One call of the log in a full-height sheet over the Manage page
-   * (docs/plans/apps.md §9.2): its head with the way to the call before and
-   * after it, its document, and a floating bar of actions. j and k, or the
-   * arrow keys, step through the calls of the log; Escape closes the sheet.
-   * It is fixed to the pane, so it covers the page and not the window.
-   */
   interface Props {
     serverId: string;
     appId: string;
     call: AppCallView;
-    /** The calls of the log in the order shown: the sheet steps through them. */
     calls: readonly AppCallView[];
     webhooks: AppWebhookView[];
     p95Ms?: number | null;
@@ -39,7 +31,6 @@
   }
   let { serverId, appId, call, calls, webhooks, p95Ms = null, liveVersion = null, columns = [], onOpenCall, onClose, onOpenRun, onAskAgent, onFilter, onToggleColumn }: Props = $props();
 
-  // A modal: the shortcuts of the page behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true });
 
   let isExpanded = $state(false);
@@ -68,7 +59,6 @@
 
   function onKey(event: KeyboardEvent) {
     if (event.key === "Escape") {
-      // The topmost surface owns Escape: the page behind must not read it as "close the page".
       event.preventDefault();
       event.stopPropagation();
       onClose();
@@ -101,7 +91,6 @@
 
 <svelte:window onkeydown={onKey} />
 
-<!-- The scrim closes the sheet on a click. The sheet's close control is the labelled way out. -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="fixed inset-0 z-40 bg-[color-mix(in_oklch,var(--foreground)_4%,transparent)]" onclick={onClose}></div>
@@ -153,7 +142,6 @@
     {/if}
   </div>
 
-  <!-- The actions float over the end of the document, so they stay in reach as it scrolls. -->
   <div class="absolute inset-x-3 bottom-3 flex min-w-0 flex-wrap items-center gap-2 rounded-[14px] bg-background px-3 py-2 shadow-[shadow:var(--elev-lift)]">
     {#if call.outcome === "failed" && onAskAgent}
       <Button size="sm" onclick={() => onAskAgent({ ...call, errorStack: operationDetail?.errorStack ?? null })}>Ask an agent to fix</Button>
@@ -200,7 +188,6 @@
 {/snippet}
 
 <style>
-  /* The sheet arrives from the edge it is anchored to. Transform only, so the page behind does not repaint. */
   @media (prefers-reduced-motion: no-preference) {
     .call-sheet {
       animation: call-sheet-in 0.22s cubic-bezier(0.32, 0.72, 0, 1);

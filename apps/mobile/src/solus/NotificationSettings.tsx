@@ -1,4 +1,3 @@
-// Adapted from T3 Code apps/mobile/src/features/settings/SettingsNotificationsRouteScreen.tsx (MIT, see UPSTREAM.md).
 import { ScreenScrollView as ScrollView } from "../components/ui/ScreenScrollView";
 import {
   APP_NOTICE_EVENTS,
@@ -46,12 +45,6 @@ const notificationStatus = makePermissionStatusAtom<PermissionStatus>({
   ),
 });
 
-/**
- * What you are told about, and how: the person's own choice (plans/018), not
- * one host's. Two axes, as on the desktop: a notification goes out only when
- * its event is on and its channel is on. This device's permission to show
- * notifications stays with the device.
- */
 export function NotificationSettingsScreen() {
   const insets = useSafeAreaInsets();
   const [permission, setPermission] = useAtom(notificationStatus);
@@ -179,10 +172,6 @@ export function NotificationSettingsScreen() {
   );
 }
 
-/**
- * One switch. It reads only its own value, so turning one on, or a change to
- * another setting, re-renders this row and not the page.
- */
 function NotificationSwitchRow(props: {
   readonly label: string;
   readonly read: (notifications: NotificationPreferences) => boolean;

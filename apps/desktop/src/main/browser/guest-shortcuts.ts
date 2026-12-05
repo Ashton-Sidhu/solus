@@ -12,12 +12,6 @@ interface BrowserShortcutContents {
   ): void
 }
 
-/**
- * A focused `<webview>` becomes Electron's focused WebContents. Without this
- * binding, the application menu's reload role can send Cmd/Ctrl+R to the
- * browser page instead of reloading the Solus renderer. Bind the editor too:
- * the shortcut must not depend on Electron creating a default reload menu.
- */
 export function isApplicationReloadInput(input: Input, platform = process.platform): boolean {
   const hasPlatformModifier = platform === 'darwin' ? input.meta : input.control
   return input.type === 'keyDown'
@@ -40,7 +34,6 @@ export function preserveApplicationReloadShortcut(
   })
 }
 
-/** Whether a guest keystroke is one of the Solus shortcuts it must give up. */
 export function matchGuestShortcut(input: Input, shortcuts: readonly GuestShortcut[]): GuestShortcut | null {
   if (input.type !== 'keyDown') return null
   return shortcuts.find((shortcut) =>
@@ -52,12 +45,6 @@ export function matchGuestShortcut(input: Input, shortcuts: readonly GuestShortc
   ) ?? null
 }
 
-/**
- * A focused `<webview>` is a separate process, so its keystrokes never reach
- * the renderer's keybinding listener and every Solus shortcut stops working
- * while a browser page has focus. Take the shortcuts the renderer named out of
- * the guest before the page sees them, and hand them back to the renderer.
- */
 export function forwardGuestShortcuts(
   inputContents: BrowserShortcutContents,
   shortcuts: () => readonly GuestShortcut[],
@@ -67,7 +54,6 @@ export function forwardGuestShortcuts(
     const shortcut = matchGuestShortcut(input, shortcuts())
     if (!shortcut) return
     event.preventDefault()
-    // A held key stays with Solus but fires once, like a non-repeatable binding.
     if (!input.isAutoRepeat) forward(shortcut)
   })
 }

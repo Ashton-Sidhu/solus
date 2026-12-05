@@ -28,33 +28,19 @@ import { ApiTokenForm, SignInStep } from "./AtlassianCliSignIn";
 import { MobileCallout } from "./UsageSettingsViews";
 import type { AtlassianCli, AtlassianCliAction } from "./use-atlassian-cli";
 
-/**
- * What the person's last tap in the sheet asked for, until the host's state
- * answers it (docs/plans/atlassian-cli-server.md §13.2 and §13.3).
- */
 export interface SetupFlow {
-  /** The install runs, or started, while the person is in the setup: the sign-in follows it. */
   continuesSetup: boolean;
-  /** The next code is the direct result of a tap: the phone opens Atlassian by itself. */
   opensAtCode: boolean;
 }
 
 
-/**
- * The setup of the Atlassian CLI server in steps: Install, Sign in, Choose
- * site. The host owns each state; this shows it and sends the person's taps.
- * The phone has no page to choose the tools of an MCP server, so the setup
- * has no tools step here.
- */
 export function AtlassianCliSteps(props: {
   readonly cli: AtlassianCli;
   readonly setup: AtlassianCliSetup;
   readonly hostName: string;
   readonly flowRef: RefObject<SetupFlow>;
-  /** The person chose the API token as the sign-in method. The sheet keeps it across a reconnect. */
   readonly usesApiToken: boolean;
   readonly onUsesApiToken: (usesApiToken: boolean) => void;
-  /** The code that the phone opened Atlassian for. */
   readonly openedCode: string | null;
   readonly onOpened: (userCode: string) => void;
 }) {
@@ -70,7 +56,6 @@ export function AtlassianCliSteps(props: {
     setError(failure);
     return failure === null;
   };
-  /** A tap whose direct result is a code: the phone opens Atlassian when the code arrives. */
   const askForCode = async (action: Extract<AtlassianCliAction, { action: "install" | "sign-in" }>) => {
     flowRef.current = { continuesSetup: action.action === "install", opensAtCode: true };
     if (!(await send(action))) flowRef.current.opensAtCode = false;
@@ -117,7 +102,6 @@ export function AtlassianCliSteps(props: {
   const switchToOAuth = () => {
     props.onUsesApiToken(false);
     setError(null);
-    // A code that still waits is shown again; else a new sign-in starts.
     if (signInState === "waiting" || signInState === "failed") void askForCode({ action: "sign-in" });
   };
   const remove = () =>
@@ -319,7 +303,7 @@ function InstallStep(props: {
         <MobileCallout kind="caution" label="Error">
           <AppText className="text-sm text-foreground">{step.message}</AppText>
         </MobileCallout>
-        {/* A platform that Atlassian has no build for cannot install on a second try. */}
+        { }
         {step.reason !== "unsupported" ? (
           <Button
             label="Try again"
@@ -367,15 +351,9 @@ function SiteStep(props: {
       </>
     );
   }
-  // `waiting` shows for a moment between the sign-in and the read of the sites.
   return <Waiting text="Reading your sites" />;
 }
 
-/**
- * The sites of the account: the person picks one, then the action sends it.
- * In the setup the action is Continue; for a change of the site of a complete
- * connection it is Save, and the list starts on the current site.
- */
 export function SiteList(props: {
   readonly sites: readonly AtlassianCliSite[];
   readonly isBusy: boolean;

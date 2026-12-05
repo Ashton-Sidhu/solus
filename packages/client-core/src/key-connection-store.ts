@@ -15,7 +15,6 @@ const initial = (): KeyConnectionState => ({
   location: null, connected: false, label: null, loading: false, pending: false, error: null
 })
 
-/** One key connection. The client writes its account; an unlinked host keeps its own key. */
 export class KeyConnectionStore {
   #state = initial()
   #listeners = new Set<() => void>()
@@ -24,7 +23,6 @@ export class KeyConnectionStore {
     readonly ref: VaultKeyRef,
     private readonly ports: {
       host: () => HostKeys
-      /** Null when this client is signed out. Never fall back after an account failure. */
       account: () => AccountKeys | null
       identity: () => string
     }

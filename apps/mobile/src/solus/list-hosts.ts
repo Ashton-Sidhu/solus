@@ -7,7 +7,6 @@ export function solusListHosts(
     }
   >,
 ) {
-  // Keep cached rows on their shelf while the host reconnects.
   const supported = new Set(hosts.map((host) => host.environmentId));
   const connected = new Set(
     hosts.filter((host) => host.connectionState === "connected").map((host) => host.environmentId),

@@ -44,8 +44,6 @@ import {
   type WorkRow,
 } from './work-rows'
 
-/** A work that Share moved to an organization (cloud-sharing.md §3a): this host
- *  has only its location. The code lets a client ask the work's new owner. */
 export class WorkMovedError extends Error {
   readonly code = 'MOVED' as const
 
@@ -55,15 +53,8 @@ export class WorkMovedError extends Error {
   }
 }
 
-/**
- * Why a body changes. `edit` is a person's save: it advances the version and
- * adds no history row. `agent` checkpoints both the body it displaces and the
- * body it writes.
- */
 export type WorkContentChangeReason = 'edit' | 'agent'
 
-/** A write named a version the work has moved past. `content` is the body's
- * `contentVersion`; `record` is the whole record's `updatedAt`. */
 
 export class WorkVersionConflictError extends Error {
   constructor(readonly precondition: 'content' | 'record') {
@@ -74,13 +65,6 @@ export class WorkVersionConflictError extends Error {
   }
 }
 
-/**
- * What a content writer read, checked inside its transaction. Every writer
- * names `expectedContentVersion`, the body's version it read: a record
- * version fetched at write time would miss an edit made after that read. A
- * writer that also holds the whole record's version (the HTTP ETag) passes
- * `expectedUpdatedAt`, and both must still hold.
- */
 interface WorkPreconditions {
   expectedContentVersion: number
   expectedUpdatedAt?: string
@@ -88,14 +72,12 @@ interface WorkPreconditions {
 
 interface WorkBodyWrite {
   content: string
-  /** Written in the same transaction, under the same preconditions. */
   title?: string
   author: Attribution | null
 }
 
 type UpdateWorkContent = WorkBodyWrite & WorkPreconditions & { reason: WorkContentChangeReason }
 
-/** The next record version: strictly after the current one, even within one millisecond. */
 function nextUpdatedAt(row: WorkRow): number {
   return Math.max(Date.now(), row.updated_at + 1)
 }
@@ -115,7 +97,6 @@ async function writeMeta(db: Db, id: string, meta: WorkMeta): Promise<void> {
   `)
 }
 
-/** The checkpoint holding the current body, captured now if none does. */
 async function checkpointOfCurrent(db: Db, row: WorkRow): Promise<number> {
   const existing = z.object({ rev: z.number() }).nullish().parse(await db.get(sql`
     SELECT rev FROM ${workRevisions}
@@ -134,12 +115,6 @@ async function checkpointOfCurrent(db: Db, row: WorkRow): Promise<number> {
   })
 }
 
-/**
- * Replace the body, or only the title when the body is equal. A checkpointed
- * write (`agent`) keeps both the displaced body (unless a
- * checkpoint already holds it) and the new one, and points the previous
- * version at the displaced body. A person's edit (`null`) adds no history row.
- */
 async function changeBody(db: Db, row: WorkRow, write: WorkBodyWrite, checkpoint: 'agent' | null): Promise<void> {
   if (write.content === (row.content ?? '')) {
     const meta = metaFromRow(row)
@@ -162,8 +137,6 @@ async function changeBody(db: Db, row: WorkRow, write: WorkBodyWrite, checkpoint
   await db.run(sql`UPDATE ${works} SET previous_revision_id = ${displaced} WHERE id = ${row.id}`)
 }
 
-/** Replace the body: one version step, a new hash and author, and the preview.
- *  A person the new body first mentions is recorded as `mentioned` activity. */
 async function writeBody(db: Db, row: WorkRow, body: { content: string; author: Attribution | null; title?: string }): Promise<{ contentVersion: number; contentHash: string }> {
   await recordNewMentions(db, row.organization_id, { kind: 'work', id: row.id, title: body.title ?? row.title ?? undefined }, body.author ?? hostAttribution(), row.content ?? '', body.content)
   const contentVersion = row.content_version + 1
@@ -191,22 +164,6 @@ function checkPreconditions(row: WorkRow, expected: { expectedContentVersion?: n
   }
 }
 
-/** One work in Solus: its record, and everything you can do to it.
- *
- * `WorkRecord` is the wire shape, and this class implements it. A loaded
- * instance is a snapshot, not a lock: every mutation rereads and locks the row
- * inside its own transaction, checks its preconditions there, and refreshes
- * the instance after. Anything crossing RPC or HTTP returns `record()`.
- *
- * History is immutable. A revision records the version, author and hash that
- * existed when captured. An adapter may move its body to remote storage;
- * restore adds revisions and never changes their content or metadata.
- * The previous-version comparison and revert use
- * the explicit `previousRevisionId`, never the newest revision.
- *
- * Listing, search, creation, and transfer are not about one work and stay in
- * `works.ts` and `work-search.ts`.
- */
 export class Work implements WorkRecord {
   id!: string
   organizationId!: string
@@ -224,7 +181,6 @@ export class Work implements WorkRecord {
   contentVersion!: number
   contentHash!: string
   contentAuthor!: Attribution | null
-  /** The organization every write lands in, from the row, never the caller. */
   readonly #organizationId: string
   #previousRevisionId: number | null = null
 
@@ -233,7 +189,6 @@ export class Work implements WorkRecord {
     this.hydrate(row)
   }
 
-  /** Replace the fields wholesale, so a cleared optional does not survive a refresh. */
   private hydrate(row: WorkRow): void {
     const record = workFromRow(row)
     for (const key of Object.keys(this)) {
@@ -243,7 +198,6 @@ export class Work implements WorkRecord {
     this.#previousRevisionId = row.previous_revision_id
   }
 
-  /** Loads the work inside `scope`. Throws when the id is unknown there. */
   static async byId(scope: RecordScope, workId: string): Promise<Work> {
     const work = await Work.find(scope, workId)
     if (work) return work
@@ -252,34 +206,26 @@ export class Work implements WorkRecord {
     throw new Error(`Work not found: ${workId}`)
   }
 
-  /** Loads the work inside `scope`, or null when the id is unknown there.
-   *  Edits made live are written to the body first, so a read sees them. */
   static async find(scope: RecordScope, workId: string): Promise<Work | null> {
     await workLiveBridge()?.flush(workId)
     const row = await workRow(getDatabase(), scope, workId)
     return row ? new Work(row) : null
   }
 
-  /** The plain serializable shape. Everything crossing RPC returns this. */
   record(): WorkRecord {
     return structuredClone(this)
   }
 
-  /** The revision the previous-version comparison and revert use. */
   get previousRevisionId(): number | null {
     return this.#previousRevisionId
   }
 
-  /** Publication must wait for remote acceptance before the source changes location. */
   async flushStorage(): Promise<void> {
     const db = getDatabase()
     if (!await workRow(db, this.#organizationId, this.id)) throw new Error(`Work not found: ${this.id}`)
     await (await storageForWork(db, this.#organizationId, this.id)).flush(this.id)
   }
 
-  /** Reread and lock the row in one transaction, run `change`, then refresh
-   * this snapshot from what was committed inside it. A write that changed the
-   * row announces `works.changed` once the outermost transaction commits. */
   private async mutate(change: (db: Db, row: WorkRow) => Promise<void>): Promise<this> {
     return getDatabase().transaction(async (db) => {
       const row = await workRow(db, this.#organizationId, this.id, true)
@@ -296,12 +242,6 @@ export class Work implements WorkRecord {
     })
   }
 
-  /**
-   * Write a new body. An equal body is not a change: the version stays, and
-   * only a changed title is written. `edit` adds no history row. `agent`
-   * checkpoints the displaced body (unless a checkpoint already holds it) and
-   * the new one, and points the previous version at the displaced body.
-   */
   async updateContent(input: UpdateWorkContent): Promise<this> {
     return this.throughLiveDoc(input.author, () => this.mutate(async (db, row) => {
       checkPreconditions(row, input)
@@ -309,11 +249,6 @@ export class Work implements WorkRecord {
     }))
   }
 
-  /**
-   * The body the live doc projects, written when its edits pause or before a
-   * read. It is the people's own edits, so it adds no history row, and it
-   * never goes back into the live doc it came from.
-   */
   async applyLiveProjection(input: { content: string; author: Attribution | null }): Promise<this> {
     return this.mutate(async (db, row) => {
       await changeBody(db, row, { content: input.content, author: input.author }, null)
@@ -322,8 +257,6 @@ export class Work implements WorkRecord {
     })
   }
 
-  /** A body write from outside the live doc holds the work while it writes,
-   *  then reaches the people editing it live (`WorkLiveBridge.write`). */
   private async throughLiveDoc(by: Attribution | null, write: () => Promise<this>): Promise<this> {
     const bridge = workLiveBridge()
     if (!bridge) return write()
@@ -331,7 +264,6 @@ export class Work implements WorkRecord {
     return this
   }
 
-  /** A metadata-only change: the record version moves, the content version does not. */
   async updateTitle(input: { title: string; expectedUpdatedAt?: string }): Promise<this> {
     return this.mutate(async (db, row) => {
       const meta = metaFromRow(row)
@@ -341,15 +273,7 @@ export class Work implements WorkRecord {
     })
   }
 
-  /**
-   * Make a checkpoint's body current again. The displaced body is held by a
-   * checkpoint first, the restored body is a new `restore` checkpoint at the
-   * next version, and the previous version points at the displaced body, so
-   * a second restore of it undoes the first. No existing revision changes.
-   * Restoring the body the work already has changes nothing.
-   */
   async restoreRevision(input: { revisionId: number; author: Attribution | null } & WorkPreconditions): Promise<this> {
-    // Fetch an immutable archived body before holding the mutable work row.
     const target = await this.revision(input.revisionId)
     return this.throughLiveDoc(input.author, () => this.mutate(async (db, row) => {
       checkPreconditions(row, input)
@@ -372,10 +296,6 @@ export class Work implements WorkRecord {
     }))
   }
 
-  /** Pin the current body as a checkpoint, for a reviewer to name the exact
-   * version they saw. Refused when the body moved past `expectedContentVersion`.
-   * A checkpoint of this body for the same reason is reused: asking three
-   * reviewers, or deciding twice, names one version, not three copies. */
   async checkpoint(input: { reason: 'checkpoint' | 'review'; expectedContentVersion: number }): Promise<WorkRevision> {
     let revisionId = 0
     await this.mutate(async (db, row) => {
@@ -402,7 +322,6 @@ export class Work implements WorkRecord {
     return this.revision(revisionId)
   }
 
-  /** Every checkpoint, oldest first, without bodies: the statement selects none. */
   async revisions(): Promise<WorkRevisionSummary[]> {
     const rows = revisionSummaryRowSchema.array().parse(await getDatabase().all(sql`
       SELECT ${REVISION_SUMMARY_COLUMNS} FROM ${workRevisions} WHERE work_id = ${this.id} ORDER BY rev
@@ -416,15 +335,12 @@ export class Work implements WorkRecord {
     return { ...revisionSummaryFromRow(row), content: row.content ?? '' }
   }
 
-  /** The existing previous-version comparison: the body the last agent write
-   * or restore displaced. */
   async previous(): Promise<WorkPrevious | null> {
     if (this.#previousRevisionId === null) return null
     const row = await revisionRow(getDatabase(), this.#organizationId, this.id, this.#previousRevisionId)
     return row ? { content: row.content ?? '', updatedAt: isoTime(row.updated_at) } : null
   }
 
-  /** Pinning is a gallery preference: neither version moves. */
   async setPinned(pinned: boolean): Promise<this> {
     return this.mutate(async (db, row) => {
       const meta = metaFromRow(row)
@@ -434,16 +350,8 @@ export class Work implements WorkRecord {
     })
   }
 
-  /**
-   * Make the session a member of the work: a session→work `member` edge of
-   * `resource_links` (plans/029 §5.1), which the session's artifacts list. The
-   * record moves, so every client's copy of the work learns its new member.
-   * `by` is who linked it; the edge is the session's, so with nobody named it
-   * is the session owner's.
-   */
   async linkSession(sessionId: string, by: Attribution | null = null): Promise<this> {
     await this.mutate(async (db, row) => {
-      // The edge is the session's; a session nobody recorded yet gets its row in the work's organization, as the host's.
       await claimSessionOwner(sessionId, { ownerKey: hostUserKey(), organizationId: row.organization_id }, {}, db)
       const sessionHome = await sessionIdentityOf(sessionId, db)
       if (sessionHome && sessionHome.organizationId !== row.organization_id) throw new Error('A work and the session it belongs to are in one organization.')
@@ -460,7 +368,6 @@ export class Work implements WorkRecord {
     return this
   }
 
-  /** The reverse of `linkSession`. The session that made the work stays its origin. */
   async unlinkSession(sessionId: string): Promise<this> {
     await this.mutate(async (db, row) => {
       const removed = (await db.run(sql`
@@ -472,29 +379,20 @@ export class Work implements WorkRecord {
     return this
   }
 
-  /**
-   * Point the work at where it went (cloud-sharing.md §3a). The organization's
-   * copy is the authority now, so a read or edit here answers `WORK_MOVED`. The
-   * body, its history, comments, and reviews stay on this host: Share changes
-   * the pointer and deletes nothing.
-   */
   async moveTo(location: WorkLocation): Promise<void> {
     await getDatabase().transaction(async (db) => {
       const row = await workRow(db, this.#organizationId, this.id, true)
       if (!row) throw new Error(`Work not found: ${this.id}`)
-      // The organization's copy is the authority now; its notifications are there.
       await removeNotificationsFor(db, row.organization_id, { kind: 'work', workId: this.id })
       await db.run(sql`UPDATE ${works} SET location = ${JSON.stringify(location)} WHERE id = ${this.id}`)
     })
   }
 
-  /** Permanently remove the work, its revisions (by cascade), its comment threads, its edges, and its activity. */
   async delete(): Promise<void> {
     await getDatabase().transaction(async (db) => {
       const row = await workRow(db, this.#organizationId, this.id, true)
       if (!row) throw new Error(`Work not found: ${this.id}`)
       await (await storageForWork(db, this.#organizationId, this.id)).remove(db, this.#organizationId, this.id)
-      // Threads and edges have no foreign key to cascade: their subject is polymorphic (plans/029 §5).
       await deleteThreadsOf(db, { organizationId: row.organization_id, kind: 'work', id: this.id })
       await deleteEdgesOf(db, 'work', this.id)
       await deleteActivityFor({ kind: 'work', id: this.id }, db)

@@ -27,18 +27,11 @@
   import { getSurfaceContext } from "../../contexts";
   import { requestInputFocus } from "../../lib/inputFocus";
 
-  /**
-   * The saved HTML works of one turn that wrote two or more: a line with one
-   * tab for each work, and the render of the selected one. No card shell: the
-   * render is the only box. What the reader chose (the tab, the version, the
-   * fold) lives in the transcript disclosure, so it survives a tab switch.
-   */
   let { messages }: { messages: Message[] } = $props();
   const id = $props.id();
   const surface = getSurfaceContext();
   const revisionIndex = getArtifactRevisions();
   const disclosures = getTranscriptDisclosure();
-  // `openedByUser` is the fold (null: open), `pickedId` the selected work.
   const view = $derived(disclosures.forKey(`artifact-group:${messages[0].id}`));
   const isOpen = $derived(view.openedByUser ?? true);
   const tabs = $derived(artifactGroupTabs(messages));
@@ -48,7 +41,6 @@
   );
   const selectedIndex = $derived(tabs.indexOf(selectedTab));
   const chain = $derived(chainOf(selectedTab.workId));
-  // `pickedId` here is the revision the reader stepped to in this work's chain.
   const versionView = $derived(disclosures.forKey(`artifact-group:${messages[0].id}:${selectedTab.workId}`));
   const shown = $derived(chain.find((revision) => revision.messageId === (versionView.pickedId ?? selectedTab.message.id)));
   const shownIndex = $derived(shown ? chain.indexOf(shown) : -1);
@@ -69,8 +61,6 @@
     tabButtons[next]?.focus();
   }
 
-  // A key press keeps focus on the line that replaced the control; a click
-  // returns it to the prompt.
   async function setOpen(event: MouseEvent, open: boolean) {
     view.openedByUser = open;
     if (event.detail !== 0) return requestInputFocus();
@@ -144,8 +134,6 @@
       class="group/render relative min-w-0"
     >
       {#if shown || isUpdating}
-        <!-- The version pill floats in the render's corner. With a fine
-             pointer it shows while the pointer or focus is on the render. -->
         <div
           class="absolute top-2.5 right-2.5 z-10 flex items-center gap-0.5 rounded-full border border-(--border) bg-(--popover) py-0.5 pr-1 pl-2.5 opacity-0 shadow-[0_4px_16px_-4px_rgb(0_0_0/0.18)] transition-opacity duration-(--duration-quick) ease-(--ease-premium) group-hover/render:opacity-100 group-focus-within/render:opacity-100 motion-reduce:transition-none pointer-coarse:opacity-100"
           data-testid="artifact-group-version"

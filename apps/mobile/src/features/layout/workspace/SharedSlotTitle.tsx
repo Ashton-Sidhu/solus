@@ -13,7 +13,6 @@ const TITLES = {
   issues: msg("Issues", { $context: "screen title, list of issues" }),
 } as const;
 
-/** The header title of the tab pull requests and issues share: names the list and switches it. */
 export function SharedSlotTitle(props: { readonly tab: SharedSlotTab }) {
   const gt = useGT();
   const messages = useMessages();

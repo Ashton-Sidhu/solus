@@ -1,11 +1,4 @@
 <script lang="ts">
-  /*
-   * The argument form (docs/plans/mcp-first-class.md §10): one field for each
-   * argument, required ones marked. It knows fields and values only, not MCP
-   * prompts, so a resource template (§11.3) uses it too. Tab moves between
-   * fields, Enter sends, Escape closes; the caller returns the focus to the
-   * input bar after either.
-   */
   import { onMount, untrack } from "svelte";
   import { X as XIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
@@ -17,16 +10,12 @@
   } from "@solus/client-core/integration-prompts";
 
   interface Props {
-    /** What the form fills, as the person typed it: `/github:review_pr`. */
     title: string;
     description?: string;
     fields: ArgumentField[];
-    /** The values the form starts with, in field order; absent fields start empty. */
     initialValues?: ArgumentValue[];
     submitLabel?: string;
-    /** The send runs: the fields keep their values and the button waits. */
     isSubmitting?: boolean;
-    /** Why the last send failed. The values stay so the person can retry. */
     error?: string;
     onSubmit: (values: ArgumentValue[]) => void;
     onClose: () => void;
@@ -53,13 +42,10 @@
       })),
     ),
   );
-  /** Required marks turn red only after a send was tried. */
   let hasTriedSend = $state(false);
   const missing = $derived(missingArguments(fields, values));
-  // One slot for each field from the start: the Input primitive refuses `bind:ref` to an undefined slot.
   let inputs = $state<(HTMLInputElement | null)[]>(untrack(() => fields.map(() => null)));
 
-  /** Typing goes to the first empty field when the form opens. */
   onMount(() => {
     (inputs.find((input, index) => input && !values[index]?.value) ?? inputs[0])?.focus();
   });
@@ -74,7 +60,6 @@
     onSubmit(values);
   }
 
-  /** On each control of the form: Escape closes it from anywhere in it; Enter in a field sends. */
   function handleKeyDown(event: KeyboardEvent) {
     if (event.key === "Escape") {
       event.preventDefault();
@@ -87,8 +72,6 @@
   }
 </script>
 
-<!-- No border: the form sits inside the composer card, on the card's own
-     surface, as the attachment row does. A wash separates it from the well. -->
 <form
   class="mx-1.5 mt-1.5 flex flex-col gap-2 rounded-xl bg-(--solus-surface-hover) p-2.5 text-workspace-chrome"
   aria-labelledby="{formId}-title"

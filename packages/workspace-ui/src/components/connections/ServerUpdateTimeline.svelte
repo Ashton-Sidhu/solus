@@ -1,9 +1,4 @@
 <script lang="ts">
-  /** A Solus update that runs on a host, as its steps: download, wait for
-   *  active work, restart. A bar under the steps fills with the whole update;
-   *  the download fills its part by its percent. Under thirty rem of pane only
-   *  the current step keeps its label. Nothing moves on its own: the bar and
-   *  the steps change only when the host reports a new step or percent. */
   import { Circle, CircleCheck, CircleDot } from "@lucide/svelte";
   import type { ServerUpdateProgress } from "@solus/client-core/server-update-steps";
 

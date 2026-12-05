@@ -5,17 +5,6 @@
   import { comboHint } from "../../lib/keybindings/manifest";
   import { PAGE_SOFT_ICON_BTN } from "../../lib/page-chrome";
 
-  // The session sidebar keeps its toggle in one frame slot across both states.
-  // The project panel still offers its frame control only when it is collapsed.
-  //
-  // The button renders inline so page headers can align it with their content
-  // gutters and keep the adjacent title/actions in the same visual column.
-  //
-  // `size` is the box it has to sit in, not a style preference: dense chrome
-  // strips run 20px boxes, a header action row runs the soft raised pill its
-  // neighbours use. A 20px button in a header row reads as misaligned even
-  // though both are centred, so the host states which row this instance
-  // belongs to.
   let {
     variant,
     size = "strip",

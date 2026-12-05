@@ -1,15 +1,5 @@
 import { solusApiOperations } from './operations'
 
-/**
- * The paths the record service answers when it shares an origin with the account
- * site (plans/013-unified-cloud-application.md §4, "Route ownership"). The cloud
- * application dispatches on this before any handler reads the request body.
- *
- * Under `/v1` the record service owns the first segment of every operation in the
- * registry. Outside it, it owns the live transport, the share-link and pairing doors, the
- * runner delivery routes, signed assets and uploads, and its health probe. Matching
- * is by whole segment: `/wsx` and `/runners` are not record paths.
- */
 const RECORD_V1_SEGMENTS: ReadonlySet<string> = new Set(
   Object.values(solusApiOperations).map(operation => operation.path.split('/')[1]),
 )

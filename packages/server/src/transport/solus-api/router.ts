@@ -18,7 +18,6 @@ import { getDatabase } from '../../db/database'
 
 const log = createLogger('server', 'solus-api')
 
-/** Over HTTP, `Bindings` are the Node adapter's request and response; a caller cannot set `socketPrincipal`. */
 interface ApiEnvironment { Bindings: { socketPrincipal?: Principal }; Variables: { authority: WorkspaceRequestContext; requestId: string } }
 export type SolusApiRouter = Hono<ApiEnvironment>
 type ApiContext = Context<ApiEnvironment>
@@ -57,7 +56,6 @@ async function body<T extends z.ZodType>(c: ApiContext, schema: T): Promise<z.ou
   return schema.parse(json)
 }
 
-/** Mounted at /v1. Resource calls never pass through the RPC dispatcher; operations enforce scope and access. */
 export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRouter {
   const app = new Hono<ApiEnvironment>()
   const { operations } = options
@@ -80,12 +78,9 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
   })
   app.notFound(c => c.json({ error: { code: 'NOT_FOUND', message: 'Resource not found.', requestId: c.get('requestId') } }, 404))
 
-  // The one route that takes no credential is registered before the check below.
   app.get(routes.openApi.path, c => c.body(options.openApi(), 200, { 'Content-Type': 'application/json' }))
 
   app.use('*', async (c, next) => {
-    // A socket request's authority is its socket's principal; an HTTP request's is its
-    // bearer, in the organization the request names (plan simplify-auth-and-sync §4.2).
     const socketPrincipal = c.env?.socketPrincipal
     const authority = socketPrincipal
       ? await options.admission.socket(socketPrincipal)
@@ -127,7 +122,6 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
     query(c, routes.requestWorkReview.query)
     return c.json(await operations.requestWorkReview(authority(c), id(c, 'workId'), await body(c, routes.requestWorkReview.body)))
   })
-  // Before `/works/:workId`, which would otherwise read `search` as an id.
   app.get(routes.searchWorks.path, async c => c.json(await operations.searchWorks(authority(c), query(c, routes.searchWorks.query))))
   app.get(routes.getWork.path, async c => {
     query(c, routes.getWork.query)
@@ -159,7 +153,6 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
     if (c.req.header('If-None-Match') === tag) return c.body(null, 304)
     return c.body(json, 200, { 'Content-Type': 'application/json' })
   })
-  // Before `/sessions/:sessionId`, which would otherwise read `search` as an id.
   app.get(routes.searchSessions.path, async c => c.json(await operations.searchSessions(authority(c), query(c, routes.searchSessions.query))))
   app.post(routes.admitSession.path, limitBody(16 * 1024), async c => {
     query(c, routes.admitSession.query)
@@ -189,7 +182,6 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
   app.get(routes.listSessionMessages.path, async c => c.json(await operations.listSessionMessages(authority(c), id(c, 'sessionId'), query(c, routes.listSessionMessages.query))))
   app.get(routes.listSessionActivity.path, async c => c.json(await operations.listSessionActivity(authority(c), id(c, 'sessionId'), query(c, routes.listSessionActivity.query))))
   app.get(routes.listMyActivity.path, async c => c.json(await operations.listMyActivity(authority(c), query(c, routes.listMyActivity.query))))
-  // Before `/me/notifications/:notificationId/...`; the fixed segment is never an id.
   app.get(routes.countMyNotifications.path, async c => { query(c, routes.countMyNotifications.query); return c.json(await operations.countMyNotifications(authority(c))) })
   app.get(routes.listMyNotifications.path, async c => c.json(await operations.listMyNotifications(authority(c), query(c, routes.listMyNotifications.query))))
   app.post(routes.setMyNotificationRead.path, limitBody(4 * 1024), async c => {
@@ -207,14 +199,8 @@ export function createSolusApiRouter(options: SolusApiRouterOptions): SolusApiRo
   return app
 }
 
-/**
- * One request from a client's socket (`solusApiRequest`), answered by the routes,
- * schemas, and operations HTTP uses. The socket's principal is its authority, so the
- * client exchanges no credential.
- */
 export async function answerSocketRequest(router: SolusApiRouter, input: SolusApiRequest, socketPrincipal: Principal): Promise<SolusApiResponse> {
   const request = solusApiRequestSchema.parse(input)
-  // The origin only lets the URL parse; the request never leaves this process.
   const http = new Request(new URL(request.path, 'http://solus.socket'), { method: request.method, headers: solusApiRequestHeaders(request), body: request.body })
   return solusApiResponseOf(await router.fetch(http, { socketPrincipal }))
 }

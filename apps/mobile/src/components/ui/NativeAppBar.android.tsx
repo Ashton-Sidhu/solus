@@ -5,23 +5,18 @@ import { NativeThemeHost } from "./NativeThemeHost.android";
 import { useControlTheme } from "./useControlTheme";
 import { useToolbarLayout } from "./useToolbarLayout";
 
-/** Internal renderer. The surrounding screen owns status-bar and sheet insets. */
 export function NativeAppBar(props: {
   readonly title: ReactElement;
   readonly navigationIcon?: ReactElement;
   readonly actions?: ReactElement;
-  /** Compose nodes laid out by the bar itself, so they never wait on a React Native measure. */
   readonly nativeActions?: ReactElement;
 }) {
   const { colors } = useControlTheme();
   const layout = useToolbarLayout();
   return (
-    // The bar's height is fixed, so React Native lays out the screen below it from the first frame
-    // instead of at zero height until Compose has measured and reported the bar.
     <NativeThemeHost style={{ width: "100%", height: layout.height }}>
       <TopAppBar
         windowInsets={{}}
-        // Every header shares the list toolbar's height, so titles line up across panes.
         modifiers={[fillMaxWidth(), height(layout.height)]}
         colors={{
           containerColor: colors["--color-header"],

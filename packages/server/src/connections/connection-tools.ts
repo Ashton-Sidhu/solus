@@ -16,14 +16,6 @@ import { integrationGateway } from '../integrations/integration-tools'
 import { currentPersonKey } from '../connection-credentials/acting-scope'
 import type { AgentTool, AgentToolResult } from '../execution/agents/tools/agent-tool'
 
-/**
- * One tool for every external account, because the work is the same in every
- * case: report whether Solus can reach the account, and if it cannot, raise the
- * interrupt that asks the user to connect it.
- *
- * Never returns a credential — only whether one exists and the metadata the
- * user would recognize. Connecting is the user's act, in the card.
- */
 
 let notifyConnectNeeded: ((request: ConnectionConnectNeeded) => void) | null = null
 
@@ -35,7 +27,6 @@ export function setConnectionConnectNeededListener(
 
 interface ConnectionState {
   connected: boolean
-  /** What the user would recognize the account by — never a credential. */
   account?: string
   source?: 'stored'
 }
@@ -45,7 +36,6 @@ async function atlassianState(): Promise<ConnectionState> {
   if (credential) {
     return { connected: true, source: 'stored', account: credential.siteName ?? credential.siteUrl }
   }
-  // A build with no OAuth client still connects with a pasted API token.
   return { connected: false }
 }
 
@@ -62,11 +52,6 @@ const PROVIDER_STATE: Record<ConnectionProvider, () => Promise<ConnectionState>>
   atlassian: atlassianState,
 }
 
-/**
- * Jira resolves to the Atlassian provider and differs only in the reason the
- * card shows. An agent asked to "set up Jira" must not answer with a word the
- * user did not use.
- */
 const REASON_PROVIDER: Record<ConnectionReason, ConnectionProvider | null> = {
   'pull-requests': 'github',
   issues: 'github',
@@ -80,21 +65,12 @@ const connectionStatusArgsSchema = z.object({
   integration: z.string().optional(),
 })
 
-/**
- * The acting person's own connection to one integration (docs/plans/mcp-integrations.md §7),
- * and the connect card when they have none. Another person's connection is never read.
- */
 async function integrationStatus(slug: string, sessionId: string | undefined): Promise<AgentToolResult> {
   const integration = integrationGateway()?.store.list(ANY_ORGANIZATION, currentPersonKey()).find((candidate) => candidate.slug === slug)
   if (!integration) return { ok: false, text: `No integration named '${slug}'. Use the slug before \`__\` in its tool names.` }
   return reportIntegrationConnection(integration, sessionId)
 }
 
-/**
- * The acting person's connection to one integration they can reach, and the
- * connect card when they have none. `connect_integration` (§13.2) answers with
- * the same report; `facts` adds what that tool did first.
- */
 export async function reportIntegrationConnection(
   integration: Pick<Integration, 'id' | 'slug' | 'name' | 'url' | 'auth'>,
   sessionId: string | undefined,
@@ -109,7 +85,6 @@ export async function reportIntegrationConnection(
   }
   if (!report.signInRequired) return { ok: false, text: `Check the environment variables on the Solus host that runs ${integration.name}.` }
   if (sessionId) gateway.askToConnect(integration, sessionId)
-  // A server the person cannot sign in to yet: the agent can find what to set up (§13.4).
   const handoff = new IntegrationSignIn(integration).setupHandoffFor(null, { name: integration.name })
   const asked = {
     ...base,
@@ -133,7 +108,6 @@ function resolveTarget(
   if (provider && isConnectionProvider(provider)) {
     return { provider, reason: namedReason }
   }
-  // A reason alone is enough: "set up Jira" names the product, not the account.
   const fromReason = REASON_PROVIDER[namedReason]
   return fromReason ? { provider: fromReason, reason: namedReason } : null
 }
@@ -142,9 +116,6 @@ export const connectionStatusAgentTool: AgentTool = {
   name: 'connection_status',
   description:
     'Check whether Solus can reach an external account — github or atlassian (for Jira) — or whether the user is signed in to an integration (pass `integration`, the slug before `__` in its tool names). Returns connection metadata only, never a credential. When the account is not connected, this asks the user to connect it and they answer in the conversation; do not ask for a token or a password yourself. Pass `reason` to say what the connection is for: pull-requests, issues, jira.',
-  // Both optional, and either one is enough to identify the account: "set up
-  // Jira" names a product, not a provider. Requiring both would reject the call
-  // the description invites.
   inputFields: {
     provider: z.string().optional()
       .describe(`One of: ${CONNECTION_PROVIDERS.join(', ')}. Optional when reason names one.`),
@@ -176,9 +147,6 @@ export const connectionStatusAgentTool: AgentTool = {
       return { ok: true, text: JSON.stringify({ provider: target.provider, ...state }) }
     }
 
-    // The turn is waiting on a person now, so the card goes up beside the
-    // conversation that asked. A run with no session behind it has nowhere to
-    // put it and simply reports the gap.
     const sessionId = context.sessionId()
     if (sessionId) {
       const request: ConnectionConnectNeeded = { provider: target.provider, reason: target.reason, sessionId }

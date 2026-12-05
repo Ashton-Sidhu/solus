@@ -7,12 +7,6 @@ import type { AgentProfileLocalStore } from '../seats/agent-profile-local.store.
 import { agentDeviceSettingsOf, applyAgentDeviceSettings } from './agent-device-settings.svelte'
 import type { SettingsContext } from './settings.context.svelte'
 
-/**
- * Lets every host this client connects to read and change the person's settings,
- * their agent profile, and this device's settings for an agent (docs/settings.md).
- * Each change is a local edit: sync sends a personal or profile change to the
- * account the same way one made in Settings is sent, and a device change stays here.
- */
 export function answerAgentPersonalOnEveryHost(settings: SettingsContext, profile: AgentProfileLocalStore): () => void {
   const target = {
     settings: () => $state.snapshot(settings.personal.values),
@@ -22,7 +16,6 @@ export function answerAgentPersonalOnEveryHost(settings: SettingsContext, profil
       const next = { ...profile.storedEntries, ...change.set }
       for (const key of change.reset) delete next[key]
       if (!agentProfileSchema.safeParse(next).success) return false
-      // One change: entries a hand-written skill shares turn on or off together.
       profile.replaceAll(next)
       return true
     },

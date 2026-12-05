@@ -1,11 +1,4 @@
 <script lang="ts">
-  /** "Your own address" (plans/035 §0.8): the https address of the person's
-   *  own ingress, a reverse proxy or a tunnel of their own, saved to the host
-   *  setting `publicAddress`, then tested from outside as an app would reach
-   *  it. Only a person who may change the host's settings (`host.admin`) sees
-   *  this form; the address card says whom to ask otherwise. Cancel drops the
-   *  draft and closes the form; a save that lands closes it too, and the card
-   *  shows the address and its test. */
   import { onMount } from "svelte";
   import { connectionsStore } from "../../../contexts";
   import { hostSettingsStore } from "../../../contexts/app/host-settings.store.svelte";
@@ -16,7 +9,6 @@
 
   interface Props {
     serverId: string;
-    /** Closes the form: after Cancel, and after a save that landed. */
     onDone: () => void;
   }
 
@@ -31,11 +23,9 @@
   });
   const test = $derived(connectionsStore.appAddressTestsFor(serverId).custom);
 
-  // A draft of the field; null shows the saved value.
   let draft = $state<string | null>(null);
   const value = $derived(draft ?? saved);
   const problem = $derived(draft === null ? null : publicAddressProblem(draft));
-  // An empty field is not a save: the card's Remove takes the address away.
   const canSave = $derived(draft !== null && draft.trim() !== "" && draft.trim() !== saved && !problem);
   const isBusy = $derived(!!settings?.saving || test?.kind === "running");
 

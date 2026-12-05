@@ -8,15 +8,9 @@
     type PairingPhase,
   } from "./lib/pairing-bridge";
 
-  /**
-   * This device and the host, joined by a line that shows how far pairing has
-   * come (`lib/pairing-bridge.ts`). Motion runs only while something is
-   * running, and once when it ends; reduced motion jumps to the end states.
-   */
   interface Props {
     phase: PairingPhase;
     device: BridgeMachine;
-    /** Null until the host is named. */
     host: BridgeMachine | null;
   }
 
@@ -26,7 +20,6 @@
 </script>
 
 <div class="bridge relative pt-2 pb-1" data-phase={phase}>
-  <!-- A faint dot field the two machines sit on, faded out at the edges. -->
   <div class="dots pointer-events-none absolute inset-x-0 -top-10 bottom-0" aria-hidden="true"></div>
   <div class="glow pointer-events-none absolute inset-0 opacity-0" aria-hidden="true"></div>
 
@@ -104,7 +97,6 @@
       0 22px 36px -22px var(--tile-lift);
     transition: border-color 0.5s var(--ease) 0.35s;
   }
-  /* Light passing over the host: while it is looked up, and once when paired. */
   .host-tile::after {
     content: "";
     position: absolute;

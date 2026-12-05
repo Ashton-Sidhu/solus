@@ -28,28 +28,21 @@
   import HostBalancingSection from "../connections/HostBalancingSection.svelte";
   import { addWslDistroStore } from "./add-wsl-distro.store.svelte";
 
-  // The registry can point at a host that is no longer saved, so trust the
-  // resolved active server rather than the stored id.
   onMount(() => {
-    // Opening Connections is one of the directory's refresh points (C1).
     void serversStore.refreshDirectory();
     void hostSetupStore.probeUnprobedOnline(serversStore.executionServers);
-    // The nearby list is on screen: discovery scans often while it shows.
     return serversStore.showNearby();
   });
 
-  // A WSL distro of this client's Windows host is nearby too: that host can add it.
   const wslHostId = $derived(addWslDistroStore.defaultWindowsHostId);
   const hasNearby = $derived(
     serversStore.nearbyHosts.length > 0 || (!!wslHostId && addWslDistroStore.addableDistros(wslHostId).length > 0),
   );
 
-  /** Where the host answers, without the scheme: the address is what tells hosts apart. */
   function hostAddress(url: string | undefined): string {
     return (url ?? "").replace(/^[a-z]+:\/\//, "").replace(/\/$/, "");
   }
 
-  /** The one state worth saying beside a host. A healthy, ready host says nothing. */
   function hostNotice(server: ServerItem): string | null {
     if (server.readiness !== "ready") return serversStore.readinessLabelFor(server.id);
     const managedState = managedHostStateLabel(server.uplink);
@@ -90,8 +83,6 @@
         <span
           class="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--solus-surface-hover) text-(--solus-text-tertiary)"
         >
-          <!-- The OS logo marks a machine you dispatch to; the host you are
-               on keeps the plain device glyph. -->
           {#if server.local}
             <DesktopTowerIcon size={15} />
           {:else}
@@ -112,7 +103,6 @@
         <CaretRightIcon size={13} class="shrink-0 text-(--solus-text-quaternary)" />
       </button>
     {/each}
-    <!-- Nothing is kept from an earlier start (plans/033 §3 Q2): a read not answered says so. -->
     {#each serversStore.unreadHosts as unread (unread.answer)}
       {#if unread.state === "loading"}
         <p role="status" class="px-4 py-3 text-chrome-dense text-(--solus-text-tertiary)">{unread.text}</p>
@@ -186,9 +176,6 @@
     <WslDistroRows hostId={wslHostId} />
   {/if}
 
-  <!-- Always present, whether or not anything was found: discovery failing
-       silently is the same picture as a network with no hosts on it, and this
-       is the only place that says which one the user is looking at. -->
   <div class="px-4 py-3">
     <p class="text-pretty text-[0.875em] leading-5 text-(--solus-text-tertiary)">
       {#if !hasNearby}

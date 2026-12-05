@@ -17,8 +17,6 @@ import type { createAppCore } from "@solus/workspace-ui/contexts/app/app-core";
 import { runHost } from "@solus/workspace-ui/contexts/workspace/run-location";
 type DesktopAppCore = ReturnType<typeof createAppCore>;
 
-/** Resolve the destination once before native file selection or upload begins.
- *  The target is a tab or a draft: a draft composes into its own prompt. */
 export function attachmentTarget(
   session: DesktopAppCore["session"],
   tabId?: string,
@@ -33,8 +31,6 @@ export function attachmentTarget(
   return { targetTabId, serverId, ctx };
 }
 
-/** A video picked on this machine, as a Blob. The local video protocol streams
- *  it from disk; the IPC byte read would copy it as base64 and caps at 10 MB. */
 async function readLocalVideo(path: string): Promise<Blob> {
   const response = await fetch(`solus-local-video://local/?p=${encodeURIComponent(path)}`);
   if (!response.ok) throw new Error("Couldn't read the video.");
@@ -95,7 +91,6 @@ export function createDesktopAttachments(
         toasts.info(unsupportedOnHost("File attachments", hostLabel));
         return;
       }
-      // With no local host, the target's API picks and uploads like a browser's.
       if (hostPolicy.isClientMachine(serverId) || !serverConnections.localHostApi()) {
         const files = await targetApi.attachFiles(ctx);
         if (files?.length) session.addAttachments(files, targetTabId);

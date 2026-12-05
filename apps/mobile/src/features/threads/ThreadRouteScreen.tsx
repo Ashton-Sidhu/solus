@@ -9,7 +9,7 @@ import {
   useRoute,
   type StaticScreenProps,
 } from "@react-navigation/native";
-import { useEffect, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useState, type ReactNode } from "react";
 import { useDraftShareImport } from "../sharing/useDraftShareImport";
 import { View } from "react-native";
 import { DraftWorkspaceControls } from "../../solus/DraftWorkspaceControls";
@@ -26,6 +26,7 @@ import { isChat } from "@solus/contracts/chat";
 import { useSessionHasRunningServers } from "../running-servers/use-session-has-running-servers";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
 import { useCanMoveSessionWorkspace, useSessionWorkspace } from "../../solus/session-workspace";
+import { useDeferredMount } from "../../solus/use-deferred-mount";
 import type { AppBarMenu } from "../../components/ui/AppBar.types";
 import { ThreadHeader, ThreadNavigationHeader } from "./ThreadHeader";
 import { DraftContextControls, DraftEnvironmentControl } from "./DraftEnvironmentControl";
@@ -101,7 +102,6 @@ function ThreadRouteContent(props: ThreadRouteScreenProps) {
   const savedHost =
     session.kind === "ready" && session.isDraft && session.saved ? session.hostId : null;
   const savedThread = session.kind === "ready" ? session.id : null;
-  // Restore a draft route that the host already saved before the app last closed.
   useEffect(() => {
     if (savedHost && savedThread)
       navigation.dispatch(CommonActions.setParams(submittedThreadParams(savedHost, savedThread)));
@@ -216,21 +216,24 @@ function ThreadContent({
     cwd: header.cwd,
     projectName: header.projectName,
   };
-  const openInspector = (next: "files" | "git") => {
+  const openInspector = useCallback((next: "files" | "git") => {
     navigation.dispatch(CommonActions.setParams({ inspector: undefined }));
     setChosenMode(next === "files" && route.renderInspector ? "route" : next);
     showInspector();
-  };
+  }, [navigation, route.renderInspector, showInspector]);
+  const openFilesInspector = useCallback(() => openInspector("files"), [openInspector]);
+  const openGitInspector = useCallback(() => openInspector("git"), [openInspector]);
   const selectFile = (path: string) => {
     const params = { ...location, path: path.split("/").filter(Boolean) };
     if (draft) navigation.navigate("NewTaskFile", params);
     else navigation.navigate("ThreadFile", params);
   };
   const gt = useGT();
+  const chromeReady = useDeferredMount(!draft && !route.inspectorPresentation, `${session.hostId}\0${session.id}`);
   const canMoveWorkspace = useCanMoveSessionWorkspace(binding.environmentId, session.id) &&
     !draft && !route.inspectorPresentation && binding.selectedThread.archivedAt === null;
   const workspaceTarget = { environmentId: binding.environmentId, threadId: binding.selectedThread.id };
-  const workspace = useSessionWorkspace(binding.environmentId, canMoveWorkspace && !binding.activeThreadBusy
+  const workspace = useSessionWorkspace(binding.environmentId, chromeReady && canMoveWorkspace && !binding.activeThreadBusy
     ? { sessionId: session.id, cwd: header.cwd, status: binding.selectedThread.runtime?.status }
     : null);
   const missingWorkspace = workspace.data?.missing && workspace.data.cwd === header.cwd ? workspace.data : null;
@@ -249,7 +252,7 @@ function ThreadContent({
     session.id,
     header.cwd,
     sessionFolders,
-    !draft && !route.inspectorPresentation,
+    chromeReady && !draft && !route.inspectorPresentation,
   );
   const continueAction = useContinueOnHostAction(
     session.hostId,
@@ -354,7 +357,6 @@ function ThreadContent({
                 interactionLocked: draft.disabled,
                 sendBlockedReason: null,
                 content: draftHeroContent({ ...draft, environmentControl }),
-                // T3's draft controls: the context pickers when the hero has no room, then the workspace row.
                 controls: (height) => (
                   <>
                     {height < SHORT_DRAFT_VIEWPORT_HEIGHT ? (
@@ -400,9 +402,10 @@ function ThreadContent({
             <ProjectThreadHeader
               {...header}
               hostId={session.hostId}
+              chromeReady={chromeReady}
               inspectorMode={mode}
-              onFiles={() => openInspector("files")}
-              onGit={draft ? undefined : () => openInspector("git")}
+              onFiles={openFilesInspector}
+              onGit={draft ? undefined : openGitInspector}
               continueAction={continueAction}
               workspaceMenu={workspaceMenu}
               onReturnToThread={route.onReturnToThread}
@@ -415,9 +418,10 @@ function ThreadContent({
   );
 }
 
-function ProjectThreadHeader(
+const ProjectThreadHeader = memo(function ProjectThreadHeader(
   props: ReturnType<typeof useThreadScreenData>["header"] & {
     hostId: string;
+    chromeReady: boolean;
     workspaceMenu?: AppBarMenu | null;
     inspectorMode: ThreadInspectorMode | null;
     onFiles: () => void;
@@ -427,8 +431,8 @@ function ProjectThreadHeader(
     onOpenRunningServers?: () => void;
   },
 ) {
-  const gitControls = useCheckoutGitControls(props.controller, props.cwd, props.draft);
-  const mcpMenu = useMcpProjectMenu(props.hostId, props.codebaseId, props.projectRoot);
+  const gitControls = useCheckoutGitControls(props.controller, props.cwd, props.draft, props.chromeReady);
+  const mcpMenu = useMcpProjectMenu(props.hostId, props.codebaseId, props.projectRoot, props.chromeReady);
   return (
     <ThreadHeader
       {...props}
@@ -438,7 +442,7 @@ function ProjectThreadHeader(
       onOpenFilesInspector={props.onFiles}
     />
   );
-}
+});
 
 export function FullscreenThreadRouteScreen(
   props: StaticScreenProps<{

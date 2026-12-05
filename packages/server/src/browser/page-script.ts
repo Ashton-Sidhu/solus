@@ -1,50 +1,27 @@
-/**
- * Expressions evaluated inside a browser guest.
- *
- * These are strings because they run in the page, not in the server: the only
- * thing that crosses the boundary is JSON. Each is a self-contained IIFE that
- * returns a JSON string, so the caller never has to trust a live object graph
- * from an arbitrary page.
- */
 
-/** Attribute stamped on snapshotted elements so a `ref` is a real selector
- *  rather than a derived CSS path that breaks on the next sibling insert.
- *  Exported because the annotation overlay stamps the same attribute: an element
- *  the user picked and an element an agent snapshotted must have one name. */
 export const REF_ATTRIBUTE = 'data-solus-browser-ref'
 
-/** A snapshot ref as an agent may write it: the full selector, or the bare
- *  `e4` that the selector names. Anything else is a selector already. */
 export function refSelector(ref: string): string {
   const bare = ref.trim()
   return /^e\d+$/.test(bare) ? `[${REF_ATTRIBUTE}="${bare}"]` : ref
 }
 
-/** In-page source: names an element in a few characters (`div#splash`,
- *  `section.toast`), so a report can say what covers another element. */
 const DESCRIBE_ELEMENT = `function describeElement(el) {
     const id = el.id ? '#' + el.id : '';
     const className = typeof el.className === 'string' ? el.className.trim().split(/\\s+/)[0] : '';
     return (el.tagName.toLowerCase() + (id || (className ? '.' + className : ''))).slice(0, 60);
   }`
 
-/** In-page source: what covers the centre of an element, or '' when the
- *  element itself (or a child of it) is on top there. */
 const COVERED_BY = `function coveredBy(el, rect) {
     const x = rect.x + rect.width / 2;
     const y = rect.y + rect.height / 2;
     if (typeof document.elementFromPoint !== 'function') return '';
     if (x < 0 || y < 0 || !(x < window.innerWidth) || !(y < window.innerHeight)) return '';
     const hit = document.elementFromPoint(x, y);
-    // An ancestor on top means the element does not take pointer events, which
-    // is not the same as something else being in front of it.
     if (!hit || hit === el || el.contains(hit) || hit.contains(el)) return '';
     return describeElement(hit);
   }`
 
-/** In-page source: the text a person can read in the viewport, in document
- *  order, up to \`limit\` characters. Text the page draws as dots stays out, as
- *  masked field values do. */
 const VISIBLE_TEXT = `function visibleText(limit) {
     if (!document.body || typeof document.createTreeWalker !== 'function') return '';
     const walker = document.createTreeWalker(document.body, 4);
@@ -67,30 +44,14 @@ const VISIBLE_TEXT = `function visibleText(limit) {
     return parts.join(' · ').slice(0, limit).replace(/[\\uD800-\\uDBFF]$/, '');
   }`
 
-/** The global that carries the change watch from a snapshot's structure read
- *  to the read after its screenshot. */
 const SNAPSHOT_WATCH = '__solusSnapshotWatch'
 
-/** How much visible text a snapshot carries: enough to read a loading screen,
- *  an error, or a heading, not a whole transcript. */
 const SNAPSHOT_TEXT_LIMIT = 1000
 
-/**
- * The elements an agent can act on, plus the labelled landmarks that say where
- * it is. Bounded: an unbounded element list is the fastest way to blow an
- * agent's context on a page it only needed to look at.
- *
- * It also says whether the document is still loading, which text is on screen,
- * and which elements something else covers, and it starts a watch that
- * `snapshotChangesExpression` reads after the screenshot. Without these, a
- * loading screen in front of a mounted app gave a picture of the loading screen
- * and a list of the app's buttons, and nothing said that the two disagreed.
- */
 export function elementSnapshotExpression(maxElements: number): string {
   return `(() => {
   const REF = ${JSON.stringify(REF_ATTRIBUTE)};
   const MAX = ${Math.max(1, Math.trunc(maxElements))};
-  // A cut must not end on half of a surrogate pair; this code cannot import cutText.
   const LONE_HALF = /[\\uD800-\\uDBFF]$/;
   ${DESCRIBE_ELEMENT}
   ${COVERED_BY}
@@ -102,8 +63,6 @@ export function elementSnapshotExpression(maxElements: number): string {
   for (const el of document.querySelectorAll(SELECTOR)) {
     if (out.length >= MAX) break;
     const rect = el.getBoundingClientRect();
-    // Zero-area and off-viewport elements are not what the user is looking at,
-    // and including them is how a snapshot stops being a description of a view.
     if (rect.width <= 0 || rect.height <= 0) continue;
     if (rect.bottom < 0 || rect.top > window.innerHeight) continue;
     const style = window.getComputedStyle(el);
@@ -135,19 +94,13 @@ export function elementSnapshotExpression(maxElements: number): string {
     if (el.disabled) entry.disabled = true;
     const cover = coveredBy(el, rect);
     if (cover) entry.coveredBy = cover;
-    // A value the page masks (a password field, or text the page draws as
-    // dots) stays in the page: nothing that reads the snapshot needs it.
     const textSecurity = style.webkitTextSecurity || (style.getPropertyValue ? style.getPropertyValue('-webkit-text-security') : '');
     const isMasked = el.type === 'password' || (!!textSecurity && textSecurity !== 'none');
     if (typeof el.value === 'string' && el.value && !isMasked) entry.value = el.value.slice(0, 200).replace(LONE_HALF, '');
-    // Svelte dev mode hangs the authoring location off the node itself, which is
-    // how an agent gets file:line for the thing the user is pointing at.
     const meta = el.__svelte_meta && el.__svelte_meta.loc;
     if (meta && meta.file) entry.source = { file: meta.file, line: meta.line || 0, column: meta.column || 0 };
     out.push(entry);
   }
-  // Content changes only: the refs stamped above are attributes, and so are
-  // the class toggles of hover and focus, which do not change what is shown.
   const prior = window.${SNAPSHOT_WATCH};
   if (prior) prior.observer.disconnect();
   let watching = false;
@@ -169,11 +122,6 @@ export function elementSnapshotExpression(maxElements: number): string {
 })()`
 }
 
-/**
- * What changed since `elementSnapshotExpression` read the page: the number of
- * content changes and the URL now. `null` when no watch is on this window,
- * which after a snapshot started one means the document was replaced.
- */
 export function snapshotChangesExpression(): string {
   return `(() => {
   const watch = window.${SNAPSHOT_WATCH};
@@ -184,12 +132,6 @@ export function snapshotChangesExpression(): string {
 })()`
 }
 
-/**
- * Wait until the document has loaded and its content has not changed for
- * `quietMs`, or until `timeoutMs`, and say which. A `load` event is not a
- * ready app: a single-page app loads its code, connects, and renders after it.
- * The answer carries the visible text, so a loading screen shows in words.
- */
 export function settleExpression(quietMs: number, timeoutMs: number): string {
   return `new Promise((resolve) => {
   ${VISIBLE_TEXT}
@@ -220,12 +162,6 @@ export function settleExpression(quietMs: number, timeoutMs: number): string {
 })`
 }
 
-/**
- * A wait condition as one expression: every condition given must hold. Text
- * is matched in the rendered text of the page, case sensitive; a selector must
- * match an element with a size. A lone `expression` is returned unchanged, so
- * its own value still comes back to the caller.
- */
 export function waitConditionExpression(conditions: {
   expression?: string
   text?: string
@@ -252,10 +188,6 @@ export function waitConditionExpression(conditions: {
   return checks.join(' && ')
 }
 
-/** Where a selector is on screen, in CSS pixels, after scrolling it into view.
- *  Returns `null` when nothing matches, which is how a drive verb reports a
- *  stale ref instead of clicking an arbitrary point. `coveredBy` names what is
- *  on top of the element's centre, where a click would land instead. */
 export function elementRectExpression(selector: string): string {
   return `(() => {
   ${DESCRIBE_ELEMENT}
@@ -273,9 +205,6 @@ export function elementRectExpression(selector: string): string {
 })()`
 }
 
-/** The centre of an element in viewport coordinates, or null when it has no
- *  size or its centre is off screen. Unlike `elementRectExpression` it does
- *  not focus: a hover or a drag must not move focus. */
 export function visiblePointExpression(selector: string, scroll: boolean): string {
   return `(() => {
   const el = document.querySelector(${JSON.stringify(selector)});
@@ -289,8 +218,6 @@ export function visiblePointExpression(selector: string, scroll: boolean): strin
 })()`
 }
 
-/** Choose options of a native `<select>` by value, else by visible label, and
- *  fire `input` and `change` as a person's choice does. */
 export function selectOptionsExpression(selector: string, values: string[]): string {
   return `(() => {
   const el = document.querySelector(${JSON.stringify(selector)});
@@ -317,9 +244,6 @@ export function selectOptionsExpression(selector: string, values: string[]): str
 })()`
 }
 
-/** The `<input type=file>` an upload names: the element itself, the control
- *  of a label, or else the nearest one around the element, as an upload button
- *  usually hides its input beside it. Evaluates to the node, not to JSON. */
 export function fileInputExpression(selector: string): string {
   return `(() => {
   const el = document.querySelector(${JSON.stringify(selector)});
@@ -335,9 +259,6 @@ export function fileInputExpression(selector: string): string {
 })()`
 }
 
-/** Whether a drag from this element is an HTML drag (`draggable`, links and
- *  images by default). Mouse events from CDP do not start one, so the registry
- *  sends the drag events instead. */
 export function isHtmlDragSourceExpression(selector: string): string {
   return `(() => {
   for (let node = document.querySelector(${JSON.stringify(selector)}); node; node = node.parentElement) {
@@ -347,9 +268,6 @@ export function isHtmlDragSourceExpression(selector: string): string {
 })()`
 }
 
-/** An HTML drag from the element to the point, with one shared DataTransfer.
- *  As in a browser, the drop fires only when the target cancels dragover.
- *  Evaluates to whether the target took the drop. */
 export function htmlDragExpression(selector: string, to: { x: number; y: number }): string {
   return `(() => {
   const source = document.querySelector(${JSON.stringify(selector)});
@@ -369,8 +287,6 @@ export function htmlDragExpression(selector: string, to: { x: number; y: number 
 })()`
 }
 
-/** Clear a field before typing into it — `type` with `clear` is one op to the
- *  caller, so the emptying must not need a second round trip. */
 export function clearFieldExpression(selector: string): string {
   return `(() => {
   const el = document.querySelector(${JSON.stringify(selector)});
@@ -385,21 +301,6 @@ export function clearFieldExpression(selector: string): string {
 })()`
 }
 
-/**
- * What the browser already measured about this page's load.
- *
- * Nothing here is computed by Solus: the performance timeline exists whether or
- * not anyone reads it, so a snapshot standing in front of a real Chromium at a
- * known viewport can collect Web Vitals for the price of one expression. Each
- * metric is emitted only if it actually happened — a page with no contentful
- * paint yet must read as absent, not as zero, or a regression query would average
- * a fiction.
- *
- * `largest-contentful-paint` and `layout-shift` are read from the timeline
- * buffer rather than through a `PerformanceObserver`, so this stays a synchronous
- * expression. The buffer is bounded, so a page that has shifted more times than
- * it holds reports the shifts it kept — a floor on CLS, never an invention.
- */
 export function webVitalsExpression(): string {
   return `(() => {
   const out = {};
@@ -415,8 +316,6 @@ export function webVitalsExpression(): string {
   if (lcp.length) out.lcpMs = Math.round(lcp[lcp.length - 1].startTime);
   const shifts = performance.getEntriesByType('layout-shift');
   if (shifts.length) {
-    // Shifts the user caused by interacting are not the page being unstable,
-    // which is why the metric excludes them at the source.
     let cls = 0;
     for (const shift of shifts) if (!shift.hadRecentInput) cls += shift.value;
     out.cls = Math.round(cls * 1000) / 1000;
@@ -425,8 +324,6 @@ export function webVitalsExpression(): string {
 })()`
 }
 
-/** Wrap an author-supplied expression so a throw comes back as a value the
- *  caller can report, rather than as an opaque evaluation failure. */
 export function guardedExpression(expression: string): string {
   return `(() => {
   try {

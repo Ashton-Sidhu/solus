@@ -9,25 +9,12 @@ import type { DeviceControlTarget } from './device-control'
 
 const log = createLogger('devices', 'device-hub-proxy.ts')
 
-/**
- * The signed pass-through proxy between a client and the device hub
- * (docs/plans/native-devices.md, D2). Adapted from T3 Code's
- * `apps/server/src/device/DeviceHubProxy.ts` (MIT, pingdotgg/t3code).
- *
- * A token names one device and one client; it opens only that device's video
- * and socket, so the hub's exec and action routes stay unreachable. Bytes pass
- * through unchanged. Client to hub, input passes only while that client holds
- * the control lease.
- */
 
 export const DEVICE_HUB_PREFIX = '/api/device-hub/'
 const TOKEN_TTL_MS = 60_000
-/** Messages a client sends before the hub socket opens; more are dropped. */
 const MAX_PENDING_MESSAGES = 64
-/** serve-sim's hardware-keyboard setting: every viewer sends it when its socket opens. */
 const IOS_MSG_HARDWARE_KEYBOARD = 0x0d
 
-/** The proxy's own routes. The client never sees a hub path. */
 export type DeviceHubRoute = 'video.avcc' | 'video.mjpeg' | 'socket'
 
 const tokenSchema = z.object({
@@ -40,13 +27,10 @@ const tokenSchema = z.object({
 }).strict()
 type DeviceHubToken = z.infer<typeof tokenSchema>
 
-/** serve-emu's keyframe request: a viewer needs it to start decoding. */
 const keyframeRequestSchema = z.object({ type: z.literal('reset-video') })
 
 export interface DeviceHubProxyDeps {
-  /** The hub that serves this device now. Throws when it is not running. */
   hubOrigin: (target: DeviceControlTarget) => Promise<string>
-  /** Whether this client holds the device's control lease now. */
   upstream?: (target: DeviceControlTarget, route: string) => Promise<{ url: string; headers: { authorization: string }; protocols?: string[] } | null | undefined>
   serveSimOnly?: (target: DeviceControlTarget) => boolean
   holdsControl: (target: DeviceControlTarget, clientId: string) => boolean
@@ -65,7 +49,6 @@ export class DeviceHubProxy {
     this.now = deps.now ?? Date.now
   }
 
-  /** A path that opens one device's stream for one client. */
   mint(clientId: string, target: DeviceControlTarget, platform: DevicePlatform): string {
     const payload: DeviceHubToken = {
       purpose: 'device-hub',
@@ -83,7 +66,6 @@ export class DeviceHubProxy {
     return payload && payload.expiresAt > this.now() ? payload : null
   }
 
-  /** The hub URL a route maps to, or null when the platform has no such route. */
   private upstreamPath(payload: DeviceHubToken, route: string): string | null {
     const device = encodeURIComponent(payload.deviceId)
     if (payload.platform === 'ios' || this.deps.serveSimOnly?.(payload)) {
@@ -92,7 +74,6 @@ export class DeviceHubProxy {
       if (route === 'socket') return `/vendor/serve-sim/helper/ws?device=${device}`
       return null
     }
-    // serve-emu carries video and input on one socket.
     return route === 'socket' ? `/vendor/serve-emu/ws?device=${device}&frame-meta=1` : null
   }
 
@@ -104,7 +85,6 @@ export class DeviceHubProxy {
     return { url: `${origin}${path}`, headers: {}, protocols: [] }
   }
 
-  /** Serve an HTTP route: a long-lived video body. */
   async serve(token: string, route: string, signal: AbortSignal, request?: Request): Promise<Response> {
     const payload = this.read(token)
     if (!payload) return new Response('This device link expired.', { status: 403 })
@@ -115,14 +95,12 @@ export class DeviceHubProxy {
     const requestHeaders = new Headers(endpoint.headers)
     const upstream = await fetch(endpoint.url, { signal, headers: requestHeaders }).catch(() => null)
     if (!upstream) return new Response('The device hub did not answer.', { status: 502 })
-    // Long-lived video must not be buffered or compressed on the way.
     const headers = new Headers({ 'cache-control': 'no-store, no-transform' })
     const type = upstream.headers.get('content-type')
     if (type) headers.set('content-type', type)
     return new Response(upstream.body, { status: upstream.status, headers })
   }
 
-  /** Take a WebSocket upgrade for the proxy's socket route. False when the path is not ours. */
   handleUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): boolean {
     const url = new URL(request.url ?? '/', 'http://proxy')
     if (!url.pathname.startsWith(DEVICE_HUB_PREFIX)) return false
@@ -133,7 +111,6 @@ export class DeviceHubProxy {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return true
     }
-    // Answer the upgrade at once; the hub socket opens behind it.
     this.server.handleUpgrade(request, socket, head, (client) => this.pipe(client, payload, path, url.searchParams.get('video') === '0'))
     return true
   }
@@ -183,7 +160,6 @@ export class DeviceHubProxy {
     })()
   }
 
-  /** Input passes only for the control holder; a viewer may still ask for a keyframe and set the keyboard mode. */
   private passes(payload: DeviceHubToken, data: RawData, isBinary: boolean): boolean {
     if (this.deps.holdsControl(payload, payload.clientId)) return true
     const bytes = Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : Buffer.from(data)
@@ -196,7 +172,6 @@ export class DeviceHubProxy {
     }
   }
 
-  /** A client's Solus connection expired: its proxied sockets close. */
   dropClient(clientId: string): void {
     for (const socket of this.sockets.get(clientId) ?? []) socket.close()
   }

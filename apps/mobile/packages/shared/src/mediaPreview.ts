@@ -70,7 +70,6 @@ export function audioMimeTypeFromExtension(extension: string): string | null {
   return AUDIO_MIME_TYPE_BY_EXTENSION.get(extension.toLowerCase()) ?? null;
 }
 
-/** Classifies a literal filesystem extension, without URL decoding or suffix removal. */
 export function mediaMimeTypeFromExtension(extension: string): string | null {
   if (!/^\.[a-z0-9]+$/i.test(extension)) return null;
   return (
@@ -79,7 +78,6 @@ export function mediaMimeTypeFromExtension(extension: string): string | null {
   );
 }
 
-/** Classifies an authored media path or URL. Filesystem validation uses the literal extension. */
 export function mediaMimeType(path: string): string | null {
   const trimmed = path.trim();
   const source = trimmed.startsWith("<") && trimmed.endsWith(">") ? trimmed.slice(1, -1) : trimmed;

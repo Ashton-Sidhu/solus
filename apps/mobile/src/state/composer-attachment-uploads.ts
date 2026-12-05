@@ -80,9 +80,7 @@ type ComposerAttachmentUploadRequest = {
 export function composerAttachmentUploadRequests(input: {
   readonly drafts: Readonly<Record<string, Pick<ComposerDraft, "attachments" | "project">>>;
   readonly queuedMessagesByThreadKey: Parameters<typeof flattenQueuedThreadMessages>[0];
-  /** An edited message's attachments upload through its editor draft. */
   readonly editingQueuedMessageIds: Readonly<Record<string, true>>;
-  /** Every environment the client knows, so a draft key never resolves to a shorter connected prefix. */
   readonly knownEnvironmentIds: Iterable<EnvironmentId>;
   readonly connectedEnvironmentIds: ReadonlySet<EnvironmentId>;
   readonly operableEnvironmentIds: ReadonlySet<EnvironmentId>;
@@ -112,8 +110,6 @@ export function composerAttachmentUploadRequests(input: {
         draft.attachments,
       ),
     ),
-    // Sending mid-upload hands the attachment to the outbox; requesting it here keeps that
-    // upload running instead of aborting it for the outbox to start over.
     ...queued.flatMap((message) =>
       input.editingQueuedMessageIds[message.messageId]
         ? []
@@ -159,7 +155,6 @@ const recordQueuedAttachmentUpload = Effect.fn("ComposerAttachments.recordQueued
     holders,
     (message) =>
       Effect.tryPromise({
-        // An editor that opened meanwhile owns the message; its draft records the upload.
         try: () =>
           modifyThreadOutboxMessage(message.messageId, (current) =>
             appAtomRegistry.get(editingQueuedMessageIdsAtom)[current.messageId]
@@ -172,8 +167,7 @@ const recordQueuedAttachmentUpload = Effect.fn("ComposerAttachments.recordQueued
   );
 });
 
-// Each connected environment's session is read here so a granted or revoked
-// operate scope re-syncs the queue.
+
 const composerAttachmentUploadRequestsAtom = Atom.make((get) => {
   const environments = get(workspaceConnections.environmentsAtom);
   const connected = environments.filter(
@@ -201,7 +195,6 @@ const composerAttachmentUploadRequestsAtom = Atom.make((get) => {
   });
 }).pipe(Atom.withLabel("mobile:composer-attachment-upload-requests"));
 
-/** Saves a finished upload's id on every draft and queued message holding the attachment. */
 const recordComposerAttachmentUpload = Effect.fn("ComposerAttachments.recordUpload")(function* (
   request: ComposerAttachmentUploadRequest,
   uploadedId: string,
@@ -229,7 +222,6 @@ const recordComposerAttachmentUpload = Effect.fn("ComposerAttachments.recordUplo
   }
   yield* recordQueuedAttachmentUpload(environmentId, uploaded);
   if (!draftsChanged) return;
-  // A failed draft save only costs a re-upload after restart; the outbox saves its own references.
   yield* Effect.tryPromise({ try: () => flushComposerDrafts(), catch: attachmentUploadError }).pipe(
     Effect.catchIf(
       (error) => isComposerDraftPersistenceError(error.cause),
@@ -248,7 +240,6 @@ const createComposerUploadRegistry = () =>
     environmentId: (request) => request.environmentId,
     concurrencyPerEnvironment: 3,
     onChange: (states) => appAtomRegistry.set(composerAttachmentUploadsAtom, states),
-    // The file stays on disk while its upload reads it, even if its draft lets go meanwhile.
     upload: ({ environmentId, attachment }, reportProgress) =>
       Effect.acquireUseRelease(
         Effect.sync(() =>
@@ -267,13 +258,11 @@ function composerAttachmentUploads() {
   return uploadQueue;
 }
 
-/** Every send uploads through here, so it joins the composer's upload of the same attachment. */
 export const uploadComposerAttachmentShared = Effect.fn("ComposerAttachments.uploadForSend")(
   function* (environmentId: EnvironmentId, attachment: DraftComposerAttachment) {
     const uploads = composerAttachmentUploads();
     const request = { environmentId, attachment };
     const key = composerAttachmentUploadKey(environmentId, attachment.id);
-    // An upload that finished earlier can outlive the server's pending-upload sweep.
     const finishedEarlier = uploads.status(key)?.status === "ready";
     const uploadedId = yield* uploads.upload(request);
     if (!finishedEarlier) return uploadedId;
@@ -285,16 +274,11 @@ export const uploadComposerAttachmentShared = Effect.fn("ComposerAttachments.upl
     });
     if (verification.status === "verified") return uploadedId;
     if (verification.status === "failed") return yield* attachmentUploadError(verification.error);
-    // Starting over verifies the saved id again and uploads the bytes when it is gone.
     uploads.restart(key);
     return yield* uploads.upload(request);
   },
 );
 
-/**
- * Uploads draft and queued attachments to their environment as soon as it is connected and
- * operable. The queue follows the requests atom for its whole lifetime.
- */
 export function createComposerAttachmentUploadWorker(
   requestsAtom: Atom.Atom<
     ReadonlyArray<ComposerAttachmentUploadRequest>

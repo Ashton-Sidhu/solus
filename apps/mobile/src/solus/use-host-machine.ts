@@ -5,11 +5,6 @@ import { solus } from "./runtime";
 
 const LOADING: HostFact<StartInfo> = { state: "loading" };
 
-/**
- * The host's machine facts, live: its agents and whether this person can run
- * each one. The facts read again when the person's seat changes on the host,
- * so a connect made anywhere shows here.
- */
 export function useHostMachine(hostId: string | null | undefined): HostFact<StartInfo> {
   const connection = useSyncExternalStore(
     solus.connections.changes.subscribe,

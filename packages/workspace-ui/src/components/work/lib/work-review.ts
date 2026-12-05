@@ -14,10 +14,6 @@ export function reviewStateLabel(state: WorkReviewState): string {
   }
 }
 
-/**
- * What a reviewer's row says. A stale decision stays visible, and says it is
- * about an earlier version, so no one reads it as a verdict on the current body.
- */
 export function reviewerStatus(reviewer: Pick<WorkReviewer, 'decision' | 'isStale' | 'isAwaiting'>): string {
   if (!reviewer.decision) return 'Waiting for review'
   const earlier = reviewer.isStale ? ' an earlier version' : ''
@@ -29,25 +25,19 @@ export function reviewerStatus(reviewer: Pick<WorkReviewer, 'decision' | 'isStal
   return reviewer.isAwaiting ? `${status} · review requested again` : status
 }
 
-/** A decision that counts against the current version: an approval or a
- * request for changes the author has not since revised past. A comment, a
- * stale decision, or none is not a verdict. */
 export function isVerdict(reviewer: Pick<WorkReviewer, 'decision' | 'isStale'>): boolean {
   return !reviewer.isStale && (reviewer.decision === 'approved' || reviewer.decision === 'changes_requested')
 }
 
-/** What a reviewer did and when, for the hover text that stands in for the words the icons replace. */
 export function reviewerActivity(reviewer: Pick<WorkReviewer, 'decision' | 'isStale' | 'isAwaiting' | 'decidedAt' | 'requestedAt'>): string {
   const at = reviewer.decision ? reviewer.decidedAt : reviewer.requestedAt
   return at ? `${reviewerStatus(reviewer)} · ${relativeTime(Date.parse(at))}` : reviewerStatus(reviewer)
 }
 
-/** The reviewer's name as the organization lists them now, else as the host stamped it. */
 export function reviewerName(reviewer: Pick<WorkReviewer, 'reviewerId' | 'displayName'>, people: OrganizationPeople | null): string {
   return people?.members.find((member) => userKey(member.id) === reviewer.reviewerId)?.displayName ?? reviewer.displayName
 }
 
-/** Members the reader can still ask: not themselves, and not already waiting on a request. */
 export function reviewCandidates(people: OrganizationPeople | null, review: WorkReview | null, selfKey: string | null, query: string): User[] {
   const waiting = new Set((review?.reviewers ?? []).filter((reviewer) => reviewer.isAwaiting).map((reviewer) => reviewer.reviewerId))
   const needle = query.trim().toLowerCase()
@@ -58,18 +48,11 @@ export function reviewCandidates(people: OrganizationPeople | null, review: Work
   })
 }
 
-/** The reader's own row, when they review this work. */
 export function ownReviewer(review: WorkReview | null, selfKey: string | null): WorkReviewer | null {
   if (!review || !selfKey) return null
   return review.reviewers.find((reviewer) => reviewer.reviewerId === selfKey) ?? null
 }
 
-/**
- * The prompt that hands the open threads to the work's agent. It names each
- * thread's id so the agent answers in the thread (`reply_comment`) and
- * resolves it (`resolve_comment`) once the work addresses it; the threads stay
- * open until then, so the reviewers see what was done.
- */
 export function openThreadsPrompt(title: string, workId: string, comments: readonly PlanComment[]): string | null {
   const open = comments.filter((comment) => !comment.resolvedAt)
   if (open.length === 0) return null

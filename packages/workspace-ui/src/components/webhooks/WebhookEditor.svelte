@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** The webhook editor (docs/plans/webhooks.md §3, docs/webhooks.md), in the
-   *  order a person sets a webhook up: its name, who sends the requests (which
-   *  sets how Solus checks them), and what each request starts. The parent owns
-   *  the draft and the save. */
   import { untrack } from "svelte";
   import { Plus as PlusIcon } from "@lucide/svelte";
   import { WEBHOOK_MAX_ACTIONS, type WebhookVerificationScheme } from "@solus/contracts/webhooks";
@@ -26,7 +22,6 @@
   }: {
     draft: WebhookDraft;
     serverId: string;
-    /** The saved scheme; null for a new webhook. */
     storedScheme?: WebhookVerificationScheme | null;
     isNew?: boolean;
     disabled?: boolean;
@@ -38,18 +33,14 @@
     return untrack(() => session.automationsStore.watchHost(hostId));
   });
   const automations = $derived(session.automationsStore.itemsForHost(serverId));
-  // The apps of the webhook's host, for `call_app`.
   $effect(() => untrack(() => appsStore.watch()));
   const apps = $derived(appsStore.rowsForHost(serverId).map((row) => row.app));
 
-  // A new webhook starts with no sender; a saved one shows the sender its checks match.
   let sender = $state<WebhookSenderId | null>(untrack(() => (isNew ? null : senderOf(draft.verification))));
 
   const completed = $derived(completedEditorSteps(draft, storedScheme));
-  /** Every step stays open to edit; a complete one shows a check in place of its number. */
   const entry = (number: number, isComplete: boolean) => ({ number, status: "open" as const, marker: isComplete ? ("check" as const) : ("number" as const) });
 
-  /** A new webhook opens on its name. */
   function focusOnNew(element: HTMLInputElement) {
     if (isNew) element.focus({ preventScroll: true });
   }

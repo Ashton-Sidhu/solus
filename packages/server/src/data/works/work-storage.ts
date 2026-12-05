@@ -12,11 +12,9 @@ export interface WorkBodyAddress {
   organizationId: string
   workId: string
   contentHash: string
-  /** Null names the current body, otherwise an immutable Solus revision. */
   revisionId: number | null
 }
 
-/** Domain rules stay in Work. Captures are transactional; network pushes happen separately. */
 export interface WorkStorageAdapter {
   readonly provider: WorkStorageProvider
   readonly storageScope?: string
@@ -38,7 +36,6 @@ let artifactsAdapter: WorkStorageAdapter | null = null
 let localGitAdapter: WorkStorageAdapter | null = null
 let defaultProvider: WorkStorageProvider = 'database'
 
-/** Installed by composition, never by a work or by an environment check inside a write. */
 export function installWorkStorage(input: { database: WorkStorageAdapter; artifacts?: WorkStorageAdapter; localGit?: WorkStorageAdapter; defaultProvider?: WorkStorageProvider }): () => void {
   if (input.defaultProvider === 'cloudflare-artifacts' && !input.artifacts) throw new Error('Artifacts work storage is not configured.')
   if (input.defaultProvider === 'local-git' && !input.localGit) throw new Error('Local Git work storage is not configured.')
@@ -57,14 +54,13 @@ export function useDefaultDatabaseWorkStorage(adapter: WorkStorageAdapter): void
 export async function storageForWork(db: Db, organizationId: string, workId: string): Promise<WorkStorageAdapter> {
   const mapping = mappingSchema.nullish().parse(await db.get(sql`SELECT provider, organization_id, storage_scope FROM ${workStorage} WHERE work_id = ${workId}`))
   if (mapping && mapping.organization_id !== organizationId) throw new Error('Work storage belongs to another organization.')
-  const provider = mapping?.provider ?? 'database' // An old row never inherits a new default.
+  const provider = mapping?.provider ?? 'database'
   const adapter = provider === 'database' ? databaseAdapter : provider === 'local-git' ? localGitAdapter : artifactsAdapter
   if (!adapter) throw new Error(`The ${provider} work storage adapter is not configured.`)
   if (mapping?.provider === 'cloudflare-artifacts' && mapping.storage_scope !== adapter.storageScope) throw new Error('The Artifacts account or namespace differs from this work’s stored mapping.')
   return adapter
 }
 
-/** Only creation chooses the default. Local works use offline Git when it is configured. */
 export async function initializeWorkStorage(db: Db, organizationId: string, workId: string): Promise<void> {
   const provider = organizationId === 'local' ? (localGitAdapter ? 'local-git' : 'database') : defaultProvider
   const repository = provider === 'database' ? null : storageRepositoryName('work', organizationId, workId)

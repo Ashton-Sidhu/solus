@@ -21,7 +21,6 @@ import {
   useThreadUndoNotice,
 } from "./thread-undo-notice";
 
-/** The bottom notice slot: an undo while one is offered, otherwise the machine load pill. */
 export function ThreadUndoNotice(props: { readonly visible: boolean }) {
   const gt = useGT();
   const floatingTabsEnabled = useAndroidFloatingTabs();
@@ -39,14 +38,12 @@ export function ThreadUndoNotice(props: { readonly visible: boolean }) {
         ? { left: 29, right: 23 }
         : { left: 20, right: 20 }
       : { left: 12, right: 12 };
-  // The Duo's native tab pill extends above the 48-point toolbar reservation.
   const workspacePadding =
     useDuoBottomBarInset() === undefined
       ? deviceType === "phone" && keyboardHeight === 0
         ? 32
         : 16
       : 8;
-  // Replacing a notice must also cancel the native gesture tracking the old one.
   const [instance, setInstance] = useState({ notice, key: 0 });
   if (instance.notice !== notice) setInstance({ notice, key: instance.key + 1 });
   if (!props.visible) return null;
@@ -57,13 +54,13 @@ export function ThreadUndoNotice(props: { readonly visible: boolean }) {
   const bottom =
     Platform.OS === "ios"
       ? foldedResting
-        ? // Sit level with the rail's tab pill, which floats inside the bottom safe area.
+        ?
           Math.max(
             rootMetrics.bottomBarInset ?? rootMetrics.safeArea.bottom + 8,
             keyboardHeight + 8,
           )
         : rootMetrics?.hasHinge && rootMetrics.verticalBarEdge !== "none"
-          ? // The column's safe area already includes UIKit's search toolbar in this posture.
+          ?
             workspaceSearchBottomClearance({
               bottomInset: rootMetrics.safeArea.bottom,
               bottomBarInset: rootMetrics.bottomBarInset,
@@ -106,7 +103,6 @@ export function ThreadUndoNotice(props: { readonly visible: boolean }) {
           }}
           dismissMode="swipe"
           onDismiss={() => {
-            // A newer action can replace the notice while the swipe is animating out.
             if (readThreadUndoNotice() === notice) dismissThreadUndoNotice();
           }}
         />

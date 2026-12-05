@@ -9,14 +9,8 @@ import type { AttentionEntry, AttentionKind } from '@solus/contracts/attention-t
 
 const log = createLogger('attention', 'attention-service.ts')
 
-/** Entries only clear when their session is revisited, so a long-idle instance can
- *  accumulate one per finished/failed session forever. Cap the list and evict the
- *  oldest (by `since`) past this size. */
 const MAX_ENTRIES = 200
 
-/** A finished entry is recorded only after this window passes with no other
- *  change for its session: a run can end moments before its continuation
- *  starts, and that gap is not a finish. Failures and requests stay immediate. */
 export const FINISHED_CONFIRM_MS = 5_000
 
 type Schedule = (run: () => void, delayMs: number) => () => void
@@ -27,9 +21,6 @@ const scheduleTimeout: Schedule = (run, delayMs) => {
   return () => clearTimeout(timer)
 }
 
-/** Default persisted location: <dataDir>/state/attention.json (respects the
- *  SOLUS_DATA_DIR override that tests and the daemon use). Resolved lazily so
- *  the override can be set before the service is constructed. */
 function defaultStatePath(): string {
   return join(dataDir(), 'state', 'attention.json')
 }
@@ -50,12 +41,6 @@ const attentionFileSchema = z.object({
   })),
 })
 
-/**
- * What a session-status transition should do to the attention entry. Kept pure
- * and exported so the mapping is unit-testable without the control plane. For
- * `awaiting_input` the caller must say whether the pending prompt is a
- * permission (`needs_approval`) or a question, since the status alone can't tell.
- */
 export type AttentionAction =
   | { type: 'set'; kind: AttentionKind }
   | { type: 'resolve' }
@@ -70,9 +55,6 @@ export function attentionActionForStatus(
       if (pending === 'question') return { type: 'set', kind: 'question' }
       if (pending === 'permission') return { type: 'set', kind: 'needs_approval' }
       return { type: 'ignore' }
-    // A turn that ends with background work still running is not finished: the
-    // agent usually resumes when that work settles, often mid-task. The
-    // sidebar's background mark shows that state; only the real end notifies.
     case 'completed':
       return { type: 'set', kind: 'finished' }
     case 'background':
@@ -80,22 +62,17 @@ export function attentionActionForStatus(
     case 'failed':
     case 'dead':
       return { type: 'set', kind: 'failed' }
-    // A new prompt (→ running/connecting), an answered permission/question
-    // (→ running), a cancel/stop (→ interrupted), or a rate-limit stop (→ idle)
-    // all clear the active entry.
     case 'running':
     case 'connecting':
     case 'idle':
     case 'interrupted':
       return { type: 'resolve' }
-    // awaiting_plan and rate_limited are not attention states in F1.
     default:
       return { type: 'ignore' }
   }
 }
 
 interface AttentionInput {
-  /** When the turn finished, before its notification delay. */
   since?: number
   sessionId: string
   kind: AttentionKind
@@ -103,27 +80,14 @@ interface AttentionInput {
   projectKey?: string
 }
 
-/**
- * The `attention-changed` payload is the FULL active list, not a delta. Attention
- * is small (at most one entry per active session), and every client already
- * bootstraps via `listAttention` — shipping the whole list on each change lets
- * consumers replace their state wholesale instead of merging set/clear deltas.
- */
 export type AttentionChangeListener = (entries: AttentionEntry[]) => void
 
-/**
- * Per-session needs-attention state. One active entry per session (latest wins).
- * Write-through to disk on every change; loaded at construction so state survives
- * client disconnects and server restarts.
- */
 export class AttentionService {
   private entries = new Map<string, AttentionEntry>()
   private listener: AttentionChangeListener | null = null
   private readonly statePath: string
-  /** Session id → the finished entry waiting out its confirm window, with its cancel. */
   private readonly pendingFinished = new Map<string, { input: AttentionInput; cancel: () => void }>()
 
-  /** `statePath` and `schedule` are injectable so tests use a temp file and a fake clock. */
   constructor(statePath: string = defaultStatePath(), private readonly schedule: Schedule = scheduleTimeout) {
     this.statePath = statePath
     this._load()
@@ -133,7 +97,6 @@ export class AttentionService {
     this.listener = listener
   }
 
-  /** All active entries, most-recent first. */
   list(): AttentionEntry[] {
     return [...this.entries.values()].sort((a, b) => b.since - a.since)
   }
@@ -142,9 +105,6 @@ export class AttentionService {
     return this.entries.get(sessionId)
   }
 
-  /** Record/replace the active entry for a session (latest wins). No-op when the
-   *  same kind + summary + projectKey is re-asserted, so redundant status calls
-   *  don't churn disk or re-broadcast. */
   set(input: AttentionInput): void {
     this.cancelPendingFinished(input.sessionId)
     const existing = this.entries.get(input.sessionId)
@@ -159,7 +119,6 @@ export class AttentionService {
     const entry: AttentionEntry = {
       sessionId: input.sessionId,
       kind: input.kind,
-      // Keep `since` stable while the same kind persists; reset it when the kind flips.
       since: existing && existing.kind === input.kind ? existing.since : input.since ?? Date.now(),
       summary: input.summary,
     }
@@ -170,7 +129,6 @@ export class AttentionService {
     this._emit()
   }
 
-  /** Clear the active entry for a session. No-op when nothing is pending. */
   resolve(sessionId: string): void {
     this.cancelPendingFinished(sessionId)
     if (!this.entries.delete(sessionId)) return
@@ -178,9 +136,6 @@ export class AttentionService {
     this._emit()
   }
 
-  /** Record a finished entry once FINISHED_CONFIRM_MS passes with no `set` or
-   *  `resolve` for the session. Asked again while waiting, it keeps the first
-   *  window, so a repeated `completed` cannot push the entry out. */
   confirmFinished(input: Omit<AttentionInput, 'kind'>): void {
     if (this.pendingFinished.has(input.sessionId)) return
     const finished: AttentionInput = { ...input, kind: 'finished', since: Date.now() }
@@ -191,8 +146,6 @@ export class AttentionService {
     this.pendingFinished.set(input.sessionId, { input: finished, cancel })
   }
 
-  /** Stop the timers. A shutdown cannot wait out a window, so each waiting
-   *  entry is recorded now and survives the restart. */
   dispose(): void {
     const pending = [...this.pendingFinished.values()]
     for (const { input } of pending) this.set(input)
@@ -205,7 +158,6 @@ export class AttentionService {
     pending.cancel()
   }
 
-  /** Drop the oldest entries (by `since`) once the list exceeds MAX_ENTRIES. */
   private _evictOverflow(): void {
     const overflow = this.entries.size - MAX_ENTRIES
     if (overflow <= 0) return
@@ -234,14 +186,9 @@ export class AttentionService {
     }
   }
 
-  /** Coalesced async write-through: status transitions arrive in bursts on the
-   *  hot event path, and a synchronous whole-file write per transition blocks
-   *  the main event loop. Writes chain so the file always ends at the latest
-   *  state; losing the tail write on a crash only costs best-effort UI state. */
   private persistDirty = false
   private pendingPersist: Promise<void> | null = null
 
-  /** Resolves once every change made so far has reached disk. */
   async flushPersist(): Promise<void> {
     while (this.pendingPersist) await this.pendingPersist
   }
@@ -255,8 +202,6 @@ export class AttentionService {
         try {
           await mkdir(dirname(this.statePath), { recursive: true })
           const body: AttentionFile = { version: 1, entries: Object.fromEntries(this.entries) }
-          // Temp + rename: an async truncate-and-write interrupted by process
-          // exit would leave a partial file that _load() rejects wholesale.
           const tempPath = `${this.statePath}.tmp`
           await writeFile(tempPath, JSON.stringify(body, null, 2), { mode: 0o600 })
           await rename(tempPath, this.statePath)

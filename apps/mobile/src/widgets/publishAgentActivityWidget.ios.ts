@@ -18,7 +18,6 @@ export async function publishAgentActivityWidget(
   await updateTimeline(source, publishedAt, resolve);
 }
 
-/** Re-renders the last published state for a UI language switch, keeping its stale deadline. */
 export async function republishAgentActivityWidget(resolve: MessageResolver) {
   if (last !== null) await updateTimeline(last.source, last.publishedAt, resolve);
 }

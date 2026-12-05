@@ -19,27 +19,18 @@ import { ConnectionRequiredError, errorText, sameUpstream, type UpstreamAddress 
 
 const log = createLogger('integrations', 'resource-watches.ts')
 
-/** Live resource watches of one session, of one person on the host, and of the whole host (§11.5). */
 export const MAX_LIVE_WATCHES_PER_SESSION = 10
 export const MAX_LIVE_WATCHES_PER_PERSON = 20
 export const MAX_LIVE_WATCHES_ON_HOST = 100
-/** A watch ends this long after it started. */
 export const RESOURCE_WATCH_LIFETIME_MS = 24 * 60 * 60_000
-/** Changes in this time after the first one become one start of the agent. */
 export const RESOURCE_WATCH_GATHER_MS = 5_000
-/** The least time between two starts of the agent by one watch. */
 export const RESOURCE_WATCH_MIN_WAKE_INTERVAL_MS = 30_000
-/** Starts of the agent by one watch; the last one ends it. */
 export const MAX_RESOURCE_WATCH_WAKES = 20
-/** How long an ended watch stays in the session's list. */
 export const RESOURCE_WATCH_HISTORY_MS = 24 * 60 * 60_000
-/** After a stream ends, the first open again waits this long; a failed open waits longer each time, up to the ceiling. */
 export const RESOURCE_WATCH_REOPEN_FIRST_MS = 1_000
 export const RESOURCE_WATCH_REOPEN_FLOOR_MS = 5_000
 export const RESOURCE_WATCH_REOPEN_CEILING_MS = 5 * 60_000
-/** At boot, the watches open again one after another, this far apart. */
 export const RESOURCE_WATCH_BOOT_STAGGER_MS = 500
-/** One subscription or read request. */
 const REQUEST_TIMEOUT_MS = 30_000
 const MESSAGE_CHARS = 200
 
@@ -52,39 +43,24 @@ interface LiveWatch {
   isStdio: boolean
   state: LiveState
   subscription: ResourceSubscription | null
-  /** Grows with each open; the end of an older subscription is not this one's. */
   generation: number
-  /** The next delivery, or the next open again. */
   timer: ReturnType<typeof setTimeout> | null
   expiryTimer: ReturnType<typeof setTimeout> | null
   failures: number
-  /** When the oldest change that has not started the agent came. */
   pendingSince: number | null
-  /** A read and a start are in flight; a second does not begin. */
   delivering: boolean
 }
 
 export interface ResourceWatchesDeps {
-  /** Gives a change to its session, as the watch's person (`via: 'resource-watch'`). */
   sessionWake: Pick<SessionWake, 'send'>
   store: ResourceWatchStore
   gateway: Pick<IntegrationGateway, 'store' | 'withBackgroundSession' | 'askToConnect' | 'connectionRequired'>
   publish: (event: ResourceWatchChangedEvent) => void
-  /** A turn runs, or waits for a person: a change waits for its end. */
   isSessionBusy: (sessionId: string) => boolean
   clock?: GatewayClock
-  /** Runs a request as the watch's person (plans/019). A test passes its own. */
   actAs?: <T>(personKey: string, run: () => T) => T
 }
 
-/**
- * The owner of resource watches (docs/plans/mcp-first-class.md §11.5). An
- * agent asks with `watch_integration_resource`; the owner keeps one
- * subscription open as the agent's person, with that person's connection. A
- * change waits a few seconds for more, and for the end of a running turn, then
- * starts the agent once with the resource's contents. One delivery timer and
- * one expiry timer for each live watch, and none when there is none.
- */
 export class ResourceWatches implements ResourceWatchCalls {
   private readonly live = new Map<string, LiveWatch>()
   private stopped = false
@@ -95,11 +71,6 @@ export class ResourceWatches implements ResourceWatchCalls {
     return this.deps.clock ?? SYSTEM_CLOCK
   }
 
-  /**
-   * At boot: a watch of a server at a URL opens again, one after another. A
-   * command's process did not survive the restart, so its watches end. No
-   * message goes to the agent for the time the host was down.
-   */
   start(): void {
     const now = this.clock.now()
     this.deps.store.prune(now - RESOURCE_WATCH_HISTORY_MS)
@@ -117,7 +88,6 @@ export class ResourceWatches implements ResourceWatchCalls {
     }
   }
 
-  /** At host stop: no timer stays, and the rows stay live for the next boot. The gateway closes the streams. */
   stop(): void {
     this.stopped = true
     for (const watch of this.live.values()) this.clearTimers(watch)
@@ -165,7 +135,6 @@ export class ResourceWatches implements ResourceWatchCalls {
     return { ok: true, text: `Solus stopped watching ${uri} of ${integration.name}.` }
   }
 
-  /** The person's Stop. False when the watch is not live or not the session's. */
   stopWatch({ sessionId, id }: IntegrationResourceWatchStopRequest): boolean {
     const watch = this.live.get(id)
     if (!watch || watch.row.sessionId !== sessionId) return false
@@ -184,10 +153,6 @@ export class ResourceWatches implements ResourceWatchCalls {
     }
   }
 
-  /**
-   * A session's status moved. When its turn ends, a change that waited starts
-   * the agent; when the person stopped the turn, a change that waited does not.
-   */
   sessionStatusChanged(sessionId: string, status: SessionStatus): void {
     if (isSessionBusyStatus(status)) return
     for (const watch of this.live.values()) {
@@ -203,7 +168,6 @@ export class ResourceWatches implements ResourceWatchCalls {
     }
   }
 
-  /** The session was deleted, and its rows with it: no stream, no timer, and nothing is sent. */
   sessionDeleted(sessionId: string): void {
     for (const watch of this.live.values()) {
       if (watch.row.sessionId !== sessionId) continue
@@ -214,14 +178,12 @@ export class ResourceWatches implements ResourceWatchCalls {
     }
   }
 
-  /** The person archived the session: their watches in it end. */
   sessionArchived(sessionId: string, personKey: string): void {
     for (const watch of this.live.values()) {
       if (watch.row.sessionId === sessionId && watch.row.personKey === personKey) this.end(watch, 'session-archived', 'The session was archived.')
     }
   }
 
-  /** A session's watches that are live or ended in the last day, as a client shows them. */
   list(sessionId: string): ResourceWatch[] {
     return this.deps.store.listForSession(sessionId, this.clock.now() - RESOURCE_WATCH_HISTORY_MS).map((row) => {
       const watch = this.live.get(row.id)
@@ -252,7 +214,6 @@ export class ResourceWatches implements ResourceWatchCalls {
     return watch
   }
 
-  /** Opens the subscription. `starter` is the agent's call: only it may start a command (§7.2). */
   private async open(watch: LiveWatch, starter: WatchRequest['starter']): Promise<void> {
     const generation = ++watch.generation
     const subscription = await this.asPerson(watch, () => this.deps.gateway.withBackgroundSession(watch.row, (client) => openResourceSubscription(client, watch.row.uri, CALL_TIMEOUT_MS), starter))
@@ -270,7 +231,6 @@ export class ResourceWatches implements ResourceWatchCalls {
     void subscription.ended.then(() => this.streamEnded(watch, generation))
   }
 
-  /** The stream or the connection ended, and the owner did not end it. A command's watch ends with its process. */
   private streamEnded(watch: LiveWatch, generation: number): void {
     if (this.stopped || this.live.get(watch.row.id) !== watch || watch.generation !== generation || !watch.subscription) return
     watch.subscription = null
@@ -294,7 +254,6 @@ export class ResourceWatches implements ResourceWatchCalls {
     watch.timer.unref?.()
   }
 
-  /** A server at a URL: open again after a dropped stream or a restart. A failure waits longer each time. */
   private async openAgain(watch: LiveWatch): Promise<void> {
     if (this.stopped || !this.live.has(watch.row.id)) return
     try {
@@ -309,7 +268,6 @@ export class ResourceWatches implements ResourceWatchCalls {
       const state: LiveState = error instanceof ConnectionRequiredError ? 'needs-sign-in' : 'unreachable'
       if (state !== watch.state) {
         log.warn('resource_watch_open_failed', { sessionId: watch.row.sessionId, resourceWatchId: watch.row.id, state, error: errorText(error) })
-        // The person signs in again from the card; the next open uses the new sign-in.
         if (state === 'needs-sign-in') this.deps.gateway.askToConnect({ id: watch.row.integrationId, name: watch.integrationName }, watch.row.sessionId)
         watch.state = state
         this.note(watch, state === 'unreachable' ? clip(errorText(error), MESSAGE_CHARS) : null)
@@ -326,7 +284,6 @@ export class ResourceWatches implements ResourceWatchCalls {
     watch.expiryTimer.unref?.()
   }
 
-  /** A change came: it waits for more, then for the least time between two starts. */
   private changed(watch: LiveWatch): void {
     log.info('resource_watch_changed', { sessionId: watch.row.sessionId, resourceWatchId: watch.row.id })
     if (watch.pendingSince === null) {
@@ -348,7 +305,6 @@ export class ResourceWatches implements ResourceWatchCalls {
     watch.timer.unref?.()
   }
 
-  /** A running turn keeps the change until it ends (`sessionStatusChanged`). */
   private async deliverWhenFree(watch: LiveWatch): Promise<void> {
     if (this.stopped || !this.live.has(watch.row.id) || watch.pendingSince === null || watch.delivering) return
     if (this.deps.isSessionBusy(watch.row.sessionId)) {
@@ -363,7 +319,6 @@ export class ResourceWatches implements ResourceWatchCalls {
     try {
       const last = watch.row.wakes + 1 >= MAX_RESOURCE_WATCH_WAKES
       const { text, images } = await this.wakeMessage(watch, last)
-      // The person or the agent stopped it, or the session went, while Solus read it.
       if (this.stopped || !this.live.has(watch.row.id)) return
       const now = this.clock.now()
       watch.row.wakes++
@@ -375,7 +330,6 @@ export class ResourceWatches implements ResourceWatchCalls {
         log.info('resource_watch_delivered', { sessionId: watch.row.sessionId, resourceWatchId: watch.row.id, wakes: watch.row.wakes })
       } catch (error) {
         log.warn('resource_watch_delivery_failed', { sessionId: watch.row.sessionId, resourceWatchId: watch.row.id, error: errorText(error) })
-        // A guest's watch cannot start the agent, now or later: it ends.
         if (error instanceof UnattendedWakeRefusedError) return this.end(watch, 'refused', error.message)
         this.note(watch, clip(`Solus could not start the agent: ${errorText(error)}`, MESSAGE_CHARS))
       }
@@ -386,15 +340,9 @@ export class ResourceWatches implements ResourceWatchCalls {
     if (!this.live.has(watch.row.id)) return
     watch.state = watch.pendingSince !== null ? 'changed' : watch.subscription ? 'watching' : 'starting'
     this.publish(watch)
-    // A change during the read and the start waits its turn.
     if (watch.pendingSince !== null && !watch.timer) this.scheduleDelivery(watch)
   }
 
-  /**
-   * The message that starts the agent. The contents are the server's data,
-   * mapped with the result limits (§6, §3 rule 3). When they cannot be read,
-   * the agent gets the reason and the read tool.
-   */
   private async wakeMessage(watch: LiveWatch, last: boolean): Promise<{ text: string; images: AgentToolImage[] }> {
     const { uri } = watch.row
     const lines = [
@@ -414,7 +362,6 @@ export class ResourceWatches implements ResourceWatchCalls {
     }
   }
 
-  /** The one end of a watch: its stream closes and tells the server, its timers go, and its row says why. */
   private end(watch: LiveWatch, reason: ResourceWatchEndReason, message: string | null): void {
     if (this.live.get(watch.row.id) !== watch) return
     this.live.delete(watch.row.id)
@@ -434,7 +381,6 @@ export class ResourceWatches implements ResourceWatchCalls {
     watch.expiryTimer = null
   }
 
-  /** A legacy subscription is the session's: it stays while another watch of the same resource needs it. */
   private closeSubscription(watch: LiveWatch): void {
     const subscription = watch.subscription
     watch.subscription = null
@@ -470,7 +416,6 @@ export class ResourceWatches implements ResourceWatchCalls {
 
 const AFTER_TURN = 'The agent starts after the running turn.'
 
-/** What a client may see: never a subscription id or a person. */
 function viewOf(row: ResourceWatchRow, integrationName: string, state: ResourceWatchState): ResourceWatch {
   const view: ResourceWatch = {
     id: row.id, sessionId: row.sessionId, integrationName, uri: row.uri, name: row.name, state, wakes: row.wakes,

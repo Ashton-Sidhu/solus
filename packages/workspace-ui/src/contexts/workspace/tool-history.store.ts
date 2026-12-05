@@ -7,8 +7,6 @@ function sourceKey(ref: DeferredToolInput): string {
   return JSON.stringify([ref.serverId, ref.sessionId, ref.projectPath, ref.provider])
 }
 
-/** The fetched input lives on its existing reactive message. Concurrent summary
- * expansions share requests; failed/missing inputs remain available for retry. */
 export class ToolHistoryStore {
   private pending = new Map<string, Promise<SessionToolInput[]>>()
 
@@ -20,7 +18,6 @@ export class ToolHistoryStore {
     for (const message of messages) {
       const ref = message.historyToolInput
       if (!ref) continue
-      // A live update replaced the summary with a full input: nothing to load.
       if (message.toolInput !== ref.summary) { delete message.historyToolInput; continue }
       const key = sourceKey(ref)
       const group = groups.get(key)
@@ -57,7 +54,6 @@ export class ToolHistoryStore {
               ref.error = 'Tool details are no longer available in this history.'
               return
             }
-            // A live update can supply a newer input while the read is in flight.
             if (message.toolInput === ref.summary) message.toolInput = input
             delete message.historyToolInput
           })

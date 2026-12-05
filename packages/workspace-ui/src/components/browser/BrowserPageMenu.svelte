@@ -7,12 +7,6 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import * as TooltipUI from "../ui/tooltip";
 
-  /**
-   * The page's own browser controls that are not used often enough for a
-   * button: a reload that skips the cache, zoom, and the files the page
-   * downloaded. A zoomed page shows its zoom beside the menu, which resets it,
-   * so a page that looks wrong says why.
-   */
 
   interface Props {
     pageKey: string;

@@ -14,12 +14,6 @@
   import AgentPlanDecision from "./AgentPlanDecision.svelte";
   import { toasts } from "../../../lib/toasts";
 
-  /**
-   * What another session's turn is waiting on a person for, shown in the
-   * conversation that sent it the work with the same card the other session
-   * shows in its own tab. The answer goes to that session; whichever surface
-   * answers first wins, and the other is told it was already answered.
-   */
   interface Props {
     ref: AgentConversationRef;
     request: ExchangeRequest;
@@ -31,12 +25,10 @@
   const api = $derived(session.apiFor(tabId));
   const ctx = $derived(session.ctxFor(tabId));
   const sess = $derived(session.sessionFor(tabId));
-  // This tab's own request keeps the keys; this one is answered by pointer or Tab.
   const shortcuts = $derived(
     !sess?.questionQueue.length && !sess?.permissionQueue.length,
   );
 
-  // The other session may have answered it, or its run ended: say so, never fail silently.
   function answerRefused(error: unknown): false {
     toasts.error("This request is no longer open", { description: error instanceof Error ? error.message : String(error) });
     return false;
@@ -44,7 +36,6 @@
 </script>
 
 {#if request.kind === "question" && request.question.kind === "secret"}
-  <!-- The other session's request_secret card: its answer goes to that session, never through respondQuestion. -->
   {#key request.question.questionId}
     <SecretRequestCard
       {tabId}
@@ -53,7 +44,6 @@
     />
   {/key}
 {:else if request.kind === "question" && request.question.kind === "host-link"}
-  <!-- The other session's add_host card: the work runs on this tab's host, and the outcome answers that session. -->
   {#key request.question.questionId}
     <AddMachineCard
       {tabId}
@@ -62,7 +52,6 @@
     />
   {/key}
 {:else if request.kind === "question" && request.question.kind === "host-providers" && request.question.hostProviders}
-  <!-- The other session's Sign in card: Not now answers that session. -->
   {#key request.question.questionId}
     <HostProvidersCard
       {tabId}
@@ -72,7 +61,6 @@
     />
   {/key}
 {:else if request.kind === "question" && request.question.kind === "continue-host" && request.question.continueHost}
-  <!-- The other session's continue_on_host card: the answer goes to that session. -->
   {#key request.question.questionId}
     <ContinueHostCard
       {tabId}
@@ -82,7 +70,6 @@
     />
   {/key}
 {:else if request.kind === "question" && request.question.kind === "cloud-machine" && request.question.cloudMachine}
-  <!-- The other session's machine card: the choice answers that session. -->
   {#key request.question.questionId}
     <CloudMachineCard
       {tabId}

@@ -1,5 +1,3 @@
-/** Union session keys from live renderer senders so shared activity counts once
- * and a renderer reload cannot leave a stale badge contribution behind. */
 export class DesktopActivityBadges {
   private readonly senders = new Map<number, Set<string>>()
 

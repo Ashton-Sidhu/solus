@@ -16,8 +16,7 @@ export const selectMenuProbeSchema = z.union([
   }),
 ])
 
-// One bounded guest slot. Weak references let removed options and frames go even
-// if the viewer leaves before answering. The registry owns the right to answer.
+
 const SLOT = 'Symbol.for("solus.streamedSelectMenu")'
 const IS_DROPDOWN = `(select) => select?.tagName === 'SELECT' && !select.multiple && select.size <= 1 &&
   !select.matches(':disabled') &&
@@ -25,7 +24,6 @@ const IS_DROPDOWN = `(select) => select?.tagName === 'SELECT' && !select.multipl
     select.ownerDocument.defaultView.getComputedStyle(select, '::picker(select)').appearance === 'base-select')`
 const IS_SHOWN = `(element) => !element.hidden && element.ownerDocument.defaultView.getComputedStyle(element).display !== 'none'`
 
-/** null forwards the normal click. False means page handlers ran but no menu opened. */
 export function probeSelectMenuExpression(id: string, x: number, y: number): string {
   return `JSON.stringify((() => {
     const slot = ${SLOT};

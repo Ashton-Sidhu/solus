@@ -13,18 +13,6 @@
     type TimeRange,
   } from "./lib/time-range";
 
-  /**
-   * The window every answer on the page is asked in.
-   *
-   * One control, both forms. The relative choices are what a user wants nine
-   * times out of ten and stay true as the clock moves; the absolute pair is what
-   * an investigation needs, because the incident sits between two instants and a
-   * sliding window walks away from it.
-   *
-   * The custom edges are a draft until applied: half-typed dates must not fire a
-   * query per keystroke, and an inverted pair is refused rather than answered
-   * with an empty result that reads as "nothing happened".
-   */
   interface Props {
     range: TimeRange;
     onRangeChange: (range: TimeRange) => void;
@@ -44,8 +32,6 @@
     draftFrom && draftTo && !canApply ? "The end must come after the start." : "",
   );
 
-  // Opening seeds the draft from the window on screen, so a custom range is
-  // edited from where the user already is rather than from an empty field.
   function seedDraft(next: boolean): void {
     if (!next) return;
     const window = resolveRange(range, Date.now());

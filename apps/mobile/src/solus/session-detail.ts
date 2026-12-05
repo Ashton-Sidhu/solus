@@ -1,7 +1,6 @@
 import { Atom } from "effect/reactivity";
 import { solus } from "./runtime";
 
-/** Navigation and the mounted thread share the same account-scoped Solus read and watch. */
 const sessionDetails = Atom.family((scope: string) =>
   Atom.family((hostId: string) =>
     Atom.family((sessionId: string) =>
@@ -37,7 +36,6 @@ export function sessionDetailAtom(hostId: string, sessionId: string) {
   return currentSessionDetails(hostId)(sessionId);
 }
 
-// A sheet reads the same watch as its conversation and releases it when the sheet closes.
 export function atomFromConversation<A>(
   select: (store: NonNullable<ReturnType<typeof solus.openConversation>>) => () => A,
 ) {

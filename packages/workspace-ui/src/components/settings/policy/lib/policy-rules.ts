@@ -11,11 +11,6 @@ import {
 import { AGENT_IDS, AGENT_LABELS } from '@solus/contracts/types'
 import { HOST_KEY_LABELS } from './host-locks'
 
-/**
- * What a policy does, in words: one rule for each key it sets, so Settings →
- * Policy shows a policy without its JSON. Launch pins and the update feed are
- * not in the summary a client gets; a pin shows as "Pinned".
- */
 export interface PolicyRule {
   label: string
   value: string
@@ -24,7 +19,6 @@ export interface PolicyRule {
 const SESSION_SETTING_LABELS = {
   workerModel: 'Worker model',
   fallbackModel: 'Fallback model',
-  modelRouting: 'Auto model routing',
   textGenerationModel: 'Text generation model',
   sourceControlWriterModel: 'Commit and pull request model',
   extraInstructions: 'Extra instructions',
@@ -40,21 +34,14 @@ const SESSION_SETTING_LABELS = {
   reviewGuideInstructions: 'Review guide instructions',
 } satisfies Record<ManagedSessionSettingKey, string>
 
-/** One policy that governs work on this host, as Settings → Policy lists it. */
 export interface AppliedPolicy {
   key: string
   title: string
-  /** Where it applies, or why the host cannot apply it. */
   detail: string
-  /** Null when the host cannot read the policy. */
   rules: PolicyRule[] | null
   isMdm: boolean
 }
 
-/**
- * The policies on one host, first wins (plans/030 §3): the MDM policy, then each
- * organization's host policy and its organization policy.
- */
 export function appliedPolicies(set: PolicySet | undefined, organizations: readonly { organizationId: string; name: string }[]): AppliedPolicy[] {
   if (!set) return []
   const out: AppliedPolicy[] = []
@@ -95,7 +82,6 @@ export function appliedPolicies(set: PolicySet | undefined, organizations: reado
   return out
 }
 
-/** A document read from Solus Cloud; null when this Solus version cannot decode it (`readPolicy`). */
 export function storedPolicyRules(document: PolicyDocument | null): PolicyRule[] | null {
   return document ? policyRules(document) : null
 }
@@ -145,13 +131,11 @@ function solusToolsText(tools: NonNullable<ManagedHostSettings['solusTools']>): 
 
 type SettingValue<K extends ManagedSessionSettingKey> = Exclude<ManagedSessionSettings[K], undefined>
 
-/** How each locked setting reads. */
 type SettingTextFormatters = { [K in ManagedSessionSettingKey]: (value: SettingValue<K>) => string }
 
 const SETTING_TEXT: SettingTextFormatters = {
   workerModel: (value) => value?.model ?? 'Default',
   fallbackModel: (value) => value?.model ?? 'None',
-  modelRouting: () => 'Set',
   textGenerationModel: (value) => value.model,
   sourceControlWriterModel: (value) => value?.model ?? 'Same as text generation',
   extraInstructions: quoted,
@@ -175,22 +159,18 @@ function settingRules(settings: ManagedSessionSettings | undefined): PolicyRule[
   })
 }
 
-/** The text of one locked setting; null when the policy does not set it. */
 function settingText<K extends ManagedSessionSettingKey>(settings: ManagedSessionSettings, key: K): string | null {
   const value = settings[key]
   if (value === undefined) return null
-  // SAFETY: `value` is `settings[key]` with `undefined` excluded above; TypeScript does not narrow an indexed generic.
   return SETTING_TEXT[key](value as SettingValue<K>)
 }
 
-/** Free text, cut short: the rule names it, the editor shows all of it. */
 function quoted(text: string): string {
   const trimmed = text.trim()
   if (!trimmed) return 'Empty'
   return trimmed.length > 48 ? `“${trimmed.slice(0, 47)}…”` : `“${trimmed}”`
 }
 
-/** `repo_conventions` → "Repo conventions". */
 function words(value: string): string {
   const spaced = value.replace(/[_-]/g, ' ')
   return `${spaced.charAt(0).toUpperCase()}${spaced.slice(1)}`

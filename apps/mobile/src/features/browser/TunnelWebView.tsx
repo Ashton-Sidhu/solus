@@ -15,7 +15,6 @@ export interface TunnelNavigation {
   readonly loading: boolean;
   readonly canGoBack: boolean;
   readonly canGoForward: boolean;
-  /** iOS only: the page's theme-color, else its background, as #rrggbb; empty when unknown. */
   readonly pageColor?: string;
 }
 
@@ -44,27 +43,15 @@ export function TunnelWebView({
   readonly url: string;
   readonly ref?: Ref<TunnelWebViewRef>;
   readonly onNavigationChange: (navigation: TunnelNavigation) => void;
-  /**
-   * `url` is the address that failed, or empty when the platform does not report it.
-   * `unsupported` means this device's webview cannot route localhost at all.
-   */
   readonly onLoadError: (failure: {
     readonly url: string;
     readonly unsupported: boolean;
     readonly description: string;
-    /** What the native proxy saw, shown with the error so a report carries it. iOS only. */
     readonly debug?: string;
-    /**
-     * Whether the environment itself was out of reach (`environment`), answered that nothing
-     * listens on the port (`port`), or runs a T3 Code server without the tunnel (`outdated`).
-     */
     readonly cause?: TunnelFailureCause;
   }) => void;
-  /** Whether the last connection could get into the environment's tunnel at all. */
   readonly onAccess?: (available: boolean) => void;
-  /** iOS only: room at the top the page scrolls under, for a bar laid over it. */
   readonly topInset?: number;
-  /** Reported every few dozen points the page scrolls; "up" also at the top. */
   readonly onScrollDirection?: (direction: "up" | "down") => void;
 }) {
   const [pageId, setPageId] = useState<string | null>(null);

@@ -1,6 +1,4 @@
-// Adapted from T3 Code `packages/client-runtime/src/device/phoneViewer.ts` (MIT, pingdotgg/t3code@77823bd102).
-// Solus draws only the procedural body from `phone-scene.ts`: T3's imported
-// hardware models, accessories, and folding devices are not ported.
+
 import {
   AmbientLight,
   Box3,
@@ -38,7 +36,6 @@ export interface PhoneViewer {
 
 const ANDROID_ORIENTATION_TURN_MS = 450;
 
-/** Owns only presentation resources. The caller retains the decoded canvas and the stream connection. */
 export function createPhoneViewer(options: {
   readonly canvas: HTMLCanvasElement;
   readonly source: HTMLCanvasElement;
@@ -129,8 +126,6 @@ export function createPhoneViewer(options: {
         drawingBuffer.height !== viewport.height ||
         drawingBuffer.pixelRatio !== viewport.pixelRatio
       ) {
-        // Canvas allocation clears the previous image. Commit it with the redraw,
-        // rather than exposing an empty buffer between ResizeObserver and the next frame.
         renderer.setDrawingBufferSize(viewport.width, viewport.height, viewport.pixelRatio);
         drawingBuffer = viewport;
       }
@@ -169,7 +164,6 @@ export function createPhoneViewer(options: {
       next.rawLandscape !== layout.rawLandscape ||
       next.rotation !== layout.rotation
     ) {
-      // The body and renderer survive framebuffer rotation and native resolution changes.
       if (resized) {
         const previous = texture;
         texture = makeTexture();

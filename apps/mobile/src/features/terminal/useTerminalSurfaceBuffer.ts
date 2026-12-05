@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-/** A null buffer means the attachment is waiting for its first snapshot. */
 export function useTerminalSurfaceBuffer({
   terminalKey,
   buffer,

@@ -6,8 +6,6 @@
 
   interface Props {
     attention: AttentionState;
-    /** The agent activity of a running turn, and whether the host is not
-     *  reachable now. Without it a running session shows Working. */
     live?: LiveMarkFacts;
     class?: string;
   }

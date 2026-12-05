@@ -3,7 +3,6 @@ import { isWindowsDrivePath } from "./path.ts";
 export type CloneProtocol = "ssh" | "https";
 
 const SCP_LIKE_URL = /^(?:[^@/\s]+@)?(\[[^\]@/\s]+\]|[^:/\s[\]]+):(?!\/)(.+)$/;
-// Userinfo may contain `@`; the last one before the first slash separates the host.
 const SSH_URL = /^ssh:\/\/(?:[^/\s]*@)?(\[[^\]@/\s]+\]|[^@:/\s]+)(:\d+)?\/(.+)$/;
 const HTTPS_URL = /^https?:\/\/(?:[^/\s]*@)?(\[[^\]@/\s]+\]|[^@:/\s]+)(:\d+)?\/(.+)$/;
 
@@ -32,10 +31,6 @@ function parseCloneUrl(url: string): {
   return null;
 }
 
-/**
- * Drops what an HTTP(S) remote can carry as a login: userinfo and the query. SSH URLs keep
- * their user, which is part of the address.
- */
 export function withoutRemoteUrlCredentials(url: string): string {
   if (!/^https?:\/\//i.test(url)) return url;
   return url.replace(/^(https?:\/\/)[^/?#]*@/i, "$1").replace(/\?[^#]*/, "");
@@ -45,18 +40,11 @@ export function cloneUrlProtocol(url: string): CloneProtocol | null {
   return parseCloneUrl(url)?.protocol ?? null;
 }
 
-/**
- * Rewrites a clone URL to the other protocol, because the target machine may
- * only have SSH keys or only an HTTPS credential helper. Returns null when the
- * URL cannot be rewritten safely, such as a custom port.
- */
 export function cloneUrlForProtocol(url: string, protocol: CloneProtocol): string | null {
   const parsed = parseCloneUrl(url);
   if (!parsed) return null;
   if (parsed.protocol === protocol) return url.trim();
   if (parsed.customPort) return null;
-  // Azure's transports use different hosts and put the repository marker in
-  // different positions; changing only the scheme produces an invalid clone URL.
   if (parsed.protocol === "ssh" && parsed.host.toLowerCase() === "ssh.dev.azure.com") {
     const azure = /^v3\/([^/?#]+)\/([^/?#]+)\/([^/?#]+)$/.exec(parsed.path);
     return azure ? `https://dev.azure.com/${azure[1]}/${azure[2]}/_git/${azure[3]}` : null;
@@ -65,13 +53,11 @@ export function cloneUrlForProtocol(url: string, protocol: CloneProtocol): strin
     const azure = /^([^/?#]+)\/([^/?#]+)\/_git\/([^/?#]+)$/.exec(parsed.path);
     return azure ? `git@ssh.dev.azure.com:v3/${azure[1]}/${azure[2]}/${azure[3]}` : null;
   }
-  // Bitbucket Cloud serves SSH only from `ssh.bitbucket.org` and HTTPS only from `bitbucket.org`.
   const host = /^(?:(?:alt)?ssh\.)?bitbucket\.org$/i.test(parsed.host)
     ? protocol === "ssh"
       ? "ssh.bitbucket.org"
       : "bitbucket.org"
     : parsed.host;
-  // SCP paths are literal; URI paths use percent escapes.
   try {
     if (protocol === "ssh") return `git@${host}:${decodeURIComponent(parsed.path)}`;
     const path = parsed.scp
@@ -87,10 +73,6 @@ const UNSAFE_SEGMENT = /^\.{1,2}$|[\\:*?"<>|\p{Cc}]|[ .]$/u;
 const WINDOWS_DEVICE_NAME =
   /^(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])(?: *\.| *$)/i;
 
-/**
- * The `<host>/<owner>/<repo>` folders ghq clones a URL into, or null for local paths and
- * anything with a folder that could leave the root.
- */
 export function cloneUrlRepositoryPath(url: string): string | null {
   if (isWindowsDrivePath(url.trim())) return null;
   const parsed = parseCloneUrl(url);

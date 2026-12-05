@@ -10,11 +10,6 @@
 
 Read AGENTS.md and this entire plan before implementation. Preserve other work. The working tree already has changes to `package.json`, client files, account code, and `plans/README.md`. Never reset or stash them. First run:
 
-```sh
-git status --short
-git diff --stat d1ae9bc43..HEAD -- apps/client apps/desktop packages/client-core packages/contracts packages/workspace-ui tests/unit package.json plans
-git diff --stat -- apps/client apps/desktop packages/client-core packages/contracts packages/workspace-ui tests/unit package.json plans
-git -C /Users/sidhu/t3code rev-parse --short HEAD
 ```
 
 Reconcile changed behavior before editing; a changed SHA alone is not a reason to discard work. Do not change the T3 checkout. Do not import its files by absolute path into the app.
@@ -122,7 +117,7 @@ Milestone-one exclusions: web mobile deletion, full offline execution, new provi
 ### Stage 0 — Prove the native integration boundary
 
 1. Establish a compatible stable Expo/React Native/React set from current official documentation. Configure an independent mobile TS project and Metro workspace resolution. Do not inherit desktop DOM assumptions into the mobile project. Use Bun workspace dependencies; do not add T3's package manager or build system.
-2. Add a minimal `apps/mobile/package.json`, Expo config, entry, native navigation, and a visible Solus connection screen. Add `check` (`tsc --noEmit`) and `test:logic` scripts. Keep pure state tests executable by Bun without loading React Native.
+2. Add a minimal `apps/mobile/package.json`, Expo config, entry, native navigation, and a visible Solus connection screen. Keep pure state tests executable by Bun without loading React Native.
 3. Inventory the transitive imports of the chosen client-core entry points. Move browser-only API construction behind platform boundaries while preserving existing exported behavior for web/desktop. Extract the transport error if needed to avoid dragging DOM code into the outbox. Do not install fake DOM globals.
 4. In a disposable test host, prove pairing, one typed RPC, one event subscription, and one record HTTP read. Use test fixtures, not live sessions or tokens. Where native compilation is needed, record it as a separately authorized native verification step; never run Solus's prohibited desktop/web build aliases.
 5. Confirm the native account client ID with the account-service owner and the current OAuth implementation. The inspected desktop flow uses device authorization; use its current supported semantics, not a second auth design. If a mobile client registration requires the cloud repo, specify the exact change there before proceeding with that branch.
@@ -137,7 +132,7 @@ Milestone-one exclusions: web mobile deletion, full offline execution, new provi
 4. Reuse account and host identity/scope checks. Reject stale responses after host, account, or organization switches. Keep a per-source identity in every cache key; an equal session ID on two hosts is not the same session.
 5. Forget host removes its credentials, caches, queued sends, and subscriptions. Cloud sign-out removes cloud credentials and cloud-derived state without silently deleting independently paired Local hosts. Never drain queued work under a different identity.
 
-**Gate:** `bun run --cwd apps/mobile check`; `bun run --cwd apps/mobile test:logic`; shared supervisor, registry, and transport regression tests. Tests must prove restart persistence, stale-response rejection, identity mismatch, expired credentials, and single subscription ownership.
+Tests must prove restart persistence, stale-response rejection, identity mismatch, expired credentials, and single subscription ownership.
 
 ### Stage 2 — Adapt onboarding and navigation
 
@@ -205,25 +200,20 @@ Existing commands checked in package manifests or existing test paths (not execu
 bun run --cwd packages/contracts check
 bun run --cwd packages/client-core check
 bun run --cwd apps/client check
-bun test tests/unit/host-supervisor.test.ts tests/unit/socket-io-transport.test.ts
-bun test tests/unit/pairing-decode.test.ts tests/unit/server-registry-decode.test.ts tests/unit/server-registry-uplink.test.ts
-bun test tests/unit/session-history-pages.test.ts tests/unit/session-history-page-compatibility.test.ts tests/unit/send-outbox.test.ts
-bun test tests/unit/account-store.test.ts tests/unit/cloud-account.test.ts
 bun run lint:surfaces
 ```
 
-Run only the groups that own changed behavior. Expected result: exit 0 and all relevant tests passing. Record baseline failures separately; do not claim a failure was introduced without comparison. `socket-io-transport.test.ts` is an existing real transport harness; inspect and reconcile its current imports before extending it. `host-supervisor.test.ts` shows injected time and explicit event assertions. Use those patterns rather than sleeps.
+Run only the groups that own changed behavior. Expected result: exit 0 and all relevant tests passing. Record baseline failures separately; do not claim a failure was introduced without comparison. Use those patterns rather than sleeps.
 
 New scripts to add in stage 0, then run after each applicable stage:
 
 ```sh
 bun run --cwd apps/mobile check
-bun run --cwd apps/mobile test:logic
 ```
 
-`test:logic` must run actual behavior tests, including `tests/unit/native-mobile-boundaries.test.ts` and focused pure native feature tests. The boundary check must follow transitive runtime imports and reject Svelte, Electron, server runtime, and browser-only modules in native entry points. Type-only imports do not imply runtime dependency. Do not substitute a source substring assertion for a native bundle/device proof.
+The boundary check must follow transitive runtime imports and reject Svelte, Electron, server runtime, and browser-only modules in native entry points. Type-only imports do not imply runtime dependency. Do not substitute a source substring assertion for a native bundle/device proof.
 
-Proposed test groups: native storage and cleanup; onboarding navigation; account transition races; host lifecycle; conversation history/event merge; stable prompt delivery; adaptive navigation/drafts. These test files are new deliverables, not existing commands claimed to pass. Keep wire/backend regression tests under `tests/unit/`; keep React/native component tests in the native project's supported test harness.
+Proposed test groups: native storage and cleanup; onboarding navigation; account transition races; host lifecycle; conversation history/event merge; stable prompt delivery; adaptive navigation/drafts. These test files are new deliverables, not existing commands claimed to pass.
 
 Do not run root `bun test`/`bun run test`, full suites, `bun run build`, build aliases, or direct desktop/web bundler builds. Do not start Metro, simulators, or development hosts until interactive verification is explicitly authorized. Native compilation is a separate required proof using the mobile toolchain, not a reason to run the Solus desktop build. Document exact resolved native commands in `apps/mobile/README.md` once the toolchain is selected. Use temporary `SOLUS_DATA_DIR`, captured process IDs, and test credentials for integration checks.
 
@@ -253,7 +243,7 @@ The developer authorized native builds, simulators, and the solus-cloud change o
 | --- | --- | --- |
 | 0 | SOURCE DONE; Metro bundle PASS; native compile NOT RUN (no toolchain) | `bun run --cwd apps/mobile check` passes. `expo export` bundles iOS (1116 modules) and Android (1110 modules) to Hermes bytecode. `expo prebuild --no-install` generates both native projects with every config plugin. `expo-modules-autolinking` resolves the local `SolusKeyboardCommands` module. `native-mobile-boundaries` follows the runtime import graph and rejects Svelte, Electron, server, Node built-ins, DOM packages, and nine browser-only client-core modules. `native-mobile-host-integration` pairs over `/pair`, makes one typed RPC, receives one event, and reads session records over HTTP against a disposable host with the real `WsTransport`. |
 | 1 | SOURCE DONE | `native-mobile-hosts`, `native-mobile-account`, `native-mobile-app`. |
-| 2 | SOURCE DONE; cloud entry needs the solus-cloud deploy; device proof NOT RUN | solus-cloud `src/lib/server/auth/device-clients.ts` lists `solus-mobile` ("Solus for iPhone and iPad"); `device-clients.test.ts` passes (2 tests). |
+| 2 | SOURCE DONE; cloud entry needs the solus-cloud deploy; device proof NOT RUN | |
 | 3 | SOURCE DONE | `native-mobile-conversation` (17), `native-mobile-agent-plans` (5): plans of another session through `decideSessionPlan`, from live events. |
 | 4 | SOURCE DONE; device checks NOT RUN | Run settings (`native-mobile-run-settings`): model, effort, and mode for the next prompt, locked as on desktop; the context window always follows the model. Attachments (`native-mobile-attachments`): photos, videos, and files, uploaded by the host's RPC or signed route, named in the prompt by host path, a draft id before the first prompt. Hardware keyboard: `modules/solus-keyboard-commands` (iOS `UIKeyCommand`, typechecked against Mac Catalyst UIKit with Expo stand-ins, not compiled with Expo). JetBrains Mono for code. Android allows plain `http://` to LAN hosts; iOS allows local networking only. |
 | 5 | STARTED | Parity table in `apps/mobile/README.md`. Rows are open; mobile web stays. |
@@ -294,13 +284,12 @@ Host-side findings from this run, outside the mobile app: `deleteProject` failed
 - `SendOutbox` takes its storage as a constructor argument; the browser default is still `localStorage`.
 - `formatUserCode` moved from the desktop main process to `device-authorization.ts`. The CLI keeps its own copy (`apps/cli/src/lib/onboarding.ts`).
 - The root `tsconfig.json` excludes `apps/mobile`, which has its own project.
-- `tests/unit/socket-io-transport.test.ts` builds its upload tests through the browser layer.
 
 ### Verification run
 
-- `bun run --cwd apps/mobile check`: pass. `bun run --cwd apps/mobile test:logic`: 11 files pass. oxlint on `apps/mobile` and the native tests: clean.
-- `bun scripts/test-unit.ts` for host-supervisor, pairing-decode, server-registry-decode, server-registry-uplink, session-history-pages, session-history-page-compatibility, send-outbox, account-store, cloud-account, client-core, server-connections, outbox-changed, and native-mobile: 23 files pass.
-- `socket-io-transport.test.ts` fails in the runner before any test with `No such built-in module: node:sqlite` (from `packages/server/src/browser/cookie-sources.ts`, not this change). With a temporary preload that maps `node:sqlite` to `bun:sqlite`, all 17 tests pass.
+- `bun run --cwd apps/mobile check`: pass.
+
+- With a temporary preload that maps `node:sqlite` to `bun:sqlite`, all 17 tests pass.
 - `packages/client-core` check: two baseline errors (`local-api.ts` `window.solus`, `server-connection.ts` `window.solusNative`); a third baseline error in `ws-transport.ts` is fixed.
 
 ### Still needed for milestone one

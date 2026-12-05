@@ -17,43 +17,24 @@ import {
 } from './task-source-store'
 import { emitChanged } from './task-store'
 
-/**
- * The one owner of the freshness of task sources
- * (docs/plans/provider-owned-tasks.md §5). A task source belongs to no
- * project: the client sends the sources of the person's settings
- * (`issuesSources`). The host reads each source that is not fresh, one read at
- * a time for each source, and reads the wanted sources again on a timer. Two
- * people who want one source cause one read. A read runs with the credentials
- * of the person who asked, and only a read that the provider answered lets
- * that person see the tasks of the source.
- */
 
 const log = createLogger('main', 'task-sources')
 
-/** A source read newer than this is fresh: a `stale` refresh does not read it again. */
 export const SOURCE_FRESH_MS = 30_000
-/** How often the host reads the wanted sources again. */
 export const SOURCE_POLL_MS = 5 * 60_000
-/** How long a source stays wanted after the last client asked for it. */
 export const SOURCE_WANTED_MS = 15 * 60_000
-/** With more changed tasks than this, one unnamed change tells clients to read the whole list. */
 const MAX_NAMED_CHANGES = 5
 
 interface SourceWant {
   source: IssueSource
   personKey: string
-  /** Whose credentials a later read of the timer uses. Null outside a request. */
   scope: ActingScope | null
   wantedAt: number
 }
 
-/** The last want of each person, for each source. */
 const wants = new Map<string, Map<string, SourceWant>>()
-/** The one read in flight for each source. */
 const reads = new Map<string, Promise<void>>()
-/** The people who asked while another person's read was in flight, and have no access yet. */
 const waiting = new Map<string, Map<string, IssueSource>>()
-/** When each person's last read of a source started, so a source that fails is not read on each call. */
 const attempts = new Map<string, number>()
 const changeListeners = new Set<(sourceKeys: string[]) => void>()
 let pollTimer: ReturnType<typeof setInterval> | null = null
@@ -62,7 +43,6 @@ function attemptKey(personKey: string, sourceKey: string): string {
   return `${personKey}\0${sourceKey}`
 }
 
-/** Hear each end of a source read: what `issues.sourcesChanged` carries. */
 export function onTaskSourcesChanged(listener: (sourceKeys: string[]) => void): () => void {
   changeListeners.add(listener)
   return () => changeListeners.delete(listener)
@@ -84,7 +64,6 @@ function sourceState(
   stored: StoredTaskSource | undefined,
   access: TaskSourceAccess | undefined,
 ): IssueSourceState {
-  // The cache is shared, but a person sees what a source holds only after their own connection read it.
   const visible = stored && access?.checkedAt != null && stored.fetchedAt !== null ? stored : null
   const state: IssueSourceState = {
     sourceKey,
@@ -101,15 +80,6 @@ function sourceState(
   return state
 }
 
-/**
- * The task sources the person names, as the host last read them for that
- * person, in the order given and each one time. The call also says that the
- * person wants these sources: the host reads each one that is older than
- * `SOURCE_FRESH_MS`, or every one with `refresh: 'force'`, and does not wait
- * for the reads. A source that this person's connection never read is
- * answered with no columns and `refreshing`; the read that this call starts
- * gives its `health`.
- */
 export async function issuesSources(
   sources: readonly IssueSource[],
   personKey: string,
@@ -117,7 +87,6 @@ export async function issuesSources(
 ): Promise<IssueSourceState[]> {
   const now = options.now ?? Date.now()
   const scope = captureActingScope()
-  // The same board twice would show each of its tasks twice.
   const listed = new Map<string, IssueSource>()
   for (const source of sources) if (!listed.has(issueSourceKey(source))) listed.set(issueSourceKey(source), source)
   const sourceKeys = [...listed.keys()]
@@ -137,14 +106,6 @@ export async function issuesSources(
   return [...listed].map(([sourceKey, source]) => sourceState(sourceKey, source, stored.get(sourceKey), access.get(sourceKey)))
 }
 
-/**
- * Read one source from its provider with the acting person's credentials, and
- * write the answer over the cache. One read is in flight for each source: a
- * second caller gets the same read. A person with no access who asks during
- * another person's read gets their own read after it, because only their own
- * connection can give them access. A failed read keeps the tasks the host had.
- * Never rejects: the result is the person's `health` of the source.
- */
 export function readTaskSource(source: IssueSource, personKey: string, now = Date.now()): Promise<void> {
   const sourceKey = issueSourceKey(source)
   const inFlight = reads.get(sourceKey)
@@ -173,7 +134,6 @@ async function runSourceRead(sourceKey: string, source: IssueSource, personKey: 
     await notifyTaskAssignments(assigned, personKey).catch((error) => {
       log.warn('task_assignment_notify_failed', { sourceKey, error: error instanceof Error ? error.message : String(error) })
     })
-    // A person who sees the source for the first time sees each of its tasks for the first time.
     if (!hadAccess || changed.length > MAX_NAMED_CHANGES) emitChanged()
     else for (const taskId of changed) emitChanged(taskId)
   } catch (error) {
@@ -185,7 +145,6 @@ async function runSourceRead(sourceKey: string, source: IssueSource, personKey: 
   }
 }
 
-/** Append one explicit page. Concurrent clicks share a read; a failed page retains its cursor and rows. */
 export function loadMoreTaskSource(source: IssueSource, personKey: string): Promise<void> {
   const sourceKey = issueSourceKey(source)
   const held = reads.get(sourceKey)
@@ -210,7 +169,6 @@ export function loadMoreTaskSource(source: IssueSource, personKey: string): Prom
   return read
 }
 
-/** Give each person who waited for another person's read their own read, when they still have no access. */
 async function readForWaiting(sourceKey: string): Promise<void> {
   const queue = waiting.get(sourceKey)
   waiting.delete(sourceKey)
@@ -223,11 +181,6 @@ async function readForWaiting(sourceKey: string): Promise<void> {
   }
 }
 
-/**
- * Read again each source that a client asked for in the last
- * `SOURCE_WANTED_MS`, with the credentials of the person who asked last.
- * The timer calls this; a test calls it with its own clock.
- */
 export async function readWantedTaskSources(now = Date.now()): Promise<void> {
   const pending: Promise<void>[] = []
   for (const [sourceKey, wanted] of wants) {
@@ -243,20 +196,17 @@ export async function readWantedTaskSources(now = Date.now()): Promise<void> {
   await Promise.all(pending)
 }
 
-/** Start the timer that keeps the wanted sources fresh. It does not keep the process alive. */
 export function startTaskSourcePolling(): void {
   if (pollTimer) return
   pollTimer = setInterval(() => void readWantedTaskSources(), SOURCE_POLL_MS)
   pollTimer.unref?.()
 }
 
-/** Stop the timer, at shutdown. */
 export function stopTaskSourcePolling(): void {
   if (pollTimer) clearInterval(pollTimer)
   pollTimer = null
 }
 
-/** Tests only: wait until no source read is in flight, the reads for waiting people included. */
 export async function taskSourceReadsEnd(): Promise<void> {
   while (reads.size || waiting.size) {
     await Promise.all(reads.values())
@@ -264,7 +214,6 @@ export async function taskSourceReadsEnd(): Promise<void> {
   }
 }
 
-/** Tests only: forget every want, attempt and queued read. */
 export function resetTaskSourcesForTests(): void {
   stopTaskSourcePolling()
   wants.clear()

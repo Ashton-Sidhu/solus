@@ -6,12 +6,6 @@ import { isChat } from '@solus/contracts/chat'
 import { recordProject } from './project-config/projects-manifest'
 import { z } from 'zod'
 
-/**
- * Recents are the project list ordered by last use (plan 029 §3.7): `projects`
- * is the one owner of when a project was used, and the directory picker shows
- * the newest few. A recent is the repository root, as the project list shows
- * it; a worktree opened inside a repository counts as a use of that repository.
- */
 
 const MAX_PROJECTS = 10
 
@@ -24,7 +18,6 @@ const recentProjectRowsSchema = z.array(z.object({
 export async function trackRecentProject(path: string): Promise<void> {
   if (!path || path === '~') return
   path = projectRootOfPath(path)
-  // A chat is a session with no project — never log its folder as one.
   if (isChat(path)) return
   await recordProject(path).catch(() => {})
 }

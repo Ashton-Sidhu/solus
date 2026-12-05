@@ -21,7 +21,6 @@
   const session = getWorkspaceContext();
   const gallery = $derived(new ImageGallery(request.gallery ?? [], request.path));
   const currentPath = $derived(gallery.path);
-  /** The browser capture on screen, when the picture is one. */
   const snapshot = $derived(request.snapshots?.find((item) => snapshotHref(item) === currentPath));
   const label = $derived(snapshot ? browserSnapshotLabel(snapshot) : hostPathBaseName(currentPath.split(/[?#]/, 1)[0]) || "Media");
   const attachAction = $derived(snapshot && request.tabId
@@ -89,7 +88,6 @@
   onkeydown={navigate}
   onclick={(event) => { if (event.target === dialog) dialog.close(); }}
 >
-  <!-- The arrows sit outside the card, so they never cover the picture. -->
   {#if gallery.paths.length > 1}
     <button type="button" aria-label="Previous image" title="Previous image (Left arrow)" disabled={!gallery.hasPrevious} class="flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-30 pointer-coarse:size-11" onclick={() => gallery.previous()}><ChevronLeft size={20} /></button>
   {/if}
@@ -97,8 +95,6 @@
     <header class="@container flex shrink-0 items-center gap-3 border-b border-border px-4 py-2">
       <div class="flex min-w-0 flex-1 items-baseline gap-2">
         <span class="min-w-0 shrink truncate text-workspace-chrome">{label}</span>
-        <!-- Two worktrees serving one app differ only by port, so a capture
-             states where it was taken. -->
         {#if snapshot}
           <span class="min-w-0 flex-1 truncate text-chrome-dense text-muted-foreground @max-[32rem]:hidden">{snapshotAddress(snapshot)}</span>
         {/if}

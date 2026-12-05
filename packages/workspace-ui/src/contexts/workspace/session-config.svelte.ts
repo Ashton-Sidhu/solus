@@ -2,7 +2,6 @@ import { withProviderDefault } from '@solus/contracts/provider-model-settings'
 import type { AgentMetadata, ModelProfile, AgentId, GitCheckout, IpcContext, ModelConfig, PermissionMode, ReasoningEffort, RunConfig, RunLocation, Session, SessionMeta, SessionProviderSwitchResult, WorktreeEntry } from '@solus/contracts/types'
 import type { Via } from '@solus/contracts/analytics-events'
 import { MODEL_PROFILES, gitCheckoutFromState, isSolusWorktreePath, worktreeProjectRoot } from '@solus/contracts/types'
-import { AUTO_MODEL_ID } from '@solus/contracts/model-routing'
 import type { ModelOptions } from '@solus/contracts/settings'
 import { restoredModelConfig } from './model-options'
 import { track } from '../../lib/analytics'
@@ -15,29 +14,14 @@ import { toasts } from '../../lib/toasts'
 import type { HostApi } from '@solus/client-core/host-api'
 import { checkoutGit, checkoutPlace, chooseStart, isDispatch, openFolder, pendingClone, startsWorktree, checkoutHost, checkoutRoot } from './run-location'
 
-/** What a destination command edits: the run a source owns, and the started
- *  session behind it when there is one. A draft resolves to a run with no
- *  session; a tab to its session's run. `apply` writes the run back onto
- *  whichever owns it, so the caller never learns which of the two it holds. */
 interface RunOwner {
-  /** The source id the run is reached by — a draft id, or a started session's
-   *  tab id. What the environment refresh and the first-prompt gate key on, and
-   *  the tab a session reset clears. A draft never reaches the reset path, so
-   *  this is only ever read as a tab id where one genuinely exists. */
   id: string
   run: RunConfig
   session?: Session
-  /** Write where the run works next — one assignment, so nothing else on the
-   *  run is invalidated. A draft moves itself, which reads its new checkout. */
   apply(next: RunLocation): void
-  /** The run is moving to another project, so it leaves the task it was under. */
   leaveTask(): void
 }
 
-/**
- * A different model restores its saved options when its current profile permits
- * them, otherwise its defaults. Options from the outgoing model never carry over.
- */
 function nextModelConfig(
   current: ModelConfig,
   patch: Partial<ModelConfig>,
@@ -63,7 +47,6 @@ function nextModelConfig(
   }
 }
 
-/** What the host records about the thread a session runs on. */
 export type SessionThread = Pick<SessionMeta, 'provider' | 'model' | 'reasoningEffort'>
 
 export interface SessionConfigControllerDeps {
@@ -73,34 +56,20 @@ export interface SessionConfigControllerDeps {
   registry: TabRegistry
   statusBar: StatusBarContext
   setPluginCommands(commands: Session['pluginCommands']): void
-  /** Start a new prompt pointed at `cwd`. No session and no tab exist until it
-   *  is sent, which is what makes "change where work happens" free when the
-   *  conversation on screen has already started. */
   openSessionDraft(cwd?: string, freshTask?: boolean, gitContext?: GitCheckout | null): void
-  /** The draft a source id names, when it names one rather than a tab. */
   draftFor(sourceId: string): SessionDraft | undefined
-  /** Where work happens when no run is in play — `WorkspaceContext.defaultRunConfig`. */
   defaultRunConfig(): RunConfig
   ctx(tabId?: string): IpcContext
   ctxForDirectory(dir: string): IpcContext
   apiFor(tabId?: string): HostApi
-  /** The RPC surface for the host a run names — the machine work happens on.
-   *  Where a destination command talks to, resolved from the run rather than a
-   *  tab, so a draft on a remote host reaches that host with no session. */
   apiForRun(run: RunConfig | undefined): HostApi
-  /** A null directory is a new chat. */
   refreshPluginCommands(dir: string | null, tabId?: string): void
-  /** `run` names the host whose checkout the refs describe. */
   refreshGitRefs(run: RunConfig | undefined, projectRoot: string, ctx: IpcContext): void
   refreshGitState(opts: { sourceId?: string; cwd?: string; worktreeRequested?: boolean; force?: boolean }): Promise<GitRefreshResult>
-  /** Bring an already-open tab to the front — the "matching tab" half of
-   *  activating a checkout. */
   selectTab?(tabId: string): void
 }
 
 export class SessionConfigController {
-  /** What a new session runs with. Where it runs is not here: that is
-   *  `WorkspaceContext.defaultRunConfig`, derived from `settings.lastProject`. */
   globalDefaults: {
     permissionMode: PermissionMode
     modelConfig: ModelConfig
@@ -124,14 +93,6 @@ export class SessionConfigController {
     this.tabGroupMode = deps.settings.tabGroupMode
   }
 
-  /**
-   * The run a destination command edits in place. A source names a tab or a
-   * draft; without one it is the active conversation. Returns null when there is
-   * nothing pre-flight to edit — a running conversation or an empty workspace —
-   * so the caller opens a fresh draft there rather than moving work beneath the
-   * user. An explicit source is always something pointed at on purpose, so it
-   * resolves even when its session has started; only the active fallback guards.
-   */
   private ownerFor(sourceId?: string): RunOwner | null {
     if (sourceId) {
       const session = this.deps.registry.sessionFor(sourceId)
@@ -169,15 +130,6 @@ export class SessionConfigController {
     this.deps.settings.setPersonal('tabGroupMode', tabGroupMode)
   }
 
-  /**
-   * Change the model settings of the composer `tabId` names — a started
-   * session's tab, or the draft composing one.
-   *
-   * A draft is a composer with a run of its own, and on a phone it is the only
-   * one there is before Send. Resolving sessions alone sent every draft write
-   * into the global defaults while the picker above it kept reading the draft's
-   * run, so choosing a model changed nothing anyone could see.
-   */
   updateModelConfig(patch: Partial<ModelConfig>, tabId?: string): void {
     const session = tabId ? this.deps.registry.sessionFor(tabId) : this.deps.registry.activeSession
     const draft = session || !tabId ? undefined : this.deps.draftFor(tabId)
@@ -185,19 +137,16 @@ export class SessionConfigController {
     const provider = session?.run.provider ?? draft?.run.provider ?? this.deps.settings.activeAgent
     const next = this.configureModel(current, patch, provider, session?.run ?? draft?.run)
 
-    // A draft takes the new config in one write, as the model chip's detached
-    // selection does.
     if (draft) draft.run.modelConfig = next
     else Object.assign(current, next)
   }
 
-  /** Resolve a picker or keyboard choice and persist its concrete model options. */
   configureModel(current: ModelConfig, patch: Partial<ModelConfig>, provider: AgentId, run?: RunConfig): ModelConfig {
     const modelId = 'modelId' in patch ? patch.modelId : current.modelId
     const remembered = provider && modelId ? this.deps.settings.modelOptionsByProvider[provider]?.[modelId] : undefined
     const next = nextModelConfig(current, patch, provider, remembered, this.deps.modelProfileFor?.(provider, modelId ?? null, run))
 
-    if (provider && next.modelId && next.modelId !== AUTO_MODEL_ID) {
+    if (provider && next.modelId) {
       const { reasoningEffort, contextWindow, fastMode } = next
       const options = $state.snapshot(this.deps.settings.modelOptionsByProvider)
       this.deps.settings.setPersonal('modelOptionsByProvider', {
@@ -209,15 +158,11 @@ export class SessionConfigController {
     return next
   }
 
-  /** Restore supported options for a model without changing the saved preference. */
   modelConfigFor(provider: AgentId, modelId: string | null, run?: RunConfig): ModelConfig {
     return restoredModelConfig(provider, modelId, modelId
       ? this.deps.settings.modelOptionsByProvider[provider]?.[modelId] : undefined, this.deps.modelProfileFor?.(provider, modelId, run))
   }
 
-  /** The agent new sessions start on. It is a preference, so it never rewrites
-   *  the provider of a conversation already on screen — handing a session over
-   *  is `switchActiveAgent` (a pick the next send applies), aimed at that session. */
   setDefaultAgent(agentId: AgentId, via: Via = 'click'): void {
     if (this.deps.settings.activeAgent === agentId) return
     track('agent_switched', { from: this.deps.settings.activeAgent, to: agentId, via })
@@ -227,25 +172,12 @@ export class SessionConfigController {
     this.deps.refreshPluginCommands(checkoutPlace(this.deps.defaultRunConfig())?.path ?? null)
   }
 
-  /** Keep the next-session defaults aligned with the session brought to the
-   *  foreground. Selecting a tab already makes its agent the saved default;
-   *  its model default must move with it or a fresh draft can pair a Claude
-   *  provider glyph with a Codex model (or the reverse). */
   followActiveSessionAgent(agentId: AgentId): void {
     if (this.deps.settings.activeAgent === agentId) return
     this.deps.settings.setPersonal('activeAgent', agentId)
     this.globalDefaults.modelConfig = this.defaultModelConfigFor(agentId)
   }
 
-  /**
-   * Point a draft at another agent, answering whether `sourceId` named one.
-   *
-   * A draft has a run of its own and no conversation to hand over, so its switch
-   * is a write to that run — the same one the desktop chip's detached selection
-   * makes — and takes the new agent's default model, because the outgoing one
-   * belongs to a provider this composer no longer runs. It is a choice about
-   * this composer, so it does not move the agent the *next* one opens on.
-   */
   private switchDraftAgent(sourceId: string | undefined, agentId: AgentId, via: Via): boolean {
     const draft = sourceId ? this.deps.draftFor(sourceId) : undefined
     if (!draft) return false
@@ -259,15 +191,6 @@ export class SessionConfigController {
     return true
   }
 
-  /**
-   * Pick the agent the composer `tabId` names sends to next (plans/021).
-   *
-   * A pick is composer state only: it writes the run's provider and model, and
-   * the host learns of it when the next prompt carries them. A session holding a
-   * provider thread hands that thread over at the send, not here, so a pick and
-   * a pick back change nothing on the host. While the picked provider differs
-   * from `threadProvider`, the transcript shows a pending handoff.
-   */
   switchActiveAgent(agentId: AgentId, tabId?: string, via: Via = 'click'): void {
     const session = tabId ? this.deps.registry.sessionFor(tabId) : this.deps.registry.activeSession
     if (!session && this.switchDraftAgent(tabId, agentId, via)) return
@@ -283,32 +206,20 @@ export class SessionConfigController {
     }
 
     const hasThread = !!session.agentSessionId || !!session.handoffPending
-    if (hasThread) {
-      // A provider selection always takes that provider's configured default.
-      // Auto only routes a first prompt, so a started thread needs a concrete model.
-      session.run.modelConfig = this.pinnedModelConfigFor(agentId, session.run)
-    } else {
-      session.run.modelConfig = this.defaultModelConfigFor(agentId, session.run)
-      session.sessionModel = null
-    }
+    session.run.modelConfig = this.defaultModelConfigFor(agentId, session.run)
+    if (!hasThread) session.sessionModel = null
     session.run.provider = agentId
     session.run.sessionSkills = []
     session.pluginCommands = { global: [], project: [] }
     this.deps.refreshPluginCommands(checkoutPlace(session.run)?.path ?? null, tabId ?? this.deps.registry.activeTabId)
   }
 
-  /** A handoff the host refused leaves the original provider in place; say why. */
   handoffFailed(reason: string): void {
     toasts.error("Couldn't hand off session", { description: reason })
   }
 
-  /**
-   * Take on a provider switch the host made for `tabId`'s session while
-   * accepting a plan: the thread is now `agentId`'s. The host records the
-   * switch as activity, which draws its divider (plans/012 §5).
-   */
   adoptHandoff(session: Session, agentId: AgentId, result: SessionProviderSwitchResult, targetTabId: string, via: Via = 'click'): void {
-    const newModelConfig = this.pinnedModelConfigFor(agentId, session.run)
+    const newModelConfig = this.defaultModelConfigFor(agentId, session.run)
     track('agent_switched', { from: result.fromProvider, to: agentId, via })
     this.deps.settings.setPersonal('activeAgent', agentId)
     this.globalDefaults.modelConfig = newModelConfig
@@ -334,8 +245,6 @@ export class SessionConfigController {
       session.run.permissionMode = mode
       return
     }
-    // A mode picked before a session starts is a preference, not a one-off: the
-    // draft on screen takes it, and so does every composer opened after it.
     const draft = tabId ? this.deps.draftFor(tabId) : undefined
     if (draft) draft.run.permissionMode = mode
     this.globalDefaults.permissionMode = mode
@@ -355,26 +264,13 @@ export class SessionConfigController {
     owner.apply(chooseStart(owner.run.location, { kind: 'new-worktree', baseBranch: branch }))
   }
 
-  /**
-   * Flip where the run on screen will start: in its checkout, or in a worktree
-   * branched from it.
-   *
-   * Isolation is a decision about one piece of work, so it is only ever a
-   * property of a run — a started session's or a draft's. With no run to edit
-   * there is nothing to flip and the toggle stands down.
-   */
   toggleWorktreeMode(sourceId?: string): void {
     const owner = this.ownerFor(sourceId)
     if (!owner) return
-    // Worktree mode only chooses where a new session starts. A running session
-    // moves through continueInWorktree instead; this guard also keeps the global
-    // shortcut from changing where an existing conversation runs.
     if (owner.session?.agentSessionId) return
     const before = checkoutPlace(owner.run)?.path ?? null
     owner.apply(chooseStart(owner.run.location, startsWorktree(owner.run) ? { kind: 'checkout' } : { kind: 'new-worktree' }))
     const after = checkoutPlace(owner.run)?.path ?? null
-    // Same rule as the worktree switch: plugin commands belong to a started
-    // session, so a draft's re-anchor has no tab to refresh them against.
     if (after !== before && owner.session) this.deps.refreshPluginCommands(after, owner.id)
   }
 
@@ -382,9 +278,6 @@ export class SessionConfigController {
     const isSolusWorktree = isSolusWorktreePath(worktreePath)
     const owner = this.ownerFor(sourceId)
     const contextRun = owner?.run ?? this.deps.registry.activeSession?.run
-    // Worktrees can live anywhere, not only under Solus' managed directory.
-    // The checkout already knows its canonical repository root, so retain that
-    // identity instead of promoting an arbitrary worktree path to a project.
     const projectRoot = checkoutGit(contextRun)?.repoRoot
       ?? (isSolusWorktree ? worktreeProjectRoot(worktreePath) : worktreePath)
     const repoCtx = this.deps.ctxForDirectory(projectRoot)
@@ -396,12 +289,6 @@ export class SessionConfigController {
           worktreePath,
           projectRoot,
         )
-    // The conversation on screen has already started, or there is none. Either
-    // way there is nothing here to point somewhere else: entering a worktree is
-    // a new piece of work, so it opens a draft for that checkout and leaves the
-    // running session where it is. The draft names the project root while its
-    // Git context carries the selected worktree. The host names the repository
-    // of a worktree in a task folder, whose path does not.
     if (!owner) {
       this.deps.openSessionDraft(restored?.repoRoot ?? projectRoot, false, restored)
       this.deps.refreshGitRefs(contextRun, projectRoot, repoCtx)
@@ -411,8 +298,6 @@ export class SessionConfigController {
     owner.apply(restored
       ? chooseStart(owner.run.location, { kind: 'worktree', path: worktreePath, branch: restored.branch ?? '', git: restored })
       : openFolder(owner.run.location, { serverId: checkoutHost(owner.run), path: projectRoot }, { keepProject: isDispatch(owner.run) }))
-    // Plugin commands and the reset scan belong to a started session; a draft
-    // resolves its checkout through refreshGitRefs alone.
     if (owner.session) {
       this.deps.refreshPluginCommands(projectRoot, owner.id)
       if (!restored) this.deps.refreshGitState({ sourceId: owner.id })
@@ -420,15 +305,12 @@ export class SessionConfigController {
     this.deps.refreshGitRefs(contextRun, projectRoot, repoCtx)
   }
 
-  /** `create` makes the branch from the checkout's HEAD first. */
   async switchToBranch(branch: string, sourceId?: string, options?: { create?: boolean }): Promise<boolean> {
     if (this.switchingBranch) return false
     this.switchingBranch = true
     try {
       const owner = this.ownerFor(sourceId)
       if (pendingClone(owner?.run)) return false
-      // With no pre-flight owner the branch still checks out on disk against the
-      // conversation on screen — its run names the repo and the host to do it on.
       const contextRun = owner?.run ?? this.deps.registry.activeSession?.run ?? this.deps.defaultRunConfig()
       const baseDir = checkoutRoot(contextRun)
       if (!baseDir || baseDir === '~') {
@@ -443,14 +325,8 @@ export class SessionConfigController {
         toasts.error("Couldn't switch branch", { description: result.error })
         return false
       }
-      // A source pointed at on purpose — a draft or a pre-flight tab — takes the
-      // checkout in place. With no pre-flight owner the conversation on screen
-      // has started: the checkout still happens on disk, and the next session
-      // starts there instead rather than switching beneath the user.
       if (owner) {
         owner.apply(chooseStart(owner.run.location, { kind: 'branch', git: result.gitContext }))
-        // Detaching from the provider thread is session reset, not run config:
-        // a draft has neither, so it never reaches this branch.
         if (owner.session) {
           owner.session.agentSessionId = null
           owner.session.run.provider = null
@@ -484,20 +360,13 @@ export class SessionConfigController {
 
   async setBaseDirectory(dir: string, sourceId?: string): Promise<void> {
     const owner = this.ownerFor(sourceId)
-    // Same rule as the worktree switch: a conversation already under way does
-    // not get moved to a different project beneath the user, and with no source
-    // at all there is nothing to move.
     if (!owner) {
       this.deps.openSessionDraft(dir, true)
       return
     }
     const api = this.deps.apiForRun(owner.run)
     owner.leaveTask()
-    // A folder named without a host is on the host of the checkout the run
-    // works from — for a clone not yet made, the one it copies.
     owner.apply(openFolder(owner.run.location, { serverId: checkoutHost(owner.run), path: dir }))
-    // Detaching the provider thread and its plugin commands is session reset; a
-    // draft has neither, and its move above already reads its checkout.
     if (!owner.session) {
       await this.pendingSessionStartTarget(owner.id)
       return
@@ -514,8 +383,6 @@ export class SessionConfigController {
       this.deps.refreshGitState({
         sourceId: owner.id,
         cwd: dir,
-        // `openFolder` above carried the isolation request across the move —
-        // wanting a worktree is a preference about the work, not the folder.
         worktreeRequested: startsWorktree(this.ownerFor(owner.id)?.run ?? owner.run),
       }),
     )
@@ -525,8 +392,6 @@ export class SessionConfigController {
     return this.sessionStartTargetResolutions.get(tabId ?? '') ?? null
   }
 
-  /** Registers a host/project move on the same gate the first prompt awaits.
-   *  The source is a tab or a draft: both are somewhere a session will start. */
   refreshSessionStartTarget(
     sourceId: string,
     cwd: string | null,
@@ -534,8 +399,6 @@ export class SessionConfigController {
   ): Promise<void> {
     return this.trackSessionStartTargetResolution(
       sourceId,
-      // Opening a source on a checkout another open session already runs in
-      // takes that live status instead of reading it again.
       this.deps.refreshGitState({ sourceId, cwd: cwd ?? undefined, worktreeRequested, force: false }),
     )
   }
@@ -556,48 +419,27 @@ export class SessionConfigController {
     }
   }
 
-  /** Pin the model new sessions start on for one agent. Stored per agent, so the
-   *  choice survives switching the default agent away and back. */
   setDefaultModel(agentId: AgentId, modelId: string): void {
     this.deps.settings.setPersonal('defaultModels', withProviderDefault($state.snapshot(this.deps.settings.defaultModels), agentId, modelId))
     this.refreshDefaultModel(agentId)
   }
 
-  /** Refresh only the defaults; open sessions and drafts keep their own options. */
   refreshDefaultModel(agentId: AgentId): void {
     if (agentId === this.deps.settings.activeAgent) {
       this.globalDefaults.modelConfig = this.defaultModelConfigFor(agentId)
     }
   }
 
-  /** The model a new session starts on. Auto is a choice to let the first prompt
-   *  pick, so it is returned as the sentinel and resolved on the host; anything
-   *  else is a concrete model. */
-  defaultModelConfigFor(agentId: AgentId, run?: RunConfig): ModelConfig {
-    const chosen = this.deps.settings.defaultModels[agentId]
-    if (chosen === AUTO_MODEL_ID) {
-      return { modelId: AUTO_MODEL_ID, reasoningEffort: 'medium', contextWindow: null, fastMode: false }
-    }
-    return this.pinnedModelConfigFor(agentId, run)
-  }
-
-  /** The run a recorded session opens with: its own provider and model, never
-   *  the tab it was opened from. A model this provider does not run (a stale
-   *  record, or one from before a handoff) and Auto both fall back to the
-   *  pinned default, because a thread that exists already has its model. */
   threadRunFor(thread: SessionThread, run?: RunConfig): Pick<RunConfig, 'provider' | 'modelConfig' | 'sessionSkills'> {
     const { provider, model, reasoningEffort } = thread
-    const runsModel = !!model && model !== AUTO_MODEL_ID
+    const runsModel = !!model
       && !!(this.deps.modelProfileFor?.(provider, model, run) ?? MODEL_PROFILES[provider]?.[model])
-    const modelConfig = runsModel ? this.modelConfigFor(provider, model, run) : this.pinnedModelConfigFor(provider, run)
+    const modelConfig = runsModel ? this.modelConfigFor(provider, model, run) : this.defaultModelConfigFor(provider, run)
     if (runsModel && reasoningEffort) modelConfig.reasoningEffort = reasoningEffort
     return { provider, modelConfig, sessionSkills: [] }
   }
 
-  /** The user's per-agent choice from Settings when it still names a model this
-   *  agent runs, otherwise the agent's built-in default. Never Auto: a
-   *  conversation that already carries a provider thread cannot route a model. */
-  private pinnedModelConfigFor(agentId: AgentId, run?: RunConfig): ModelConfig {
+  defaultModelConfigFor(agentId: AgentId, run?: RunConfig): ModelConfig {
     const metadata = this.deps.providerMetadataFor?.(agentId, run)
     const profiles = metadata?.modelProfiles ?? MODEL_PROFILES[agentId]
     if (!profiles) return { modelId: null, reasoningEffort: 'high', contextWindow: null, fastMode: false }

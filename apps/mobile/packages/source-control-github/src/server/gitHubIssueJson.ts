@@ -74,13 +74,8 @@ const NOT_PLANNED: IssueState = {
 
 const DUPLICATE: IssueState = { category: "closed", name: "Duplicate", closeReason: "duplicate" };
 
-/**
- * What an issue can be moved to in a repository without issue statuses: open, or closed for one
- * of the reasons GitHub records.
- */
 export const ISSUE_STATES: ReadonlyArray<IssueState> = [OPEN, COMPLETED, NOT_PLANNED, DUPLICATE];
 
-/** A status's category decides whether it opens or closes the issue, and why it closed. */
 export function toPlanningState(status: Issues.PlanningStatusFields): IssueState {
   if (status.category.state !== "CLOSED") return { category: "open", name: status.name };
   const reason = status.category.stateReason;
@@ -93,7 +88,6 @@ export function toPlanningState(status: Issues.PlanningStatusFields): IssueState
   };
 }
 
-/** The repository's issue statuses in display order, or none where it has none. */
 export function planningStatusesOf(
   connection:
     | { readonly nodes: ReadonlyArray<Issues.PlanningStatusFields | null> | null }
@@ -103,7 +97,6 @@ export function planningStatusesOf(
   return (connection?.nodes ?? []).flatMap((node) => (node === null ? [] : [node]));
 }
 
-/** GitHub uses uppercase close reasons; an open issue has `""` or `REOPENED`. */
 function toIssueState(
   state: string | null | undefined,
   stateReason: string | null | undefined,
@@ -169,7 +162,6 @@ function toLinkedPullRequest(
   };
 }
 
-/** The change GitHub recorded, or null for a kind this page has no vocabulary for. */
 function toEventFields(
   raw: TimelineItem,
 ): Pick<IssueEvent, "kind" | "detail" | "reference"> | null {
@@ -270,7 +262,6 @@ function toViewerPermissions(raw: {
     raw.viewerPermission?.trim().toUpperCase() ?? "",
   );
   return {
-    // Triage may close and reopen an issue it may not edit, so this is not `viewerCanUpdate`.
     setState:
       raw.issue === null ||
       (raw.hasStatuses && raw.issue.viewerCanSetStatus !== undefined
@@ -297,7 +288,6 @@ interface GitHubIssueDetail extends TrackerIssueSummary {
   readonly linkedPullRequests: ReadonlyArray<IssueLinkedPullRequest>;
 }
 
-/** Null for a number that names no issue the viewer can see. */
 export function toIssueDetail(
   { viewer: rawViewer, repository }: Issues.IssueDetail.Result,
   statusRead: IssueStatusRead | null = null,
@@ -312,7 +302,6 @@ export function toIssueDetail(
   const viewer = trimmed(rawViewer?.login);
   const statuses = planningStatusesOf(statusRead?.planningStatuses);
 
-  // Closing references lead; a cross-reference seen twice is filed under the stronger relation.
   const links = new Map<string, IssueLinkedPullRequest>();
   for (const node of issue.closedByPullRequestsReferences?.nodes ?? []) {
     const link = toLinkedPullRequest(node, true);
@@ -423,7 +412,6 @@ const decodeIssueMetadata = decodeJsonResult(
   }),
 );
 
-/** The labels and assignees a REST issue answer reports, lower case for comparison. */
 export function decodeIssueMetadataJson(raw: string) {
   return Result.map(decodeIssueMetadata(raw), (issue) => ({
     labels: issue.labels.map((label) =>

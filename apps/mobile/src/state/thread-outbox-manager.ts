@@ -69,7 +69,6 @@ export function createThreadOutboxManager(options: ThreadOutboxManagerOptions) {
     options.registry.set(queuedMessagesByThreadKeyAtom, groupQueuedThreadMessages(messages));
   };
 
-  // Partial loads expose readable messages; return true only on complete loads to protect unreadable records' files.
   const load = (): Promise<boolean> => {
     if (loadPromise !== null) {
       return loadPromise;
@@ -113,9 +112,7 @@ export function createThreadOutboxManager(options: ThreadOutboxManagerOptions) {
       try {
         await options.storage.write(message);
       } catch (cause) {
-        // Rollback by reference: a retry with the same id may already own a newer optimistic entry.
         setMessages(currentMessages().filter((candidate) => candidate !== message));
-        // Remove compensating persisted copies after rollback unless a same-id entry survives, or restart resurrects rejected messages.
         if (!currentMessages().some((candidate) => candidate.messageId === message.messageId)) {
           try {
             await options.storage.remove(message);
@@ -132,11 +129,9 @@ export function createThreadOutboxManager(options: ThreadOutboxManagerOptions) {
     });
   };
 
-  // Confirm durability before dispatch so a failed write cannot follow successful delivery.
   const confirmQueued = (message: QueuedThreadMessage): Promise<boolean> =>
     serialize(async () => currentMessages().some((candidate) => candidate === message));
 
-  // Enqueue may publish during writes; persist the winning revision before settling to avoid stale crash recovery.
   const update = (message: QueuedThreadMessage, expectedRevision?: number): Promise<boolean> =>
     serialize(async () => {
       const staleOrMissing = (): boolean =>
@@ -176,10 +171,6 @@ export function createThreadOutboxManager(options: ThreadOutboxManagerOptions) {
       return true;
     });
 
-  /**
-   * Applies `change` to the message as it stands when this mutation's turn comes, so concurrent
-   * changes compose instead of failing on each other's revision. `null` leaves it unchanged.
-   */
   const modify = (
     messageId: MessageId,
     change: (message: QueuedThreadMessage) => QueuedThreadMessage | null,
@@ -200,8 +191,6 @@ export function createThreadOutboxManager(options: ThreadOutboxManagerOptions) {
           cause,
         });
       }
-      // An enqueue publishes without waiting its turn; when one replaced the message during the
-      // write, it wins and stays durable.
       if ((revisions.get(messageId) ?? 0) !== revision || !currentMessages().includes(current)) {
         const winner = currentMessages().find((candidate) => candidate.messageId === messageId);
         if (winner !== undefined) {
@@ -216,7 +205,6 @@ export function createThreadOutboxManager(options: ThreadOutboxManagerOptions) {
       return true;
     });
 
-  // Check live ownership too; editor locks can change without message revision updates.
   const remove = (
     message: QueuedThreadMessage,
     expectedRevision?: number,
@@ -244,7 +232,6 @@ export function createThreadOutboxManager(options: ThreadOutboxManagerOptions) {
         });
       }
       if (removalCanceled()) {
-        // Enqueue or editor locks can win during removal; persist the live winner before the next queued mutation.
         const winner = currentMessages().find(
           (candidate) => candidate.messageId === message.messageId,
         );
@@ -266,7 +253,6 @@ export function createThreadOutboxManager(options: ThreadOutboxManagerOptions) {
       setMessages(
         currentMessages().filter((candidate) => candidate.messageId !== message.messageId),
       );
-      // Tombstone revisions: restarting a same-id retry at one would match stale pre-removal writers (ABA).
       bumpRevision(message.messageId);
       return removed;
     });
@@ -274,7 +260,6 @@ export function createThreadOutboxManager(options: ThreadOutboxManagerOptions) {
   const clearEnvironment = (
     environmentId: EnvironmentId,
   ): Promise<ReadonlyArray<QueuedThreadMessage>> => {
-    // Capture revisions now but read messages after prior mutations; later changes must escape this clear request.
     const revisionsAtRequest = new Map(revisions);
     return serialize(async () => {
       const persisted = await options.storage
@@ -374,7 +359,6 @@ export function createThreadOutboxManager(options: ThreadOutboxManagerOptions) {
         bumpRevision(message.messageId);
       }
       setMessages(reconciledMessages);
-      // Report the actual removed messages so caller-owned attachment cleanup includes records loaded here.
       return removed;
     });
   };

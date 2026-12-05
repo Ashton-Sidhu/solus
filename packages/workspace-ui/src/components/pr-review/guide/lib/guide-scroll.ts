@@ -1,4 +1,3 @@
-// A guide can sit inside a second scroller (the conversation). Only move the guide.
 export function guideVisibleTop(viewport: HTMLElement): number {
   if (viewport.closest('.artifact-frame.expanded')) return 0
   const transcript = viewport.closest('[data-conversation-tab-id]')

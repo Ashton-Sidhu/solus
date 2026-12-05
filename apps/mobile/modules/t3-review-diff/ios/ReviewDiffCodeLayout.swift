@@ -1,6 +1,5 @@
 import UIKit
 
-/// Fixed-pitch line boundaries need no storage proportional to the text length.
 struct ReviewDiffCodeLineStarts: RandomAccessCollection {
   let startIndex = 0
   let endIndex: Int
@@ -14,9 +13,7 @@ struct ReviewDiffCodeLineStarts: RandomAccessCollection {
   subscript(index: Int) -> Int { index * columns }
 }
 
-/// ASCII uses fixed-pitch columns. TextKit handles shaping, tabs, and Unicode highlights.
-/// Pass `unboundedWidth` to lay a row out on one line for horizontal scrolling.
-/** A cut line's note, drawn in its own colors. */
+
 struct ReviewDiffCodeNote {
   let range: NSRange
   let color: UIColor
@@ -26,7 +23,6 @@ struct ReviewDiffCodeNote {
 final class ReviewDiffCodeLayout: NSObject {
   static let unboundedWidth = CGFloat.greatestFiniteMagnitude
 
-  // Measurement reuses one engine; only recently drawn rows retain a full TextKit layout.
   private static var measurer: ReviewDiffTextLayout {
     let key = "T3ReviewDiff.textMeasurer"
     if let layout = Thread.current.threadDictionary[key] as? ReviewDiffTextLayout { return layout }
@@ -91,7 +87,6 @@ final class ReviewDiffCodeLayout: NSObject {
     return layout
   }
 
-  // A cut line's note is not code, so it takes the warning colors over any token color.
   func decorate(
     text: NSAttributedString,
     highlights: [NSRange],

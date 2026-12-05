@@ -66,8 +66,6 @@
     --trees-accent-override: var(--solus-accent);
     --trees-border-color-override: var(--solus-container-border);
     --trees-selected-fg-override: var(--solus-text-primary);
-    /* Neutral, like the sidebar's active row: the accent no longer marks a
-       selection. Hover is a lighter wash so the open file still stands out. */
     --trees-selected-bg-override: var(--solus-surface-hover);
     --trees-selected-focused-border-color-override: transparent;
     --trees-focus-ring-color-override: var(--solus-accent);

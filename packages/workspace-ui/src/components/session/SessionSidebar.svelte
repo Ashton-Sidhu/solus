@@ -56,6 +56,8 @@
   import type { SidebarSessionChild } from "../../contexts/workspace/session-sidebar.store.svelte";
   import { nextTaskAfterLeaving } from "../../contexts/workspace/session-sidebar-selection";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
+  import { issuesOfTab, unlinkTabFromIssue } from "../../contexts/workspace/session-task-link";
+  import type { Issue } from "@solus/contracts/task-types";
   import { sessionPullRequestsStore } from "../../contexts/prs/session-pull-requests.store.svelte";
   import { sharesStore } from "../../contexts/sharing/shares.store.svelte";
   import { sessionListStore } from "../../contexts/workspace/session-list.store.svelte";
@@ -84,7 +86,6 @@
   interface Props {
     open?: boolean;
     managedWidth?: boolean;
-    /** Closed, the places column stays on screen (`SidePanel`). */
     staysAsColumn?: boolean;
     onSessionSelect?: () => void;
     skyScene: SkyScene | null;
@@ -98,7 +99,6 @@
   }: Props = $props();
 
   const session = getWorkspaceContext();
-  // A share link's guest reads only the shared session: the workspace pages are not theirs (host-sharing.md §10).
   const isGuest = $derived(hosts.runOn?.me.isGuest ?? false);
   const theme = getSettingsContext();
   const sidebarStore = getSessionSidebarStore();
@@ -151,8 +151,6 @@
         y: number;
       }
     | { kind: "pinned"; pin: PinnedSession; x: number; y: number }
-    /** A session in the list with no conversation open here, such as a cloud
-     *  record or a shared session. `row` is set for a top-level row. */
     | {
         kind: "listed";
         sessionId: string;
@@ -163,26 +161,19 @@
       }
     | null
   >(null);
-  /** The row being renamed in place. One at a time: the edit replaces the label
-   *  where it sits, so two open editors would be two claims on the same name. */
   let renamingTabId = $state<string | null>(null);
 
   function startRename(tabId: string | null | undefined): void {
-    // A member who may only read a shared session cannot rename it.
     const tabSession = tabId ? session.sessionFor(tabId) : null;
     if (tabSession && !canDriveSession(session.serverIdFor(tabId!), tabSession.id)) return;
     renamingTabId = tabId ?? null;
   }
 
-  /** Leaving the editor hands the caret back to the composer, so abandoning a
-   *  rename lands you where committing one does rather than nowhere. */
   function cancelRename(): void {
     renamingTabId = null;
     requestInputFocus();
   }
-  /** Open by default, and opened again when a new share arrives. */
   let sharedSectionOpen = $state(true);
-  /** Closed by default: busy rows stay out of the way until they need you. */
   let workingSectionOpen = $state(false);
   let snoozedShelfOpen = $state(false);
   let completedShelfOpen = $state(false);
@@ -198,9 +189,6 @@
     else isOpen = snoozedShelfOpen = !snoozedShelfOpen;
     if (isOpen) tick().then(() => requestAnimationFrame(() => revealOpenedSection(section)));
   }
-  /** A section opened at the bottom of a scrolled list puts its rows below
-   *  the fold. Scroll just enough to show its last row, but never past its
-   *  header. */
   function revealOpenedSection(section: SidebarSection) {
     if (!scrollEl) return;
     const header = scrollEl.querySelector<HTMLElement>(`[data-sidebar-section-header="${section}"]`);
@@ -214,9 +202,6 @@
     const roomAboveHeader = header.getBoundingClientRect().top - scrollRect.top - padding;
     scrollEl.scrollTop += Math.min(hiddenBelow, Math.max(0, roomAboveHeader));
   }
-  /** A snoozable row. Snoozing hides a row under the Snoozed shelf until its
-   *  wake time; it says nothing about the work, so a row needs no task to have
-   *  one — only a key this column can recognise it by. */
   interface SnoozeTarget {
     rowKey: string;
     title: string;
@@ -239,9 +224,6 @@
   const searchedPinnedEntries = $derived(
     filterPinnedEntries(sidebarStore.pinnedEntries, taskQuery),
   );
-  /** Every open row in list order: pinned, sessions, shared, then working
-   *  rows. Selection ranges, bulk actions and "the next row" all read this
-   *  one order. */
   const openRows = $derived([
     ...searchedPinnedEntries.flatMap((entry) => (entry.row ? [entry.row] : [])),
     ...searchedSessionRows,
@@ -262,14 +244,9 @@
       taskQuery,
     ),
   );
-  /** Search results must be visible even when the user normally keeps this
-   *  quiet shelf collapsed. Keep the manual preference separate so clearing
-   *  the query restores the shelf to the state it had before the search. */
   const isCompletedShelfExpanded = $derived(
     completedShelfOpen || (isSearching && searchedCompletedTasks.length > 0),
   );
-  /** What both views list. Each view reads only the rows it draws, and only
-   *  the view on screen is mounted (docs/plans/sidebar-project-view.md). */
   const listInput: SidebarListInput = $derived({
     drafts: sidebarStore.draftRows,
     sessions: searchedSessionRows,
@@ -284,7 +261,6 @@
     isCompletedOpen: isCompletedShelfExpanded,
     shelfRevealRowId: sidebarStore.shelfRevealRowId,
   });
-  // One layout object for every row: it changes only when the setting does.
   const rowLayout = $derived(sidebarRowLayoutOf(theme.sidebarRowLayout));
   const hoverActions = $derived(sidebarRowActionsOf(theme.sidebarRowActions));
   const listShared: SidebarListShared = $derived({
@@ -323,13 +299,10 @@
     return () => window.clearInterval(clock);
   });
 
-  /** The owner's name, as the organization's directory has it. */
   function personName(personKey: string | null): string | null {
     return personKey ? (memberByKey(sharesStore.directory, personKey)?.displayName ?? null) : null;
   }
 
-  // A direct share opens Shared with you and says who shared what. The toast
-  // takes no focus: the composer keeps the caret (docs/plans/shared-with-you.md §5).
   onMount(() =>
     sessionListStore.onNewShares((granted) => {
       sharedSectionOpen = true;
@@ -352,17 +325,12 @@
     }),
   );
 
-  // Names on shared rows come from the organization's directory: read it once
-  // there is a shared row to name.
   $effect(() => {
     if (sidebarStore.sharedRows.length > 0 && !sharesStore.directoryLoaded) {
       untrack(() => void sharesStore.loadDirectory().catch(() => {}));
     }
   });
 
-  /** Scoping the column produces a different list, so an offset into the old
-   *  one lands nowhere. Selection is deliberately left alone: the filter is a
-   *  lens on the list, not a navigation. */
   function filterToProject(projectKey: string | null) {
     sidebarStore.setProjectFilter(projectKey);
     if (scrollEl) scrollEl.scrollTop = 0;
@@ -397,7 +365,6 @@
     onSessionSelect?.();
   }
 
-  // A row's pull request is read through the row's host.
   function openTaskPr(row: SidebarSession, choice: PrChoice): void {
     void session.prReview.openPullRequest(prOpenTarget(choice), { serverId: row.serverId ?? undefined, via: "click" });
   }
@@ -406,7 +373,6 @@
     session.prReview.warmPullRequest(prOpenTarget(choice), { serverId: row.serverId ?? undefined });
   }
 
-  /** Remove a pull request from the row that shows it. */
   function unlinkRowPr(row: SidebarSession, choice: PrChoice): (() => void) | null {
     const unlink = sidebarStore.pullRequestUnlink(row.serverId, sidebarStore.sessionIdOfRow(row), choice);
     if (!unlink) return null;
@@ -418,8 +384,6 @@
       );
   }
 
-  /** Link a pull request to the row's session by its URL, or nothing when the
-   *  viewer may not change that session or it has not reached its agent yet. */
   function linkRowPr(row: SidebarSession): ((url: string) => Promise<void>) | undefined {
     const sessionId = sidebarStore.sessionIdOfRow(row);
     const serverId = row.serverId;
@@ -429,16 +393,35 @@
     return (url) => sessionPullRequestsStore.link(serverId, sessionId, url);
   }
 
-  /** A draft row goes back to the composer it was left in, with the caret in it
-   *  — the row is a way to resume typing, not a way to look at the text. */
+  function rowIssues(row: SidebarSession): readonly Issue[] {
+    const tabId = row.tabIds[0];
+    return tabId ? issuesOfTab(session, tabId) : session.issuesStore.tasksForSession(sidebarStore.sessionIdOfRow(row));
+  }
+
+  function rowIssueTab(row: SidebarSession): string | null {
+    const tabId = row.tabIds[0];
+    const sessionId = sidebarStore.sessionIdOfRow(row);
+    if (!tabId || !row.serverId || !sessionId || !canDriveSession(row.serverId, sessionId)) return null;
+    return tabId;
+  }
+
+  async function unlinkRowIssue(tabId: string, task: Issue): Promise<void> {
+    try {
+      await unlinkTabFromIssue(session, tabId, task);
+    } catch (error) {
+      toasts.error("Couldn't unlink the session from the issue", {
+        description: error instanceof Error ? error.message : String(error),
+      });
+    }
+    requestInputFocus();
+  }
+
   function openDraft(row: DraftRowModel) {
     sidebarStore.openDraftRow(row);
     requestInputFocus();
     onSessionSelect?.();
   }
 
-  /** Discarding loses words the user wrote, and it is one click away on a hover
-   *  action, so the toast holds them until it is dismissed. */
   function discardDraft(row: DraftRowModel) {
     const undo = sidebarStore.discardDraftRow(row);
     requestInputFocus();
@@ -484,14 +467,6 @@
     });
   });
 
-  /** A row activation navigates: it opens the row's conversation. Navigation
-   *  swaps the conversation, the companion pane and the focused input, and for
-   *  a row with nothing mounted it waits on an IPC round trip first. It runs
-   *  two frames later, so the row answers the click before the app switches. */
-  // A click that opens a session reorders the list under the resting pointer,
-  // and the row that lands there would open its tooltip unasked. Row tooltips
-  // stay shut until the pointer really moves: the browser replays a pointer
-  // that a layout change passed over at the same place.
   let tooltipQuietAt = $state<{ x: number; y: number } | null>(null);
   $effect(() => {
     const from = tooltipQuietAt;
@@ -502,26 +477,15 @@
     window.addEventListener("pointermove", move, { passive: true });
     return () => window.removeEventListener("pointermove", move);
   });
-  // Settings covers the sidebar, but a row tooltip paints above dialogs. A
-  // tooltip that was open when Settings opened (by its shortcut) stays on top
-  // of Settings. Row tooltips stay shut while Settings is open.
   const isRowTooltipQuiet = $derived(tooltipQuietAt !== null || session.router.at("settings"));
 
   function activateTask(task: SidebarSession, event?: MouseEvent) {
     sidebarStore.acknowledgeRow(task);
-    // The reads start now; only the switch waits for the two frames below.
     sidebarStore.prepareOpen(task);
-    // `detail` is 0 for a click from the keyboard, which leaves no pointer here.
     if (event && event.detail > 0) tooltipQuietAt = { x: event.clientX, y: event.clientY };
-    // Asked for now, not after the deferred switch: the composer holds its
-    // shape while the keyboard is on its way back, instead of folding for the
-    // two frames the switch waits and growing again.
     requestInputFocus();
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
-        // A fast double-click can enter rename mode before the first click's
-        // deferred navigation runs. Do not let that stale navigation take the
-        // caret back from the rename field.
         if (renamingTabId) return;
         void sidebarStore.selectTask(task);
         requestInputFocus();
@@ -554,8 +518,6 @@
     selectedTaskIds.clear();
     selectionAnchorId = null;
     activateTask(task, event);
-    // A click on the row opens the drawer of sessions it started, even one
-    // the person folded while reading it.
     sidebarStore.setNestedOpen(task, true);
   }
 
@@ -569,11 +531,7 @@
     listed: (sessionId) => sessionListStore.listed(sessionId),
   };
 
-  /** A row dragged onto an input bar becomes its session's chip there. A row
-   *  in the selection carries every selected session. Touch has no drag: its
-   *  long press opens the menu, which has "Reference in Prompt". */
   function dragSessions(event: DragEvent, references: readonly SessionReference[]) {
-    // A session listed under a row is its own drag, not the row's.
     event.stopPropagation();
     if (!event.dataTransfer || references.length === 0) {
       event.preventDefault();
@@ -628,7 +586,6 @@
     requestInputFocus();
   }
 
-  /** Archive every selected session; the session picker still finds them. */
   function bulkArchive() {
     const rows = selectedTasks();
     selectedTaskIds.clear();
@@ -652,30 +609,22 @@
     onSessionSelect?.();
   }
 
-  /** Closing removes the mounted tab. The session stays in the list. */
   function closeSession(tabId: string) {
     sidebarStore.closeSidebarTab(tabId);
     requestInputFocus();
   }
 
-  /** A delegated session listed under a row keeps a row of its own in the
-   *  store, so its X does what that row's X does. */
   function removeChild(child: SidebarSessionChild) {
     const ownRow = child.tabId ? sidebarStore.rowForTab(child.tabId) : null;
     if (ownRow) sidebarStore.removeRow(ownRow);
     requestInputFocus();
   }
 
-  /** Removing a session's row archives the session on every device
-   *  (docs/plans/session-archive.md). */
   function removeTask(task: SidebarSession) {
     sidebarStore.removeRow(task);
     requestInputFocus();
   }
 
-  /** Completing a session decides that its work is finished, so a session still
-   *  running or waiting on the user has to settle first. Snooze is deliberately
-   *  not in this set: deferring a row makes no claim about the work. */
   function completionBlocked(
     attention: SidebarSession["attention"] | SidebarSessionChild["attention"],
   ): boolean {
@@ -711,15 +660,10 @@
     applySnooze(targets, until, note);
   }
 
-  /** Shared by the snooze popover and the context menu's preset submenu, which
-   *  skips the popover entirely and therefore carries no reminder note. */
   function applySnooze(targets: SnoozeTarget[], until: number, note: string) {
     applySessionSnooze(session, sidebarStore, openRows, targets.map((target) => target.rowKey), until, note, navigateAfterLifecycleMove);
   }
 
-  /** ⌫ on a row is the row's X: it never stops the run. It archives the
-   *  session; a session listed under a row only closes its tab. */
-  /** → and ← on a row that started sessions unfold and fold them. */
   function setNestedOpenByKey(rowKey: string, isOpen: boolean) {
     const task = openRows.find((item) => item.key === rowKey);
     if (task) sidebarStore.setNestedOpen(task, isOpen);
@@ -731,7 +675,6 @@
     else if (target.tabId) closeSession(target.tabId);
   }
 
-  /** Right-click and ⋯ open the identical menu. */
   function openSessionContextMenu(
     event: MouseEvent,
     target:
@@ -750,11 +693,7 @@
     sessionContextMenu = null;
   }
 
-  // The menu actions below close over plain values. A menu runs its action
-  // after closeSessionContextMenu, when the template's `{@const}` values would
-  // read a null menu and throw.
 
-  /** The row actions of an open tab's menu. */
   function tabRowActions(menuTabId: string | null, menuPoint: SnoozeAnchor) {
     const actions = menuTabId ? tabSessionLifecycleActions(session, sidebarStore, menuTabId) : null;
     const snoozeRow = actions?.snoozeRow;
@@ -797,8 +736,6 @@
       openSessionContextMenu(event, { kind: "tab", tabId: task.tabIds[0] });
       return;
     }
-    // A session with no conversation here, such as a cloud record, gets the
-    // menu of its session id.
     if (task.sessionId) openListedContextMenu(event, task.sessionId, task.serverId, task);
   }
 
@@ -874,6 +811,7 @@
 {#snippet taskRow(task: SidebarSession, inFolder: boolean)}
   {@const prChoices = sidebarStore.prChoicesFor(task)}
   {@const sessionId = sidebarStore.sessionIdOfRow(task)}
+  {@const issueTabId = task.linkedTask ? rowIssueTab(task) : null}
   <SidebarRow
     {task}
     isPinned={sidebarStore.isPinned(sessionId, task.serverId)}
@@ -917,6 +855,10 @@
     onWarmPr={(choice) => warmTaskPr(task, choice)}
     onUnlinkPr={(choice) => unlinkRowPr(task, choice)}
     onLinkPr={linkRowPr(task)}
+    onOpenIssue={(taskId) => session.goToTask(taskId, "click")}
+    issuesOf={() => rowIssues(task)}
+    onUnlinkIssue={issueTabId ? (issue) => void unlinkRowIssue(issueTabId, issue) : undefined}
+    onLinkIssue={issueTabId ? () => (session.ui.linkPrompt = { kind: "session-task", tabId: issueTabId }) : undefined}
     onSelectSession={selectSession}
     onMoreSession={openChildContextMenu}
     onDragRow={runtime.isTouchDevice ? undefined : (event) => dragRow(event, task)}
@@ -949,17 +891,11 @@
     <HistoryNavButtons />
   {/snippet}
 
-  <!-- The places run down the left edge; the search, the bulk bar, and the
-       list fill the column beside them. -->
   <div
     class="flex min-h-0 flex-1"
     style:margin-top={skyScene ? `${SKY_HEADER_DROP_REM}rem` : undefined}
   >
   <SidebarPlaces />
-  <!-- Closed, the list is clipped away beside the places column. The pane
-       narrows it on every frame of the slide, so it fades rather than show
-       its rows squeezing, and hides once the pane has closed, so its rows
-       stop painting and Tab skips them. -->
   <div
     class="flex min-w-0 flex-1 flex-col {open
       ? 'transition-opacity duration-180 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-none'
@@ -1075,27 +1011,11 @@
     </div>
   {/if}
 
-  <!-- Only the list scrolls; everything above it is furniture. A row moves
-       only when it changes state: into Working when its agent gets busy, and
-       to the top of its section when it comes back to you. A row that moves
-       for any other reason costs a misclick or your place.
-
-       The width must not move either, which is why the gutter is reserved
-       rather than claimed on demand. The app's scrollbars are styled, not overlaid, so Chromium takes
-       their width out of the content box the moment a scroller overflows —
-       expanding one task pushed the list over that line and narrowed every row
-       in the column by the bar's width, mid-click. Holding the gutter open
-       costs the same 8px whether or not the bar is there, and nothing moves. -->
   <div
     bind:this={scrollEl}
     class="@container min-h-0 flex-1 overflow-y-auto px-3.5 pt-2 pb-3.5 [scrollbar-gutter:stable]"
     style="-webkit-overflow-scrolling:touch; overscroll-behavior-y:contain"
   >
-    <!-- One list, in the view the person chose: by status (drafts, the
-         sessions, Shared with you, Working, and the shelves) or by project
-         (a folder per project above the same shelves). Only that view is
-         mounted, so only its grouping runs (docs/plans/sidebar-project-view.md,
-         docs/plans/sidebar-motion.md). -->
     {#if theme.sidebarView === "project"}
       <SessionProjectView input={listInput} list={listShared} {isSearching} {onSessionSelect} />
     {:else}

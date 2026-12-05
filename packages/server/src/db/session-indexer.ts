@@ -44,16 +44,10 @@ import { recordSessionChange } from '../data/tasks/task-revisions'
 const log = createLogger('main', 'session-indexer')
 const PROJECTS_ROOT = join(homedir(), '.claude', 'projects')
 const WATCH_DEBOUNCE_MS = 2_000
-/** A transcript last written before this process started is history this host
- *  did not run: a record the indexer makes for it starts settled (plans/031 D6). */
 const PROCESS_STARTED_AT = Date.now()
 const CODEX_SESSION_WATERMARK_KEY = 'codex-session-index-watermark'
 const CLAUDE_SWEEP_COMPLETED_KEY = 'claude-session-index-swept-at'
-/** Set by the migration that re-reads every message; cleared by the next full sweep. */
 const MESSAGES_REBUILD_KEY = 'session-messages-rebuild'
-/** A message row id is its session's number times this, plus its position in
- *  the session (docs/plans/unified-search.md §4): a hit names its session with
- *  no join. A session keeps its first 2^20 messages in the index. */
 export const SESSION_ROW_SPAN = 2 ** 20
 
 const storedProviderSchema = z.enum(['claude', ...AGENT_IDS])
@@ -102,20 +96,10 @@ const projectRootRowSchema = z.object({ project_root: z.string(), count: z.numbe
 
 type SessionRow = z.infer<typeof sessionRowSchema>
 
-/** The git-root that groups a repo with all its worktrees. It reads no Git:
- *  Solus worktrees collapse to their originating project, a task folder
- *  collapses to the member that the session works in, and everything else is
- *  its own root. (Sub-directory cwds aren't lifted to the repo root here — the
- *  simple rule the whole index shares so a repo and its worktrees agree.) */
 function projectRootFor(cwd: string | null): string | null {
   return cwd ? projectRootOfPath(cwd) : null
 }
 
-/** The repository of a session's project (docs/plans/project-model.md §1). The
- *  record carries it so the workspace service lists the session under its
- *  repository whatever machine ran it, including one since removed. Reading a
- *  checkout's remote is the host's own work, so it acts as the host. A remote
- *  that cannot be read leaves the record without one; it never stops the write. */
 async function projectRemoteFor(projectRoot: string | null): Promise<string | undefined> {
   if (!projectRoot) return undefined
   try {
@@ -155,18 +139,12 @@ function deleteSessionFile(filePath: string): void {
     db.prepare('DELETE FROM session_files WHERE path = ?').run(filePath)
   })
   recordSessionChange(sessionId)
-  // Plans are durable Workspace artifacts even after Claude's transcript
-  // retention removes the source session. Keep the plan, but make resume
-  // attempts fail before they create an empty conversation tab.
   markIndexedPlanThreadUnavailable('claude-code', sessionId).catch((error) => {
     log.warn('plan_index_session_unavailable_failed', { sessionId, error: String(error) })
   })
   forgetSessionRecordWithRow(sessionId)
 }
 
-/** The record follows its active thread's index row: a session whose current
- *  transcript is gone is not in the picker either. An earlier thread of the
- *  session leaves the record alone. */
 function forgetSessionRecordWithRow(threadId: string): void {
   const row = getDb().prepare('SELECT 1 AS present FROM transcript_index WHERE session_id = ?').get(threadId)
   if (row || !isActiveThread(threadId)) return
@@ -176,11 +154,6 @@ function forgetSessionRecordWithRow(threadId: string): void {
   })
 }
 
-/** Clear a file's message index so it re-reads from offset 0. The sessions row
- *  is deliberately left alone: re-indexing upserts over it, and deleting it here
- *  would race the model-config write from session_init that promptSession needs
- *  to re-launch a non-resident session. De-listing a session is a separate
- *  concern owned by deleteSessionFile and the sidechain branch of indexFile. */
 export function resetSession(filePath: string, sessionId: string): void {
   withTx(() => {
     const db = getDb()
@@ -196,7 +169,6 @@ export function resetSession(filePath: string, sessionId: string): void {
   })
 }
 
-/** The number a session's message row ids are built on, given on first use. */
 function sessionNumber(sessionId: string): number {
   const db = getDb()
   db.prepare('INSERT INTO session_keys(session_id) VALUES (?) ON CONFLICT(session_id) DO NOTHING').run(sessionId)
@@ -210,7 +182,6 @@ function insertSessionMessageRows(
   const db = getDb()
   const first = sessionNumber(sessionId) * SESSION_ROW_SPAN
   const end = first + SESSION_ROW_SPAN
-  // Appended after the session's last row: a tail read continues the positions.
   const last = lastIdRowSchema.parse(db.prepare('SELECT MAX(id) AS last FROM session_messages WHERE id >= ? AND id < ?').get(first, end)).last
   let id = last === null ? first : last + 1
   const insertMessage = db.prepare(`
@@ -249,10 +220,6 @@ export function indexSessionMessages(
 
   withTx(() => {
     const db = getDb()
-    // A thread's messages are append-only, so a refresh adds the ones after
-    // the stored count. The whole set is written again only when the thread
-    // shrank or its last stored message is not where the refresh has it: a
-    // forked or edited thread.
     const first = sessionNumber(sessionId) * SESSION_ROW_SPAN
     const stored = storedMessageCountSchema.parse(db.prepare(`
       SELECT COUNT(*) AS count, MAX(id) AS last FROM session_messages WHERE id >= ? AND id < ?
@@ -281,8 +248,6 @@ function upsertSession(
   lastTimestamp: number,
   size: number,
 ): void {
-  // A pass over a file that did not grow writes nothing: the row and its
-  // indexes stay as they are, and no task row is told of a change.
   const { changes } = getDb().prepare(`
     INSERT INTO transcript_index(
       session_id, provider, cwd, project_path, project_root, is_worktree,
@@ -311,12 +276,9 @@ function upsertSession(
     lastTimestamp,
     size,
   )
-  // A task row shows this session's title and activity (docs/plans/task-snapshot-resume.md).
   if (changes > 0) recordSessionChange(sessionId)
 }
 
-/** The collaboration plane's record of a session, fed by the same sweep that
- *  indexed its file. Only the session's active thread writes it. */
 async function recordIndexedClaudeSession(
   threadId: string,
   projectPath: string,
@@ -341,8 +303,6 @@ async function recordIndexedClaudeSession(
   }, { bornSettled: mtime < PROCESS_STARTED_AT, indexedThreadId: threadId })
 }
 
-/** Resolves true when the file needed work, so a sweep can report how much of
- *  the store it actually had to read. */
 async function indexFile(filePath: string, activeGeneration: number): Promise<boolean> {
   let fileStat
   try {
@@ -378,9 +338,6 @@ async function indexFile(filePath: string, activeGeneration: number): Promise<bo
   if (activeGeneration !== generation) return false
   if (!meta.validated || meta.isSidechain) {
     resetSession(filePath, sessionId)
-    // De-list sidechain/unparseable files — but a session file mid-write can
-    // transiently fail head validation, so (like deleteSessionFile) never drop
-    // a row carrying the model config persisted at session_init.
     getDb().prepare(`
       DELETE FROM transcript_index
       WHERE session_id = ? AND model IS NULL AND reasoning_effort IS NULL
@@ -455,7 +412,6 @@ async function listTranscriptFiles(activeGeneration: number): Promise<string[]> 
     for (const entry of entries) {
       const entryPath = join(dir, entry.name)
       if (entry.isDirectory()) {
-        // `<sessionId>/subagents/` holds Task-tool sidechain transcripts, not real sessions.
         if (entry.name === 'subagents') continue
         pending.push(entryPath)
       } else if (entry.isFile() && entry.name.endsWith('.jsonl')) files.push(entryPath)
@@ -466,9 +422,7 @@ async function listTranscriptFiles(activeGeneration: number): Promise<string[]> 
 }
 
 interface SweepResult {
-  /** Transcripts the store holds. */
   files: number
-  /** Of those, the ones that had changed and had to be read. */
   indexed: number
 }
 
@@ -500,7 +454,6 @@ function scheduleSweep(filename: string | Buffer | null): void {
   if (filename) {
     const relativePath = filename.toString()
     if (relativePath.split(/[\\/]/).includes('subagents')) {
-      // Sidechain transcript for a Task-tool subagent, not a real session.
     } else if (relativePath.endsWith('.jsonl')) {
       changedPaths.add(join(PROJECTS_ROOT, relativePath))
     } else {
@@ -570,9 +523,6 @@ export function stopSessionIndexer(): void {
   fullSweepPending = false
 }
 
-/** Whether some earlier run of this app finished a sweep of the whole store.
- *  Cached after the first read: every session list asks, and it changes at most
- *  once in a process. */
 function sweptInAnEarlierRun(): boolean {
   if (sweptInEarlierRun === null) {
     sweptInEarlierRun = Boolean(getDb().prepare('SELECT 1 FROM kv WHERE key = ?').get(CLAUDE_SWEEP_COMPLETED_KEY))
@@ -589,25 +539,10 @@ function markSweepCompleted(): void {
   sweptInEarlierRun = true
 }
 
-/** True while the messages are read again after the index changed shape: a
- *  search answers from part of them, and says so. */
 export function sessionMessagesRebuilding(): boolean {
   return Boolean(getDb().prepare('SELECT 1 FROM kv WHERE key = ?').get(MESSAGES_REBUILD_KEY))
 }
 
-/**
- * Whether a session list can be answered from the index instead of reading
- * every transcript off disk.
- *
- * True once this run's sweep finishes — and from the first moment of every run
- * after the first, because an earlier sweep already indexed the whole store and
- * this run's sweep only catches up on what changed while the app was closed.
- * Waiting for the sweep instead made each launch open its first picker against
- * the filesystem: for one busy project that is a head-read of ~600 transcripts.
- *
- * Before any sweep has ever completed the index is still filling, so a list
- * read would return a project that looks complete and is not.
- */
 export function sessionIndexComplete(): boolean {
   return ready || sweptInAnEarlierRun()
 }
@@ -627,7 +562,6 @@ export function rowToSession(row: SessionRow): SessionMeta {
         createdAt: row.delegation_created_at,
       }
     : undefined
-  // The index row is one thread's; what it describes is named by its session id.
   const meta: SessionMeta = {
     provider,
     sessionId: sessionIdOfThread(row.session_id),
@@ -646,7 +580,6 @@ export function rowToSession(row: SessionRow): SessionMeta {
     branch: row.branch ?? undefined,
     delegation,
   }
-  // The place is the thread's folder's; what started the session is on its record alone.
   if (row.place) meta.place = row.place
   return meta
 }
@@ -658,13 +591,8 @@ const SESSION_SELECT = `
   delegation_depth, delegation_created_at, place
 `
 
-/** The index row of a session's active thread. A thread id reads its own row. */
-/**
- * Each session that this host knows to work in a task folder
- * (docs/plans/codebases.md §7), with that working directory: from the lineage
- * of each session, and from each indexed thread. A task folder that no entry
- * names has no session.
- */
+
+
 export function indexedTaskFolderDirectories(): { sessionId: string; cwd: string }[] {
   const inTaskFolder = `%${TASK_FOLDER_ROOT_NAME}%`
   const rows = z.array(z.object({ session_id: z.string(), cwd: z.string() }))
@@ -692,17 +620,12 @@ export function getSessionMessages(sessionId: string): Array<{ role: string; ts:
   `).all(sessionId))
 }
 
-/** The six delegation columns of a `transcript_index` row, in insert order; all null
- *  for a session nobody delegated. */
 function childRowValues(child: SessionChildStart | undefined): [string | null, string | null, string | null, number | null, number | null] {
-  // An independent child has a place and no message: it reports to no one, so `rowToSession` gives it no delegation.
   return child
     ? [child.parentSessionId, child.rootSessionId, child.messageId ?? null, child.depth, child.createdAt ?? null]
     : [null, null, null, null, null]
 }
 
-/** Index a thread a run just started, and write its session's record. The
- *  lineage binds the thread before this runs, so the record has the session id. */
 export function persistIndexedSessionStart(
   threadId: string,
   provider: AgentId,
@@ -712,18 +635,13 @@ export function persistIndexedSessionStart(
   reasoningEffort: ReasoningEffort,
   firstMessage: string | null = null,
   branch: string | null = null,
-  /** Where a child sits in its parent's tree, as the host of its parent worked it out. */
   child?: SessionChildStart,
   startedBy?: SessionStarter,
   onRecorded?: () => void,
-  /** The codebase and the attached folders the session has before its record exists (docs/plans/codebases.md §6). */
   folders: Pick<SessionRecordUpsert, 'codebaseId' | 'attachedFolders'> = {},
 ): void {
   const parent = childRowValues(child)
-  // The host made this folder for the session, so the folder decides the place (session-starter.md §3.1).
   const place = placeOfFolder(cwd)
-  // A run with no model leaves the provider to choose one, so the model is
-  // unknown: record nothing, and keep a model an earlier run recorded.
   const knownModel = model || null
   getDb().prepare(`
     INSERT INTO transcript_index(
@@ -764,8 +682,6 @@ export function persistIndexedSessionStart(
   const [parentSessionId, rootSessionId, messageId, depth, createdAt] = parent
   const sessionId = sessionIdOfThread(threadId)
   const projectRoot = projectRootFor(cwd)
-  // The start is written now, before the slow git lookup below: a turn that
-  // settles quickly writes its status after this write, never before it.
   void upsertOwnSessionRecord({
     sessionId,
     provider,
@@ -789,8 +705,6 @@ export function persistIndexedSessionStart(
     ...folders,
   }, { indexedThreadId: threadId }).then((record) => {
     onRecorded?.()
-    // The record owns the session's name. The index row keeps a copy for
-    // local reads, and a thread that joins a named session takes it.
     if (record.customTitle) {
       getDb().prepare('UPDATE transcript_index SET custom_title = ? WHERE session_id = ? AND custom_title IS NULL').run(record.customTitle, threadId)
       recordSessionChange(threadId)
@@ -798,8 +712,6 @@ export function persistIndexedSessionStart(
   }).catch((error) => {
     log.warn('session_record_start_failed', { sessionId, threadId, error: String(error) })
   })
-  // The remote comes later and carries no status, so it cannot undo a settle.
-  // lastActivityAt 0 keeps the stored time (the merge takes the larger one).
   void projectRemoteFor(projectRoot).then((projectRemote) => upsertOwnSessionRecord({
     sessionId,
     provider,
@@ -811,20 +723,6 @@ export function persistIndexedSessionStart(
   })
 }
 
-/**
- * Record a session this host knows about but does not hold: one a client
- * dispatched to another machine while its task stayed here (ADR-0006).
- *
- * The client is the only party that can write this — the execution host cannot
- * name itself, and this host never sees the session's transcript. `cwd` and
- * `project_path` stay null on purpose: the agent's checkout is a path on the
- * borrowed machine and would file the session under a project that does not
- * exist here. `projectRoot` is the group path as the *user* knows it, which is
- * the one location fact that means the same thing on both machines.
- *
- * Existing columns are never overwritten, so a host that later indexes the real
- * transcript wins on everything except the one fact only the client had.
- */
 export function persistRemoteSessionStart(
   sessionId: string,
   provider: AgentId,
@@ -860,9 +758,6 @@ export function persistRemoteSessionStart(
   })
 }
 
-/** Record the checkout owned by one session attempt. The row is created by
- * session initialization (or by `persistRemoteSessionStart` on a task host),
- * so metadata never creates a session or any task relationship. */
 export function setSessionBranch(sessionId: string, branch: string): void {
   getDb().prepare('UPDATE transcript_index SET branch = ? WHERE session_id = ?').run(branch, activeThreadOf(sessionId) ?? sessionId)
   recordSessionChange(sessionId)
@@ -871,16 +766,12 @@ export function setSessionBranch(sessionId: string, branch: string): void {
   })
 }
 
-/** Name a session, or clear the name back to the derived one with null. Only
- *  ever an UPDATE: every session that can be renamed is already a row (live
- *  sessions land one at session_init, history sessions come from the index). */
 export async function setSessionCustomTitle(sessionId: string, title: string | null): Promise<void> {
   getDb().prepare('UPDATE transcript_index SET custom_title = ? WHERE session_id = ?').run(title, activeThreadOf(sessionId) ?? sessionId)
   recordSessionChange(sessionId)
   await setSessionRecordTitle(ANY_ORGANIZATION, sessionId, title)
 }
 
-/** Set a generated name only while the indexed session has no custom name. */
 export async function setSessionGeneratedTitle(sessionId: string, title: string): Promise<boolean> {
   const result = getDb().prepare('UPDATE transcript_index SET custom_title = ? WHERE session_id = ? AND custom_title IS NULL').run(title, activeThreadOf(sessionId) ?? sessionId)
   if (result.changes === 0) return false
@@ -977,10 +868,6 @@ export function getIndexedCodexSessionTimestamps(sessionIds: string[]): Map<stri
   return timestamps
 }
 
-/** Of the given session ids, the subset that already have at least one indexed
- *  message body. Lets the Codex refresh re-read threads whose row exists but
- *  whose body was never indexed (e.g. a session written at session_init), rather
- *  than trusting the last_timestamp comparison alone. */
 export function getCodexSessionsWithMessages(sessionIds: string[]): Set<string> {
   const withMessages = new Set<string>()
   for (let offset = 0; offset < sessionIds.length; offset += 500) {
@@ -996,8 +883,6 @@ export function getCodexSessionsWithMessages(sessionIds: string[]): Set<string> 
   return withMessages
 }
 
-/** Every distinct project (git-root) that has indexed sessions, most-recent
- *  first. `name` is the root's folder name — the label an agent matches against. */
 export function listProjectRoots(): Array<{ projectRoot: string; name: string; count: number }> {
   const rows = projectRootRowSchema.array().parse(getDb().prepare(`
     SELECT project_root, COUNT(*) AS count

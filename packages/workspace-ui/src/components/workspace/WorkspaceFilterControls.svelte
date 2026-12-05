@@ -4,12 +4,6 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { SORT_OPTIONS, type WorkspaceLedger } from "./lib/workspace-ledger.svelte";
 
-  /**
-   * The sort and the facets of the open tab. The facets cut works by project,
-   * type, time, pin and review. An app has a project and a time, so its tab
-   * keeps those two. A session has none, so its tab keeps only the search and
-   * the sort.
-   */
   let { ledger }: { ledger: WorkspaceLedger } = $props();
 </script>
 
@@ -30,7 +24,6 @@
           <span class="mr-1 tabular-nums text-muted-foreground">{ledger.pinnedCount}</span>
         </DropdownMenu.CheckboxItem>
       {/if}
-      <!-- Works a teammate asked the reader to review. -->
       <DropdownMenu.CheckboxItem checked={ledger.filter.awaitingMyReview} closeOnSelect={false} onCheckedChange={(checked) => (ledger.filter.awaitingMyReview = checked)} data-testid="filter-needs-my-review">
         <UserCheckIcon size={14} class="shrink-0 text-muted-foreground" />
         <span class="flex-1">Needs my review</span>

@@ -3,7 +3,6 @@ import type { MFunctionType } from "gt-i18n/types";
 
 import { resolveT3McpToolDefinition, type T3McpToolPresentation } from "./t3McpToolPresentation.ts";
 
-// Same English as each tool's displayName; a name missing here shows as authored.
 const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Link a pull request", msg("Link a pull request")],
   ["Link pull requests", msg("Link pull requests")],
@@ -121,7 +120,6 @@ const DISPLAY_NAMES: ReadonlyMap<string, string> = new Map([
   ["Send a message", msg("Send a message")],
 ]);
 
-/** @public */
 export function resolveT3McpToolPresentation(
   toolName: string | null | undefined,
   input?: unknown,

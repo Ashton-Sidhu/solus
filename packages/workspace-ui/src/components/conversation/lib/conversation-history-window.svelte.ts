@@ -16,7 +16,6 @@ interface DetachedHistory extends HistoryFindWindow {
   rows: WireSessionLoadMessage[]
 }
 
-/** A view's detached history sits before the live rows and has its own cursors. */
 export class ConversationHistoryWindow {
   private window = $state.raw<DetachedHistory | null>(null)
   private readSequence = 0

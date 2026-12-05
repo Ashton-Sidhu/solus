@@ -20,19 +20,9 @@ import { isApiMode } from '../host/api-mode'
 import { isHostAdmin, isHostOwner, type Principal, type PrincipalKind } from './principal'
 import type { AccessResource } from './access'
 
-/**
- * The access gate of one host (docs/plans/permissions.md, custom-roles.md). Every
- * method needs one action, declared once in the contracts: a permission, held on
- * the whole host, or a resource action, held through the standing `standingOf`
- * gives on the resource the call names. `permissionsFor` is the one place a host role's
- * permissions are written; `RESOURCE_LOCATORS` is the one place the server says
- * where a resource id sits in a call; `authorize` is the one decision, which the
- * RPC gate and the Solus API both call. Nothing else decides access.
- */
 
 type ArgLocator = (args: readonly unknown[]) => AccessResource | null
 
-// Call arguments are wire input: each locator parses only the id it needs.
 const idSchema = z.string().min(1)
 const ipcContextSchema = z.object({ session: z.object({ sessionId: z.string() }) })
 const fieldSchema = (field: string) => z.object({ [field]: idSchema })
@@ -41,13 +31,11 @@ const ctxAt = (index: number): ArgLocator => (args) => {
   const ctx = ipcContextSchema.safeParse(args[index])
   return ctx.success && ctx.data.session.sessionId ? { kind: 'session', id: ctx.data.session.sessionId } : null
 }
-/** Attachments for a draft that has no session yet name nothing; the call is host-wide for members. */
 const optionalCtxAt = (index: number): ArgLocator => (args) => (args[index] ? ctxAt(index)(args) : null)
 const sessionIdAt = (index: number): ArgLocator => (args) => {
   const id = idSchema.safeParse(args[index])
   return id.success ? { kind: 'session', id: id.data } : null
 }
-/** A batch read names one session when it asks for exactly one; asking for several is a catalog read. */
 const singleSessionIdAt = (index: number): ArgLocator => (args) => {
   const ids = z.array(idSchema).length(1).safeParse(args[index])
   return ids.success ? { kind: 'session', id: ids.data[0]! } : null
@@ -64,7 +52,6 @@ const workFieldAt = (index: number): ArgLocator => (args) => {
   const request = fieldSchema('workId').safeParse(args[index])
   return request.success ? { kind: 'work', id: request.data.workId } : null
 }
-/** The id of a resource that is not shared (an automation, a project), as a bare argument. */
 const ownedIdAt = (kind: ResourceKind, index: number): ArgLocator => (args) => {
   const id = idSchema.safeParse(args[index])
   return id.success ? { kind, id: id.data } : null
@@ -83,9 +70,7 @@ function sharedResourceAt(index: number): ArgLocator {
   }
 }
 
-/** Where the resource id sits in each resource call; exhaustive against the contracts' verb table. */
 export const RESOURCE_LOCATORS = {
-  // Sessions — reading
   watchSession: sessionFieldAt(0, 'sessionId'),
   unwatchSession: sessionIdAt(0),
   bindRuntimeSession: ctxAt(0),
@@ -120,11 +105,10 @@ export const RESOURCE_LOCATORS = {
   diffFileContents: ctxAt(0),
   diffStats: ctxAt(0),
   diffStatsBatch: ctxAt(0),
-  issuesForSession: sessionIdAt(0),
+  issuesOfSession: sessionIdAt(0),
   metricsSessionSummary: sessionIdAt(0),
   setSessionReadState: sessionIdAt(0),
   togglePinnedSession: sessionFieldAt(0, 'sessionId'),
-  // Sessions — driving
   prompt: ctxAt(0),
   sessionPrepare: sessionFieldAt(0, 'sessionId'),
   sessionRepositoryReceive: sessionFieldAt(0, 'sessionId'),
@@ -161,7 +145,6 @@ export const RESOURCE_LOCATORS = {
   sessionSuggestionWithdraw: ctxAt(0),
   sessionSuggestionDecide: ctxAt(0),
   sessionQueueChange: ctxAt(0),
-  // Typing in a session is something only someone who may prompt it does.
   presenceSetComposing: sessionFieldAt(0, 'sessionId'),
   presenceSetEditing: workFieldAt(0),
   writePlanFile: optionalCtxAt(2),
@@ -196,21 +179,17 @@ export const RESOURCE_LOCATORS = {
   issuesUnlinkSession: sessionIdAt(1),
   appSessionLink: sessionFieldAt(0, 'sessionId'),
   appSessionUnlink: sessionFieldAt(0, 'sessionId'),
-  // Works — reading
   loadWorkRevisions: workIdAt(0),
   loadWorkRevision: workIdAt(0),
   workReviewGet: workIdAt(0),
-  // Live editing: anyone who can read joins the room; only an editor pushes.
   workLiveOpen: workFieldAt(0),
   workLiveAwareness: workFieldAt(0),
   workLiveClose: workFieldAt(0),
   loadWorkAnnotations: workIdAt(0),
   markWorkCommentRead: workIdAt(0),
   shareGet: sharedResourceAt(0),
-  // Works — commenting and reviewing (a commenter may; a viewer only reads)
   applyWorkComment: workIdAt(0),
   workReviewDecide: workIdAt(0),
-  // Works — editing
   agentSaveWork: workIdAt(0),
   restoreWorkRevision: workIdAt(0),
   workReviewRequest: workIdAt(0),
@@ -222,16 +201,10 @@ export const RESOURCE_LOCATORS = {
   worksExport: workFieldAt(0),
   shareSet: sharedResourceAt(0),
   shareSetLink: sharedResourceAt(0),
-  // Owner only. A host admin may also transfer what a departed member owned, which
-  // the share manager decides from the organization standing (plan 004 item 10).
-  // A Local work leaves its host by its owner's Share (docs/plans/cloud-sharing.md).
   workExportForCloud: workIdAt(0),
   workMarkMoved: workIdAt(0),
-  // Showing a device in a session changes that session's workspace. The device
-  // handler also refuses guests: a session share grants no host device access.
   deviceOpen: sessionFieldAt(0, 'sessionId'),
   deviceClose: sessionFieldAt(0, 'sessionId'),
-  // Automations, projects, and notifications have an owner and no ACL entries (docs/plans/access-model.md §2.3).
   automationRead: ownedIdAt('automation', 0),
   automationListRuns: ownedIdAt('automation', 0),
   automationReadRun: ownedIdAt('automation', 0),
@@ -248,42 +221,23 @@ export const RESOURCE_LOCATORS = {
   webhookReadDelivery: ownedIdAt('webhook', 0),
   webhookReplay: ownedIdAt('webhook', 0),
   webhookSendTest: ownedIdAt('webhook', 0),
-  workspaceProjectUpdate: ownedIdAt('project', 0),
-  workspaceProjectRemove: ownedIdAt('project', 0),
   notificationsSetRead: notificationFieldAt(0),
   notificationsSetArchived: notificationFieldAt(0),
 } satisfies Record<ResourceMethod, ArgLocator>
 
-/** The permissions every person holds; `host.local` and `host.admin` are added by host role. */
 const PERSON_PERMISSIONS: readonly Permission[] = [
   'host.connect', 'host.agents', 'host.models', 'host.sessions', 'host.projects', 'host.git', 'host.files', 'host.terminal', 'host.usage', 'host.use',
 ]
 
-/**
- * A link visitor (docs/plans/host-sharing.md): what the composer, the session
- * list, the panel, and the files pane need, read only, with git and file reads
- * bounded to the shared session's checkout (`assertPathInScope`). The resource
- * itself follows the link's role.
- */
 export const GUEST_PERMISSIONS: readonly Permission[] = [
   'host.connect', 'host.agents.read', 'host.models.read', 'host.sessions.read', 'host.git.read', 'host.files.read',
 ]
 
-/**
- * The guest permissions that read the shared session's checkout, and the leaf of
- * that session each needs (custom-roles.md §3). The checkout is the session's, so
- * its link decides: git status and history go with its diffs, files with its files.
- */
 const GUEST_CHECKOUT_PERMISSIONS: ReadonlyArray<readonly [Permission, SessionActionLeaf]> = [
   ['host.git.read', 'read.diffs'],
   ['host.files.read', 'read.files'],
 ]
 
-/**
- * The permissions a principal holds on this host (permissions.md §2): the one
- * table a client's controls and this gate both read. A managed host never gives
- * `host.local.reach`: Solus cloud owns how it is reached.
- */
 export function permissionsFor(principal: Principal, managed = machineKind() === 'cloud' || isApiMode()): Permission[] {
   switch (principal.kind) {
     case 'system': return ['host']
@@ -295,7 +249,6 @@ export function permissionsFor(principal: Principal, managed = machineKind() ===
     case 'org-member': {
       const permissions: Permission[] = [...PERSON_PERMISSIONS]
       if (isHostAdmin(principal)) permissions.push('host.admin')
-      // On the workspace service a person's integration connections are their own rows (cloud-service-model.md §22).
       else if (isApiMode()) permissions.push('host.admin.connections')
       return permissions
     }
@@ -307,7 +260,6 @@ export class RpcAccessError extends Error {
     readonly method: RpcMethod,
     readonly principalKind: PrincipalKind,
     detail?: string,
-    /** `MANAGED_HOST` names a method no connection may call on a managed host, whatever its standing. */
     readonly code: 'FORBIDDEN' | 'MANAGED_HOST' = 'FORBIDDEN',
   ) {
     super(detail ?? `"${method}" is not available to this connection`)
@@ -319,17 +271,13 @@ export interface ResourceAccess {
   standingFor(principal: Principal, resource: AccessResource): Promise<ResourceStanding>
 }
 
-/** Why `authorize` refused, in words a person can read. */
 export interface AccessRefusal {
   code: 'FORBIDDEN' | 'MANAGED_HOST'
   detail: string
 }
 
-/** What `authorize` reads beyond the call: the name the refusal shows, the role lookup, and the host's category. */
 export interface AuthorizeOptions {
-  /** The operation, for the refusal text: an RPC method or a Solus API operation. */
   name: string
-  /** Absent only in the desktop's in-process path before the share manager exists. */
   resources?: ResourceAccess
   managed?: boolean
 }
@@ -344,19 +292,8 @@ function refusedPermission(name: string, principal: Principal, permission: Permi
   return refuse(`"${name}" needs ${permission} on this host`)
 }
 
-/**
- * The one access decision (docs/plans/access-model.md §2.4): may `principal` do
- * `action`, a permission on the host or a verb on `resource`? Null when it may.
- * The RPC gate and the Solus API both call it, so the order of the checks is
- * written once: the managed-host bound, the host itself, then the permission or
- * the resource role `roleOf` gives. A resource verb with no resource is a call
- * that names nothing yet (a draft with no session): the host's ordinary use,
- * refused to a guest. A Solus API token's scopes are a separate upper bound
- * (`requireScope`).
- */
 export async function authorize(principal: Principal, action: Permission | ResourceActionPath, resource: AccessResource | null, options: AuthorizeOptions): Promise<AccessRefusal | null> {
   const { name, resources, managed = machineKind() === 'cloud' || isApiMode() } = options
-  // Managed-hosts.md §1: how a managed host is reached is Solus cloud's, whoever calls, the host's own calls included.
   if (managed && action === 'host.local.reach') {
     return { code: 'MANAGED_HOST', detail: `"${name}" is not available on a managed host: Solus cloud owns how this host is reached` }
   }
@@ -380,7 +317,6 @@ export async function authorize(principal: Principal, action: Permission | Resou
   }
 }
 
-/** A guest's read of the shared checkout: the link must hold the leaf that read belongs to. */
 async function guestCheckoutRefusal(principal: Extract<Principal, { kind: 'guest' }>, permission: Permission, name: string, resources: ResourceAccess | undefined): Promise<AccessRefusal | null> {
   const bound = GUEST_CHECKOUT_PERMISSIONS.find(([held]) => permissionsAllow([held], permission))
   if (!bound) return null
@@ -391,7 +327,6 @@ async function guestCheckoutRefusal(principal: Extract<Principal, { kind: 'guest
   return { code: 'FORBIDDEN', detail: `"${name}" needs session.${leaf} on this session` }
 }
 
-/** The RPC door: the action and the resource of one call, decided by `authorize`. */
 export async function assertRpcAccess(method: RpcMethod, principal: Principal, args: readonly unknown[] = [], resources?: ResourceAccess, managed = machineKind() === 'cloud' || isApiMode()): Promise<void> {
   const refusal = isResourceMethod(method)
     ? await authorize(principal, resourceActionPathOf(method), RESOURCE_LOCATORS[method](args), { name: method, resources, managed })

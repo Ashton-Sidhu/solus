@@ -1,22 +1,15 @@
 import type { ProviderRepository } from '@solus/contracts/providers'
 import { repositoryKeyOf } from '@solus/contracts/repository-key'
 
-/** How many repositories the project stage lists at once; search narrows the rest. */
 export const REPOSITORY_ROWS = 6
 
 export interface RepositoryRow {
   repositoryKey: string
   name: string
   detail: string
-  /** Already a project of the organization in Solus Cloud. */
   isProject: boolean
 }
 
-/**
- * The rows of the project stage (docs/plans/cloud-onboarding.md §3.4): the
- * organization's projects first, then the account's repositories, most recently
- * pushed first, without the ones already listed as a project.
- */
 export function repositoryRows(
   projects: readonly { repositoryKey: string; displayName: string }[],
   repositories: readonly ProviderRepository[],

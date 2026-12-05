@@ -1,6 +1,4 @@
-// Reads secrets that settings point at through a configured secret provider. Each read, including
-// a failed one, is held for the server's life so rebuilds never re-prompt an unlock; `invalidate`
-// (the Settings refresh) and a `fresh` read are the only ways to read again.
+
 import type { SecretReference, ServerSettings } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -14,18 +12,11 @@ import type { SecretProviderDriver, SecretProviderDriverServices } from "./drive
 export class SecretResolver extends Context.Service<
   SecretResolver,
   {
-    /**
-     * Values in input order; `undefined` marks a reference that could not be read. `fresh` asks the
-     * provider again and returns what it answered, but an unreadable or empty answer does not
-     * replace a value that is already held.
-     */
     readonly read: (
       references: ReadonlyArray<SecretReference>,
       options?: { readonly fresh?: boolean },
     ) => Effect.Effect<ReadonlyArray<string | undefined>>;
-    /** Forgets the given references, or every reference, so the next read asks the provider again. */
     readonly invalidate: (references?: ReadonlyArray<SecretReference>) => Effect.Effect<void>;
-    /** The name the user gave a secret provider, or its id when it has none or is gone. */
     readonly label: (provider: SecretReference["provider"]) => Effect.Effect<string>;
   }
 >()("@t3tools/secret-provider-core/server/SecretResolver") {}
@@ -34,7 +25,6 @@ const cacheKey = (reference: SecretReference) =>
   `${reference.provider}\u0000${reference.reference}`;
 
 interface CachedSecret {
-  // A provider whose config changed, such as another account, reads again.
   readonly config: string;
   readonly value: string | undefined;
 }
@@ -61,8 +51,6 @@ export const make = Effect.fn("SecretResolver.make")(function* (options: {
   const cache = new Map<string, CachedSecret>();
   const semaphore = yield* Semaphore.make(1);
 
-  // Only a provider this build can read is cached; anything else fails fast and is checked again
-  // on the next read.
   const planFor = (
     providers: ServerSettings["secretProviders"],
     reference: SecretReference,
@@ -92,7 +80,6 @@ export const make = Effect.fn("SecretResolver.make")(function* (options: {
         : undefined;
     });
 
-  // Cache hits answer without the lock, so a read waiting on an unlock never stalls a cached one.
   const read: SecretResolver["Service"]["read"] = Effect.fn("SecretResolver.read")(function* (
     references,
     readOptions,

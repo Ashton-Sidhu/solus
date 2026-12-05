@@ -17,11 +17,6 @@ export type HostImageState =
   | { status: 'ready'; url: string }
   | { status: 'failed' }
 
-/**
- * Signed URLs for message images the run host stores. A prompt carries a path,
- * not its bytes, so a client that did not compose the message resolves the
- * picture here — once per host and path, however many bubbles show it.
- */
 class HostImageSources {
   private readonly states = new SvelteMap<string, HostImageState>()
 
@@ -42,8 +37,6 @@ class HostImageSources {
         ctx: request.ctx,
       }))
       .then((url) => this.states.set(key, { status: 'ready', url }))
-      // The host may have dropped the file, or be too old to serve it. The
-      // bubble states that rather than holding an empty frame forever.
       .catch(() => this.states.set(key, { status: 'failed' }))
   }
 }

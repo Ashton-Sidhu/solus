@@ -6,11 +6,6 @@
   import { BottomSheet } from "../../ui/bottom-sheet";
   import { Button } from "../../ui/button";
 
-  /**
-   * The source of one workflow step, read-only, in a sheet over the page: the
-   * file of the version that holds its `step.do` call, open at that line.
-   * Escape closes it, and the cursor starts on the line.
-   */
   interface Props {
     step: string;
     source: AppStepSource;

@@ -38,10 +38,7 @@ export interface ReferenceDecorationCallbacks {
   onPlanRefClick?: (planId: string) => void;
   onWorkRefClick?: (workId: string, title?: string) => void;
   onPrRefClick?: (pr: PrReferenceToken) => void;
-  /** A pasted file link keeps its line (`@src/foo.ts:12`), passed apart. */
   onFileRefClick?: (path: string, line?: number) => void;
-  /** A session, task, automation, or host chip: the link it opens, as the
-   *  same chip does in a message. */
   onLinkRefClick?: (href: string, title: string) => void;
 }
 
@@ -102,7 +99,6 @@ function appendTokenIcon(parent: HTMLElement, token: ReferenceToken): void {
 }
 
 function tokenVariant(token: ReferenceToken): TokenVariant {
-  // A login is text, never a chip; if one is ever drawn, it reads as a person.
   if (token.kind === "login") return "person";
   if (token.kind !== "plan") return token.kind;
   return `plan-${token.status}`;
@@ -175,16 +171,8 @@ function tokenClick(
   }
 }
 
-/** How far a press on a chip moves before it is a drag rather than a click. */
 const CHIP_DRAG_DISTANCE = 4;
 
-/**
- * A chip selects like a word of the text. CodeMirror ignores events on the
- * widget, so a drag or a double-click that began on a chip selected nothing.
- * A double-click selects the chip; a drag selects from the chip's far edge to
- * the pointer, so the chip is always in it; a press that does not move is a
- * click, and a chip that opens nothing puts the caret at its nearer edge.
- */
 function selectFromChip(
   view: EditorView,
   element: HTMLElement,
@@ -225,10 +213,7 @@ class ReferenceWidget extends WidgetType {
   constructor(
     readonly token: ReferenceToken,
     readonly callbacks: ReferenceDecorationCallbacks,
-    /** The length of the source text the chip stands for. */
     readonly length: number,
-    /** The chip is inside the selection. The selection layer is measured from
-     *  text and leaves a chip out, so the chip paints the highlight itself. */
     readonly isSelected: boolean,
   ) {
     super();
@@ -255,7 +240,6 @@ class ReferenceWidget extends WidgetType {
     element.appendChild(label);
     element.addEventListener("mousedown", (event: MouseEvent) => {
       if (event.button !== 0 || element.draggable) return;
-      // Keeps the focus in the editor and the caret where it was.
       event.preventDefault();
       selectFromChip(view, element, this.length, event, click !== null);
     });
@@ -266,8 +250,6 @@ class ReferenceWidget extends WidgetType {
     return element;
   }
 
-  // The chip handles its own presses. The editor still sees the pointer move
-  // over it, so a drag that reaches the chip can take it in.
   ignoreEvent(event: Event): boolean {
     return event.type !== "mousemove";
   }
@@ -359,11 +341,8 @@ export interface ReferenceDecorations {
 export function createReferenceDecorations(
   getConfig: () => ReferenceDecorationConfig,
 ): ReferenceDecorations {
-  // The chip the pointer is over, so a pointer selection can take it whole.
   let chipUnderPointer: ReferenceTokenRange | null = null;
 
-  /** A copy of a selection with chips in it: each chip as its readable text,
-   *  and the HTML a paste restores the chips from (`reference-clipboard.ts`). */
   function writeReferenceCopy(event: ClipboardEvent, view: EditorView, isCut: boolean): boolean {
     const { ranges } = view.state.selection;
     const data = event.clipboardData;
@@ -463,9 +442,6 @@ export function createReferenceDecorations(
           return true;
         },
       }),
-      // A pointer that reaches a chip takes it in, as it does in a message.
-      // CodeMirror puts the head at the chip's nearer edge, so a drag that
-      // ended on the chip's first half left it out.
       EditorState.transactionFilter.of((transaction) => {
         const chip = chipUnderPointer;
         const selection = transaction.selection;

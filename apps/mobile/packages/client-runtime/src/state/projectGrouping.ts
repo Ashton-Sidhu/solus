@@ -70,14 +70,12 @@ function deriveRepositoryRelativeProjectPath(
   return normalizedProjectPath.slice(rootPrefix.length).replaceAll("\\", "/");
 }
 
-/** The project's workspace root is its repository's git top-level, not a sub-folder. */
 export function isRepositoryRootProject(
   project: Pick<EnvironmentProject, "workspaceRoot" | "repositoryIdentity">,
 ): boolean {
   return deriveRepositoryRelativeProjectPath(project) === "";
 }
 
-/** A group's default checkout for new threads: its repository root, else its first member. */
 export function selectGroupDefaultProject<
   TProject extends Pick<EnvironmentProject, "workspaceRoot" | "repositoryIdentity">,
 >(projects: ReadonlyArray<TProject>): TProject | undefined {
@@ -123,7 +121,6 @@ function deriveRepositoryScopedKey(
   const canonicalKey = project.repositoryIdentity
     ? repositoryGroupingKeyOf(project.repositoryIdentity)
     : null;
-  // A NUL reserves the scratch key namespace outside valid repository identities.
   if (!canonicalKey || canonicalKey.includes("\0")) {
     return null;
   }
@@ -179,7 +176,6 @@ export function deriveLogicalProjectKeyFromSettings(
   });
 }
 
-/** The checkout a new thread in `project`'s group starts in on its environment: the group's root. */
 export function resolveGroupDefaultProject<TProject extends EnvironmentProject>(
   project: TProject,
   projects: ReadonlyArray<TProject>,
@@ -264,8 +260,6 @@ export function deriveProjectGroupLabel(input: {
     return sharedRepositoryNames[0]!;
   }
 
-  // A whole-repository group is named for the repository, not one member's folder:
-  // clones can disagree on its casing. A subfolder group keeps its own title.
   const representativeIdentity = input.representative.repositoryIdentity;
   if (
     representativeIdentity &&
@@ -291,12 +285,10 @@ export interface ProjectGroup<TProject extends EnvironmentProject = EnvironmentP
   readonly representative: TProject;
   readonly members: ReadonlyArray<ProjectGroupMember<TProject>>;
   readonly memberProjectRefs: ReadonlyArray<ScopedProjectRef>;
-  /** Clients write every member together. When members still disagree, the project stays visible. */
   readonly pinned: boolean;
   readonly archived: boolean;
 }
 
-/** The groups a project picker offers: archived groups left out, pinned ones first. */
 export function pickableProjectGroups<
   TGroup extends { readonly pinned: boolean; readonly archived: boolean },
 >(groups: ReadonlyArray<TGroup>): TGroup[] {

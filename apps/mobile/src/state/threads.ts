@@ -90,16 +90,9 @@ export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,
 });
 
-// Long enough for the opened screen to subscribe; its subscription keeps the thread after this.
 const OPENING_THREAD_HOLD_MS = 3_000;
 
-/**
- * Starts loading a thread being opened before its screen renders and subscribes, which
- * otherwise waits for navigation to commit.
- */
 export function startOpeningEnvironmentThread(environmentId: EnvironmentId, threadId: ThreadId) {
-  // A thread whose creation is still queued would load as not found and stay deleted;
-  // the opened screen loads it once creation is delivered.
   const { detailRef } = selectThreadCreationDetail({
     threadRef: { environmentId, threadId },
     threadKey: scopedThreadKey(environmentId, threadId),

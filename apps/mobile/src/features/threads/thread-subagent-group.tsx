@@ -14,7 +14,7 @@ import type {
   OrchestrationV2TurnItem,
   ServerConfig,
 } from "@t3tools/contracts";
-import { Pressable, View, type ColorValue } from "react-native";
+import { Pressable, Text as SystemText, View, type ColorValue } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
@@ -43,7 +43,12 @@ function SubagentElapsed({ agents }: { readonly agents: ReadonlyArray<AgentTimin
   const messages = useMessages();
   const elapsed = subagentCardElapsed(agents, nowMs, messages);
   return elapsed ? (
-    <Text className="shrink-0 text-xs tabular-nums text-foreground-muted">{elapsed}</Text>
+    <SystemText
+      className="shrink-0 text-xs text-foreground-muted"
+      style={{ fontVariant: ["tabular-nums"] }}
+    >
+      {elapsed}
+    </SystemText>
   ) : null;
 }
 
@@ -55,7 +60,6 @@ function SubagentAvatar(props: {
   const provider = providers.find(
     (candidate) => candidate.instanceId === props.item.providerInstanceId,
   );
-  // A remote task's own driver is only a "remote" label.
   const driver =
     provider?.driver ?? (props.item.remoteChild === undefined ? props.item.driver : undefined);
   const badgeEntries = providers.map((candidate) => {
@@ -152,7 +156,6 @@ export function ThreadSubagentGroup(props: {
     agents.find((agent) => agent.status === "completed" || agent.status === "interrupted")?.status;
   const expanded = props.expandedRows[props.anchorKey] ?? false;
   const serverConfigs = useServerConfigs();
-  // A task in a linked environment runs a provider instance of that environment.
   const configOf = (item: SubagentItem) =>
     item.remoteChild === undefined ? config : serverConfigs.get(item.remoteChild.environmentId);
   return (
@@ -194,7 +197,6 @@ export function ThreadSubagentGroup(props: {
       {!grouped || expanded ? (
         <View className="mb-1 gap-px rounded-xl border border-border bg-card/30 p-1">
           {agents.map((agent) => {
-            // A task in a linked environment opens there, if this app is connected to it.
             const target = subagentThreadTarget(
               agent,
               props.environmentId,

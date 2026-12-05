@@ -22,21 +22,13 @@
   import SessionStatusGlyph from "../SessionStatusGlyph.svelte";
   import { highlightWordRuns, type TextRun } from "../../../lib/searchHighlight";
 
-  /**
-   * The selected task in miniature. Issue-level commands live in the pinned
-   * action bar; each linked row keeps its own open and unlink commands beside
-   * the item, matching the task page table on desktop and phone.
-   */
   interface Props {
     task: Issue;
-    /** The task's sessions, the same list the sidebar draws under it. */
     sessions: SidebarSessionChild[];
     onSelectSession: (session: SidebarSessionChild) => void;
     onOpenLink: (link: IssueLink) => void;
     onOpenExternal: (url: string) => void;
     onUnlink: (link: IssueLink) => void;
-    /** The picker's live search term. A row only shows a passage of a body
-     *  hit; the preview is where the whole body is, so it marks the hit too. */
     query?: string;
   }
   let {
@@ -56,16 +48,12 @@
   const bars = $derived(priorityBars(task.priority));
   const openedAt = $derived(task.createdAt ? relativeTime(task.createdAt) : "");
 
-  // Works, plans and automations only come from a detail read, so the preview
-  // asks for them once the selection settles and shows no Linked section until
-  // they arrive. PR identities are already in the sidebar snapshot.
   const previewDetails = new TaskPreviewDetails((taskId) =>
     session.issuesStore.get(taskId).loadDetails(),
   );
   const details = $derived(session.issuesStore.get(task.id).details);
   const links = $derived(details?.links ?? []);
   const linkedRows = $derived(linkedTableLinks(links).map((link) => linkRow(link)));
-  // Read and observe links through the same store as the task page and sidebar.
   const prScope = $derived({
     cwd: session.projectRootOfTask(task.id),
     serverId: session.issuesStore.get(task.id).serverId,
@@ -113,8 +101,6 @@
 {/snippet}
 
 <div class="flex min-w-0 flex-col">
-  <!-- On a phone the sheet's header already says which task this is about, so
-       the meta line yields to the title. -->
   <div class="mb-3 flex flex-wrap items-center gap-2.5 text-micro text-muted-foreground max-md:hidden">
     <span class="inline-flex items-center gap-1.5">
       <TaskStatusGlyph category={task.category} size={12} />
@@ -143,14 +129,9 @@
     <p class="mb-5 text-workspace-chrome leading-[1.7] text-muted-foreground opacity-70 max-md:mb-[18px]">No issue description.</p>
   {/if}
 
-  <!-- The task's sessions as a compact roll, so a reader who came for one of
-       them can jump straight past the preview instead of going back to the
-       list to expand the row they just left. -->
   {#if sessions.length}
     <div class="mb-5 flex flex-col max-md:rounded-xl max-md:bg-card max-md:px-3.5 max-md:pt-[13px] max-md:pb-1 max-md:shadow-[shadow:var(--elev-ring)]">
       {@render sectionHeading("Sessions", sessions.length)}
-      <!-- A long-lived task can hold dozens of sessions. The roll is a jump
-           list, not the page, so it stops at five rows and scrolls. -->
       <div class="flex max-h-[150px] flex-col overflow-y-auto max-md:max-h-[190px]">
       {#each sessions as item, index (item.sessionId ?? item.tabId ?? index)}
         <button

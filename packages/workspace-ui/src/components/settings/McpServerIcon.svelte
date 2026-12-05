@@ -1,16 +1,8 @@
 <script lang="ts">
-  /**
-   * A server's logo, in this order: the icon the server names in its
-   * `serverInfo` (fetched by the host, with its own dark version when it has
-   * one), the catalog's icon, the service's logo by address, and last its first
-   * letter on a tile tinted by its name. A command (`stdio:` address, or none
-   * yet) has no address to ask, so without its own icon it shows its letter.
-   */
   import type { IntegrationIcon } from "@solus/contracts/integration-types";
   import { cn } from "../../lib/tw";
   import { monogramHue, serverIconUrl } from "./lib/integration-labels";
 
-  /** `class` resizes the logo, such as the small one in the name field's server token. */
   interface Props { name: string; url: string; icon?: string; serverIcon?: IntegrationIcon; class?: string }
   let { name, url, icon, serverIcon, class: className }: Props = $props();
 

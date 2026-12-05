@@ -17,65 +17,31 @@ import type { PaneId } from '../workspace/routing/location'
 import type { Via } from '@solus/contracts/analytics-events'
 import { createAppContext } from './create-app-context'
 
-/**
- * What a record surface reads (docs/plans/cloud-console-native-pages.md §4):
- * the stores of its hosts, an RPC context for a call that names a working
- * directory, and the commands that open another resource. The workspace
- * provides it (`WorkspaceContext`, `workspace = this`); a client that renders a
- * record with no runner behind it provides one with `workspace = null`. A
- * surface asks `workspace` before it offers a control only the workspace has —
- * a split chat, the plan modal, the automation builder — and omits the control
- * when null.
- *
- * Do not add a member here that needs a runner to satisfy; that member is a
- * workspace command, listed in `WorkspaceCommands` and reached through
- * `workspace`.
- */
 export interface SurfaceContext {
   readonly settings: SettingsContext
   readonly issuesStore: IssuesStore
   readonly worksStore: WorksStore
   readonly outboxStore: OutboxStore
-  /** A transcript's plan and automation cards resolve against these. */
   readonly automationsStore: AutomationsStore
   readonly planStore: PlanStore
-  /** The host a session is read from: its tab's host, or the one host a runnerless client holds. */
   apiForSession(sessionId: string): HostApi
-  /** Who the reader is on a host, so a transcript names only someone else. */
   readonly presence?: Pick<typeof presenceStore, 'currentUserId'>
-  /** The input bar's project folder, which a task editor's @-file menu reads; null with no runner. */
   readonly tasksProjectCwd: string | null
   readonly pluginCommands: Session['pluginCommands']
-  /** The session the person is in, when this client has one. */
   readonly activeSession: Session | undefined
   sessionForHostSession(sessionId: string, serverId: string | undefined): Session | undefined
   ctxForDirectory(workingDirectory: string): IpcContext
   ctxForEnvironment(workingDirectory: string, gitContext: GitCheckout | null): IpcContext
-  /** The RPC context of the surface the person is on: the active tab's, or one host with no directory. */
   readonly ctx: IpcContext
-  /** The run the input bar names; undefined with no input bar. */
   readonly activeRun: RunConfig | undefined
-  /** The checkout the input bar is in, as a host and repository root; null with none. */
   readonly activeCheckout: ProjectRef | null
-  /** The folder of a GitHub issue's repository on the host that reads the
-   *  task; null when the task names no repository or that host has no checkout. */
   projectRootOfTask(taskId: string): string | null
-  /** Scope the project pages to the input bar's project; false when it names none. */
   scopePageToCurrentProject(): boolean
-  /** The input bar's project as a page scope key; null when it names none. */
   readonly currentProjectKey: string | null
-  /** Scope the project pages to one project, by its key. */
   scopePageToProject(projectKey: string): void
-  /** Every project the pages list, one per repository (docs/plans/project-model.md). */
   readonly logicalProjects: LogicalProject[]
-  /** The same projects as rows of a page's project selector. */
   readonly projectScopeOptions: ListProjectOption[]
-  /** The selector rows for these project keys, in order, each once: every
-   *  project list builds its rows here, so a project has one row and one
-   *  name everywhere. */
   projectOptionsFor(projectKeys: Iterable<string>): ListProjectOption[]
-  // ── The boards (docs/plans/cloud-console-native-pages.md §9) ──
-  /** The project authority the boards share. A board owns it while open. */
   readonly projectPageScope: ProjectPageScope
   setProjectPageScope(scope: ProjectPageScope): void
   goToTask(taskId: string, via?: Via): void
@@ -83,23 +49,13 @@ export interface SurfaceContext {
   openWork(workId: string): void
   openFolio(via?: Via): void
   closeWork(paneId?: PaneId): void
-  /** Delete a work with a brief undo window. */
   requestWorkDelete(work: WorkListing): void
-  /** Create an empty user-authored work on the surface's host and open it. */
   createBlankWork(type: 'doc' | 'slides'): Promise<void>
-  /** Create a user-authored work from existing content (blank or imported) and open it. */
   createWorkFromContent(title: string, type: 'doc' | 'slides', content: string): Promise<void>
-  /** The commands only the workspace has, or null on a client without one. */
   readonly workspace: WorkspaceCommands | null
 }
 
-/**
- * The workspace commands a record surface may use, and no others. A surface
- * that needs another one adds it here, which makes each new reach from a
- * portable surface into the runner-backed workspace a visible decision.
- */
 export type WorkspaceCommands = Pick<WorkspaceContext,
-  // Where the person is: panes, tabs, and the sessions they show.
   | 'router'
   | 'hasCompanionPanes'
   | 'maximizedPaneId'
@@ -110,15 +66,14 @@ export type WorkspaceCommands = Pick<WorkspaceContext,
   | 'tabOrder'
   | 'sessions'
   | 'sessionFor'
+  | 'chatTabIn'
   | 'runFor'
   | 'fallbackServerId'
   | 'apiFor'
   | 'ctxFor'
-  // Sessions reached from a record.
   | 'revealSession'
   | 'openChatSurface'
   | 'notifySessionUnavailable'
-  // Plans, works, and other destinations.
   | 'openPlanModal'
   | 'openApp'
   | 'openAppManage'
@@ -140,6 +95,7 @@ export type WorkspaceCommands = Pick<WorkspaceContext,
   | 'warmRoute'
   | 'openUrlInBrowser'
   | 'showSettings'
+  | 'ui'
 > & {
   readonly drafts: Pick<SessionDrafts, 'openDraft'>
   readonly opening: Pick<SessionOpening, 'resumeSession' | 'openTaskSession' | 'openTaskLinkedSession'>

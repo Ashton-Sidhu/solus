@@ -36,7 +36,6 @@ export function duoDisplayKey(screen: DeviceScreenSize | null) {
   return screen ? `${screen.screenId}:${screen.width}:${screen.height}:${screen.orientation}` : "";
 }
 
-/** Asset resources belong to its model slot; this scene owns only live-screen replacement materials. */
 export function createDuoScene(asset: Group, textures: Record<DuoPanelId, Texture>) {
   const left = asset.getObjectByName("left-half");
   const right = asset.getObjectByName("right-half");

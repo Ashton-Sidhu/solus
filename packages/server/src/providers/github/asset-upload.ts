@@ -6,15 +6,8 @@ import { createLogger } from '../../logger'
 
 const log = createLogger('main', 'github-asset-upload')
 
-/**
- * The upload endpoint GitHub's own command-line client uses for `--attach`
- * (cli/cli#14180). It is not in the REST reference, so every rule below is
- * pinned from that implementation rather than inferred, and every failure is
- * mapped to a reason a caller can act on.
- */
 const UPLOAD_ORIGIN = 'https://uploads.github.com'
 
-/** The whole of the success body: the URL to reference from Markdown. */
 const uploadResponseSchema = z.object({ url: z.string().min(1) })
 
 const MEGABYTE = 1024 * 1024
@@ -27,8 +20,6 @@ interface UploadableAssetType {
   kind: GithubAssetKind
 }
 
-/** What the endpoint accepts. An extension outside this table is refused before
- *  a request, because a mismatch between name and content type is a 422. */
 export const GITHUB_UPLOADABLE_ASSETS = new Map<string, UploadableAssetType>([
   ['png', { contentType: 'image/png', maxBytes: 10 * MEGABYTE, kind: 'image' }],
   ['jpg', { contentType: 'image/jpeg', maxBytes: 10 * MEGABYTE, kind: 'image' }],
@@ -41,7 +32,6 @@ export const GITHUB_UPLOADABLE_ASSETS = new Map<string, UploadableAssetType>([
   ['webm', { contentType: 'video/webm', maxBytes: 100 * MEGABYTE, kind: 'video' }],
 ])
 
-/** Repository permissions the endpoint accepts. READ and TRIAGE get a 404. */
 const UPLOAD_PERMISSIONS = new Set(['admin', 'maintain', 'write'])
 
 export type GithubAssetUploadReason =
@@ -67,16 +57,9 @@ export interface GithubUploadTarget {
   permission: string
 }
 
-// One repository id and permission per owner/repo for the process lifetime. Both
-// change about as often as a repository is renamed, and a stale hit fails closed
-// with the 404 the caller already handles.
+
 const targetCache = new Map<string, GithubUploadTarget>()
 
-/**
- * Read the numeric repository id and the caller's permission, which the endpoint
- * needs and validates. `permissions` is present because the request is
- * authenticated as a user.
- */
 export async function resolveUploadTarget(client: GitHubClient, owner: string, repo: string): Promise<GithubUploadTarget> {
   const key = `${owner}/${repo}`
   const cached = targetCache.get(key)
@@ -96,16 +79,10 @@ export async function resolveUploadTarget(client: GitHubClient, owner: string, r
   return target
 }
 
-/** Forget a cached repository, so a permission grant takes effect without a restart. */
 export function forgetUploadTarget(owner: string, repo: string): void {
   targetCache.delete(`${owner}/${repo}`)
 }
 
-/**
- * Everything an upload needs, checked before a byte is read. A caller that gets
- * past this has a request worth sending, which matters because an upload cannot
- * be undone and a rejected one must not have cost the user a comment.
- */
 function assertCanUpload(target: GithubUploadTarget, assetType: UploadableAssetType, size: number): void {
   if (target.repositoryId <= 0) {
     throw new GithubAssetUploadError('permission', 'Solus could not identify the repository to attach this file to.')
@@ -131,14 +108,6 @@ function assetTypeFor(assetId: string): UploadableAssetType {
   return assetType
 }
 
-/**
- * Send one stored asset's bytes and return the URL to reference from Markdown.
- *
- * This is a hand-built request rather than an Octokit call for the same reason
- * the GitHub CLI builds it by hand: the endpoint requires `Content-Type` and
- * `Content-Length` per request, and the REST client sets neither. It is signed
- * with the credential of `client`, the one that just resolved the target.
- */
 export async function uploadGithubAsset(
   client: GitHubClient,
   target: GithubUploadTarget,
@@ -152,8 +121,6 @@ export async function uploadGithubAsset(
 
   const token = client.credential.token
   const url = new URL('/user-attachments/assets', UPLOAD_ORIGIN)
-  // The asset id is used as the name because its extension always agrees with
-  // the content type. A user-facing label does not, and a disagreement is a 422.
   url.searchParams.set('name', assetId)
   url.searchParams.set('content_type', assetType.contentType)
   url.searchParams.set('repository_id', String(target.repositoryId))
@@ -177,7 +144,6 @@ export async function uploadGithubAsset(
   if (!response.ok) throw await uploadFailure(response)
 
   const parsed = uploadResponseSchema.safeParse(await response.json().catch(() => null))
-  // A 2xx with no URL is a failure: nothing can reference what was uploaded.
   if (!parsed.success) {
     throw new GithubAssetUploadError('transport', 'GitHub accepted the attachment but returned no URL for it.')
   }
@@ -189,11 +155,8 @@ async function uploadFailure(response: Response): Promise<GithubAssetUploadError
   const detail = await response.text().catch(() => '')
   switch (response.status) {
     case 404:
-      // The endpoint answers 404, not 403, when the token cannot write, so the
-      // status alone points at the wrong problem.
       return new GithubAssetUploadError('permission', 'Attaching files needs write access to the repository.')
     case 422:
-      // The plan limit lives here: GitHub's text is the only place that says it.
       return new GithubAssetUploadError('rejected-file', `GitHub rejected the attachment. ${detail}`.trim())
     case 429: {
       const retryAfter = retryAfterSeconds(response.headers.get('retry-after'))
@@ -209,7 +172,6 @@ async function uploadFailure(response: Response): Promise<GithubAssetUploadError
   }
 }
 
-/** `Retry-After` is either delta-seconds or an HTTP date. */
 function retryAfterSeconds(header: string | null): number | null {
   if (!header) return null
   if (/^\d+$/.test(header.trim())) return Number(header.trim())

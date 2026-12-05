@@ -1,9 +1,3 @@
-/**
- * Path math for the typed-path directory picker.
- *
- * `~` is deliberately left unexpanded — the typed path travels to whichever
- * host is being browsed, and that host expands `~` to *its own* home.
- */
 
 export type BrowsePathPlatform = 'posix' | 'win32'
 
@@ -29,12 +23,10 @@ function canonicalizeSeparators(value: string, platform: BrowsePathPlatform): st
   return platform === 'win32' ? value.replace(/\//g, '\\') : value
 }
 
-/** A trailing separator means the cursor sits at a directory boundary, not inside a name. */
 export function hasTrailingSeparator(value: string, platform: BrowsePathPlatform = 'posix'): boolean {
   return trailingSeparatorPattern(platform).test(value)
 }
 
-/** Trims and drops trailing separators, keeping a filesystem root intact. */
 export function normalizeBrowsePath(value: string, platform: BrowsePathPlatform = 'posix'): string {
   const trimmed = canonicalizeSeparators(value.trim(), platform)
   const anchored = splitAnchoredPath(trimmed, platform)
@@ -48,7 +40,6 @@ export function normalizeBrowsePath(value: string, platform: BrowsePathPlatform 
   return stripped || trimmed
 }
 
-/** The directory the typed path is listing: "~/dev/so" -> "~/dev/", "~/dev/" -> "~/dev/". */
 export function browseDirectoryPath(value: string, platform: BrowsePathPlatform = 'posix'): string {
   const canonical = canonicalizeSeparators(value, platform)
   if (hasTrailingSeparator(canonical, platform)) return canonical
@@ -57,14 +48,12 @@ export function browseDirectoryPath(value: string, platform: BrowsePathPlatform 
   return lastSeparator < 0 ? canonical : canonical.slice(0, lastSeparator + 1)
 }
 
-/** The partial name being filtered on: "~/dev/so" -> "so", "~/dev/" -> "". */
 export function browseLeafSegment(value: string, platform: BrowsePathPlatform = 'posix'): string {
   const canonical = canonicalizeSeparators(value, platform)
   const segments = canonical.split(separatorPattern(platform))
   return segments.at(-1) ?? ''
 }
 
-/** Splits an absolute or home-anchored path into its root and segments. */
 function splitAnchoredPath(
   value: string,
   platform: BrowsePathPlatform,
@@ -108,7 +97,6 @@ function splitAnchoredPath(
   return null
 }
 
-/** One level up, always directory-shaped. Null at a root. */
 export function browseParentPath(
   value: string,
   platform: BrowsePathPlatform = 'posix',
@@ -128,16 +116,10 @@ export function browseParentPath(
 }
 
 export interface PathCrumb {
-  /** Segment name, or the root itself. */
   label: string
-  /** Where clicking the crumb navigates — always directory-shaped. */
   path: string
 }
 
-/**
- * The clickable trail for the directory part of a typed path. The leaf being
- * typed is deliberately left out: it is still a filter, not a place.
- */
 export function breadcrumbTrail(
   value: string,
   platform: BrowsePathPlatform = 'posix',
@@ -163,15 +145,10 @@ export function breadcrumbTrail(
   return crumbs
 }
 
-/**
- * A typed value carrying its own root — pasting one replaces the trail instead
- * of extending the folder currently being browsed.
- */
 export function isRootedPath(value: string, platform: BrowsePathPlatform = 'posix'): boolean {
   return splitAnchoredPath(value.trim(), platform) !== null
 }
 
-/** Descending into a folder always lands on a directory boundary. */
 export function appendPathSegment(
   currentPath: string,
   segment: string,
@@ -180,7 +157,6 @@ export function appendPathSegment(
   return `${browseDirectoryPath(currentPath, platform)}${segment}${separatorFor(platform)}`
 }
 
-/** Joins a host-resolved directory and a leaf without assuming its separator. */
 export function joinBrowsePath(
   directory: string,
   segment: string,
@@ -194,7 +170,6 @@ export function joinBrowsePath(
   return `${base}${separator}${segment}`
 }
 
-/** Makes a seed path list its own contents rather than filter its parent. */
 export function ensureDirectoryPath(
   value: string,
   platform: BrowsePathPlatform = 'posix',
@@ -204,7 +179,6 @@ export function ensureDirectoryPath(
   return `${trimmed}${separatorFor(platform)}`
 }
 
-/** Up-navigation is only offered once the user has entered a directory. */
 export function canNavigateUp(
   value: string,
   platform: BrowsePathPlatform = 'posix',
@@ -221,7 +195,6 @@ function isExplicitRelativePath(value: string, platform: BrowsePathPlatform): bo
     || canonical.startsWith(`..${separator}`)
 }
 
-/** Resolves explicit relative paths against the tab cwd; everything else just normalizes. */
 export function resolveRelativePath(
   value: string,
   cwd?: string | null,
@@ -249,7 +222,6 @@ export function resolveRelativePath(
   return `${base.root}${segments.join(separatorFor(platform))}`
 }
 
-/** The name shown on the commit button: the last non-empty segment. */
 export function inferFolderName(
   value: string,
   platform: BrowsePathPlatform = 'posix',

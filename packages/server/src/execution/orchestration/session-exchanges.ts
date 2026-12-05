@@ -21,54 +21,31 @@ const log = createLogger('orchestration', 'session-exchanges.ts')
 type PendingPlan = Extract<PendingInputDescription, { kind: 'plan' }>
 
 const IMPLEMENT_PREFIX = 'Implement this plan:\n\n'
-// The same copy a person's Revise sends in the session's own tab, so a decision
-// taken in either place reads identically in the target's transcript.
+
 const REVISION_PREFIX = 'Please revise the plan with these comments:\n\n'
 
-/** What the session role needs from the control plane. It has no way to a
- *  sender's card or queue: it writes the exchange, and the sender role reacts. */
 export type SessionHostRuntime = Pick<OrchestratedRuntime,
   'createSession' | 'promptSession' | 'releaseRateLimit' | 'stopSession' | 'respondToPermission' | 'pendingInputEvents'
   | 'sessionMeta' | 'turnEnding' | 'taskIdFor' | 'trackWork' | 'invalidatePlanCaches' | 'recordActivity'>
 
-/** What the session role needs from the sender role of this host. */
 export interface SenderPort {
-  /** An exchange whose sender is on this host changed. */
   changed(exchange: Exchange): void
-  /** What a session that `sessionId` started waits on a person for. */
   delegatedRequestOf(sessionId: string): DelegatedRequest | undefined
 }
 
-/** Takes each update of an exchange for its sender on another host. */
 export type ExchangeWatcher = (update: ExchangeUpdate) => void
 
-/** A message from a sender on another host, as this host admitted it. */
 export interface RemoteMessage {
   exchangeId: string
   kind: 'create' | 'prompt'
-  /** The sender, as its own host names it. */
   sender: string
   sessionId: string
   provider: AgentId
 }
 
-/**
- * The session role: every exchange to a session of this host, from the moment
- * the session takes the message until its turn settles
- * (docs/plans/session-exchanges-on-session-host.md). The control plane reports
- * what happens to a run through the hooks below; this class decides where each
- * exchange of the run stands, writes it, and calls `changed`. It never shows a
- * card, sends a notice, or delivers a report: the sender can be on another
- * host, so the sender role does that from the state written here.
- */
 export class SessionExchanges implements SessionHost {
   private readonly exchanges: Map<string, Exchange>
-  /** Exchange → how its sender on another host hears a change. A sender that
-   *  lost its connection is not here; it reads the exchange again (`watch`). */
   private readonly watchers = new Map<string, ExchangeWatcher>()
-  /** Target session → its last run that ended with background work still
-   *  running. That run's exchanges stay open: the turn the finished work wakes
-   *  answers them, or they settle with this run when the work ends without one. */
   private readonly backgroundRuns = new Map<string, SettledRun>()
 
   constructor(
@@ -80,11 +57,7 @@ export class SessionExchanges implements SessionHost {
     this.exchanges = ledger.exchanges
   }
 
-  // ─── Senders on other hosts ───
 
-  /** Takes a message from a sender on another host: from here this host keeps
-   *  its exchange, and `watcher` hears where it stands. A repeat of the same
-   *  message gives the exchange it already has. */
   accept(message: RemoteMessage, watcher: ExchangeWatcher): Exchange {
     const senderSessionId = remoteSenderKey(message.sender)
     const existing = this.exchanges.get(message.exchangeId)
@@ -96,7 +69,6 @@ export class SessionExchanges implements SessionHost {
     const exchange: Exchange = {
       exchangeId: message.exchangeId, kind: message.kind, senderSessionId, targetSessionId: message.sessionId,
       provider: message.provider,
-      // The report goes to the sender's host as an update; nothing on this host waits for it.
       notify: false,
       state: 'dispatched', outputs: [], notices: [], revising: false, answers: [], stops: 0, dispatchedAt: Date.now(),
     }
@@ -104,8 +76,6 @@ export class SessionExchanges implements SessionHost {
     return exchange
   }
 
-  /** Where the named exchanges to one session stand, for the host of their
-   *  sender; `watcher` hears each later change. One this host does not hold is left out. */
   watch(sessionId: string, exchangeIds: readonly string[], watcher: ExchangeWatcher): ExchangeUpdate[] {
     return exchangeIds.flatMap((exchangeId) => {
       const exchange = this.exchanges.get(exchangeId)
@@ -115,8 +85,6 @@ export class SessionExchanges implements SessionHost {
     })
   }
 
-  /** What a session below the target of an exchange waits on a person for
-   *  changed: a sender on another host hears it. */
   delegatedRequestChanged(exchange: Exchange): void {
     if (isRemoteSender(exchange.senderSessionId)) this.tell(exchange)
   }
@@ -125,20 +93,16 @@ export class SessionExchanges implements SessionHost {
     return exchangeUpdateOf(exchange, this.senders.delegatedRequestOf(exchange.targetSessionId))
   }
 
-  /** Tells the sender of an exchange where it stands now. */
   private tell(exchange: Exchange): void {
     if (!isRemoteSender(exchange.senderSessionId)) return this.senders.changed(exchange)
     this.watchers.get(exchange.exchangeId)?.(this.updateOf(exchange))
     if (!isOpenExchange(exchange)) this.watchers.delete(exchange.exchangeId)
   }
 
-  // ─── What a sender asks of this host ───
 
-  /** Starts the session a sender ordered, with the sender's files in this host's store. */
   async start(exchange: Exchange | null, order: SpawnOrder, start: SessionStart): Promise<void> {
     const { attachments, independent, isolation: _plannedByCaller, ...rest } = order
     await this.launch(exchange, async () => {
-      // Without files the start is not deferred: the session starts in this tick.
       const attached = attachments?.length ? await attachToPrompt(order.prompt, attachments, storeAttachment, start.exchangeId) : {}
       return this.runtime.createSession({
         ...rest,
@@ -154,8 +118,6 @@ export class SessionExchanges implements SessionHost {
     })
   }
 
-  /** Creates the session of an exchange, however this host admitted it. The
-   *  exchange learns where the session runs, or ends when the session never starts. */
   async launch<Started extends { sessionId: string }>(exchange: Exchange | null, create: () => Promise<Started>): Promise<Started> {
     try {
       const started = await create()
@@ -167,10 +129,8 @@ export class SessionExchanges implements SessionHost {
     }
   }
 
-  /** Gives one message to its session. The run it becomes carries the exchange. */
   async prompt(exchange: Exchange, message: SendOrder): Promise<Prompted> {
     const senderSessionId = senderSessionOf(exchange.senderSessionId)
-    // Released first: the held prompt runs, and this message waits behind it as for any busy session.
     const rateLimitReleased = message.releaseRateLimit ? this.releaseRateLimit(exchange.targetSessionId, senderSessionId) : undefined
     const order: PromptOrder = { exchangeIds: [exchange.exchangeId], senderSessionId }
     if (message.permissionMode) order.permissionMode = message.permissionMode
@@ -185,8 +145,6 @@ export class SessionExchanges implements SessionHost {
     return rateLimitReleased === undefined ? result : { ...result, rateLimitReleased }
   }
 
-  /** Releases the rate-limit hold of a session, as the person's Send now does:
-   *  its held prompts run now. False when no limit holds it. */
   releaseRateLimit(targetSessionId: string, senderSessionId: string | undefined): boolean {
     const released = this.runtime.releaseRateLimit(targetSessionId, senderSessionId)
     log.info('session_rate_limit_released', { sessionId: targetSessionId, senderSessionId, released })
@@ -197,11 +155,6 @@ export class SessionExchanges implements SessionHost {
     return this.runtime.stopSession(targetSessionId, senderSessionId)
   }
 
-  /**
-   * A person's decision on the plan a session holds. A plan that still holds
-   * the session's turn open is answered in place. One whose turn ended needs a
-   * new message: `followUp` is that message, and the sender sends it.
-   */
   async decidePlan(targetSessionId: string, decision: 'approve' | 'request_changes', actor: Actor, comment?: string): Promise<PlanDecision> {
     const pending = this.pendingPlan(targetSessionId)
     if (!pending) return { decided: false }
@@ -222,7 +175,6 @@ export class SessionExchanges implements SessionHost {
     return outcome
   }
 
-  /** The plan the target's turn is waiting on. */
   private pendingPlan(targetSessionId: string): PendingPlan | null {
     const held = describePendingInput(this.runtime.pendingInputEvents(targetSessionId))
     return held?.kind === 'plan' ? held : null
@@ -236,7 +188,6 @@ export class SessionExchanges implements SessionHost {
       decided: true,
       followUp: {
         prompt: `${IMPLEMENT_PREFIX}${pending.planContent}`,
-        // Implementation runs with full access, lowered to the target's policy ceiling (plans/030 §6.3).
         permissionMode: hostPolicies().forWork(await organizationOfSession(targetSessionId)).clampMode('full-access'),
       },
     }
@@ -250,9 +201,6 @@ export class SessionExchanges implements SessionHost {
     return { decided: true, followUp: { prompt: `${REVISION_PREFIX}${note}`, permissionMode: 'plan' } }
   }
 
-  /** The deny ends the run holding the plan. The revision continues the same
-   *  exchanges on the run that follows, so the sender hears the revised plan as
-   *  the answer to what it asked — not an interruption and a new message. */
   private async reviseInPlace(pending: PendingPlan, note: string, waiting: Exchange[], targetSessionId: string): Promise<boolean> {
     if (!pending.denyOptionId) return false
     const answer = `Asked for changes to the plan: ${note}`
@@ -283,7 +231,6 @@ export class SessionExchanges implements SessionHost {
     return true
   }
 
-  /** A session of this host started another session: that is something its open turns produced. */
   startedSession(bySessionId: string, title: string, sessionId: string): void {
     const output: SessionOutput = { kind: 'session', sessionId, title }
     for (const exchange of this.exchanges.values()) {
@@ -291,17 +238,13 @@ export class SessionExchanges implements SessionHost {
     }
   }
 
-  // ─── Hooks from the control plane ───
 
-  /** The run waits behind the target's current turn. */
   runQueued(run: RunExchanges): void {
     for (const exchange of this.exchangesOf(run)) {
       if (this.apply(exchange, { type: 'queued', runId: run.runId })) this.tell(exchange)
     }
   }
 
-  /** The run started, its message joined the live turn as a steer, or a run
-   *  parked on a rate limit resumed. */
   runStarted(run: RunExchanges): void {
     for (const exchange of this.exchangesOf(run)) {
       if (!this.apply(exchange, { type: 'started', runId: run.runId })) continue
@@ -311,8 +254,6 @@ export class SessionExchanges implements SessionHost {
     }
   }
 
-  /** The target's provider refused the turn on a limit. The control plane parks
-   *  the run and resumes it at the reset; until then the exchange says so. */
   runRateLimited(run: RunExchanges, limit: { resetsAt?: number; limitType?: string }): void {
     for (const exchange of this.exchangesOf(run)) {
       if (!this.apply(exchange, { type: 'rate_limited' })) continue
@@ -322,12 +263,10 @@ export class SessionExchanges implements SessionHost {
     }
   }
 
-  /** A created session started its thread: its exchanges say where it runs. */
   sessionStarted(run: RunExchanges, cwd: string | undefined): void {
     for (const exchange of this.exchangesOf(run)) this.attach(exchange, cwd)
   }
 
-  /** The target's turn stopped for a person. */
   inputRequested(run: RunExchanges, event: NormalizedEvent): void {
     const request = exchangeRequestFrom(event)
     if (!request) return
@@ -336,7 +275,6 @@ export class SessionExchanges implements SessionHost {
     }
   }
 
-  /** A person answered what the turn waited on, from whichever surface. */
   inputResolved(run: RunExchanges, resolved: ResolvedInput): void {
     const answer = answerText(resolved)
     const outputs = outputsFromAnswer(resolved)
@@ -347,14 +285,12 @@ export class SessionExchanges implements SessionHost {
     }
   }
 
-  /** Plans, works and changed files the target produced while its turn answered these exchanges. */
   runEvent(run: RunExchanges, event: NormalizedEvent): void {
     const output = outputFromEvent(event, run.sessionId)
     if (!output) return
     for (const exchange of this.exchangesOf(run)) addOutput(exchange.outputs, output)
   }
 
-  /** The single settlement point: the run's turn ended. */
   runSettled(run: SettledRun): void {
     const exchanges = this.exchangesOf(run).filter((exchange) =>
       isOpenExchange(exchange) && !exchange.revising && (!exchange.runId || exchange.runId === run.runId))
@@ -372,15 +308,11 @@ export class SessionExchanges implements SessionHost {
     })
   }
 
-  /** The exchanges a target's background work holds open, for the turn its
-   *  finished work wakes: that turn's reply answers them. */
   backgroundExchangeIds(targetSessionId: string): string[] {
     const run = this.backgroundRuns.get(targetSessionId)
     return run ? this.heldForBackground(run).map((exchange) => exchange.exchangeId) : []
   }
 
-  /** A target's background work ended and no wake turn took its exchanges:
-   *  the run that left the work running answers them. */
   backgroundEnded(targetSessionId: string): void {
     const run = this.backgroundRuns.get(targetSessionId)
     if (!run) return
@@ -392,7 +324,6 @@ export class SessionExchanges implements SessionHost {
     })
   }
 
-  /** The run never reached a turn: its queue entry was cancelled or drained, or it failed to launch. */
   runCancelled(run: RunExchanges, outcome: 'interrupted' | 'failed' = 'interrupted', reason = ''): void {
     for (const exchange of this.exchangesOf(run)) {
       if (!isOpenExchange(exchange) || exchange.revising) continue
@@ -400,9 +331,6 @@ export class SessionExchanges implements SessionHost {
     }
   }
 
-  /** A target was stopped, from any surface: every sender talking to its running turn
-   *  hears it, once. Stop keeps the queue, so a message whose run still waits in
-   *  `queuedRunIds` stays open and runs next (plan 004 D12). */
   targetStopped(targetSessionId: string, queuedRunIds: ReadonlySet<string> = new Set()): void {
     const senders = new Set<string>()
     for (const exchange of this.exchanges.values()) {
@@ -417,7 +345,6 @@ export class SessionExchanges implements SessionHost {
     }
   }
 
-  /** Ends an exchange with what its session has to say. */
   settle(
     exchange: Exchange,
     outcome: ExchangeOutcome,
@@ -425,9 +352,7 @@ export class SessionExchanges implements SessionHost {
     settledBy: {
       run?: SettledRun
       taskId?: string
-      /** Other messages from the same sender this run answered; this report names them. */
       alsoMessageIds?: string[]
-      /** The message whose report covers this one: none is sent for it. */
       reportedBy?: string
     } = {},
   ): void {
@@ -446,7 +371,6 @@ export class SessionExchanges implements SessionHost {
     this.tell(exchange)
   }
 
-  // ─── Internals ───
 
   private attach(exchange: Exchange, cwd: string | undefined): void {
     if (exchange.kind === 'prompt' || !cwd || exchange.cwd === cwd) return
@@ -458,7 +382,6 @@ export class SessionExchanges implements SessionHost {
     return run.exchangeIds.flatMap((exchangeId) => this.exchanges.get(exchangeId) ?? [])
   }
 
-  /** The run's exchanges no later turn has taken over. */
   private heldForBackground(run: SettledRun): Exchange[] {
     return this.exchangesOf(run).filter((exchange) =>
       exchange.state === 'waiting_for_children' && !exchange.revising && (!exchange.runId || exchange.runId === run.runId))
@@ -472,20 +395,15 @@ export class SessionExchanges implements SessionHost {
 
   private async settleRun(run: SettledRun, exchanges: Exchange[]): Promise<void> {
     let reply = run.resultText?.trim()
-    // A run that failed before it wrote its prompt leaves the previous turn last
-    // in the transcript; its own error is the only reply that is about this turn.
     if (!reply && run.outcome === 'failed' && run.error) reply = `The turn ended with an error: ${clip(run.error, ORCHESTRATION_LIMITS.questionText)}`
     if (!reply) {
       const ending = await this.runtime.turnEnding(run.provider, run.sessionId, run.projectScope).catch((): TurnEnding => ({}))
-      // A turn that failed with nothing to say reports why, so the parent can act on it.
       reply = ending.reply?.trim() || (run.outcome !== 'completed' && ending.error ? `The turn ended with an error: ${clip(ending.error, ORCHESTRATION_LIMITS.questionText)}` : undefined)
     }
     const pullRequest = await this.pullRequestFor(run)
     const taskId = await this.runtime.taskIdFor(run.sessionId).catch(() => undefined)
     const open = exchanges.filter((exchange) => isOpenExchange(exchange) && !exchange.revising)
     for (const exchange of open) finishOutputs(exchange, run.gitContext?.branch ?? undefined, pullRequest)
-    // One run that answers several messages from one sender is one report: the
-    // first message carries it and names the others, which settle under it.
     for (const sender of new Set(open.map((exchange) => exchange.senderSessionId))) {
       const [first, ...others] = open.filter((exchange) => exchange.senderSessionId === sender)
       for (const other of others) this.settle(other, run.outcome, reply ?? '', { run, taskId, reportedBy: first!.exchangeId })
@@ -493,7 +411,6 @@ export class SessionExchanges implements SessionHost {
     }
   }
 
-  /** The pull request opened from the run's branch, when it works on one. */
   private async pullRequestFor(run: SettledRun): Promise<SessionOutput | null> {
     const checkout = run.gitContext
     if (!checkout?.branch || !checkout.targetBranch || checkout.branch === checkout.targetBranch || !run.projectScope) return null

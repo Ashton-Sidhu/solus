@@ -49,8 +49,6 @@ The baseline is the current working tree at commit `14eec2300a7619ffa21a42b2bf12
 Run from `/Users/sidhu/solus`. The retained scripts use synthetic data and write evidence only inside this report folder; the existing test preload isolates test runtime data. The scripts describe current behavior and may need revision after implementation.
 
 ```sh
-bun test plans/t3-performance-review-2026-10-19/store-investigation.test.ts tests/unit/host-facts.test.ts tests/unit/native-mobile-prs-progressive.test.ts tests/unit/linked-pr-store.test.ts
-bun test plans/t3-performance-review-2026-10-19/investigation-platform-probes.test.ts plans/t3-performance-review-2026-10-19/investigation-claude-late-child.test.ts
 node plans/t3-performance-review-2026-10-19/probe-mobile-compiler.cjs --manifest plans/t3-performance-review-2026-10-19/compiler-probe-files.json
 node plans/t3-performance-review-2026-10-19/probe-expo-transformer.cjs
 python3 plans/t3-performance-review-2026-10-19/investigation-git-safety.py

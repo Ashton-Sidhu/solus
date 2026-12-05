@@ -67,7 +67,6 @@ export const makeCursorCredentialStore = Effect.fn("makeCursorCredentialStore")(
           ),
         ),
       ),
-    // The SDK can supply undefined optional fields despite its exact optional types.
     save: ({ email, apiKeyExpiresAtMs, ...requiredFields }) =>
       runPromise(
         encodeCredentials({
@@ -91,7 +90,6 @@ export const makeCursorCredentialStore = Effect.fn("makeCursorCredentialStore")(
   return { store, binding: credentials.binding };
 });
 
-/** The unexpired API key from this instance's T3 sign-in, read without loading the SDK. */
 export const readStoredCursorApiKey = Effect.fn("readStoredCursorApiKey")(function* (
   instanceId: ProviderInstanceId,
 ) {

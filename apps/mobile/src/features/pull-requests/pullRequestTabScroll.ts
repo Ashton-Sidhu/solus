@@ -8,7 +8,6 @@ export function pullRequestTabOffset(
   return current < headerEnd - 0.5 ? current : Math.max(headerEnd, saved ?? headerEnd);
 }
 
-/** Keep the toolbar request pending until the overview row and its section have mounted. */
 export function scrollToPullRequestFiles(
   overview: Pick<LegendListRef, "scrollToKey"> | null | undefined,
   filesOffset: number | null,

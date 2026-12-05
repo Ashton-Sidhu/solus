@@ -52,7 +52,6 @@ export interface PhoneViewer {
 const ANDROID_ORIENTATION_TURN_MS = 450;
 const ANDROID_FOLD_TURN_MS = 850;
 
-/** Owns only presentation resources. The caller retains the decoded canvas and the stream connection. */
 export function createPhoneViewer(options: {
   readonly canvas: HTMLCanvasElement;
   readonly source: HTMLCanvasElement;
@@ -178,8 +177,6 @@ export function createPhoneViewer(options: {
         drawingBuffer.height !== viewport.height ||
         drawingBuffer.pixelRatio !== viewport.pixelRatio
       ) {
-        // Canvas allocation clears the previous image. Commit it with the redraw,
-        // rather than exposing an empty buffer between ResizeObserver and the next frame.
         renderer.setDrawingBufferSize(viewport.width, viewport.height, viewport.pixelRatio);
         drawingBuffer = viewport;
       }

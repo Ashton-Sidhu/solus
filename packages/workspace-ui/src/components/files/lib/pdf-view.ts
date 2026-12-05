@@ -12,7 +12,6 @@ export interface PdfViewState {
   pageCount: number
   currentPage: number
   scalePercent: number
-  /** The find result: `null` before a search, total 0 when nothing matched. */
   matches: { current: number; total: number } | null
 }
 
@@ -25,7 +24,6 @@ export interface PdfView {
   zoomIn(): void
   zoomOut(): void
   fitWidth(): void
-  /** Search the text of every page. `again` steps to the next or previous match. */
   find(query: string, options?: { again?: boolean; backwards?: boolean }): void
   destroy(): void
 }
@@ -33,8 +31,6 @@ export interface PdfView {
 type ViewerModule = typeof import('pdfjs-dist/web/pdf_viewer.mjs')
 let viewerModule: Promise<ViewerModule> | null = null
 
-/** The viewer build reads the core library from a global, so the global is set
- *  before that module is evaluated. */
 function loadViewerModule(): Promise<ViewerModule> {
   if (!viewerModule) {
     const pdfjsGlobal: typeof globalThis & { pdfjsLib?: typeof pdfjsLib } = globalThis
@@ -45,12 +41,6 @@ function loadViewerModule(): Promise<ViewerModule> {
   return viewerModule
 }
 
-/**
- * Show the PDF at `url`: every page stacked in `container`, with a text layer
- * for selection and find. `container` must be absolutely positioned and scroll;
- * the pages render into `viewer`, its only child. Rejects when the file is not a
- * readable PDF.
- */
 export async function openPdfView(
   url: string,
   container: HTMLDivElement,

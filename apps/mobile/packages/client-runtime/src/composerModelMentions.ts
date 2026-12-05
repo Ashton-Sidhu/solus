@@ -4,23 +4,19 @@ const COMPOSER_MODEL_MENTION_LIMIT = 8;
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
-/** Mentions can't contain spaces, so `:`, `/` and `-` split words, as in `@gpt:traex`. */
 function mentionSearchQueries(query: string): ReadonlyArray<string> {
   const spaced = query.replace(/[:/]+/gu, " ").trim();
   const unhyphenated = spaced.replace(/-+/gu, " ").trim();
-  // One letter would fill the menu with models and push files out of it.
   if (unhyphenated.replace(/\s+/gu, "").length < 2) return [];
   return unhyphenated === spaced ? [spaced] : [spaced, unhyphenated];
 }
 
-/** Returns the models matching an `@` mention, best first. A bare `@` matches none. */
 export function rankComposerModelMentions<T>(
   candidates: ReadonlyArray<T>,
   query: string,
   toSearchable: (candidate: T) => ModelPickerSearchableModel,
 ): T[] {
   for (const words of mentionSearchQueries(query)) {
-    // Every word must start a word of the model's names. Fuzzy hits would push files out of the `@` menu.
     const tokens = words
       .toLowerCase()
       .split(/\s+/u)
@@ -44,7 +40,6 @@ export function rankComposerModelMentions<T>(
   return [];
 }
 
-/** Prompt text naming a provider instance and model for the agent. No `@`, which the editor would turn into a file chip. */
 export function formatComposerModelMention(instanceId: string, model: string): string {
   return `model:${instanceId}/${model}`;
 }
@@ -57,7 +52,6 @@ export interface ComposerModelMentionOccurrence {
   readonly end: number;
 }
 
-// Instance ids match ProviderInstanceId; model slugs may contain `/`, as in `opencode/anthropic/opus`.
 const MODEL_MENTION_PATTERN = /(?<![^\s,(["'])model:([a-zA-Z][a-zA-Z0-9_-]*)\/([^\s,"']+)/gu;
 const SENTENCE_PUNCTUATION = ".;:!?";
 const CLOSING_BRACKETS: Readonly<Record<string, string>> = { ")": "(", "]": "[" };
@@ -66,7 +60,6 @@ function countOf(text: string, char: string): number {
   return text.split(char).length - 1;
 }
 
-// Slugs like `foo(bar)` or `GPT-6.1-Sol[1m]` keep balanced brackets; prose wrapping them does not.
 function trimModelSlug(slug: string): string {
   let end = slug.length;
   const unmatched = new Map<string, number>();
@@ -86,7 +79,6 @@ function trimModelSlug(slug: string): string {
   return slug.slice(0, end);
 }
 
-/** Finds the `model:<instance>/<model>` references that `formatComposerModelMention` writes. */
 export function collectComposerModelMentions(
   text: string,
 ): ReadonlyArray<ComposerModelMentionOccurrence> {

@@ -22,21 +22,15 @@ import {
 import { LENS_PROGRESS_STEPS } from "./review-progress";
 import { isAbsoluteHostPath } from "@solus/contracts/host-path";
 
-/** What a pull-request review hands the Lens tab so a lens comment can reach
- *  the pull request: the draft review it adds line comments to, and the patch
- *  those lines are checked against. */
 export interface LensPullRequestAdapter {
   canComment: boolean;
   commentReason?: string;
   patch: string | null;
   drafts: readonly ReviewDraftComment[];
-  /** Add a draft line comment and return its id, or null when it was refused. */
   addDraft: (anchor: ReviewLensCodeAnchor, body: string) => string | null;
   removeDraft: (draftId: string) => void;
 }
 
-/** What the Lens tab shows beside its label. `attention` marks a failed run:
- *  the lens it kept is still there, but the user asked for something else. */
 export type LensTabState = "absent" | "generating" | "unread" | "attention" | "ready";
 
 export function isLensRunning(job: ReviewLensJob | null | undefined): boolean {
@@ -50,7 +44,6 @@ export function lensTabState(snapshot: ReviewLensSnapshot | null, unread: boolea
   return snapshot?.current ? "ready" : "absent";
 }
 
-/** The one line a running job reads as. */
 export function lensJobLabel(job: ReviewLensJob): string {
   if (job.status === "queued") return job.kind === "edit" ? "Edit queued" : "Lens queued";
   const verb = job.kind === "edit" ? "Editing the lens" : "Making the lens";
@@ -58,8 +51,6 @@ export function lensJobLabel(job: ReviewLensJob): string {
   return step ? `${verb} · ${step.label}` : verb;
 }
 
-/** The agent choice a new lens starts from: the review companion in Settings,
- *  with a model and effort that agent can actually run. */
 export function lensPickerSelection(
   settings: Pick<SettingsContext, "reviewAgent" | "reviewModel" | "reviewReasoning">,
   metadataByAgent: Record<string, AgentMetadata | null>,
@@ -76,26 +67,16 @@ export function lensPickerSelection(
   return { provider, modelId, reasoningEffort, fastMode: false };
 }
 
-/**
- * Lines on the new side of `path` that a pull-request line comment can target:
- * the added and context lines inside the diff's hunks. The code host refuses a
- * whole review when one draft points outside them, so a lens anchor is
- * checked against this before it becomes a draft.
- */
 export function commentableNewLines(patch: string, path: string): Set<number> {
   const lines = new Set<number>();
   const chunk = patchFileChunks(patch).find((file) => file.path === path);
   const file = chunk ? parsePatchMetadata(chunk.text) : null;
-  // The added and context lines of a hunk are its new-side range, without gaps.
   for (const hunk of file?.hunks ?? []) {
     for (let offset = 0; offset < hunk.additionCount; offset++) lines.add(hunk.additionStart + offset);
   }
   return lines;
 }
 
-/** Why a lens comment cannot become a draft line comment, or null when it can.
- *  The anchor comes from the render, which an agent wrote, so it is checked
- *  here rather than trusted. */
 export function draftLineRefusal(
   anchor: ReviewLensCodeAnchor | undefined,
   patch: string | null,
@@ -112,8 +93,6 @@ export function draftLineRefusal(
   return null;
 }
 
-/** A pin's client point, mapped into the frame's own coordinates, so the
- *  render can say what element sits under it. */
 export function framePointForPin(
   pin: { x: number; y: number },
   layer: { left: number; top: number; width: number; height: number },
@@ -125,14 +104,11 @@ export function framePointForPin(
   };
 }
 
-/** What a render says sits under a lens comment pin. */
 export interface LensPinTarget {
   codeAnchor?: ReviewLensCodeAnchor;
   quote?: string;
 }
 
-/** The render's reply. A field of the wrong shape reads as absent: the render
- *  is agent-authored, so a bad anchor must cost the anchor, not the comment. */
 export const anchorReplySchema = z.object({
   type: z.literal("solus-lens-anchor"),
   id: z.string(),
@@ -141,8 +117,6 @@ export const anchorReplySchema = z.object({
   text: z.string().optional().catch(undefined),
 });
 
-/** The code anchor a render reported, kept only when it names a relative path
- *  and a real line. */
 export function parseAnchorReply(reply: Pick<z.output<typeof anchorReplySchema>, "path" | "line" | "text">): LensPinTarget {
   const target: LensPinTarget = {};
   const quote = reply.text?.trim().slice(0, 280);
@@ -154,25 +128,14 @@ export function parseAnchorReply(reply: Pick<z.output<typeof anchorReplySchema>,
   return target;
 }
 
-/** A saved lens made from a prompt the user typed once. Named by its first
- *  line; the user can rename it in Settings. */
 export function savedLensFromPrompt(prompt: string): SavedLens {
   const firstLine = prompt.trim().split("\n")[0] ?? "";
   const name = firstLine.length > 48 ? `${cutText(firstLine, 47).trimEnd()}…` : firstLine;
   return { id: uuid(), name: name || "Lens", prompt: prompt.trim() };
 }
 
-/** Most saved lenses one lens can combine. Every section shares one agent run
- *  and the one HTML size limit, so more sections make thinner pages. */
 export const MAX_COMBINED_LENSES = 4;
 
-/**
- * The prompt for one lens made from several saved lenses: one tab per saved
- * lens, in the order they were chosen. One lens stays one lens: this is a
- * single prompt, so Regenerate, edits, Restore, and comments work unchanged.
- * A single saved lens keeps its own source, so choosing one is the same as a
- * click on its card.
- */
 export function combinedLensSource(lenses: readonly SavedLens[]): ReviewLensSource {
   const [first] = lenses;
   if (!first) throw new Error("Choose at least one saved lens.");
@@ -191,7 +154,6 @@ export function combinedLensSource(lenses: readonly SavedLens[]): ReviewLensSour
   };
 }
 
-/** Starting points in Settings. The user edits them into their own. */
 export const LENS_TEMPLATES: Omit<SavedLens, "id">[] = [
   {
     name: "Architecture delta",
@@ -212,8 +174,6 @@ export const LENS_TEMPLATES: Omit<SavedLens, "id">[] = [
 
 const ANCHOR_REPLY_TIMEOUT_MS = 600;
 
-/** Ask the lens render what sits under a point. Resolves with no anchor when
- *  the render does not answer in time: the comment is still worth keeping. */
 export function queryLensAnchor(
   frame: HTMLIFrameElement,
   point: { x: number; y: number },

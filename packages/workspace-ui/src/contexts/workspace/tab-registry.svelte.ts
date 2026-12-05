@@ -6,31 +6,15 @@ import { makePrompt } from './session.factories'
 import type { SessionRecords } from './session-records.svelte'
 import { runHost } from './run-location'
 
-/**
- * The mounted tab strip: which tabs exist, their order, and which is active.
- * A tab names its session by id; the session itself belongs to
- * `SessionRecords`, so a session outlives every tab that shows it.
- */
 export class TabRegistry {
   tabs = $state<Record<string, Tab>>({})
   tabOrder = $state<string[]>([])
   activeTabId = $state('')
-  /** The prompt with nowhere to go: no tab is selected, so there is no session
-   *  to address. Handed to the first session that gets created. */
   activeInput = $state<Prompt>(makePrompt())
   lastActiveTabByBranch = new SvelteMap<string, string>()
 
   constructor(private readonly sessions: SessionRecords) {}
 
-  /**
-   * The resolver: which tabs are listening to which session.
-   *
-   * Every "where is this session showing?" question goes through this one index
-   * rather than scanning `tabOrder` with a hand-written predicate. A session may
-   * have no tab (a headless agent, a draft that just dispatched) or several (a
-   * split chat), and both answers are ordinary here — which is the whole point
-   * of addressing work by session and resolving to tabs only to show it.
-   */
   get tabIdsBySession(): Map<string, string[]> {
     const index = new Map<string, string[]>()
     for (const tabId of this.tabOrder) {
@@ -43,11 +27,6 @@ export class TabRegistry {
     return index
   }
 
-  /**
-   * The same index, scoped to the host the session runs on: a dispatched
-   * session gives a second host a session under the same id, and those are two
-   * conversations, not one.
-   */
   get tabIdsByHostSession(): Map<string, string[]> {
     const index = new Map<string, string[]>()
     for (const tabId of this.tabOrder) {

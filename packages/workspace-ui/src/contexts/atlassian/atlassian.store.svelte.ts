@@ -5,14 +5,6 @@ import { localApi } from '@solus/client-core/local-api'
 import { SvelteMap } from 'svelte/reactivity'
 import { isSolusApiId } from '@solus/contracts/uplink'
 
-/**
- * The one place the renderer knows anything about the Atlassian site connection.
- *
- * No credential is kept here. The browser sign-in happens on the host; a pasted
- * API token passes through once, on its way to the host. What survives is only
- * what the host reports back — the site, the products the connection reaches,
- * and which ways to connect this host offers.
- */
 
 export interface AtlassianConnectFailure {
   message: string
@@ -28,7 +20,6 @@ export class AtlassianStore {
   private statuses = new SvelteMap<string, AtlassianStatus>()
   private loadedServers = new SvelteMap<string, boolean>()
   private connectingServers = new SvelteMap<string, boolean>()
-  /** Browser sign-ins which are open and whose callback has not landed yet. */
   private awaitingBrowserServers = new SvelteMap<string, boolean>()
   private failures = new SvelteMap<string, AtlassianConnectFailure>()
   private statusRequests = new Map<string, Promise<void>>()
@@ -46,14 +37,10 @@ export class AtlassianStore {
     return this.status(serverId)?.connected === true
   }
 
-  /** Whether this build ships an OAuth client. When it does not there is no way
-   *  to connect, and the UI says so rather than offering a button that fails. */
   oauthAvailable(serverId: string | null | undefined): boolean {
     return this.status(serverId)?.oauthAvailable === true
   }
 
-  /** Whether the host takes a pasted API token: false on an older host, and
-   *  where the account website owns the connection. */
   apiTokenAvailable(serverId: string | null | undefined): boolean {
     return this.status(serverId)?.apiTokenAvailable === true
   }
@@ -62,13 +49,11 @@ export class AtlassianStore {
     return this.status(serverId)?.authMethod === 'apiToken'
   }
 
-  /** The site's hostname — what a user recognizes, without the scheme noise. */
   siteName(serverId: string | null | undefined): string {
     const status = this.status(serverId)
     return status?.siteName || (status?.siteUrl ?? '').replace(/^https:\/\//, '')
   }
 
-  /** The products the grant reaches, in words. */
   productSummary(serverId: string | null | undefined): string {
     const labels = (this.status(serverId)?.products ?? []).map((product) => PRODUCT_LABELS[product])
     if (labels.length === 0) return 'No products'
@@ -76,7 +61,6 @@ export class AtlassianStore {
     return `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}`
   }
 
-  /** First caller pays for the fetch; everyone after reads the cached status. */
   ensureStatus(serverId: string): Promise<void> {
     if (this.statusLoaded(serverId)) return Promise.resolve()
     const pending = this.statusRequests.get(serverId)
@@ -121,21 +105,11 @@ export class AtlassianStore {
     return serverId ? (this.failures.get(serverId) ?? null) : null
   }
 
-  /**
-   * Opens the browser sign-in. Resolves as soon as the browser is open, not
-   * when the grant lands — the callback arrives on the host, which broadcasts
-   * `atlassian.oauthCompleted`, so the waiting is event-driven rather than a
-   * promise nobody can cancel.
-   */
   async startOAuth(serverId: string): Promise<boolean> {
     if (this.connecting(serverId)) return false
     this.connectingServers.set(serverId, true)
     this.failures.delete(serverId)
     try {
-      // On the workspace service the browser must return to the cloud origin this
-      // client reaches it at, as Google's flow does; a machine host ignores the
-      // origin and keeps its loopback port.
-      // A cloud row answers the browser's callback on its own origin (cloud-service-model.md §22); a machine host keeps its loopback listener.
       const callbackBaseUrl = isSolusApiId(serverId) ? serverConnections.httpOriginFor(serverId) : undefined
       const result = await serverConnections.apiFor(serverId).atlassianStartOAuth(callbackBaseUrl)
       if (!result.ok) {
@@ -154,8 +128,6 @@ export class AtlassianStore {
     }
   }
 
-  /** Connects with a token the user pasted. The host checks it with Atlassian
-   *  before it keeps it, so a false answer means nothing changed. */
   async connectApiToken(serverId: string, input: AtlassianApiTokenInput): Promise<boolean> {
     if (this.connecting(serverId)) return false
     this.connectingServers.set(serverId, true)
@@ -166,7 +138,6 @@ export class AtlassianStore {
         this.failures.set(serverId, { message: result.error })
         return false
       }
-      // A browser sign-in the host just cancelled will never report back.
       this.awaitingBrowserServers.set(serverId, false)
       this.jiraProjectsByServer.delete(serverId)
       await this.refreshStatus(serverId)
@@ -180,11 +151,6 @@ export class AtlassianStore {
     }
   }
 
-  /**
-   * Gives up on a browser flow the user abandoned. This has to reach the host:
-   * the sign-in holds a fixed loopback port while it waits, and leaving it bound
-   * would block the next attempt.
-   */
   async cancelBrowserWait(serverId: string): Promise<void> {
     this.awaitingBrowserServers.set(serverId, false)
     try {
@@ -198,7 +164,6 @@ export class AtlassianStore {
     try {
       await serverConnections.apiFor(serverId).atlassianDisconnect()
       this.failures.delete(serverId)
-      // The projects belonged to the site that just went away.
       this.jiraProjectsByServer.delete(serverId)
       await this.refreshStatus(serverId)
     } catch (e) {
@@ -210,14 +175,6 @@ export class AtlassianStore {
     this.failures.delete(serverId)
   }
 
-  /**
-   * The Jira projects a task binding can point at, per host.
-   *
-   * Kept beside the connection rather than in the tasks store because that is
-   * what decides them: the list belongs to the connected site, and disconnecting
-   * must empty it. Loaded on demand — nothing needs it until someone opens the
-   * task-provider picker.
-   */
   jiraProjectsByServer = new SvelteMap<string, AtlassianJiraProject[]>()
   private jiraProjectsLoadingByServer = new SvelteMap<string, boolean>()
   private jiraProjectsErrors = new SvelteMap<string, string>()
@@ -246,17 +203,12 @@ export class AtlassianStore {
     } catch (e) {
       console.error('atlassianJiraProjects failed', e)
       this.jiraProjectsErrors.set(serverId, e instanceof Error ? e.message : String(e))
-      // The status this client holds was read before the call and may now be
-      // stale: a grant the host found dead is dropped there, and every surface
-      // that still says "connected" is lying until it re-reads.
       void this.refreshStatus(serverId)
     } finally {
       this.jiraProjectsLoadingByServer.set(serverId, false)
     }
   }
 
-  /** Called once at boot. The tab that started a sign-in may not be the one in
-   *  front when it finishes, so every client listens. */
   listenForOAuthCompletion(): () => void {
     return subscribeAllHosts('atlassian.oauthCompleted', (serverId, event) => {
       this.awaitingBrowserServers.set(serverId, false)

@@ -1,8 +1,3 @@
-/**
- * react-native-svg applies neither the CSS custom properties Pele colors with
- * nor CSS-only geometry such as `rx` in a style, so both become attributes.
- * `theme` sets `--pele-*` values; the rest keep Pele's fallbacks.
- */
 export function mermaidSvgForNative(svg: string, theme: Readonly<Record<string, string>>): string {
   const rootTag = /^<svg\b[^>]*>/.exec(svg)?.[0];
   if (!rootTag) return svg;
@@ -29,7 +24,6 @@ export function mermaidSvgForNative(svg: string, theme: Readonly<Record<string, 
         .map(([name, value]) => ` ${name}="${resolve(value).replace(/^(-?[\d.]+)px$/, "$1")}"`)
         .join(""),
     );
-  // Attribute values only: a label's text can itself read `var(--…)`.
   return (
     root +
     body.replace(
@@ -39,7 +33,6 @@ export function mermaidSvgForNative(svg: string, theme: Readonly<Record<string, 
   );
 }
 
-/** Fills the diagram's viewBox, so an exported image reads on any background. */
 export function withDiagramBackground(svg: string, color: string): string {
   const rootTag = /^<svg\b[^>]*>/.exec(svg)?.[0];
   const box = /\sviewBox="([^"]*)"/

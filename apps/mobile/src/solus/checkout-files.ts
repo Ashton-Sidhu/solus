@@ -95,14 +95,8 @@ export const searchEntries = Atom.family(
     ),
 );
 
-/** A Files search match in another folder of the conversation: its absolute `path` and `<folder>/<path in folder>`. */
 export type FolderSearchEntry = { readonly path: string; readonly label: string };
 
-/**
- * The Files search in the conversation's other folders on its host (`folders`, joined by `\0`).
- * Each folder uses the same index and substring filter as `searchEntries`, so all matches follow one
- * rule. Only files are returned: a folder row in this list cannot expand.
- */
 export const searchFolderEntries = Atom.family(
   ({
     environmentId,
@@ -138,13 +132,8 @@ export const searchFolderEntries = Atom.family(
   },
 );
 
-/** A row of the composer's `@` menu. A match in another folder has an absolute path and a `label`. */
 export type ComposerPathEntry = ProjectEntry & { readonly label?: string };
 
-/**
- * The composer's `@` search: the host's ranked search of the working directory (`roots[0]`) and the
- * session's other folders on that host, as on desktop and web. `path` is what a mention inserts.
- */
 export const searchFiles = checkoutQuery(
   async (
     api,

@@ -94,7 +94,6 @@ export const setLiveActivityUpdatesEnabled = Effect.fn("setLiveActivityUpdatesEn
   });
 
   return yield* updateRelayPreference(input.enabled).pipe(
-    // Saved here so a device that cannot keep the setting restores its registration too.
     Effect.tap(() => input.saveLocalPreference(input.enabled)),
     Effect.onError(() =>
       updateAgentAwarenessRegistrationPreferences({

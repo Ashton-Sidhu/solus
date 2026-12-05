@@ -12,36 +12,28 @@ const log = createLogger('review', 'lens-agent.ts')
 const LENS_AGENT_TIMEOUT_MS = 10 * 60_000
 
 export interface LensEditInput {
-  /** The lens as it is now. */
   html: string
   prompt: string
   comments: { label: string; body: string; quote?: string; codeAnchor?: { path: string; line: number } }[]
 }
 
 export interface LensAgentInput {
-  /** The organization the review is for; its policies govern the run (plans/030). */
   organizationId: string
   workTree: string
   base: string
   head: string | null
-  /** The diff, when it is small enough to put in the prompt. */
   inlineDiff: string | null
-  /** The lens prompt: from a saved lens, a one-time prompt, or the lens being edited. */
   prompt: string
-  /** Present for a lens edit. */
   edit?: LensEditInput
   agent: AgentId
   model: string | null
-  /** The member's own provider login; absent for the host's login. */
   seat?: TurnSeat
   reasoningEffort: ReasoningEffort | null
-  /** The requester's preferences, whose instructions the run adds; absent adds none. */
   executionPreferences?: ExecutionPreferences
   onWriting: () => void
   abortSignal: AbortSignal
 }
 
-/** Run the lens agent and return the lens it submitted, or null. */
 export async function runLensAgent(dispatcher: AgentDispatcher, input: LensAgentInput): Promise<LensDraft | null> {
   let captured: LensDraft | null = null
   const tool = createReviewLensAgentTool((lens) => {
@@ -74,7 +66,6 @@ export async function runLensAgent(dispatcher: AgentDispatcher, input: LensAgent
       input.abortSignal.removeEventListener('abort', cancel)
     }
   } catch (error) {
-    // A late stream error must not discard a lens the agent already submitted.
     log.error('lens_agent_run_failed', { agent: input.agent, error: String(error) })
   }
   if (!captured) log.warn('lens_agent_no_lens', { agent: input.agent })

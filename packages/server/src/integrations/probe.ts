@@ -11,13 +11,6 @@ import type {
 import type { FirstPartyClientId } from '@solus/contracts/first-party-clients'
 import { firstPartyFor } from './first-party'
 
-/**
- * The anonymous check of a remote MCP server (docs/plans/mcp-integrations.md
- * §3.2), ported from Executor's `detectMcpAccess`. It sends `initialize` and
- * `tools/list` without credentials, then reads the OAuth metadata a rejection
- * names. Requests never follow redirects, carry credentials, or call tools.
- * Signals record status, media type, and challenge, never a body or a URL.
- */
 
 const PROTOCOL_VERSION = '2025-06-18'
 const MODERN_PROTOCOL_VERSION = '2026-07-28'
@@ -31,11 +24,9 @@ type UndeterminedReason = IntegrationProbeUndeterminedReason
 
 export interface ProbeOptions {
   timeoutMs?: number
-  /** Let `localhost`, `127.0.0.1`, and `::1` through. Other private addresses are always refused. */
   allowLoopback?: boolean
 }
 
-/** The transport could not complete one request. */
 class ProbeRequestFailed extends Error {
   constructor(readonly reason: 'unreachable' | 'timeout' | 'refused') {
     super(reason)
@@ -51,7 +42,6 @@ interface Exchange {
   session?: string
 }
 
-/** The headers every request after `initialize` carries. */
 interface SessionHeaders {
   'mcp-protocol-version': string
   'mcp-session-id'?: string
@@ -102,7 +92,6 @@ function mediaOf(contentType: string | null): Media {
   return type.startsWith('text/') ? 'text' : 'other'
 }
 
-/** The parameters of the Bearer challenge in a `WWW-Authenticate` header, or null without one. */
 function bearerParams(header: string | undefined): Map<string, string> | null {
   if (!header) return null
   const start = /(?:^|,)\s*bearer(?=\s|,|$)/i.exec(header)
@@ -129,7 +118,6 @@ function isLoopbackHost(hostname: string): boolean {
   return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '::1' || hostname.startsWith('127.')
 }
 
-/** Whether an IP literal is private, loopback, link-local, or otherwise not a public destination. */
 function isPrivateAddress(address: string): boolean {
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(address)?.[1]
   const ip = mapped ?? address
@@ -142,7 +130,6 @@ function isPrivateAddress(address: string): boolean {
   return lower === '::' || lower === '::1' || /^f[cd]/.test(lower) || /^fe[89ab]/.test(lower)
 }
 
-/** Refuses a destination that is not public, before any request leaves the host. */
 async function assertPublic(url: URL, allowLoopback: boolean): Promise<void> {
   const hostname = url.hostname.replace(/^\[|\]$/g, '')
   if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new ProbeRequestFailed('refused')
@@ -156,7 +143,6 @@ async function assertPublic(url: URL, allowLoopback: boolean): Promise<void> {
   if (addresses.some(isPrivateAddress)) throw new ProbeRequestFailed('refused')
 }
 
-/** Reads a body up to the answer limit. */
 async function readText(response: Response): Promise<string> {
   const reader = response.body?.getReader()
   if (!reader) return ''
@@ -185,7 +171,6 @@ function matchingResponse(text: string, id: number): z.infer<typeof jsonRpcRespo
   }
 }
 
-/** The JSON-RPC response to `id` in the first event that carries it. The server may keep the stream open after answering. */
 async function readEventStream(response: Response, id: number): Promise<z.infer<typeof jsonRpcResponseSchema> | null> {
   const reader = response.body?.getReader()
   if (!reader) return null
@@ -193,8 +178,6 @@ async function readEventStream(response: Response, id: number): Promise<z.infer<
   let buffer = ''
   let data: string[] = []
   let size = 0
-  // CR, LF, and CRLF each end a line. A CR ends its line at once: it can be the
-  // last byte of an answer on a stream that stays open. Its LF may come in the next chunk.
   let endedOnCarriageReturn = false
   try {
     for (;;) {
@@ -265,7 +248,6 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
   if (!URL.canParse(url)) return undetermined('refused')
   const endpoint = new URL(url)
 
-  /** One request, without credentials; a 2xx answer to a request is read. */
   const send = async (target: URL, init: RequestInit): Promise<Response> => {
     await assertPublic(target, allowLoopback)
     try {
@@ -306,7 +288,6 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
     return exchange
   }
 
-  /** A GET of one metadata document: its status and JSON, or why there is none. */
   const metadata = async (target: URL): Promise<{ status: number; document: unknown } | 'blocked' | 'failed'> => {
     try {
       const response = await send(target, { method: 'GET', headers: { accept: 'application/json' } })
@@ -325,7 +306,6 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
     }
   }
 
-  /** Where an issuer publishes its metadata: RFC 8414, then OpenID Connect Discovery. */
   const issuerLocations = (issuer: URL): URL[] => {
     const path = issuer.pathname.replace(/\/$/, '')
     const at = (pathname: string) => new URL(pathname.replace('//', '/'), issuer.origin)
@@ -333,7 +313,6 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
     return path === '' ? inserted : [...inserted, at(`${path}/.well-known/openid-configuration`)]
   }
 
-  /** The authorization server's metadata, checked as a browser sign-in needs it. */
   const readIssuer = async (issuer: URL): Promise<{ found: { url: URL; registration: 'dynamic' | 'metadata-document' | 'client-required'; firstParty?: FirstPartyClientId } } | { failed: 'missing' | 'invalid' | 'unsupported' | 'blocked' | 'unavailable' }> => {
     for (const location of issuerLocations(issuer)) {
       const answer = await metadata(location)
@@ -354,26 +333,19 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
         signals.push({ kind: 'authorization-server-metadata', result: 'invalid' })
         return { failed: 'invalid' }
       }
-      // Solus always sends PKCE with S256. A list without it is refused; an
-      // absent list still gets S256, as Executor does for Entra ID and Apple.
       const pkce = server.data.code_challenge_methods_supported
       if (!server.data.response_types_supported.includes('code') || (pkce && !pkce.includes('S256'))) {
         signals.push({ kind: 'authorization-server-metadata', result: 'unsupported' })
         return { failed: 'unsupported' }
       }
       signals.push({ kind: 'authorization-server-metadata', result: 'ok' })
-      // An authorization server Solus registered an app with signs in through that app (§13.1).
       const firstParty = firstPartyFor({ authorizationEndpoint: server.data.authorization_endpoint, tokenEndpoint: server.data.token_endpoint }, endpoint.href)
-      // What the server offers, not the client a sign-in uses: the sign-in uses
-      // the metadata document only when it is published and names the callback,
-      // and registers dynamically otherwise (`IntegrationOAuth.metadataDocumentClient`).
       const registration = server.data.client_id_metadata_document_supported ? 'metadata-document' : server.data.registration_endpoint ? 'dynamic' : 'client-required'
       return { found: firstParty ? { url: location, registration, firstParty } : { url: location, registration } }
     }
     return { failed: 'missing' }
   }
 
-  /** Where to look for resource metadata: the document a challenge names, else the path-suffixed and root well-known documents. */
   const resourceLocations = (advertised: string | undefined): URL[] | OAuthFinding => {
     if (advertised !== undefined) {
       if (!URL.canParse(advertised)) {
@@ -386,13 +358,11 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
     return endpoint.pathname === '/' ? [root] : [new URL(`/.well-known/oauth-protected-resource${endpoint.pathname.replace(/\/$/, '')}`, endpoint.origin), root]
   }
 
-  /** One resource metadata document checked against the endpoint: the issuer it names, or why it cannot be used. */
   const checkResource = (document: z.infer<typeof resourceMetadataSchema> | null): URL | OAuthFinding => {
     if (!document || !URL.canParse(document.resource) || !URL.canParse(document.authorization_servers[0])) {
       signals.push({ kind: 'resource-metadata', result: 'invalid' })
       return { kind: 'unusable', reason: 'oauth_unusable' }
     }
-    // A resource can cover /mcp from the origin root, but not a sibling service or another host.
     const resource = new URL(document.resource)
     const prefix = resource.pathname.endsWith('/') ? resource.pathname : `${resource.pathname}/`
     if (resource.origin !== endpoint.origin || (resource.pathname !== endpoint.pathname && !endpoint.pathname.startsWith(prefix))) {
@@ -403,7 +373,6 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
     return new URL(document.authorization_servers[0])
   }
 
-  /** The first usable resource metadata document, null when none is published, or why OAuth cannot be used. */
   const readResource = async (locations: URL[], advertised: boolean): Promise<{ url: URL; issuer: URL } | OAuthFinding | null> => {
     for (const location of locations) {
       const answer = await metadata(location)
@@ -417,7 +386,6 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
       }
       if (answer.status !== 200) {
         signals.push({ kind: 'resource-metadata', result: 'missing' })
-        // A challenge names its own document, so a missing one is a failure.
         if (advertised) return { kind: 'unusable', reason: 'oauth_unusable' }
         continue
       }
@@ -429,7 +397,6 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
     return null
   }
 
-  /** The authorization server named by the resource metadata, or, without it, the endpoint's own. */
   const decideIssuer = async (found: { url: URL; issuer: URL } | null): Promise<OAuthFinding> => {
     let issuer = await readIssuer(found ? found.issuer : endpoint)
     if (!found && 'failed' in issuer && issuer.failed === 'missing' && endpoint.pathname !== '/') {
@@ -440,18 +407,10 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
       if (issuer.found.firstParty) advertised.firstParty = issuer.found.firstParty
       return advertised
     }
-    // Without resource metadata, a missing authorization server means no OAuth at all.
     if (issuer.failed === 'missing' && !found) return { kind: 'not-advertised' }
     return { kind: 'unusable', reason: issuer.failed === 'unavailable' ? 'unavailable' : 'oauth_unusable' }
   }
 
-  /**
-   * What the server advertises about OAuth: the resource metadata its challenge
-   * names, else the path-suffixed and root well-known documents, then the
-   * authorization server they name. `originFallback` is MCP's earlier rule for a
-   * server that rejects anonymous use but publishes no resource metadata: it is
-   * its own authorization server.
-   */
   const inspectOAuth = async (authenticate: string | undefined, originFallback: boolean): Promise<OAuthFinding> => {
     const advertised = bearerParams(authenticate)?.get('resource_metadata')
     const locations = resourceLocations(advertised)
@@ -462,10 +421,8 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
     return decideIssuer(found)
   }
 
-  /** Anonymous use was rejected: OAuth the server advertises, or other credentials. */
   const rejected = async (exchange: Exchange): Promise<IntegrationProbeResult> => {
     const challenge = challengeOf(exchange.authenticate)
-    // A 403 without a challenge may come from a firewall rather than the server's sign-in.
     const signIn = exchange.status === 401 || challenge !== undefined
     const oauth = await inspectOAuth(exchange.authenticate, signIn)
     if (oauth.kind === 'advertised') {
@@ -479,12 +436,10 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
     return { outcome: 'credentials-required', auth: { kind: 'bearer', scheme }, signals }
   }
 
-  /** A request that did not succeed: a sign-in rejection, or why nothing could be decided. */
   const unsuccessful = (exchange: Exchange, otherwise: UndeterminedReason): Promise<IntegrationProbeResult> | IntegrationProbeResult => {
     if (exchange.status === 401 || exchange.status === 403) return rejected(exchange)
     if (exchange.status === 429 || exchange.status >= 500) return undetermined('unavailable')
     if (exchange.status >= 300 && exchange.status < 400) return undetermined('redirected')
-    // A web page or plain-text error is a refusal, not an MCP server's answer.
     if (exchange.status >= 400 && (exchange.media === 'html' || exchange.media === 'text')) return undetermined('refused')
     return undetermined(otherwise)
   }
@@ -539,7 +494,6 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
     signals.push(signalOf('tools/list', tools))
     if (!successful(tools)) return await unsuccessful(tools, 'tools_error')
     if (tools.answer !== 'result') return undetermined('tools_error')
-    // A public server may still advertise OAuth, on a challenge or in its metadata.
     const oauth = await inspectOAuth(tools.authenticate ?? initialized.authenticate, false)
     const auth: IntegrationAuth = oauth.kind === 'advertised' ? { kind: 'none', oauth: { discover: oauth.discover } } : { kind: 'none' }
     const listed = toolsResultSchema.safeParse(tools.result)
@@ -548,7 +502,6 @@ export async function probeMcpServer(url: string, options: ProbeOptions = {}): P
     if (error instanceof ProbeRequestFailed) return undetermined(error.reason)
     throw error
   } finally {
-    // A public server can allocate a session for this check; release it.
     if (session && !signal.aborted) {
       void fetch(endpoint, {
         method: 'DELETE',

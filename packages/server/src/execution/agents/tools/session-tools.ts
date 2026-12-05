@@ -11,8 +11,7 @@ import { MODEL_PROFILES, isLegacyModel } from '@solus/contracts/types'
 import { formatExchangeTag, formatOrchestrationItem, ORCHESTRATION_LIMITS, type OrchestrationItem } from '@solus/contracts/session-exchange'
 import type { AgentId, AgentTarget, NormalizedEvent, PlanDescriptor, PermissionMode, QuestionRequest, SessionMeta, SessionStatus } from '@solus/contracts/types'
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
-import { taskIdForSession } from '../../../data/tasks/task-sessions'
-import { loadTask } from '../../../data/tasks/task-store'
+import { readIssuesOfSession } from '../../../data/tasks/task-sessions'
 import { ANY_ORGANIZATION, type Principal } from '../../../admission/principal'
 import { assertToolMay, toolMayRead, workspaceToolAuthority, type ToolCommand } from '../../../admission/workspace-tool-authority'
 import type { AgentVia } from '../../../admission/actor'
@@ -32,23 +31,12 @@ import { messageItemId, readTimeline, type TimelineRequest } from './session-tim
 
 const log = createLogger('sessions', 'session-tools.ts')
 
-/**
- * The agent-facing session tools. Three act — `start_sessions` (its own
- * file), `send_session` and `stop_session` — and each is a thin adapter over
- * the session orchestrator, which owns the message from dispatch to result. The rest only read. A tool
- * says what it does; when to use it is in the parent's instructions. Tools
- * return error text rather than throwing so a bad call remains recoverable.
- */
 
 export const REASONING_VALUES = ['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'] as const
-// Providers that can start a session. 'opencode' is excluded — same constraint
-// the automation runner applies (no headless runner yet).
+
 const AGENT_PROVIDER_VALUES = ['claude-code', 'codex'] as const
 
-// ─── Injected orchestrator and controller (wired in server/index.ts) ───
 
-/** The orchestration commands the acting tools call. A sender is the calling
- *  session, or an outside app's requester key (`client:<grantId>`, plans/035 §8). */
 export interface SessionOrchestration {
   spawn(
     sender: string | undefined,
@@ -67,9 +55,7 @@ export interface SessionOrchestration {
   readExchange?(sender: string, exchangeId: string): Exchange | undefined
   releaseRateLimit(sender: string, targetSessionId: string): boolean | Promise<boolean>
   stop(sender: string | undefined, targetSessionId: string): boolean | Promise<boolean>
-  /** The host a session the sender started runs on, when it is not this host. */
   remoteHostOf?(senderSessionId: string, targetSessionId: string): string | undefined
-  /** The questions a session on another host waits on, for the sender that sent it work, and that host. */
   remoteQuestionsOf?(senderSessionId: string, targetSessionId: string): { host: RemoteHost; questions: QuestionRequest[] } | undefined
 }
 
@@ -81,7 +67,6 @@ export function getSessionOrchestration(): SessionOrchestration | null {
   return sessionOrchestration
 }
 
-/** The other hosts a turn's person reaches from this host (docs/plans/host-reach.md). */
 let remoteHosts: RemoteHosts | null = null
 export function setRemoteHosts(hosts: RemoteHosts | null): void {
   remoteHosts = hosts
@@ -90,34 +75,23 @@ export function setRemoteHosts(hosts: RemoteHosts | null): void {
 export interface SessionController {
   listAgentTargets?(): Promise<AgentTarget[]>
   permissionModeFor?(sessionId: string): PermissionMode | undefined
-  /** The codebase of a session, which a session it starts gets too (docs/plans/codebases.md decision 5). */
   codebaseIdFor?(sessionId: string): Promise<string | null>
-  /** What the caller's person may reach on other hosts; null when they reach none from here (a guest). */
   reachRequestFor?(caller: ReachCaller): ReachRequest | null
-  /** The Solus APIs of the organizations the caller's person may read. */
   organizationApisFor?(caller: ReachCaller): OrganizationApi[]
   getSessionInfo(sessionId: string): Promise<SessionMeta | null>
-  /** The last `limit` messages; without a limit, the whole transcript. */
   loadSessionTail(provider: AgentId, sessionId: string, projectPath: string | undefined, limit?: number): Promise<SessionLoadMessage[]>
   liveStatus(sessionId: string): SessionStatus | null
-  /** The model the provider last reported running for the session, when it can differ from the requested one. */
   executedModel?(sessionId: string): string | undefined
   pendingInputEvents(sessionId: string): NormalizedEvent[]
   answerPendingQuestion?(sessionId: string, questionId: string, answers: Record<string, string>, agent: AgentVia): Promise<boolean>
   loadPlanContent(provider: AgentId, sessionId: string, projectPath: string, planToolUseId: string): Promise<string | null>
   listPlans(provider: AgentId, projectPath: string | undefined, allProjects: boolean): Promise<PlanDescriptor[]>
   invalidatePlanCaches(sessionId: string): void
-  /** Mark the background tasks a live session's agent waits on; null when the session is not live. */
   awaitBackgroundTasks?(sessionId: string, taskIds: readonly string[], waiting: boolean): AwaitedTasksResult | null
-  /** What fork_session needs from the host: the runtime, reads and access checks for one person, and the fork announcement. */
   fork?: SessionForkHost
-  /** What start_sessions reads to tell whether a provider is out of usage, for its fallback model. */
   providerUsage?: ProviderUsageReaders
-  /** Names a session for the person the calling session works for; a blank title clears the name. */
   renameSession?(callerSessionId: string, sessionId: string, title: string): Promise<void>
-  /** The queued messages of a session on this host. */
   sessionQueue?(sessionId: string): SessionQueueSnapshot
-  /** A change to that queue, for the person the calling session works for. */
   changeSessionQueue?(callerSessionId: string, sessionId: string, mutation: SessionQueueMutation): Promise<SessionQueueSnapshot>
 }
 
@@ -126,47 +100,32 @@ export function setSessionController(controller: SessionController): void {
   sessionController = controller
 }
 
-/** The same controller the comment and linked-content tools read through — one
- *  wiring point in `server/index.ts` serves them all. */
 export function getSessionController(): SessionController | null {
   return sessionController
 }
 
-// ─── Side-effect callback + per-call context ───
 
 export interface SessionToolCtx {
   agentProvider: AgentId
   cwd: string
-  /** The calling session; every row the tool writes names it. */
   sessionId: string | undefined
-  /** An outside app's requester key (`client:<grantId>`), when no session calls (plans/035 §8). */
   requesterKey?: string
 }
 
-/** What a tool that acts on a session says to an outside app that names none (plans/035 §8). */
 export const APP_NEEDS_SESSION_ID = 'Pass session_id: this app is not running inside a Solus session.'
 
-/**
- * Who reaches the person's other hosts: the calling session, whose current turn
- * names the person, or an outside app, with the person it acts for (plans/035 §0.6).
- */
 export type ReachCaller = { sessionId: string } | { principal: Principal }
 
-/** The caller that reaches other hosts; null before a session is initialized and for a call that has no person. */
 export function reachCallerOf(call: { sessionId?: string; requesterKey?: string } | undefined): ReachCaller | null {
   if (call?.sessionId) return { sessionId: call.sessionId }
-  // An outside app's call runs with its person's authority, set where it was admitted, never from its arguments.
   const principal = call?.requesterKey ? workspaceToolAuthority() : undefined
   return principal ? { principal } : null
 }
 
-/** Who sends a message: the calling session, else the outside app's requester key. */
 function senderOf(deps: SessionToolDeps): string | undefined {
   return deps.ctx?.sessionId ?? deps.ctx?.requesterKey
 }
 
-/** An outside app gets no report or notice: it reads the result itself. Empty
- *  for a session, and when the report came while the call waited. */
 export function clientReadNote(readsItself: boolean, exchangeId: string, waited: OrchestrationItem | null | undefined): string {
   if (!readsItself || waited?.type === 'report') return ''
   return ` read_session_exchange with exchange_id=${exchangeId} reads its result, and read_session reads the session.`
@@ -176,11 +135,8 @@ export interface SessionToolDeps {
   ctx?: SessionToolCtx
 }
 
-// ─── Schema ───
 
-// A page size the agent asks for above this reads this many. Codex drops
-// `maximum` from the tool declaration, so an agent cannot see the bound; a
-// refused call only costs it a retry.
+
 const MAX_READ_PAGE = 50
 
 export const WAIT_FIELD = z
@@ -208,7 +164,6 @@ const listAgentTargetsFields = {
   host: HOST_FIELD.describe('Optional. List what another of your hosts offers, by its id or name, with its projects to use as start_sessions cwd. Omit for this host.'),
 }
 
-// T3 Code's thread read bounds; a larger value reads the bound.
 const MAX_READ_ITEMS = 100
 const MAX_ITEM_CHARS = 50_000
 
@@ -272,7 +227,6 @@ const SEND_SESSION_DESC =
 const STOP_SESSION_DESC =
   "Stop another running Solus session and clear its queued prompts. Cannot target your own session."
 
-// ─── Helpers ───
 
 function fallbackAgentTargets(): AgentTarget[] {
   return AGENT_PROVIDER_VALUES.map((agentProvider) => {
@@ -312,11 +266,6 @@ export function sessionLink(meta: Pick<SessionMeta, 'provider' | 'sessionId' | '
   return `[${label}](session://open?provider=${meta.provider}&sessionId=${meta.sessionId}${serverId}${cwd})`
 }
 
-/** Match the agent's free-text `project` against the known git-roots. Simple by
- *  design: exact-ish name/path via case-insensitive substring, no fuzzy scoring.
- *  One hit → scope it; several partial hits → hand back candidates so the model
- *  re-picks; zero hits → 'none' so the caller searches all projects rather than
- *  dead-ending on a wall of every known root. */
 function resolveProject(
   input: string,
 ):
@@ -334,25 +283,17 @@ function resolveProject(
 }
 
 async function taskSummaryForSession(sessionId: string): Promise<string | null> {
-  const taskId = await taskIdForSession(ANY_ORGANIZATION, sessionId)
-  if (!taskId) return null
-  // A link needs no copy of the task: the key still names it.
-  const task = await loadTask(taskId)
-  return task ? `${task.id} [${task.category}] ${task.title}` : taskId
+  const links = await readIssuesOfSession(ANY_ORGANIZATION, sessionId)
+  if (!links.length) return null
+  return links.map((link) => (link.category ? `${link.issueId} [${link.category}] ${link.title}` : link.issueId)).join('; ')
 }
 
-/** The time window of a search. */
 interface SearchWindow {
   sinceTs: number | undefined
   untilTs: number | undefined
   rangeNote: string
 }
 
-/**
- * Absolute time bounds for a search. A date-only `before` covers through the
- * end of that day. With no bounds at all the search covers the last two weeks;
- * giving either bound leaves the other side open.
- */
 function searchWindow(afterArg: string, beforeArg: string): SearchWindow | { error: string } {
   const parseBound = (value: string, endOfDay: boolean): number | null => {
     const base = new Date(value).getTime()
@@ -375,7 +316,6 @@ function searchWindow(afterArg: string, beforeArg: string): SearchWindow | { err
   }
 }
 
-/** Where the outcome goes, in the call's first line. */
 export function outcomeNote(report: boolean, waitMs: number, waited: OrchestrationItem | null | undefined): string {
   if (waited?.type === 'report') return ' It finished while you waited; its report follows.'
   if (waited?.type === 'notice') return ` It stopped while you waited; the notice follows. It is still open${report ? ', and its outcome comes back here' : ''}.`
@@ -383,13 +323,10 @@ export function outcomeNote(report: boolean, waitMs: number, waited: Orchestrati
   return `${still}${report ? ' Its outcome comes back here.' : ''}`
 }
 
-/** What arrived while the call waited. Last in the result, after the exchange
- *  tag, so a report's reply runs to the end of the text. */
 export function waitedBlock(waited: OrchestrationItem | null | undefined): string {
   return waited ? `\n\n${formatOrchestrationItem(waited)}` : ''
 }
 
-/** The other host a session the caller (a session or an outside app) started runs on, if any. */
 function remoteHostOf(deps: SessionToolDeps, sessionId: string): string | undefined {
   const sender = senderOf(deps)
   return sender ? sessionOrchestration?.remoteHostOf?.(sender, sessionId) : undefined
@@ -400,7 +337,6 @@ export async function findSession(sessionId: string): Promise<SessionMeta | null
   return sessionController.getSessionInfo(sessionId)
 }
 
-// ─── Executor (shared by Claude SDK tool + Codex handler) ───
 
 export interface SessionToolResult {
   ok: boolean
@@ -424,7 +360,6 @@ export async function executeSessionTool<Input>(
 
 type SessionToolHandler = <Input>(args: Input, deps: SessionToolDeps) => Promise<SessionToolResult>
 
-/** Validate at dispatch so each handler receives only its schema's output. */
 function validatedSessionTool<Args>(
   schema: z.ZodType<Args>,
   handler: (args: Args, deps: SessionToolDeps) => Promise<SessionToolResult>,
@@ -451,11 +386,8 @@ async function listAgentTargetsTool(args: z.infer<z.ZodObject<typeof listAgentTa
   return { ok: true, text: JSON.stringify({ targets: currentModelsOnly(await listAgentTargets()) }, null, 2) }
 }
 
-/** A target as list_agent_targets prints it: the current models, and how many superseded ones it left out. */
 type ListedTarget = AgentTarget & { legacyModelsOmitted?: number }
 
-/** Keep the list short: a superseded model stays valid for start_sessions, but an agent reading
- *  every generation of every provider picks an old one as often as not. */
 function currentModelsOnly(targets: readonly AgentTarget[]): ListedTarget[] {
   return targets.map((target) => {
     const models = target.models.filter((model) => !isLegacyModel(target.provider, model.id))
@@ -473,14 +405,12 @@ async function listHostsTool(_args: Record<string, never>, deps: SessionToolDeps
   return { ok: true, text: JSON.stringify({ hosts }, null, 2) }
 }
 
-/** The hosts `list_hosts` shows a caller, with their status; null when its person reaches none from here. */
 export async function listedRemoteHosts(caller: ReachCaller): Promise<ListedRemoteHost[] | null> {
   const request = reachRequestOf(caller)
   if (!request) return null
   return remoteHosts ? remoteHosts.summaries(request) : []
 }
 
-/** The connection to one of the person's other hosts, by id or name. */
 export async function connectRemoteHost(ref: string, caller: ReachCaller | null): Promise<RemoteHost | { error: string }> {
   if (!remoteHosts) return { error: 'This host cannot reach other hosts.' }
   const request = caller ? reachRequestOf(caller) : null
@@ -488,12 +418,10 @@ export async function connectRemoteHost(ref: string, caller: ReachCaller | null)
   return remoteHosts.connectTo(request, ref)
 }
 
-/** What the caller's person may reach; with no controller (tests, a bare host), the owner's own reach. */
 function reachRequestOf(caller: ReachCaller): ReachRequest | null {
   return sessionController?.reachRequestFor ? sessionController.reachRequestFor(caller) : { account: null, isOwner: true }
 }
 
-/** What another host offers, read the way a client reads it. */
 export async function remoteAgentTargets(remote: RemoteHost): Promise<AgentTarget[] | { error: string }> {
   try {
     const info = await remote.call('the agent list', () => remote.api.start())
@@ -503,7 +431,6 @@ export async function remoteAgentTargets(remote: RemoteHost): Promise<AgentTarge
   }
 }
 
-/** The projects on another host, so a session there can start in one; null when that host does not answer. */
 async function remoteProjects(remote: RemoteHost): Promise<{ name: string; path: string }[] | null> {
   try {
     const projects = await remote.call('the project list', () => remote.api.listProjects())
@@ -525,18 +452,15 @@ async function readSessionTool(args: z.infer<z.ZodObject<typeof readSessionField
     ...(args.item_id !== undefined && { itemId: args.item_id, textOffset: args.text_offset ?? 0 }),
   }
   const requestedId = args.session_id.trim()
-  // A member's or guest's turn reads only a session the person may open.
   if (!(await toolMayRead({ kind: 'session', id: requestedId }))) return { ok: false, text: `No session ${requestedId} that this turn may read.` }
   const meta = await findSession(requestedId)
   if (!meta) {
     const remote = await findOffHost(requestedId, reachCallerOf(deps.ctx))
-    // Its task and pending input stay on the host that holds it.
     if (remote) return readResult({ meta: remote.meta, status: remote.meta.status ?? 'idle', foundOn: remote.source }, await remote.load(), request)
     const remoteHost = remoteHostOf(deps, requestedId)
     if (remoteHost) return { ok: false, text: `Session ${requestedId} runs on ${remoteHost}, which did not answer. Its report comes back here, and read_session_exchange reads it.` }
     return { ok: false, text: `Session ${requestedId} not found on this host, your other hosts, or your organizations' Solus APIs.` }
   }
-  // The session read may name a thread; everything below names the session.
   const sessionId = meta.sessionId
   const messages = await controller.loadSessionTail(meta.provider, sessionId, meta.projectPath || deps.ctx?.cwd)
   return readResult({
@@ -548,15 +472,12 @@ async function readSessionTool(args: z.infer<z.ZodObject<typeof readSessionField
   }, messages, request)
 }
 
-/** What read_session says about a session beside its timeline. */
 interface SessionReadContext {
   meta: SessionMeta
   status: SessionStatus
-  /** The model the provider reported running; read_session names it beside the requested `model`. */
   executedModel?: string
   task?: string | null
   pendingInput?: string | null
-  /** The other host or Solus API that answered, when this host does not hold it. */
   foundOn?: string
 }
 
@@ -585,7 +506,6 @@ function readResult(context: SessionReadContext, messages: readonly SessionLoadM
   return { ok: true, text: JSON.stringify({ session, items: page.items, nextPosition: page.nextPosition, hasMore: page.hasMore }, null, 2) }
 }
 
-/** The session on one of the person's other hosts or organizations' Solus APIs; null when none has it. */
 async function findOffHost(sessionId: string, caller: ReachCaller | null): Promise<RemoteSession | null> {
   if (!caller) return null
   const request = reachRequestOf(caller)
@@ -608,7 +528,6 @@ async function searchSessionsTool(args: z.infer<z.ZodObject<typeof searchSession
   const { sinceTs, untilTs, rangeNote } = window
   const limit = Math.min(args.limit ?? 10, MAX_READ_PAGE)
 
-  // Resolve the optional project scope. No project → search all projects.
   let projectRoot: string | undefined
   let scopeNote = ''
   const projectArg = args.project?.trim() ?? ''
@@ -623,8 +542,6 @@ async function searchSessionsTool(args: z.infer<z.ZodObject<typeof searchSession
         .join('\n')
       return { ok: true, text: `"${projectArg}" matched more than one project. Re-call with an exact name from:\n${list}` }
     } else {
-      // No known git-root matched — don't dead-end. Search all projects by
-      // content (the reliable path anyway) and say so.
       scopeNote = `No project matched "${projectArg}" — searched all projects instead.\n\n`
     }
   }
@@ -636,7 +553,6 @@ async function searchSessionsTool(args: z.infer<z.ZodObject<typeof searchSession
     untilTs,
     limit,
   }).results
-  // A member's or guest's turn finds only sessions the person may open.
   const readable = await Promise.all(found.map((result) => toolMayRead({ kind: 'session', id: result.session.sessionId })))
   const results = found.filter((_, index) => readable[index])
   if (!results.length) return { ok: true, text: `${scopeNote}${rangeNote}No matching sessions.` }
@@ -658,7 +574,6 @@ async function sendSessionTool(args: z.infer<z.ZodObject<typeof sendSessionField
   if (sessionId === callerSessionId) return { ok: false, text: 'Cannot message your own session.' }
   const message = args.message
   if (!message.trim() && !args.release_rate_limit) return { ok: false, text: 'send_session requires a non-empty message.' }
-  // An outside app has no session to report to: it reads the result itself.
   const reportsBack = !!callerSessionId
   const waitMs = args.wait_seconds * 1000
   const order = sendOrderFor(args, reportsBack)
@@ -679,14 +594,11 @@ async function sendSessionTool(args: z.infer<z.ZodObject<typeof sendSessionField
   }
 }
 
-/** Refuses a send this host cannot carry or its person may not make; else the model it chose. */
 async function checkedSend(args: z.infer<z.ZodObject<typeof sendSessionFields>>, recipient: SendRecipient): Promise<{ choice?: ModelChoice } | { error: string }> {
-  // Another host checks its own sessions; here the turn's person must be allowed what a client sends.
   const refused = recipient.meta ? await refusalOf(sendCommands(args), recipient.sessionId) : null
   return refused ? { error: refused } : modelChoiceFor(args, recipient)
 }
 
-/** The commands a send is, as a person's client would send them. */
 function sendCommands(args: Pick<z.infer<z.ZodObject<typeof sendSessionFields>>, 'message' | 'delivery' | 'release_rate_limit'>): ToolCommand[] {
   const commands: ToolCommand[] = []
   if (args.message.trim()) commands.push('promptHeadlessSession')
@@ -695,7 +607,6 @@ function sendCommands(args: Pick<z.infer<z.ZodObject<typeof sendSessionFields>>,
   return commands
 }
 
-/** Why the turn's person may not send these commands to the session, or null when they may. */
 export async function refusalOf(commands: readonly ToolCommand[], sessionId: string): Promise<string | null> {
   try {
     for (const command of commands) await assertToolMay(command, sessionId)
@@ -712,7 +623,6 @@ const DISPATCH_VERBS = {
 } satisfies { [disposition in SentMessage['disposition']]: string }
 
 function sendOrderFor(args: z.infer<z.ZodObject<typeof sendSessionFields>>, notify: boolean): SendOrder {
-  // A restart is a queued message that stops the turn in progress first.
   const order: SendOrder = { prompt: args.message, delivery: args.delivery === 'restart' ? 'queue' : args.delivery, notify, waitMs: args.wait_seconds * 1000 }
   if (args.request_id) order.requestId = args.request_id
   if (args.release_rate_limit) order.releaseRateLimit = true
@@ -720,7 +630,6 @@ function sendOrderFor(args: z.infer<z.ZodObject<typeof sendSessionFields>>, noti
   return order
 }
 
-/** An empty message with release_rate_limit: release the hold, and send nothing. */
 async function releaseOnly(orchestration: SessionOrchestration, sender: string, recipient: SendRecipient, deps: SessionToolDeps): Promise<SessionToolResult> {
   const released = await orchestration.releaseRateLimit(sender, recipient.sessionId)
   const link = recipientLink(recipient, recipient.meta?.provider ?? deps.ctx!.agentProvider)
@@ -729,9 +638,6 @@ async function releaseOnly(orchestration: SessionOrchestration, sender: string, 
     : { ok: false, text: `No rate limit holds ${link}. Nothing was sent.` }
 }
 
-/** The provider and model the sender chose for the message, checked against the catalog of
- *  the host that runs the session, as start_sessions checks them; undefined when it chose
- *  none. A field it leaves out keeps the session's own value, unless the provider changes. */
 async function modelChoiceFor(
   args: Pick<z.infer<z.ZodObject<typeof sendSessionFields>>, 'agent_provider' | 'model_id' | 'reasoning_effort'>,
   recipient: SendRecipient,
@@ -749,7 +655,6 @@ async function modelChoiceFor(
   return { choice: { provider: runner.provider, modelId: runner.modelId, reasoningEffort: runner.reasoningEffort } }
 }
 
-/** The session as its own host has it, the catalog of that host, and the provider that holds its thread now. */
 async function runsOn(recipient: SendRecipient): Promise<{ meta: SessionMeta; targets: readonly AgentTarget[]; current: AgentId } | { error: string }> {
   const { host } = recipient
   if (!host) {
@@ -759,18 +664,15 @@ async function runsOn(recipient: SendRecipient): Promise<{ meta: SessionMeta; ta
   const meta = await host.call('the session read', () => host.api.getSessionInfo(recipient.sessionId)).catch(() => null)
   if (!meta) return { error: `Session ${recipient.sessionId} was not found on ${host.label}.` }
   const targets = await remoteAgentTargets(host)
-  // Another host hands a session off by its own lineage; from here its last provider is the one known.
   return 'error' in targets ? targets : { meta, targets, current: meta.provider }
 }
 
-/** The provider that holds the session's thread now: after a handoff, the lineage's. */
 function threadProviderOf(meta: SessionMeta): AgentId {
   return resolveSessionLineageById(meta.sessionId)?.active.provider ?? meta.provider
 }
 
 function modelNote(model: ModelChoice | undefined, recipient: SendRecipient): string {
   if (!model) return ''
-  // Another host tells a handoff by its own lineage; this host does not know it.
   const handoff = !!recipient.meta && model.provider !== threadProviderOf(recipient.meta)
   return ` It runs on ${model.provider} · ${model.modelId} (${model.reasoningEffort})${handoff ? ', and the session hands off to that provider with its context when it starts' : ''}.`
 }
@@ -780,7 +682,6 @@ function releaseNote(released: boolean | undefined): string {
   return released ? ' Released its rate-limit hold.' : ' No rate limit held it.'
 }
 
-/** Says that a queued message waits for the reset, so the sender does not read "Queued" as "runs next". */
 function holdNote(hold: RateLimitHold | undefined): string {
   if (!hold) return ''
   const until = hold.resetsAt ? `until ${new Date(hold.resetsAt).toISOString()}` : 'until the limit resets (no reset time known)'
@@ -788,7 +689,6 @@ function holdNote(hold: RateLimitHold | undefined): string {
   return ` A rate limit${limit} holds it ${until}. If the user says the limit is reset, call send_session with release_rate_limit=true and an empty message: this message is already queued.`
 }
 
-/** Who a message goes to: a session on this host, or one this session started on another. */
 type SendRecipient =
   | { sessionId: string; meta: SessionMeta; host?: undefined }
   | { sessionId: string; meta?: undefined; host: RemoteHost }
@@ -796,7 +696,6 @@ type SendRecipient =
 async function sendRecipient(sessionId: string, deps: SessionToolDeps): Promise<SendRecipient | { error: string }> {
   const remoteHost = remoteHostOf(deps, sessionId)
   if (remoteHost) {
-    // The other host is reached for the caller's person, as for start_sessions.
     const host = await connectRemoteHost(remoteHost, reachCallerOf(deps.ctx))
     return 'error' in host ? host : { sessionId, host }
   }
@@ -806,14 +705,12 @@ async function sendRecipient(sessionId: string, deps: SessionToolDeps): Promise<
   return { sessionId: meta.sessionId, meta }
 }
 
-/** A client opens a session on another host by that host's id. */
 function recipientLink(recipient: SendRecipient, provider: AgentId): string {
   if (recipient.meta) return sessionLink(recipient.meta)
   const { host } = recipient
   return `${sessionLink({ provider, sessionId: recipient.sessionId, slug: null, cwd: '', serverId: host.installationId })} on ${host.label}`
 }
 
-/** Adds the files the agent attached to the order. Returns why one cannot be sent, or null. */
 export async function attachTo(order: { attachments?: string[] }, paths: string[] | undefined, deps: SessionToolDeps): Promise<string | null> {
   if (!paths?.length) return null
   const checked = await checkAttachments(paths, deps.ctx?.cwd ?? resolveHomePath('~'))
@@ -830,7 +727,6 @@ const readExchangeFields = {
 async function readExchangeTool(args: z.infer<z.ZodObject<typeof readExchangeFields>>, deps: SessionToolDeps): Promise<SessionToolResult> {
   const sender = senderOf(deps)
   if (!sender) return { ok: false, text: 'read_session_exchange requires exchange_id and an initialized calling session.' }
-  // An exchange is read only by who sent it: its session, or the app whose key it carries.
   const exchange = sessionOrchestration?.readExchange?.(sender, args.exchange_id)
   if (!exchange) return { ok: false, text: deps.ctx?.sessionId ? 'Exchange not found for this calling session.' : 'Exchange not found for this app.' }
   const lines = [`Exchange ${exchange.exchangeId}: ${exchange.state}. Session ${exchange.targetSessionId}.`]
@@ -905,7 +801,6 @@ export const searchSessionsAgentTool = sessionAgentTool('search_sessions', SEARC
 export const listAgentTargetsAgentTool = sessionAgentTool('list_agent_targets', LIST_AGENT_TARGETS_DESC, listAgentTargetsFields, false)
 export const readSessionExchangeAgentTool = sessionAgentTool('read_session_exchange', 'Read the stored state and result of a message this session (or this app) sent. Use when a result is needed mid-turn, or after a timeout or restart. This read does not consume or cancel a pending report. A completed provider turn can still be waiting_for_children; settled is the final exchange result.', readExchangeFields, false)
 export const readSessionAgentTool = sessionAgentTool('read_session', READ_SESSION_DESC, readSessionFields, false)
-// Strict, as start_sessions: a field the tool does not have, such as the old
-// `report`, is refused, never ignored.
+
 export const sendSessionAgentTool: AgentTool = { ...sessionAgentTool('send_session', SEND_SESSION_DESC, sendSessionFields, false), strictInput: true }
 export const stopSessionAgentTool = sessionAgentTool('stop_session', STOP_SESSION_DESC, stopSessionFields, false)

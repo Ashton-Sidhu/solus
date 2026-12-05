@@ -8,27 +8,15 @@
   import LineCounts from "./LineCounts.svelte";
   import { folderPaths } from "./lib/change-tree";
 
-  /**
-   * The changed files as the directory tree the conversation's
-   * changed-files card draws: a chain of single-child folders is one row, a
-   * folder discloses, and a file opens its diff. The disclosure column holds a
-   * folder's caret and a file's status letter, so both kinds of row share one
-   * icon column and one label column.
-   */
   interface Props {
     tree: DiffTree;
-    /** The host of the session: a repository folder's project mark is read there. */
     serverId: string;
-    /** Git has answered: the rows carry counts and status letters. */
     counted: boolean;
-    /** Whether the folders start open: a small change, or a search. */
     startsOpen: boolean;
-    /** Opens a file's diff. Absent when the session has no conversation open to show it in. */
     onOpen?: (path: string) => void;
   }
   let { tree, serverId, counted, startsOpen, onOpen }: Props = $props();
 
-  /** The folders the reader opened or closed by hand; the others follow `startsOpen`. */
   const toggled = new SvelteMap<string, boolean>();
   const unfolded = new SvelteSet<string>();
 
@@ -40,7 +28,6 @@
   }
 
   const STATUS_LABEL = { A: "Added", M: "Modified", D: "Deleted", R: "Renamed" };
-  // The tones the conversation's changed-files card gives its status letters.
   const STATUS_TONE = {
     A: "text-[color-mix(in_oklch,var(--chart-3)_62%,var(--foreground))]",
     M: "text-[color-mix(in_oklch,var(--chart-2)_66%,var(--foreground))]",
@@ -107,7 +94,6 @@
         style:padding-left="calc(0.5rem + {row.depth} * 1.125rem)"
         onclick={() => unfolded.add(row.folderPath)}
       >
-        <!-- Stands in for the disclosure and icon columns, so the text starts where the file names do. -->
         <span class="w-9 shrink-0"></span>
         <span class="min-w-0 truncate">{row.hidden} more in this folder</span>
       </button>

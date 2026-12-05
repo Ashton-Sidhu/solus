@@ -9,13 +9,6 @@ import { ConnectionFormField } from "../features/connection/ConnectionFormField"
 import { SettingsRow } from "../features/settings/components/SettingsRow";
 import { solus } from "./runtime";
 
-/**
- * The Solus Cloud address of this device (docs/solus-cloud-address.md), in the
- * Solus Cloud section of the account page. Signed out, a disclosure opens a
- * field, so the usual sign-in is unchanged. Signed in, one line shows the
- * address and says to sign out to change it. The account session checks and
- * keeps the address.
- */
 export function CloudAddressSetting(props: { isSignedIn: boolean; disabled: boolean }) {
   const address = useListened(solus.account.changes, () => solus.account.cloudAddress);
   const [isOpen, setIsOpen] = useState(address.source === "setting");

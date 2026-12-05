@@ -14,20 +14,14 @@
   import SettingsSection from "./SettingsSection.svelte";
   import SettingsRow from "./SettingsRow.svelte";
 
-  /** The code editor and fallback terminal of this device. A row shows only
-   *  when the selected host detects at least one app for it. On desktop, the
-   *  app shortcuts of this computer (docs/app-shortcuts.md §5). */
   let { serverId, isVisible }: { serverId: string; isVisible: (id: string) => boolean } = $props();
 
   const theme = getSettingsContext();
   const tools = toolsStore;
 
   const host = $derived(hosts.get(serverId));
-  // The host limits detected editors to the ones it advertises.
   const detected = $derived(host.tools.state === "ready" ? host.tools.value : { editors: [], terminals: [] });
 
-  // Re-asked on every visit and on every change of fallback: which terminal
-  // holds the session depends on what the user has open right now.
   $effect(() => {
     void tools.refreshResolvedTerminal(theme.fallbackTerminal);
   });

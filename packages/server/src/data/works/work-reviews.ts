@@ -24,14 +24,6 @@ import { Work } from './work'
 import { isoTime, workTypeSchema } from './work-rows'
 import { hostKeyOf } from '../../host/host-user'
 
-/**
- * Who reviews a work and what they decided (docs/plans/work-review-and-live-editing.md,
- * phase 2). One row per reviewer. The review state and each decision's staleness
- * are derived on read from the decision's content hash and the work's current
- * hash, so an edit that is undone makes an approval current again.
- *
- * Review is information only: nothing here blocks a write, a publish, or an agent.
- */
 
 const reviewerRowSchema = z.object({
   reviewer_id: z.string(),
@@ -79,7 +71,6 @@ function reviewerFromRow(row: ReviewerRow, currentHash: string): WorkReviewer {
 type ReviewsChangedListener = (change: WorkReviewsChanged) => void
 const listeners = new Set<ReviewsChangedListener>()
 
-/** Subscribe to every committed change to a work's reviewers. */
 export function onWorkReviewsChanged(listener: ReviewsChangedListener): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
@@ -105,29 +96,20 @@ async function reviewerRows(db: Db, workId: string): Promise<ReviewerRow[]> {
   `))
 }
 
-/** The work's reviewers, their decisions against its current body, and its state. */
 export async function loadWorkReview(scope: RecordScope, workId: string): Promise<WorkReview> {
   const work = await Work.byId(scope, workId)
   const reviewers = (await reviewerRows(getDatabase(), work.id)).map((row) => reviewerFromRow(row, work.contentHash))
   return { workId: work.id, state: deriveWorkReviewState(reviewers), reviewers }
 }
 
-/**
- * Ask people to review the body the requester read. The body is checkpointed
- * as a `review` revision, and each request points at it. Asking again keeps
- * the reviewer's last decision, so they can see the changes since it.
- */
 export async function requestWorkReview(scope: RecordScope, workId: string, input: WorkReviewRequest, by: User | null): Promise<WorkReview> {
   const work = await Work.byId(scope, workId)
   await getDatabase().transaction(async (db) => {
     const revision = await work.checkpoint({ reason: 'review', expectedContentVersion: input.expectedContentVersion })
     const existing = new Map((await reviewerRows(db, work.id)).map((row) => [row.reviewer_id, row]))
-    // The hub keeps one row per reviewer and request (plans/015-notifications-hub.md §5).
     const eventId = `work.review_requested:${work.id}:${input.requestId ?? ulid()}`
     for (const reviewer of input.reviewers) {
-      // The host's owner, named by their account, is stored by their key here (plans/031 D4).
       const reviewerId = hostKeyOf(reviewer.userId)
-      // A request is newer than the decision it follows, even within one millisecond.
       const now = Math.max(Date.now(), (existing.get(reviewerId)?.decided_at ?? 0) + 1)
       const colorIndex = userColorIndex({ id: { kind: 'account', accountId: reviewer.userId }, displayName: reviewer.displayName })
       await db.run(sql`
@@ -142,7 +124,6 @@ export async function requestWorkReview(scope: RecordScope, workId: string, inpu
     }
     const reviewerIds = input.reviewers.map((reviewer) => hostKeyOf(reviewer.userId))
     const resource = { kind: 'work' as const, workId: work.id, revisionId: revision.revisionId }
-    // A retry of this request notifies nobody twice; a deliberate re-request has a new id.
     await recordNotification(db, {
       organizationId: work.organizationId, eventId, recipients: reviewerIds, resource, by: attributionOfUser(by),
       facts: input.message ? { kind: 'work.review_requested', message: input.message } : { kind: 'work.review_requested' },
@@ -153,7 +134,6 @@ export async function requestWorkReview(scope: RecordScope, workId: string, inpu
   return loadWorkReview(scope, workId)
 }
 
-/** Take a reviewer off the work, with their decision. */
 export async function removeWorkReviewer(scope: RecordScope, workId: string, reviewerId: string, by: User | null): Promise<WorkReview> {
   const work = await Work.byId(scope, workId)
   await getDatabase().transaction(async (db) => {
@@ -163,13 +143,6 @@ export async function removeWorkReviewer(scope: RecordScope, workId: string, rev
   return loadWorkReview(scope, workId)
 }
 
-/**
- * Record the reviewer's decision on the exact body they saw: a checkpoint they
- * opened, or the current body at the version they read, which is checkpointed
- * first and refused if it moved. A decision on an older checkpoint is kept,
- * and is stale at once. The newest decision replaces the reviewer's older one.
- * The reviewer is the admitted person; a client never names itself.
- */
 export async function decideWorkReview(scope: RecordScope, workId: string, input: WorkReviewDecide, reviewer: User): Promise<WorkReview> {
   const work = await Work.byId(scope, workId)
   await getDatabase().transaction(async (db) => {
@@ -177,7 +150,6 @@ export async function decideWorkReview(scope: RecordScope, workId: string, input
       ? await work.revision(input.target.revisionId)
       : await work.checkpoint({ reason: 'review', expectedContentVersion: input.target.contentVersion })
     const reviewerId = userKey(reviewer.id)
-    // A decision is newer than the request it answers, even within one millisecond.
     const prior = (await reviewerRows(db, work.id)).find((row) => row.reviewer_id === reviewerId)
     const now = Math.max(Date.now(), (prior?.requested_at ?? 0) + 1)
     await db.run(sql`
@@ -192,7 +164,6 @@ export async function decideWorkReview(scope: RecordScope, workId: string, input
         decided_rev = excluded.decided_rev,
         decided_content_hash = excluded.decided_content_hash
     `)
-    // The decision tells whoever asked. Whether a request is still open is the review's own answer.
     const resource = { kind: 'work' as const, workId: work.id, revisionId: revision.revisionId }
     const requester = prior?.requested_by ? parseUser(prior.requested_by) : null
     if (requester) {
@@ -218,7 +189,6 @@ const inboxRowSchema = z.object({
   decided_rev: z.number().nullable(),
 })
 
-/** The works that wait for this reviewer: requested, and not decided since. */
 export async function workReviewInbox(scope: RecordScope, reviewerId: string): Promise<WorkReviewInboxItem[]> {
   const rows = inboxRowSchema.array().parse(await getDatabase().all(sql`
     SELECT r.work_id, w.title, w.type, r.requested_by, r.requested_at, r.request_message, r.requested_rev, r.decided_rev
@@ -242,7 +212,6 @@ export async function workReviewInbox(scope: RecordScope, reviewerId: string): P
 
 const stateRowSchema = reviewerRowSchema.extend({ work_id: z.string(), content_hash: z.string() })
 
-/** The review state and reviewers of every work in scope that has reviewers, for the gallery. */
 export async function workReviewStates(scope: RecordScope): Promise<WorkReviewStateEntry[]> {
   const rows = stateRowSchema.array().parse(await getDatabase().all(sql`
     SELECT r.work_id, w.content_hash, r.reviewer_id, r.display_name, r.color_index, r.requested_by, r.requested_at, r.request_message,
@@ -261,11 +230,6 @@ export async function workReviewStates(scope: RecordScope): Promise<WorkReviewSt
   return [...byWork].map(([workId, reviewers]) => ({ workId, state: deriveWorkReviewState(reviewers), reviewers }))
 }
 
-/**
- * A reviewer who cannot open the work yet is given it as a commenter: they can
- * read, comment, and decide, but not edit. A person already on the list, or a
- * work shared with the whole organization, keeps the access it has.
- */
 export async function shareWithReviewers(shares: ShareManager | undefined, principal: Principal, workId: string, reviewerIds: readonly string[]): Promise<void> {
   if (!shares) return
   const resource = { kind: 'work', id: workId } as const

@@ -19,28 +19,13 @@
   import { HtmlWithLocalImages } from "./lib/html-local-images.svelte";
   import { getMarkdownImageContext } from "./lib/markdown-image";
 
-  /**
-   * An HTML block in a reply: markup the agent wrote to be looked at, running
-   * live in the sandbox frame with no tool call behind it.
-   *
-   * A block is ephemeral — it is the message, and it has no work id until the
-   * reader asks for one. "Save as artifact" is what gives it identity; the rail
-   * that appears above it afterwards is the same one an `artifact` work carries.
-   * "Open in split" needs that identity too, so it saves first when it must.
-   * "Save as HTML" writes the markup to the device and leaves the block as it is.
-   * Local images are written into the page first, so both saves keep them.
-   */
   interface Props {
     html: string;
-    /** A snippet the reader rendered by hand keeps a way back to its source.
-     *  A block that rendered on its own has no source view. */
     onShowSource?: () => void;
   }
 
   let { html, onShowSource }: Props = $props();
 
-  // Saving a block as an artifact writes it through a session; a client with
-  // no workspace (the cloud console) can only download it.
   const session = getSurfaceContext().workspace;
   const origin = getHtmlBlockOrigin();
   const images = getMarkdownImageContext();
@@ -52,8 +37,6 @@
     },
   );
 
-  // The heights the host stored for this frame, and where to send one this
-  // client measures: any later open, on any client, then sizes it before it loads.
   const replyMessage = getReplyFrameMessage();
   const storedSizes = $derived.by(() => {
     const layout = replyFrameLayoutOf(replyMessage?.(), html);
@@ -145,10 +128,8 @@
   {/snippet}
   {#if page.html === null}
     {@render rail()}
-    <!-- The page's local images are loading. Hold the height it had last time. -->
     <div role="status" aria-busy="true" aria-label="Loading artifact" style="height:{lastReportedHeight(html) ?? 120}px"></div>
   {:else}
-    <!-- Once saved, the rail is the frame's header, with these actions in its row. -->
     <SandboxFrame html={page.html} heightKey={html} {storedSizes} expandable={false} header={saved ? rail : undefined}>
       {#snippet actions()}
         {#if onShowSource}
@@ -156,7 +137,6 @@
         {/if}
         {@render action("Save as HTML", "html-block-download", saveAsHtml, DownloadIcon)}
         {#if !saved && session}
-          <!-- Once saved, the rail above names the artifact; the action goes away. -->
           {@render action(
             saving ? "Saving…" : "Save as artifact",
             "html-block-save",
@@ -166,7 +146,6 @@
           )}
         {/if}
         {#if session && !saved}
-          <!-- Once saved, the rail has Open in split. -->
           {@render action("Open in split", "html-block-open-split", openInSplit, PanelRightIcon, saving)}
         {/if}
       {/snippet}

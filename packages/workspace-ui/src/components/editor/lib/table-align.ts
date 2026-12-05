@@ -1,22 +1,8 @@
-/**
- * Column alignment for document tables.
- *
- * Alignment is a *column* property, not a cell one: markdown carries it in the
- * delimiter row (`:---`, `:---:`, `---:`), and the serializer takes the first
- * alignment it finds in a column and applies it to the whole thing. Setting a
- * single cell would therefore look right in the editor and come back changed,
- * so every cell in the column moves together.
- *
- * The column is read off the rendered table for the same reason the grips are
- * (see table-grips.ts): it is the one description of the table that already
- * agrees with what the reader is pointing at.
- */
 
 import type { Editor } from '@tiptap/core'
 
 export type CellAlign = 'left' | 'center' | 'right'
 
-/** The cells above and below the caret's own, top row included. */
 function columnCells(editor: Editor): HTMLTableCellElement[] {
   const node = editor.view.domAtPos(editor.state.selection.from).node
   const element = node instanceof Element ? node : node.parentElement
@@ -29,7 +15,6 @@ function columnCells(editor: Editor): HTMLTableCellElement[] {
     .filter((each): each is HTMLTableCellElement => !!each)
 }
 
-/** Position of the cell node itself, not of its content. */
 function cellPos(editor: Editor, cell: HTMLTableCellElement): number | null {
   try {
     return editor.view.posAtDOM(cell, 0) - 1
@@ -38,7 +23,6 @@ function cellPos(editor: Editor, cell: HTMLTableCellElement): number | null {
   }
 }
 
-/** Aligns every cell in the caret's column. No-op outside a table. */
 export function alignColumn(editor: Editor, align: CellAlign): void {
   const cells = columnCells(editor)
   if (cells.length === 0) return

@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** The way to a host, one stage per row, in order (docs/plans/host-readiness.md).
-   *  The word beside each stage carries the result; the mark only repeats it. */
   import { Check as CheckIcon, CircleHelp as UnknownIcon, X as FailedIcon } from "@lucide/svelte";
   import { connectionStageResultLabel, type ConnectionStageReport } from "@solus/contracts/host-connection";
 

@@ -6,7 +6,6 @@ import type { SolusServer, HandlerCtx } from '../server'
 import type { RemoteHosts } from '../../execution/orchestration/remote-hosts'
 import { transcriptText } from '../../execution/sessions/session-forks'
 
-/** `onPaired` runs after each new pairing, so this host introduces the machines it holds (host-reach.md §4.4). */
 export function registerHostPairingHandlers(server: SolusServer, pairings: HostPairings, remoteHosts?: Pick<RemoteHosts, 'connectPaired'>, onPaired?: () => void): void {
   const ownerOnly = (ctx: HandlerCtx) => {
     if (!isHostOwner(ctx.principal) || ctx.principal.via !== 'local') throw new Error('Only the local owner can pair hosts.')

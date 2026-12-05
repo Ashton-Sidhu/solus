@@ -33,15 +33,11 @@ export function IssueAssigneesScreen({ route }: StaticScreenProps<IssueParams>) 
   const result = useEnvironmentQuery(issueEnvironment.editCandidates(target));
   const update = useAtomCommand(issueEnvironment.update, { reportFailure: false });
   const [query, setQuery] = useState("");
-  // The atom carries a closed sheet's picks to the next one; this sheet's own live here.
   const [stored, setStored] = useAtom(issueAssigneePicksFamily(issueParamsKey(route.params)));
-  // Picks against an older read are dropped once, when the sheet opens.
   const [picks, setPicks] = useState(() =>
     detail ? issuePicksFor(stored, detail, false) : noIssuePicks<IssueAssigneeCandidate>(),
   );
   const own = detail ? issuePicksFor(picks, detail, true) : noIssuePicks<IssueAssigneeCandidate>();
-  // What was last sent is read from the atom, so a write that fails while this sheet is open is
-  // sent again when it closes.
   const current = { ...own, written: stored.basis === detail ? stored.written : null };
   const draft = current.draft;
   const allowed = access?.assignees === true;
@@ -67,7 +63,6 @@ export function IssueAssigneesScreen({ route }: StaticScreenProps<IssueParams>) 
         void update({ ...target, input: { ...target.input, assignees } }).then((response) => {
           const failure = issueCommandError(response);
           if (failure === null) return refreshIssueLists(target.environmentId);
-          // Picks made after this write was sent are kept.
           setStored((latest) => issuePicksAfterFailedWrite(latest, sent));
           Dialog.alert(m(msg("Couldn't change assignees")), failure);
         });
@@ -85,7 +80,6 @@ export function IssueAssigneesScreen({ route }: StaticScreenProps<IssueParams>) 
         title: candidate.login,
         ...(candidate.name ? { subtitle: candidate.name } : {}),
         leading: <PullRequestAvatar actor={candidate} size={24} />,
-        // Sent when the sheet closes; a failure puts the tracker's answer back.
         selected: isSelected(draft, candidate.id, held(candidate)),
       }))}
       allowed={allowed}

@@ -3,13 +3,6 @@ import type { DeviceSignInEnd } from '@solus/contracts/account-types'
 import { SIGN_IN_SCOPES } from '@solus/contracts/auth/clients'
 import { oauthTokenResponseSchema, type OAuthTokenResponse } from './oauth-session'
 
-/**
- * RFC 8628 device authorization for the server CLI
- * (docs/adr/0001-standard-authentication.md §2.2 rule 1). The device-authorization
- * plugin gives the code and the approval page; the account plane's token endpoint
- * answers the approved code with OAuth tokens and a new client grant, which the
- * caller adopts into an `OAuthSession`.
- */
 
 export const DEVICE_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:device_code'
 
@@ -129,7 +122,6 @@ export async function waitForDeviceApproval(
   }
 }
 
-/** `BCDFGHJK` → `BCDF-GHJK`, the way the website shows it. Other lengths pass through. */
 export function formatUserCode(code: string): string {
   const normalized = code.toUpperCase().replace(/[^A-Z0-9]/g, '')
   if (normalized.length !== 8) return normalized

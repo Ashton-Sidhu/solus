@@ -1,17 +1,3 @@
-/**
- * An embedded Postgres for the Lab's local cloud: PGlite on a data directory, served on
- * the Postgres wire protocol on loopback, so the cloud's dev server and its migrations
- * connect with an ordinary `DATABASE_URL` and no Docker.
- *
- *   bun packages/lab/src/pglite-server.ts <solus-cloud dir> <data dir> <port>
- *
- * PGlite has one session. Many client connections share it, so a connection holds the
- * session for one whole exchange: from its first message to the `Sync` or simple `Query`
- * that ends it, and longer while a transaction it began is open. (The multiplexer of
- * `@electric-sql/pglite-socket` shares the session per message, so the `Parse` of one
- * connection and the `Bind` of another meet, and the cloud's first queries fail.)
- * PGlite comes from the cloud checkout, which already depends on it.
- */
 import { createServer, type Socket } from 'node:net'
 import { join } from 'node:path'
 
@@ -35,7 +21,6 @@ if (!cloudDir || !dataDir || !portArgument) {
   process.exit(2)
 }
 
-// SAFETY: the module is PGlite's own entry; the interface above names the members used here.
 const pglite = (await import(join(cloudDir, 'node_modules/@electric-sql/pglite/dist/index.js'))) as PGliteModule
 const db = new pglite.PGlite(dataDir)
 await db.waitReady
@@ -60,7 +45,6 @@ function serve(socket: Socket): void {
   let started = false
   let chain = Promise.resolve()
 
-  /** `endsExchange`: the batch ends with `Sync` or a simple `Query`; after a `Flush` the client sends more of the same exchange. */
   const run = (messages: Buffer[], endsExchange: boolean) => {
     chain = chain.then(async () => {
       await acquire(socket)
@@ -108,7 +92,6 @@ function serve(socket: Socket): void {
         return
       }
       batch.push(message)
-      // `Sync`, a simple `Query`, and `Flush` end what a client waits on.
       if (type === 'S' || type === 'Q' || type === 'H') {
         run(batch, type !== 'H')
         batch = []
@@ -117,7 +100,6 @@ function serve(socket: Socket): void {
   })
   socket.on('close', () => {
     chain = chain.then(async () => {
-      // A connection that leaves inside its transaction must not keep the session.
       if (owner === socket && db.isInTransaction()) await db.exec('ROLLBACK')
       if (owner === socket) {
         owner = null

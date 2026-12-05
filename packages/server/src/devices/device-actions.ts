@@ -15,14 +15,6 @@ import { DeviceDomainError } from './device-errors'
 import type { DeviceHostReady } from './device-host'
 import { boundedDetail, type DeviceCommandResult } from './device-process'
 
-/**
- * Device settings and one-shot actions, run on the device host with typed
- * commands instead of serve-sim's shell-exec channel, which would hand any
- * client arbitrary command execution. Ported from T3 Code (MIT,
- * pingdotgg/t3code@43bd667, apps/server/src/device/DeviceActions.ts).
- *
- * Unsupported actions fail before any process runs (deviceSupportsAction).
- */
 
 type Ready = Pick<DeviceHostReady, 'run' | 'helpers' | 'nodePath'>
 
@@ -78,8 +70,7 @@ const ANDROID_PERMISSIONS = new Map<DevicePermission, readonly string[]>([
   ['motion', ['android.permission.ACTIVITY_RECOGNITION']],
 ])
 
-// Gravity vector that makes the emulator report each orientation, and the
-// window-manager rotation index for physical devices.
+
 const ANDROID_GRAVITY = {
   portrait: '0:9.81:0', landscape_left: '9.81:0:0', portrait_upside_down: '0:-9.81:0', landscape_right: '-9.81:0:0',
 } as const satisfies Record<DeviceOrientation, string>
@@ -96,10 +87,8 @@ function unsupported(action: DeviceAction, platform: DevicePlatform): DeviceDoma
   return new DeviceDomainError('action_unsupported', `${action.type} is not supported on ${platform === 'ios' ? 'iOS' : 'Android'}.`)
 }
 
-/** Any JSON object; arrays and scalars are refused. */
 const pushObjectSchema = z.looseObject({})
 
-/** Encode a push payload. Plain text becomes an alert body; JSON must be an object. */
 export function pushPayloadJson(payload: Extract<DeviceAction, { type: 'sendPush' }>['payload']): string {
   if (payload.kind === 'text') return JSON.stringify({ aps: { alert: payload.body } })
   let parsed: z.ZodSafeParseResult<z.infer<typeof pushObjectSchema>>
@@ -127,7 +116,6 @@ async function axSettings(ready: Ready, udid: string, args: readonly string[]): 
   return ok('accessibility', await ready.run('xcrun', ['simctl', 'spawn', udid, helper, ...args]))
 }
 
-/** The `simctl` arguments for an iOS action that is one plain command, or null. */
 function iosSimctlArgs(action: DeviceAction): { args: string[]; operation: string } | null {
   switch (action.type) {
     case 'setAppearance': return { args: ['ui', 'appearance', action.value], operation: 'appearance' }
@@ -166,7 +154,6 @@ async function runIos(ready: Ready, udid: string, action: DeviceAction): Promise
       await iosPermission(ready, udid, action)
       return
     case 'sendPush':
-      // The payload is data on stdin, never an argument or shell text.
       await simctl(ready, udid, ['push', action.appId, '-'], 'push', pushPayloadJson(action.payload))
       return
     default:
@@ -176,7 +163,6 @@ async function runIos(ready: Ready, udid: string, action: DeviceAction): Promise
 
 async function iosPermission(ready: Ready, udid: string, action: Extract<DeviceAction, { type: 'setPermission' }>): Promise<void> {
   if (action.permission === 'notifications') {
-    // simctl has no notification permission verb; serve-sim's CLI edits it.
     const cli = ready.helpers.serveSimCli
     if (!cli) throw new DeviceDomainError('helper_missing', 'Notification permissions need a helper missing from this install.')
     ok('permission', await ready.run(ready.nodePath, [cli, 'permissions', action.decision, action.permission, action.appId, '-d', udid]))
@@ -187,7 +173,6 @@ async function iosPermission(ready: Ready, udid: string, action: Extract<DeviceA
   await simctl(ready, udid, ['privacy', action.decision, service, action.appId], 'permission')
 }
 
-/** The `adb shell` arguments for an Android action that is one plain command, or null. */
 function androidShellArgs(action: DeviceAction): { args: string[]; operation: string } | null {
   switch (action.type) {
     case 'setAppearance': return { args: ['cmd', 'uimode', 'night', action.value === 'dark' ? 'yes' : 'no'], operation: 'appearance' }
@@ -211,8 +196,6 @@ async function runAndroid(ready: Ready, serial: string, action: DeviceAction): P
       await androidToggle(adb, action)
       return
     case 'setOrientation':
-      // Tilting an emulator's accelerometer rotates the captured display;
-      // `user-rotation lock` alone only rotates window content on recent images.
       if (serial.startsWith('emulator-')) {
         await adb(['shell', 'settings', 'put', 'system', 'accelerometer_rotation', '1'], 'orientation')
         await adb(['shell', 'cmd', 'window', 'user-rotation', 'free'], 'orientation')
@@ -255,7 +238,6 @@ async function androidPermission(ready: Ready, serial: string, action: Extract<D
   const changed: string[] = []
   const failed: string[] = []
   for (const permission of permissions) {
-    // An app need not declare every permission in a group.
     const result = await ready.run('adb', ['-s', serial, 'shell', 'pm', verb, action.appId, permission])
     if (result.code === 0) changed.push(permission)
     else failed.push(permission)
@@ -268,7 +250,6 @@ async function androidPermission(ready: Ready, serial: string, action: Extract<D
   }
 }
 
-// ─── Read back ───
 
 export interface DeviceReadback {
   settings: DeviceSettings
@@ -289,7 +270,6 @@ const quiet = async <A>(work: () => Promise<A>): Promise<A | undefined> => {
 
 const onOffSchema = z.enum(['on', 'off']).transform((value) => value === 'on').optional().catch(undefined)
 
-/** serve-sim-ax-settings `status`: string values per setting. Unknown or unread stays undefined. */
 const axStatusSchema = z.object({
   'reduce-motion': onOffSchema,
   'reduce-transparency': onOffSchema,
@@ -335,7 +315,6 @@ async function readIos(ready: Ready, udid: string): Promise<DeviceReadback> {
   return { settings, foregroundApp: foreground ?? null }
 }
 
-/** The frontmost app from `launchctl list` in the simulator: UIKitApplication entries with a PID. */
 async function readIosForeground(ready: Ready, udid: string): Promise<DeviceForegroundApp | null> {
   const result = await ready.run('xcrun', ['simctl', 'spawn', udid, 'launchctl', 'list'], { timeoutMs: 5_000 })
   if (result.code !== 0) return null
@@ -354,7 +333,6 @@ async function readAndroid(ready: Ready, serial: string): Promise<DeviceReadback
     shell(['settings', 'get', 'system', 'font_scale']),
     shell(['settings', 'get', 'global', 'animator_duration_scale']),
     shell(['settings', 'get', 'global', 'wifi_on']),
-    // `dumpsys window windows` stopped printing the focus on API 36; the full dump still does.
     shell(['dumpsys', 'window']),
   ])
   const settings: DeviceSettings = {}

@@ -4,12 +4,6 @@ import { createLogger } from '../logger'
 
 const log = createLogger('main', 'share-timing')
 
-/**
- * Times one share or upload call and logs it as `share_call_timed`, with the
- * queries it sent and the time it waited for them. Share felt slow and the
- * cloud had no record of where the time went; the gap between `durationMs`
- * and `queryMs` is the time spent outside the database.
- */
 export async function timeShareCall<T>(method: string, resource: ShareResource, call: () => Promise<T>): Promise<T> {
   const startedAt = performance.now()
   const tally: QueryTally = { queries: 0, queryMs: 0 }

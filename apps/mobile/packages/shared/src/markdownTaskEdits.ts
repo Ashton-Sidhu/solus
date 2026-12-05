@@ -1,4 +1,3 @@
-/** Offset of the `[ ]` marker on the first line of the list item starting at `listItemStart`. */
 export function taskListMarkerOffset(markdown: string, listItemStart: number): number | null {
   const firstLineEnd = markdown.indexOf("\n", listItemStart);
   const firstLine = markdown.slice(

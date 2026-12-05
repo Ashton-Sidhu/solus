@@ -34,7 +34,6 @@ export function claudeConfigDir(instance: ProviderInstanceConfig | undefined): s
   return typeof homePath === "string" ? homePath : "";
 }
 
-/** Adds a Claude instance (`instanceId` null) or edits one, keeping every field the form doesn't show. */
 export function planClaudeAccountSave(input: {
   readonly providerInstances: ServerSettings["providerInstances"];
   readonly policy: ManagedPolicySummary | undefined;

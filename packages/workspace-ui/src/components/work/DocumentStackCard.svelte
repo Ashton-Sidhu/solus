@@ -29,9 +29,7 @@
   const title = $derived(stackTitle(entries));
   const writing = $derived(entries.some((entry) => entry.streaming));
   const lastEditedAt = $derived(stackLastEditedAt(entries));
-  // Publish and link need a stable work, so a work still being written has none.
   const settled = $derived(entries.filter((entry) => !entry.streaming));
-  // A client without a workspace has no panes, so nothing is open in one.
   const openWorkId = $derived(session.workspace?.router.params("work")?.workId ?? null);
 
   function open(entry: DocumentStackEntry) {
@@ -83,8 +81,6 @@
 </TranscriptCard>
 
 {#snippet stackMenu()}
-  <!-- One publish and one link control per work: the card acts on each
-       work, not on the stack. -->
   {#each settled as entry (entry.workId)}
     {#if settled.length > 1}
       <span

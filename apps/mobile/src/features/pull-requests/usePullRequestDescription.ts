@@ -18,7 +18,6 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
 import { m } from "../../i18n/messages";
 
-/** The description with checkbox ticks shown before the host confirms them. */
 export function usePullRequestDescription(
   params: PullRequestParams,
   pr: PullRequestDetail | null,
@@ -56,7 +55,6 @@ export function usePullRequestDescription(
   };
   return {
     body,
-    /** The edit screen starts from the host's copy, so it waits for a reading with the ticks. */
     pending: kept !== null,
     toggleTask:
       canEdit && pr !== null

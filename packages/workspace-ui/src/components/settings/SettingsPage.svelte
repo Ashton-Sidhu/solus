@@ -29,7 +29,6 @@
     Blocks as McpIcon,
     Webhook as WebhookIcon,
     KeyRound as VaultIcon,
-    FolderGit2 as CodebasesIcon,
     Share2 as SharingIcon,
     Cloud as SolusCloudIcon,
   } from "@lucide/svelte";
@@ -39,12 +38,10 @@
     getSettingsContext,
     serversStore,
     agentProfileLocalStore,
-    codebasesStore,
     accountStore,
     runtime,
   } from "../../contexts";
   import { settingsNavGroups, settingsNavTabId, settingsTabShown, type SettingsNavGroup } from "./lib/settings-nav";
-  import { NEW_CODEBASE } from "../codebases/lib/codebase-view";
   import type { SettingsTab } from "../../contexts/workspace/routing/route-registry";
   import { connectionsNav } from "../connections/connections-nav.svelte";
   import * as Breadcrumb from "../ui/breadcrumb";
@@ -63,7 +60,6 @@
     organizationSearchWords as organizationSearch,
     policySearchWords as policySearch,
     webhooksSearchWords as webhooksSearch,
-    codebasesSearchWords as codebasesSearch,
     vaultSearchWords as vaultSearch,
     usageSearchWords as usageSearch,
     sharingSearchWords as sharingSearch,
@@ -84,7 +80,6 @@
   import { hosts } from "../../contexts/hosts/hosts.svelte";
   import { runHost } from "../../contexts/workspace/run-location";
 
-  // The dialog owns the close, so it can play its exit animation first.
   let { onClose }: { onClose: () => void } = $props();
 
   const session = getWorkspaceContext();
@@ -101,7 +96,6 @@
     );
   }
 
-  // A search that leaves the open page empty opens the first page it matches.
   function setSearchQuery(query: string) {
     searchQuery = query;
     if (!query || searchedTabs.some((t) => t.id === activeNavTabId)) return;
@@ -114,14 +108,12 @@
   interface TabMeta {
     id: SettingsTab;
     label: string;
-    /** One line of page copy — the single source for the content subtitle. */
     description: string;
     icon: Component<{ size?: number; class?: string }>;
     group: SettingsNavGroup;
     desktopOnly?: boolean;
   }
 
-  // The groups and their order follow T3 Code's settings sidebar (lib/settings-nav.ts).
   const ALL_TABS: TabMeta[] = [
     {
       id: "general",
@@ -230,13 +222,6 @@
       group: "Code",
     },
     {
-      id: "codebases",
-      label: "Codebases",
-      description: "Named sets of folders, on one or more hosts, that one session works in.",
-      icon: CodebasesIcon,
-      group: "Code",
-    },
-    {
       id: "review",
       label: "Review companion",
       description: "How review guides are made, and by which agent.",
@@ -315,8 +300,6 @@
     },
   ];
 
-  // What each page can be found by, beside its label. Pages without a list
-  // (Skills, …) are found by their label alone.
   const SEARCH_WORDS: Partial<Record<SettingsTab, readonly string[]>> = {
     account: accountSearch,
     "agent-profile": agentProfileSearch,
@@ -331,7 +314,6 @@
     host: hostSearch,
     webhooks: webhooksSearch,
     vault: vaultSearch,
-    codebases: codebasesSearch,
     sharing: sharingSearch,
     cloud: [...solusCloudSearch, ...organizationSearch, ...policySearch],
   };
@@ -344,23 +326,18 @@
     ),
   );
 
-  // While searching, the nav lists only the pages with a match.
   const searchedTabs = $derived(
     searchQuery ? tabs.filter((t) => tabMatchesSearch(t, searchQuery)) : tabs,
   );
 
   const groupedTabs = $derived(settingsNavGroups(searchedTabs, accountStore.isSignedIn));
 
-  // Deep links resolve against all destinations, including native-only pages.
   const activeTabMeta = $derived(
     ALL_TABS.find((t) => t.id === activeNavTabId) ?? tabs[0],
   );
-  // A page found by its own label shows all of its settings.
   const pageQuery = $derived(
     searchQuery && !wordsMatch(searchQuery, [activeTabMeta.label, activeTabMeta.description]) ? settingsPageQuery(activeNavTabId, searchQuery) : "",
   );
-  // Signed out, a host keeps the person's settings, so the pages of personal settings
-  // show the settings host too (docs/plans/settings-sync-hosts.md decision 7).
   const personalHostFramedTab = $derived(
     !settings.personal.isSignedIn &&
       (session.settingsTab === "appearance" ||
@@ -390,10 +367,6 @@
       session.settingsTab === "webhooks" ||
       session.settingsTab === "vault",
   );
-  // Machines only: the workspace service is a connection this client holds,
-  // not a host with settings of its own (docs/plans/cloud-service-model.md §15).
-  // The host of the current session leads, then the host on this device
-  // (docs/plans/settings-sync-hosts.md decision 7). The rest keep connection order.
   const settingsHosts = $derived.by(() => {
     void serversStore.servers;
     const activeTabId = session.activeTabId;
@@ -407,19 +380,14 @@
       address: serversStore.sameNameAddress(serverId),
     }));
   });
-  // Sharing & access and Solus Cloud name their host in their link (`settings/sharing/<host>`).
   const linkedHostId = $derived(session.settingsTab === "sharing" || session.settingsTab === "cloud" ? session.router.params("settings")?.host : undefined);
   const selectedSettingsHost = $derived.by(() => {
     const serverId = chosenSettingsHostId(settingsHosts.map((host) => host.serverId), [linkedHostId, settingsHost.isAllServers ? undefined : settingsHost.serverId]);
     return settingsHosts.find((host) => host.serverId === serverId) ?? null;
   });
-  // The host scope (docs/plans/settings-scope.md): a page of host settings shows
-  // every server until the person picks one. A page that needs one server shows
-  // the picked one, else the first of the order: the primary server.
   const allowsAllServers = $derived(settingsHostPage(session.settingsTab) !== "one-server");
   const showsAllServers = $derived(allowsAllServers && settingsHost.isAllServers && !linkedHostId && settingsHosts.length > 1);
   const scopedSettingsHosts = $derived(showsAllServers ? settingsHosts : selectedSettingsHost ? [selectedSettingsHost] : []);
-  // Signed out, while Settings is open, the personal settings on screen are the settings host's.
   $effect(() => {
     const serverId = settings.personal.isSignedIn ? null : (selectedSettingsHost?.serverId ?? null);
     untrack(() => settings.personal.showSettingsHost(serverId));
@@ -432,8 +400,6 @@
       : null,
   );
 
-  // Settings search finds the MCP page by an installed server's name, so
-  // the selected host's list is read while Settings is open.
   $effect(() => {
     const serverId = selectedSettingsHost?.serverId;
     if (!serverId) return;
@@ -442,10 +408,6 @@
 
   let searchInputEl = $state<HTMLInputElement | null>(null);
 
-  // Settings opens on its search field. The frame takes focus first, so the
-  // page keeps its keys when the field is hidden (the narrow layout has no
-  // navigation column). A touch device without a keyboard stays on the frame,
-  // so no on-screen keyboard covers the page.
   function focusOnOpen(element: HTMLElement) {
     element.focus({ preventScroll: true });
     if (untrack(() => runtime.shouldSuppressFocus)) return;
@@ -478,8 +440,6 @@
     }
   }
 
-  // Hosts is the one tab with a page under it, so the crumb trail grows a
-  // third step. The host page draws its own header.
   const openHostLabel = $derived(
     session.settingsTab !== "api-access" ? null
       : connectionsNav.isAdding ? "Add a machine"
@@ -490,29 +450,14 @@
           : null,
   );
 
-  // A codebase page keeps the nav rail: the header names it, and its
-  // Codebases crumb goes back to the list.
-  const openCodebaseLabel = $derived.by(() => {
-    const codebaseId = session.settingsTab === "codebases" ? session.router.params("settings")?.codebase : undefined;
-    if (!codebaseId) return null;
-    if (codebaseId === NEW_CODEBASE) return "New codebase";
-    return codebasesStore.codebaseOf(codebaseId)?.name ?? "Codebase";
-  });
-
-  function showCodebaseList() {
-    session.router.navigate({ name: "settings", params: { tab: "codebases" } }, { replace: true });
-  }
-
   function selectProjectScope(projectCwd: string | null) {
     session.router.navigate({ name: "settings", params: { tab: session.settingsTab, projectCwd: projectCwd ?? undefined } }, { replace: true });
   }
 
-  /** A codebase as the scope of the MCP page (docs/plans/project-mcp-servers.md); null goes back to all projects. */
   function selectCodebaseScope(codebaseId: string | null) {
     session.router.navigate({ name: "settings", params: { tab: session.settingsTab, codebase: codebaseId ?? undefined } }, { replace: true });
   }
 
-  /** One server, or all servers (null). */
   function selectHost(serverId: string | null) {
     if (serverId === null) {
       settingsHost.pick(null);
@@ -541,15 +486,6 @@
   </button>
 {/snippet}
 
-<!--
-  Every destination, wrapped. Not a scrolling rail: a horizontal strip hides half
-  the tabs off-screen and gives "Custom instructions" no way to be read without a
-  swipe. Two rows of chips cost 34px and show all of them at once.
-
-  The way through when the nav column is not there: a pane too narrow to hold
-  the column. Hiding navigation without providing its replacement is how a
-  responsive rule becomes a dead end.
--->
 {#snippet tabChips(padding: string)}
   <div class="shrink-0 flex flex-wrap gap-1.5 {padding}">
     {#each searchedTabs as tab (tab.id)}
@@ -572,7 +508,6 @@
 {#snippet scopeControl()}
   {#if supportsProjectScope(session.settingsTab) && selectedSettingsHost && selectedSettingsApi}
     <div class="flex w-full min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 text-base font-medium text-foreground">
-      <!-- Only MCP servers can be scoped to a codebase; the other pages hold the settings of one project. -->
       <SettingsProjectScope serverId={selectedSettingsHost.serverId} api={selectedSettingsApi} projectCwd={session.settingsProjectCwd} onSelect={selectProjectScope} onHostSelect={selectHost}
         codebaseId={session.settingsScopeCodebaseId} onSelectCodebase={session.settingsTab === "mcp" ? selectCodebaseScope : undefined} />
       <span>on</span>
@@ -641,12 +576,6 @@
   {/if}
 {/snippet}
 
-<!-- The dialog owns its keyboard events; menus and child dialogs handle theirs.
-     Every settings text field is one field: the border, fill, and focus of the
-     review instructions field and of the dropdowns (SettingsSelect), so a field
-     never blends into its row. An input with a transparent fill sits inside a
-     frame of its own (a search field, the MCP search, an inline name in a list),
-     so it gets no second frame. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
   role="region"
@@ -657,9 +586,6 @@
   onkeydown={handleKeydown}
   class="settings-controls flex h-full w-full min-w-0 overflow-hidden text-workspace-chrome outline-none [--border:color-mix(in_oklch,var(--solus-container-border)_60%,transparent)] [&_button]:text-[length:inherit]"
 >
-  <!-- The dialog is the pane container. Below 48rem, section buttons replace
-       the fixed navigation column. A page under Hosts takes the whole dialog:
-       its back button and breadcrumb are the way out. -->
   <Sidebar.Provider
     open={true}
     class="w-60 shrink-0 @max-[48rem]/pane:hidden {openHostLabel ? 'hidden' : ''}"
@@ -687,9 +613,6 @@
         {/if}
         {#each groupedTabs as section (section.group)}
           <Sidebar.Group class="p-0">
-            <!-- A group name is the level above the rows, so it starts on the
-                 icons' column rather than on the labels'. -->
-            <!-- Preferences and More are set apart by space alone, as in T3 Code. -->
             <Sidebar.GroupLabel
               class={section.headingHidden ? "sr-only" : "h-8 pr-2.5 pl-[0.625rem] text-workspace-chrome font-normal text-muted-foreground"}
               >{section.group}</Sidebar.GroupLabel
@@ -700,9 +623,6 @@
                   {@const Icon = tab.icon}
                   {@const active = activeNavTabId === tab.id}
                   <Sidebar.MenuItem>
-                    <!-- The same spine the session sidebar's nav rows sit on —
-                         settings is the leftmost chrome while it is open, so
-                         its column reads as that one. -->
                     <Sidebar.MenuButton
                       type="button"
                       isActive={active}
@@ -728,9 +648,6 @@
   </Sidebar.Provider>
 
   <div class="relative flex-1 flex flex-col min-w-0 overflow-hidden">
-    <!-- A floating band, like the conversation's: no rule under it. The content
-         scrolls beneath and dissolves into the background under the scrim.
-         Where the chip strip shows, it sits below the band, so no scrim. -->
     <div
       class="pointer-events-none absolute inset-x-0 top-0 z-[2] h-20 {openHostLabel ? '' : '@max-[48rem]/pane:hidden'}"
       style="background:linear-gradient(to bottom, var(--background) 56%, transparent)"
@@ -741,14 +658,7 @@
     >
       <div class="flex min-w-0 items-center gap-2.5">
         {#if openHostLabel}{@render backButton()}{/if}
-        {#if openCodebaseLabel}
-          <p class="flex min-w-0 items-center gap-1 text-workspace-chrome text-muted-foreground">
-            <span class="shrink-0">Settings /</span>
-            <button type="button" class="shrink-0 cursor-pointer rounded-sm transition-colors duration-150 hover:text-foreground focus-visible:text-foreground focus-visible:underline focus-visible:outline-none" onclick={showCodebaseList}>{activeTabMeta.label}</button>
-            <span class="shrink-0">/</span>
-            <span class="truncate text-foreground" aria-current="page">{openCodebaseLabel}</span>
-          </p>
-        {:else if !openHostLabel}
+        {#if !openHostLabel}
           <p class="truncate text-workspace-chrome text-muted-foreground">Settings / {activeTabMeta.label}</p>
         {/if}
       {#if openHostLabel}
@@ -793,9 +703,6 @@
       </div>
     </header>
 
-    <!-- The nav column's replacement, not an addition: this appears at exactly
-         the pane width where the rail beside it goes. `contents` so it costs
-         nothing above that width. -->
     {#if !openHostLabel}
       <div class="contents @min-[48rem]/pane:hidden">
         {@render tabChips('px-[clamp(2rem,3cqi,3rem)] pt-15 pb-2')}
@@ -807,10 +714,7 @@
       role="tabpanel"
       style="-webkit-overflow-scrolling:touch; overscroll-behavior-y:contain"
     >
-      <!-- Reading column: the dialog's width. The dialog's default size keeps it
-           readable, and the user resizes the dialog to change it. -->
       <div class="w-full pt-20 pb-12 {openHostLabel ? '' : '@max-[48rem]/pane:pt-8'}">
-        <!-- A host page heads itself with the host's name and address. -->
         {#if !openHostLabel}
           <header class="mb-10 flex flex-col gap-1.5">
             <h1 class="text-[1.75rem] leading-tight font-medium tracking-[-0.015em] text-foreground">

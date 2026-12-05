@@ -81,9 +81,6 @@ export function usePendingTaskListActions(
           text: m(msg("Delete", { $context: "verb, deletes a pending task" })),
           style: "destructive",
           onPress: () => {
-            // Hold delivery from confirmation so reconnects cannot send a task during removal.
-            // The editor can release the shared hold mid-animation; remove edited tasks at once.
-            // Keep an editor's hold unless removal succeeds.
             const messageId = pendingTask.message.messageId;
             const heldByEditor = appAtomRegistry.get(editingQueuedMessageIdsAtom)[messageId];
             holdEditingQueuedMessage(messageId);

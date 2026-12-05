@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** The machine card of a cloud machine tool (plans/035-cloud-machine-tools.md §6).
-   *  It shows what the agent asks for, the person opens the fields and chooses,
-   *  and the card answers with `respondQuestion`. The tool on the host makes the
-   *  change; the card makes no account call. */
   import { untrack } from "svelte";
   import { TriangleAlert as WarningIcon } from "@lucide/svelte";
   import { cloudMachineAnswers, type CloudMachineAsk } from "@solus/contracts/cloud-machine-card";
@@ -30,7 +26,6 @@
     tabId: string;
     request: QuestionRequest;
     ask: CloudMachineAsk;
-    /** Answers another session's card. Unset, the answer goes to this tab's session. */
     answer?: (questionId: string, answers: Record<string, string>) => Promise<boolean>;
   }
   let { tabId, request, ask, answer }: Props = $props();
@@ -40,12 +35,10 @@
   const canDrive = $derived(canDriveSession(runHost(sess?.run), sess?.id, "drive.approve"));
   const idBase = $derived(`cloud-machine-${request.questionId}`);
 
-  // The card is keyed by its question, so the ask does not change under the form.
   const form = $state(untrack(() => initialCloudMachineForm(ask)));
   const defaultMachineName = untrack(() => generateMachineName());
   let phase = $state<"choose" | "sending" | "closed">("choose");
   let didFail = $state(false);
-  // Join has no step before its fields: the address and the organization are the whole choice.
   let isReviewing = $state(untrack(() => ask.mode === "join"));
 
   const facts = $derived(cloudMachineFacts(ask, defaultMachineName));
@@ -53,7 +46,6 @@
   const organizations = $derived(ask.mode === "edit" ? [] : ask.organizations);
   const chosenOrganization = $derived(organizations.find((organization) => organization.id === form.organizationId) ?? null);
   const showsOrganizationChoice = $derived(organizations.length > 1);
-  // A missing organization shows on its own control; a problem with no control to fix it shows as text.
   const problem = $derived(!submit.ok && (submit.field !== "organization" || !showsOrganizationChoice) ? submit.problem : null);
   const isBusy = $derived(phase !== "choose");
   const closed = $derived(!!request.expired || phase === "closed" || !canDrive);
@@ -89,7 +81,6 @@
     {#if request.expired}
       <p class="m-0 text-transcript-meta text-(--muted-foreground)">This request is closed.</p>
     {:else}
-      <!-- The facts give way to the fields. A join card has no step between: its facts stay. -->
       {#if !isReviewing || ask.mode === "join"}
         <dl class="m-0 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-transcript-meta">
           {#each facts as fact (fact.label)}

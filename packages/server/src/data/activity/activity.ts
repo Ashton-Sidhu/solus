@@ -10,19 +10,11 @@ import { scopeClause } from '../scope'
 import { actingPersonKey, attributionJson, hostAttribution, parseStoredAttribution } from '../stored-attribution'
 import { activity as activityTable } from './schema'
 
-/**
- * The activity record (plans/012-user-actor-and-activity.md §5): one row per
- * thing that happened to a session, a task or a work that people read. Plain
- * functions, like `session-records.ts`. Tasks write inside the transaction of
- * the change that caused the row; sessions write through
- * `SessionRuntime.recordActivity`, which also sends the row live.
- */
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 let lastActivityAt = -1
 let lastActivityId = ''
 
-/** The id after `id` in text order: its last character that is not the highest one moves up by one. */
 function nextId(id: string): string {
   for (let index = id.length - 1; index >= 0; index--) {
     const digit = CROCKFORD.indexOf(id[index])
@@ -31,12 +23,6 @@ function nextId(id: string): string {
   return id
 }
 
-/**
- * The id of a new activity. A feed reads in `(at, id)` order, and the random
- * part of a ULID has no order, so two activities of one millisecond would read
- * in a random order ("renamed to Plan" before "renamed to Spec"). An id made
- * in the millisecond of the id before it is the next id after that one.
- */
 function activityId(at: number): string {
   const id = at === lastActivityAt ? nextId(lastActivityId) : ulid(at)
   lastActivityAt = at
@@ -44,22 +30,14 @@ function activityId(at: number): string {
   return id
 }
 
-/** A new activity, stamped now. */
 export function newActivity<Kind extends ActivityKind>(subject: ActivitySubject, by: Attribution, kind: Kind, at = Date.now()): Pick<Activity, 'id' | 'subject' | 'at' | 'by' | 'turnId'> & Kind {
   return { ...kind, id: activityId(at), subject, at, by }
 }
 
-/** Append one activity. Pass the caller's transaction when the row must commit with the change that caused it. */
 export async function appendActivity(organizationId: string, activity: Activity, db: Db = getDatabase()): Promise<void> {
   await insertActivity(organizationId, activity, db, sql``)
 }
 
-/**
- * Store one activity a runner mirrored (plans/012 §5, stage 8), in the runner's
- * organization. The id makes a redelivery write nothing new. A session's rows are
- * named by the id its transcript is mirrored under, which a provider handoff
- * changes; the row then follows the newest copy, within its organization only.
- */
 export async function storeMirroredActivity(organizationId: string, activity: Activity, db: Db = getDatabase()): Promise<void> {
   await insertActivity(organizationId, activity, db, sql`
     ON CONFLICT (id) DO UPDATE SET subject_id = excluded.subject_id
@@ -81,25 +59,20 @@ async function insertActivity(organizationId: string, activity: Activity, db: Db
   `)
 }
 
-/** The person an activity is aimed at, not by: who was mentioned, or shared with. */
 function targetUserOf(kind: ActivityKind): UserId | null {
   if (kind.kind === 'mentioned') return kind.userId
   if (kind.kind === 'shared') return kind.userId ?? null
   return null
 }
 
-/** Who an activity read is about: what they did (`userId`), or what was aimed at them (`targetUserId`: a mention of them, a share with them). */
 export type ActivityUserQuery = { userId: UserId; since: number } | { targetUserId: UserId; since: number }
 
-/** The time a history read covers: from `from` (inclusive) up to `until` (exclusive); either end open when absent. */
 export interface ActivityWindow {
   from?: number
   until?: number
 }
 
-/** A subject's activity, oldest first. With `limit`, the newest `limit` rows; with `window`, only the rows inside it. */
 export function activityFor(scope: RecordScope, subject: ActivitySubject, options?: { limit?: number; kind?: ActivityKind['kind']; window?: ActivityWindow; db?: Db }): Promise<Activity[]>
-/** What one user did, or what was aimed at them, since `since`, oldest first (the notifications hub, D15). */
 export function activityFor(scope: RecordScope, query: ActivityUserQuery, options?: { limit?: number; db?: Db }): Promise<Activity[]>
 export async function activityFor(
   scope: RecordScope,
@@ -111,7 +84,6 @@ export async function activityFor(
     : 'targetUserId' in target
       ? sql`user_id = ${userKey(target.targetUserId)} AND at >= ${target.since}`
       : sql`subject_kind = ${target.kind} AND subject_id = ${target.id}`
-  // A history window or page reads only the activity inside it (plans/029 §8); the index on `(subject, at)` serves the range.
   const filters = [
     ...(options.kind ? [sql`kind = ${options.kind}`] : []),
     ...(options.window?.from !== undefined && Number.isFinite(options.window.from) ? [sql`at >= ${options.window.from}`] : []),
@@ -132,12 +104,10 @@ export async function activityFor(
   return activity
 }
 
-/** Remove a subject's activity, with the subject. */
 export async function deleteActivityFor(subject: ActivitySubject, db: Db = getDatabase()): Promise<void> {
   await db.run(sql`DELETE FROM ${activityTable} WHERE subject_kind = ${subject.kind} AND subject_id = ${subject.id}`)
 }
 
-/** A session's own fork event and the most recent forks of any of its provider threads. */
 export async function sessionForkActivity(scope: RecordScope, sessionId: string, sourceIds: readonly string[]): Promise<Extract<Activity, { kind: 'forked' }>[]> {
   const db = getDatabase()
   const where = sql`${scopeClause(scope)} AND subject_kind = 'session' AND kind = 'forked'`
@@ -174,12 +144,6 @@ const activityRowSchema = z.object({
   data: z.string(),
 })
 
-/**
- * One row as an activity; null for a kind this host cannot read (a newer host
- * wrote it), so one row never hides the rest. A `by` that is not an attribution
- * is a task event copied from before plan 012 stage 4 that named someone in the
- * app by label: the host's user, as `legacyTaskActor` reads it.
- */
 function activityFromRow(row: z.infer<typeof activityRowSchema>): Activity | null {
   let data: unknown
   try {
@@ -200,19 +164,9 @@ function activityFromRow(row: z.infer<typeof activityRowSchema>): Activity | nul
   return read
 }
 
-/** The id prefix of an `agent_switched` row the lineage read rebuilds (`lineageSwitchDivider`). */
 export const LINEAGE_SWITCH_ID_PREFIX = 'handoff:'
 
-/**
- * A session's history with its activity in place (§5): each activity goes
- * before the first message that happened after it, so a stop or an answer made
- * inside a turn stays inside that turn. Both lists are in time order, so this is
- * one pass. A switch the lineage rebuilt gives way to the recorded one for the
- * same handoff (recorded at the lineage member's start), which names who
- * switched; the recorded one takes the models the lineage knows.
- */
 export function mergeSessionActivity(messages: WireSessionLoadMessage[], allActivity: Activity[]): WireSessionLoadMessage[] {
-  // A prompt's sender rides on its user row (`withPromptSenders`), never on a row of its own.
   const activity = allActivity.filter((entry) => entry.kind !== 'prompt_sent')
   if (!activity.length) return messages
   const recordedSwitches = new Map<string, Extract<Activity, { kind: 'agent_switched' }>>()
@@ -236,33 +190,27 @@ export function mergeSessionActivity(messages: WireSessionLoadMessage[], allActi
   return merged
 }
 
-/** The activity a history window covers: from its first message on when it is cut to its newest rows; all of it for a whole history. */
 export function historyWindow(history: WireSessionLoadMessage[], isCut: boolean): ActivityWindow {
   return isCut && history.length ? { from: history[0].timestamp } : {}
 }
 
-/** A history window with its activity (§5), the activity read inside `historyWindow`. */
 export function mergeWindowActivity(history: WireSessionLoadMessage[], activity: Activity[], isCut: boolean): WireSessionLoadMessage[] {
   const from = historyWindow(history, isCut).from ?? -Infinity
   return mergeSessionActivity(history, activity.filter((entry) => entry.at >= from))
 }
 
-/** The client's opaque history cursor: the history's own, and where the newer page's activity began. */
 const activityPageCursorSchema = z.object({ before: z.string(), at: z.number() })
 
-/** A history page cursor as a client sent it back: the history's own cursor, and where the newer page's activity began. */
 export interface ActivityPageCursor {
   before?: string
   at: number
 }
 
-/** Reads a cursor `mergePageActivity` wrote. */
 export function readActivityPageCursor(before: string | undefined): ActivityPageCursor {
   if (before === undefined) return { at: Infinity }
   return activityPageCursorSchema.parse(JSON.parse(before))
 }
 
-/** The activity a history page covers: from its first message (from the start when it is the oldest) up to where the newer page began. */
 export function pageWindow(page: SessionHistoryPage, newerPageAt: number): ActivityWindow {
   const window: ActivityWindow = {}
   if (page.before !== null && page.messages.length) window.from = page.messages[0].timestamp
@@ -270,11 +218,6 @@ export function pageWindow(page: SessionHistoryPage, newerPageAt: number): Activ
   return window
 }
 
-/**
- * A history page with its activity (§5), the activity read inside `pageWindow`:
- * each activity lands in exactly one page, and the cursor the page answers
- * carries where this page began.
- */
 export function mergePageActivity(page: SessionHistoryPage, activity: Activity[], newerPageAt: number): SessionHistoryPage {
   const from = pageWindow(page, newerPageAt).from ?? -Infinity
   return {

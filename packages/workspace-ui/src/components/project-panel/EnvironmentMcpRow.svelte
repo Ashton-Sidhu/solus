@@ -1,13 +1,4 @@
 <script lang="ts">
-  /**
-   * The MCP servers of the session's place (docs/plans/project-mcp-servers.md):
-   * its codebase when it has one (decision 9), else its project. The count of
-   * the servers that join its runs, and a menu with the switch of each server
-   * for that place only, and "Manage in Settings". The row shows only when the
-   * place has a server: not for a chat, a place with none, or before the host
-   * answered. `EnvironmentSection` loads this module when the row shows, so the
-   * MCP store stays off the first screen.
-   */
   import { Blocks as McpIcon, Settings as SettingsIcon } from "@lucide/svelte";
   import { untrack } from "svelte";
   import type { IntegrationPlace } from "@solus/contracts/integration-types";
@@ -28,7 +19,6 @@
 
   interface Props {
     serverId: string;
-    /** The session's codebase, else its project folder. */
     place: IntegrationPlace;
   }
   let { serverId, place }: Props = $props();
@@ -128,14 +118,19 @@
           integrations,
           scope,
         )}
+        {@const attention = mcpStore.integrations.attentionOf(
+          serverId,
+          integration,
+        )}
         {@const note = isReplaced
           ? "Replaced here"
-          : isOwnInScope(integration, scope)
-            ? ownLabel(scope)
-            : scope.kind === "codebase" && integration.projectName
-              ? integration.projectName
-              : null}
-        <!-- The menu stays open, so the person can switch more than one. -->
+          : attention
+            ? attention
+            : isOwnInScope(integration, scope)
+              ? ownLabel(scope)
+              : scope.kind === "codebase" && integration.projectName
+                ? integration.projectName
+                : null}
         <DropdownMenu.CheckboxItem
           closeOnSelect={false}
           disabled={isDisabled}
@@ -149,8 +144,12 @@
           <span class="min-w-0 flex-1 truncate">{integration.name}</span>
           {#if note}
             <span
-              class="max-w-[45%] shrink-0 truncate text-chrome-dense text-muted-foreground"
-              >{note}</span
+              class={[
+                "max-w-[45%] shrink-0 truncate text-chrome-dense",
+                attention && !isReplaced
+                  ? "text-(--solus-status-permission)"
+                  : "text-muted-foreground",
+              ]}>{note}</span
             >
           {/if}
         </DropdownMenu.CheckboxItem>

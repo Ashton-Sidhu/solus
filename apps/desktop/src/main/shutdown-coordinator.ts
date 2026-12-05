@@ -11,7 +11,6 @@ export interface ShutdownCoordinator {
   requestQuit(): void
 }
 
-/** Give application cleanup a short grace period, then always terminate. */
 export function createShutdownCoordinator(options: ShutdownCoordinatorOptions): ShutdownCoordinator {
   let state: 'running' | 'cleaning' | 'quitting' = 'running'
   let shutdownTimeout: ReturnType<typeof setTimeout> | null = null
@@ -23,8 +22,6 @@ export function createShutdownCoordinator(options: ShutdownCoordinatorOptions): 
     state = 'quitting'
     if (shutdownTimeout) clearTimeout(shutdownTimeout)
     options.quit()
-    // A quit can still be cancelled after this point by a window or renderer
-    // that vetoes its close. Cleanup already had its turn, so terminate anyway.
     setTimeout(options.forceQuit, gracePeriodMs).unref()
   }
 

@@ -23,55 +23,25 @@ import {
 import { iosTextKeys } from './device-text-keys'
 import { MjpegSplitter, webUpstream, type DeviceUpstream, type UpstreamSocket } from './device-upstream'
 
-/**
- * One client's view of one device, read straight from the hub through the
- * host's signed proxy (docs/plans/native-devices.md, D2). Protocol handling
- * follows T3 Code's stream client (MIT, pingdotgg/t3code@43bd667,
- * packages/client-runtime/src/device/stream.ts).
- *
- * - iOS: video is the `video.avcc` body (or `video.mjpeg` without WebCodecs);
- *   input and screen config ride the helper socket.
- * - Android: one socket carries SEMU video and JSON input.
- *
- * Touches are mapped against the newest screen the helper reported. A screen
- * change ends a held touch, so no finger stays pressed after a rotation.
- */
 
 const RETRY_DELAY_MS = 1_000
 const SOCKET_OPEN_TIMEOUT_MS = 5_000
 const KEYFRAME_REQUEST_INTERVAL_MS = 2_000
 const PRIME_TIMEOUT_MS = 2_000
 const VIDEO_STALL_TIMEOUT_MS = 15_000
-/** A signed URL opens connections for a minute; reuse it for half of that. */
 const URL_REUSE_MS = 30_000
-/** Android wheel bursts use a finger drag, lifted shortly after the wheel stops. */
 const WHEEL_GESTURE_END_MS = 150
-/** Wheel travel, as a fraction of the screen, before the finger goes down. Less would reach the device as a tap. */
 const MIN_WHEEL_TRAVEL = 0.02
-/** HID usages of the eight modifier keys, left Control through right Command. */
 const IOS_FIRST_MODIFIER = 0xe0
 const IOS_LAST_MODIFIER = 0xe7
 
 export type DeviceVideoFormat = 'h264' | 'jpeg'
 
-/**
- * One unit for the decoder.
- *
- * - `config`: decoder configuration. `format: 'avcc'` carries the avcC record
- *   as bytes; `annexb` carries no bytes (parameter sets ride in keyframes).
- * - `key` / `delta`: one encoded access unit.
- * - `jpeg`: one whole live image from the MJPEG fallback.
- * - `seed`: a cached bootstrap JPEG, which must not overwrite live video.
- * - `screen`: no bytes; the device screen changed.
- * - `ended`: no bytes; the stream cannot continue (reason in `detail`).
- */
 export interface DeviceVideoPacket {
   kind: 'config' | 'key' | 'delta' | 'jpeg' | 'seed' | 'screen' | 'ended' | 'connecting'
-  /** Increases whenever the hub stream restarts: nothing decodable carries over. */
   streamGeneration: number
   codec?: string
   format?: 'avcc' | 'annexb'
-  /** Microseconds, when the source provides them. */
   timestamp?: number
   screen?: DeviceScreenConfig | null
   detail?: string
@@ -82,20 +52,16 @@ export interface DeviceHubStreamOptions {
   format: DeviceVideoFormat
   serveSimOnly?: boolean
   video?: boolean
-  /** A fresh absolute URL from `deviceStreamUrl`. Rejects with `DeviceStreamEnded` when the host refused; any other failure is retried. */
   openUrl: () => Promise<string>
   onPacket: (packet: DeviceVideoPacket, data: Uint8Array) => void
   upstream?: DeviceUpstream
   now?: () => number
   delay?: (ms: number) => Promise<void>
-  /** Runs a callback after a pause and returns its cancel. Tests pass their own clock. */
   setTimer?: (callback: () => void, ms: number) => () => void
 }
 
-/** One message to the hub's input socket: tagged binary for iOS, JSON text for Android. */
 type UpstreamMessage = string | Uint8Array
 
-/** The host will not stream this device: the stream stops and says why. */
 export class DeviceStreamEnded extends Error {}
 
 export class DeviceHubStream {
@@ -103,9 +69,7 @@ export class DeviceHubStream {
   private streamGeneration = 0
   private screen: DeviceScreenConfig | null = null
   private heldPointer: { x: number; y: number } | null = null
-  /** iOS HID usages this client pressed and has not released. */
   private readonly heldKeys = new Set<number>()
-  /** The finger a wheel burst moves: down where the burst began, lifted when it stops. */
   private wheel: { originX: number; originY: number; x: number; y: number; isDown: boolean; cancelEnd: () => void } | null = null
   private hasConfig = false
   private codec: string | null = null
@@ -113,7 +77,6 @@ export class DeviceHubStream {
   private socketOpen = false
   private socketWaiters: (() => void)[] = []
   private lastKeyframeRequest = Number.NEGATIVE_INFINITY
-  /** The AVCC or MJPEG body being read, so a keyframe request can restart it. */
   private videoRead: AbortController | null = null
   private restartVideo = false
   private readonly aborts = new Set<AbortController>()
@@ -158,7 +121,6 @@ export class DeviceHubStream {
     if (!this.closed) this.options.onPacket({ ...packet, streamGeneration: this.streamGeneration }, data)
   }
 
-  /** The device cannot be shown any more: say why and stop retrying. */
   private end(reason: DeviceStreamEnded): void {
     if (this.closed) return
     this.emit({ kind: 'ended', detail: reason.message })
@@ -172,7 +134,6 @@ export class DeviceHubStream {
     return value
   }
 
-  /** Read one long-lived body until it ends, the stream closes, or `onChunk` stops it. */
   private async read(route: string, onChunk: (chunk: Uint8Array, stop: () => void) => void, timeoutMs?: number, onStart?: (abort: AbortController) => void, idleTimeoutMs?: number): Promise<void> {
     const abort = new AbortController()
     this.aborts.add(abort)
@@ -197,7 +158,6 @@ export class DeviceHubStream {
     }
   }
 
-  // ─── Video ───
 
   private async readVideo(route: 'video.avcc' | 'video.mjpeg'): Promise<void> {
     while (!this.closed) {
@@ -222,10 +182,8 @@ export class DeviceHubStream {
       }
       this.videoRead = null
       if (this.closed) return
-      // The hub stream restarted: everything decodable before it is gone.
       this.streamGeneration++
       this.emit({ kind: 'connecting' })
-      // A keyframe request ended the read on purpose: read again at once.
       if (this.restartVideo) {
         this.restartVideo = false
         continue
@@ -234,19 +192,11 @@ export class DeviceHubStream {
     }
   }
 
-  // ─── Socket ───
 
-  /**
-   * serve-sim's helper accepts HID and pushes screen config only once capture
-   * runs, and the AVCC stream does not reliably start it. One short MJPEG read
-   * does.
-   */
   private async primeIosCapture(): Promise<void> {
     try {
-      // Stop at the first bytes: capture has started.
       await this.read('video.mjpeg', (_chunk, stop) => stop(), PRIME_TIMEOUT_MS)
     } catch (error) {
-      // A failed prime only means the socket may need a retry.
       if (error instanceof DeviceStreamEnded) throw error
     }
   }
@@ -269,7 +219,6 @@ export class DeviceHubStream {
     }
   }
 
-  /** Open one socket; `onEnd` runs when it closes. */
   private openSocket(url: string, onEnd: () => void): void {
     const socket = this.upstream.openSocket(url, {
       onOpen: () => {
@@ -277,8 +226,6 @@ export class DeviceHubStream {
         this.socketOpen = true
         if (this.iosWire) {
           socket.send(iosInput.hardwareKeyboard(false))
-          // A client that reloaded or crashed mid-shortcut never sent its key up. A held
-          // Control turns every tap into a secondary click, so start with no modifier down.
           for (let usage = IOS_FIRST_MODIFIER; usage <= IOS_LAST_MODIFIER; usage++) socket.send(iosInput.key('up', usage))
         }
         for (const resolve of this.socketWaiters.splice(0)) resolve()
@@ -318,8 +265,6 @@ export class DeviceHubStream {
 
   private androidMessage(data: Uint8Array | string): void {
     if (!(data instanceof Uint8Array)) {
-      // The encoder restarts at a new size when the device rotates; the next
-      // keyframe carries a fresh SPS.
       if (isVideoSessionMessage(data)) {
         this.hasConfig = false
         this.codec = null
@@ -347,11 +292,6 @@ export class DeviceHubStream {
     this.emit(packet.timestamp == null ? { kind: isKey ? 'key' : 'delta' } : { kind: isKey ? 'key' : 'delta', timestamp: packet.timestamp }, packet.data)
   }
 
-  /**
-   * Ask for a keyframe, at most once per interval. Android's encoder takes a
-   * reset. serve-sim sends an iOS keyframe only when its AVCC stream starts
-   * (measured: none after the first two), so the AVCC read starts again.
-   */
   requestKeyframe(): void {
     const now = this.now()
     if (now - this.lastKeyframeRequest < KEYFRAME_REQUEST_INTERVAL_MS) return
@@ -366,8 +306,6 @@ export class DeviceHubStream {
   }
 
   private screenChanged(screen: DeviceScreenConfig | null): void {
-    // A touch held against the old screen cannot be mapped any more: end it
-    // on the device while the old screen still maps it.
     this.wheel?.cancelEnd()
     this.wheel = null
     const held = this.heldPointer
@@ -379,7 +317,6 @@ export class DeviceHubStream {
     this.emit({ kind: 'screen', screen })
   }
 
-  // ─── Input ───
 
   private async openedSocket(): Promise<UpstreamSocket> {
     if (!this.socketOpen) {
@@ -392,7 +329,6 @@ export class DeviceHubStream {
     return this.socket
   }
 
-  /** Send input in order. Consecutive moves collapse to the last one; down, up and cancel are kept. */
   async send(inputs: DeviceInput[]): Promise<void> {
     const messages = coalesce(inputs).flatMap((input) => this.messagesFor(input))
     const socket = await this.openedSocket()
@@ -418,10 +354,8 @@ export class DeviceHubStream {
     }
   }
 
-  /** Moves and ups without a held touch are dropped: a screen change already ended that gesture. */
   private pointerMessages(input: Extract<DeviceInput, { kind: 'pointer' }>): UpstreamMessage[] {
     if (input.phase === 'down') {
-      // A click ends a wheel drag first, so the two never share one finger.
       const lifted = this.liftWheel()
       this.heldPointer = { x: input.x, y: input.y }
       return [...lifted, this.touch('down', input.x, input.y)]
@@ -435,14 +369,6 @@ export class DeviceHubStream {
     return [this.touch('up', input.x, input.y)]
   }
 
-  /**
-   * iOS owns wheel-to-drag timing in its native scroll command. Sending begin
-   * and move back to back bypasses its touch registration delay and can leave
-   * a row held for its context menu instead of starting a scroll.
-   * Android uses one finger drag per wheel burst: down where it began, a move
-   * per batch, and up when the wheel stops or the finger reaches the screen
-   * edge. Separate down/up pairs for each wheel event would arrive as taps.
-   */
   private scrollMessages(input: Extract<DeviceInput, { kind: 'scroll' }>): UpstreamMessage[] {
     if (this.heldPointer && !this.wheel?.isDown) return []
     if (this.iosWire) {
@@ -467,12 +393,10 @@ export class DeviceHubStream {
     }
     this.heldPointer = { x: wheel.x, y: wheel.y }
     out.push(this.touch('move', wheel.x, wheel.y))
-    // A finger at the edge cannot move further: lift it, and the next wheel event starts a new drag.
     if (wheel.x === 0 || wheel.x === 1 || wheel.y === 0 || wheel.y === 1) out.push(...this.liftWheel())
     return out
   }
 
-  /** End the wheel drag: the finger lifts where it is. Nothing to send when it never went down. */
   private liftWheel(): UpstreamMessage[] {
     const wheel = this.wheel
     if (!wheel) return []
@@ -493,7 +417,6 @@ export class DeviceHubStream {
     ])
   }
 
-  /** Release every key this client holds down: the screen lost focus, so their key up will not come. */
   releaseKeys(): void {
     if (this.socketOpen) for (const usage of this.heldKeys) this.socket?.send(iosInput.key('up', usage))
     this.heldKeys.clear()
@@ -521,7 +444,6 @@ export class DeviceHubStream {
   }
 }
 
-/** Collapse runs of pointer moves to the last one. Never drops down, up or cancel. */
 export function coalesce(inputs: DeviceInput[]): DeviceInput[] {
   const out: DeviceInput[] = []
   for (const input of inputs) {

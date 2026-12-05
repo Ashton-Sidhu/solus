@@ -4,16 +4,11 @@
 	import SolusMark from "./SolusMark.svelte";
 	import { chipWidth, cloudPath, floorLines, localPath, narrowStage, stageNodes, wideStage, type Node, type Stage } from "./network-graph";
 
-	// The laptop in your network: it reaches your fleet directly, and every
-	// other host through Solus Cloud.
 	const traced = "Maya's MacBook Pro";
 	const reachDelay = 1.1;
 
 	let root: HTMLDivElement;
 
-	// When the drawing comes into view, packets leave the laptop for each machine
-	// in your network and for Solus Cloud, then Solus Cloud sends one to every
-	// host. Each runs once.
 	onMount(() => {
 		if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 		const observer = new IntersectionObserver(
@@ -39,7 +34,6 @@
 	{/if}
 {/snippet}
 
-<!-- A host or device on the wide stage: its mark, its name, and where it runs. -->
 {#snippet chip(node: Node, key: string)}
 	{@const width = chipWidth(node)}
 	<g transform="translate({node.x} {node.y}) scale({node.scale})" opacity={0.6 + 0.4 * node.nearness}>
@@ -50,7 +44,6 @@
 	</g>
 {/snippet}
 
-<!-- A host or device on the narrow stage: a mark in a disc, its name below. -->
 {#snippet bubble(node: Node)}
 	<g transform="translate({node.x} {node.y}) scale({node.scale})" opacity={0.65 + 0.35 * node.nearness}>
 		<circle r="21" fill="#fff" stroke={node.label === traced ? "#d97757" : "#e6e4de"} />
@@ -59,7 +52,6 @@
 	</g>
 {/snippet}
 
-<!-- A packet that runs once along a link. -->
 {#snippet packet(path: string, delay: number)}
 	<circle r="3.5" fill="#d97757" opacity="0">
 		<animateMotion {path} dur="0.9s" begin="indefinite" fill="freeze" data-delay={delay} />
@@ -91,14 +83,12 @@
 			</mask>
 		</defs>
 
-		<!-- The floor, in perspective, fading out at its edges. -->
 		<g mask="url(#floor-{key})" stroke="#d97757" stroke-opacity="0.13">
 			{#each floorLines(stage) as line (line)}
 				<path d={line} />
 			{/each}
 		</g>
 
-		<!-- Your network: a dashed region of the floor around your own fleet. -->
 		<rect x={stage.zone.x} y={stage.zone.y} width={stage.zone.width} height={stage.zone.height} rx="22" fill="#fff" fill-opacity="0.55" stroke="#d97757" stroke-opacity="0.45" stroke-dasharray="5 7" />
 		<text x={stage.zone.x + 22} y={stage.zone.y + 30} font-size={wide ? 12.5 : 11} font-weight="600" letter-spacing="1" fill="#c15f2c">YOUR NETWORK · WORKS OFFLINE</text>
 		<text x={stage.zone.x + 22} y={stage.zone.y + (wide ? 50 : 46)} font-size={wide ? 13 : 11.5} fill="#7d7a6e">Your own fleet, reached directly. No account.</text>
@@ -108,7 +98,6 @@
 			<text x={stage.width / 2} y="12" text-anchor="middle" font-size="11" font-weight="600" letter-spacing="1" fill="#7d7a6e">ANYWHERE · THROUGH SOLUS CLOUD</text>
 		{/if}
 
-		<!-- Solus Cloud out to every cloud host, and every remote device up to Solus Cloud. -->
 		{#each hosts.filter((node) => node.via === "cloud") as node, index (node.label)}
 			{@const path = cloudPath(stage, node, wide)}
 			<path d={path} stroke="#d97757" stroke-opacity={0.3 + 0.3 * node.nearness} stroke-width="1.2" />
@@ -120,7 +109,6 @@
 			{#if node.label === traced}{@render packet(path, 0.2)}{/if}
 		{/each}
 
-		<!-- The laptop straight to each machine in your network. -->
 		{#each devices.filter((node) => node.via === "local") as device (device.label)}
 			{#each hosts.filter((node) => node.via === "local") as host, index (host.label)}
 				{@const path = localPath(device, host, wide)}
@@ -133,7 +121,6 @@
 			{#if wide}{@render chip(node, key)}{:else}{@render bubble(node)}{/if}
 		{/each}
 
-		<!-- Solus Cloud: the mark in rings, on a warm glow. -->
 		<circle cx={cloud.x} cy={cloud.y} r={cloud.r * 3.4} fill="url(#glow-{key})" />
 		{#each [[1.55, 0.55], [2.15, 0.28], [2.8, 0.13]] as [ring, opacity], index (ring)}
 			<circle cx={cloud.x} cy={cloud.y} r={cloud.r * ring} stroke="#d97757" stroke-opacity={opacity} stroke-dasharray={index === 1 ? "2 6" : "none"} />

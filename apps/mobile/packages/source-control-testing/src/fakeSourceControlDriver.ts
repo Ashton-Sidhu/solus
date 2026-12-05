@@ -23,10 +23,6 @@ const FULL_REVIEWERS: PullRequestReviewerCapabilities = { request: true, listCan
 
 const kindOf = (kind: string) => SourceControlProviderKind.make(kind);
 
-/**
- * A pull request provider that can do everything and holds nothing: lists are empty, writes
- * succeed, and reads a test did not supply die.
- */
 export function fakePullRequestProvider(
   kind: string,
   overrides: Partial<PullRequestProviderApi> = {},
@@ -77,7 +73,6 @@ type SourceControlProviderService = SourceControlProvider.SourceControlProvider[
 const unexpected = (kind: string, operation: string) => () =>
   Effect.die(`Unexpected ${kind} ${operation} in a test that supplied none.`);
 
-/** A source control provider whose every operation dies unless the test supplies it. */
 export function fakeSourceControlProvider(
   kind: string,
   overrides: Partial<SourceControlProviderService> = {},
@@ -95,7 +90,6 @@ export function fakeSourceControlProvider(
   };
 }
 
-/** Discovery over an API integration that reports an unknown sign-in. */
 export function fakeDiscovery(
   kind: string,
   overrides: Partial<Extract<SourceControlProviderDiscoverySpec, { readonly type: "api" }>> = {},
@@ -112,13 +106,11 @@ export function fakeDiscovery(
 
 export interface FakeSourceControlDriverOptions {
   readonly sourceControl?: Partial<SourceControlProviderService>;
-  /** Null for a host whose pull requests this build cannot read. */
   readonly pullRequests?: Partial<PullRequestProviderApi> | null;
   readonly discovery?: SourceControlProviderDiscoverySpec;
   readonly fetchMedia?: SourceControlDriverInstance["fetchMedia"];
 }
 
-/** A driver instance for a host named `kind` that needs none of the server's services. */
 export function fakeSourceControlDriverInstance(
   kind: string,
   options: FakeSourceControlDriverOptions = {},

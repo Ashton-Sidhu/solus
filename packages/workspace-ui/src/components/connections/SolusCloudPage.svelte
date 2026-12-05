@@ -1,10 +1,7 @@
 <script lang="ts">
-  /** Settings → Solus Cloud: the unified place for Solus Cloud hosts, the selected
-   *  host's cloud link, your organization, and policies. Sub-tabs switch cleanly
-   *  between Cloud, Organization, and Policy while keeping deep links working. */
   import { onMount } from "svelte";
   import { Plus, X } from "@lucide/svelte";
-  import { accountStore, getWorkspaceContext, managedHostsStore, serversStore, uplinkStore } from "../../contexts";
+  import { accountStore, getWorkspaceContext, managedHostsStore, serversStore } from "../../contexts";
   import AddCloudMachine from "../fleet/AddCloudMachine.svelte";
   import CloudMachineActions from "../fleet/CloudMachineActions.svelte";
   import { activeCloudHostStartSteps } from "../onboarding/lib/cloud-compute";
@@ -20,7 +17,6 @@
   import * as Tabs from "../ui/tabs";
   import * as Tooltip from "../ui/tooltip";
   import { connectionsNav } from "./connections-nav.svelte";
-  import UplinkSection from "./UplinkSection.svelte";
 
   type CloudSection = "cloud" | "organization" | "policy";
 
@@ -39,7 +35,6 @@
   const isSignedIn = $derived(accountStore.isSignedIn);
   const isSigningIn = $derived(account.kind === "signing-in");
   let signInFailed = $state(false);
-  const isHostRegistered = $derived(serverId ? uplinkStore.statusFor(serverId)?.registration?.registered === true : false);
   const activeSection = $derived.by((): CloudSection => {
     const requested: CloudSection = section === "organization" && !isSignedIn ? "cloud" : section;
     if (!searchQuery) return requested;
@@ -54,7 +49,6 @@
   const showsCreateForm = $derived(isCreatingCloudHost || (isSignedIn && cloudHosts.length === 0));
 
   onMount(() => {
-    if (serverId) void uplinkStore.refresh(serverId);
     if (isSignedIn) {
       void managedHostsStore.loadCatalog();
       void serversStore.refreshDirectory();
@@ -123,14 +117,14 @@
   </Tabs.List>
 
   <Tabs.Content value="cloud" class="mt-5 flex flex-col gap-5">
-    {#if !isSignedIn && !isHostRegistered}
+    {#if !isSignedIn}
       <SettingsSection>
         <SettingsRow
           label={account.kind === "unavailable" ? "Account unavailable" : "Sign in to Solus Cloud"}
           description={account.kind === "unavailable"
             ? "The system keychain is unavailable, so an account cannot be stored on this computer."
             : accountStore.isAvailable
-              ? "Create cloud hosts, connect your machines across devices, manage organizations, and sync policies."
+              ? "Create cloud hosts, manage organizations, and sync policies."
               : "Open Solus from your Solus Cloud account, or use the desktop app, to sign in."}
         >
           {#snippet control()}
@@ -198,11 +192,6 @@
         </SettingsSection>
       {/if}
 
-      {#if serverId}
-        {#key serverId}
-          <UplinkSection {serverId} />
-        {/key}
-      {/if}
     {/if}
   </Tabs.Content>
 

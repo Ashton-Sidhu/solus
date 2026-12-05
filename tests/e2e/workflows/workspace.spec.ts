@@ -37,7 +37,6 @@ test.describe('Workspace page', () => {
     await workspace.open()
     await workspace.waitForOpen()
 
-    // The Workspace spans every project; one project is only a filter.
     await workspace.filtersMenu().click()
     await page.getByRole('menuitem', { name: /^Project/ }).click()
     await expect(page.getByRole('menuitemradio', { name: /All projects/ })).toBeVisible()
@@ -65,8 +64,6 @@ test.describe('Workspace page', () => {
     const workspace = new WorkspacePage(page)
     await app.waitForAppReady()
 
-    // The card is 540px wide and clamps inside the ledger — give it a window
-    // where the ledger is wider than that, as any real desktop is.
     await electronApp.evaluate(({ BrowserWindow }) => {
       BrowserWindow.getAllWindows()[0]?.setSize(1600, 1000)
     })
@@ -78,13 +75,9 @@ test.describe('Workspace page', () => {
     await workspace.waitForOpen()
     await expect(workspace.items().first()).toBeVisible({ timeout: 5_000 })
 
-    // Nothing is reserved and nothing is clicked: with the pointer away from
-    // the ledger there is no preview surface on the page at all.
     await page.mouse.move(4, 4)
     await expect(workspace.peek()).toHaveCount(0)
 
-    // Resting on a row floats the card, reading the document's own prose — not
-    // the row's snippet paraphrased — and naming the way out of it.
     await workspace.items().first().hover()
     const peek = workspace.peek()
     await expect(peek).toBeVisible({ timeout: 5_000 })
@@ -115,9 +108,6 @@ test.describe('Workspace page', () => {
     await expect(rows).toHaveCount(2)
     await expect(rows.first()).toHaveAttribute('aria-selected', 'true')
 
-    // Selection is a click and a keyboard cursor; hovering is neither. Walking
-    // the ledger with the pointer must leave the keyboard's place untouched, or
-    // peeking costs you your position in a 400-row list.
     await rows.nth(1).hover()
     await expect(workspace.peek()).toBeVisible({ timeout: 5_000 })
     await expect(rows.first()).toHaveAttribute('aria-selected', 'true')
@@ -129,17 +119,14 @@ test.describe('Workspace page', () => {
     const workspace = new WorkspacePage(page)
     await app.waitForAppReady()
 
-    // Open
     await workspace.open()
     await workspace.waitForOpen()
     expect(await workspace.isOpen()).toBe(true)
 
-    // Close
     await workspace.open()
     await workspace.waitForClosed()
     expect(await workspace.isOpen()).toBe(false)
 
-    // Reopen
     await workspace.open()
     await workspace.waitForOpen()
     expect(await workspace.isOpen()).toBe(true)

@@ -17,25 +17,16 @@ import { hostPathBaseName } from '@solus/contracts/host-path'
 
 type PickerIntent = 'dispatch' | 'open-project'
 
-/** What `solus:open-directory-picker` carries. */
 interface DirectoryPickerRequest {
   tabId?: string
   draftId?: string
-  /** A tab id or a draft id — the surface that asked, when the emitter
-   *  (RunOnPicker) does not know which kind it is scoped to. */
   requesterId?: string
   serverId?: string
   intent?: PickerIntent | 'add-project' | 'choose-folder'
   onProjectAdded?: (project: ProjectRef) => void
-  /** With `choose-folder`: what the browser asks for, and where the answer goes. */
   folderChoice?: DirectoryFolderChoice
 }
 
-/**
- * A folder that a surface asks for on the run host of a tab, for a use of its
- * own (the Environment card of the project panel attaches it to the session). No tab moves, and
- * no project is recorded.
- */
 export interface DirectoryFolderChoice {
   title: string
   action: string
@@ -46,34 +37,16 @@ function folderChoiceOf(request: DirectoryPickerRequest | undefined): DirectoryF
   return request?.intent === 'choose-folder' ? request.folderChoice : undefined
 }
 
-/**
- * The folder browser and the Open project flow, as desktop and web both use
- * them: who asked, which host is browsed, and where the chosen folder lands —
- * a tab, a draft, a page's project list, or back into the Open project flow.
- * Call it while a component initializes; it listens for the
- * `solus:open-directory-picker` and `solus:open-project` events until unmount.
- */
 export function createProjectPicker(session: WorkspaceContext) {
   let directoryPickerOpen = $state(false)
   let directoryPickerNewTab = $state(false)
   let directoryPickerTargetTabId = $state<string | undefined>(undefined)
-  /** Set when the browser was opened from a session draft, which has no tab to
-   *  retarget — the chosen directory lands on its run config instead. */
   let directoryPickerDraftId = $state<string | undefined>(undefined)
-  /** Set when a caller names the host to browse — the "Run on" picker and the
-   *  Open project flow both browse a host no tab points at yet. */
   let directoryPickerServerIdOverride = $state<string | undefined>(undefined)
-  /** Only the Run on picker turns a cross-host folder choice into a mandatory
-   *  session worktree. Opening a remote project uses the normal preference. */
   let directoryPickerIntent = $state<PickerIntent>('open-project')
-  /** The Open project flow borrows the browser; its selection is handed back
-   *  to that flow instead of retargeting a tab. */
   let directoryPickerForOpenProject = $state(false)
-  /** "Open project…" in a page's project switcher borrows it too: the folder is
-   *  recorded as a project so pages can scope to it, and no tab is retargeted. */
   let directoryPickerForAddProject = $state(false)
   let directoryPickerOnProjectAdded = $state<((project: ProjectRef) => void) | undefined>(undefined)
-  /** A surface borrows the browser for a folder of its own: nothing is retargeted. */
   let directoryPickerFolderChoice = $state<DirectoryFolderChoice | undefined>(undefined)
 
   const directoryPickerCreatesTab = $derived(
@@ -91,9 +64,6 @@ export function createProjectPicker(session: WorkspaceContext) {
     if (directoryPickerForAddProject) return 'Open'
     return directoryPickerCreatesTab ? 'Open in new tab' : 'Choose'
   })
-  // Browse the host the tab actually runs on — a new tab inherits the active
-  // session's host, so both flows resolve to the same place the commit lands.
-  // An explicit override wins: it names a host before any tab points at it.
   const directoryPickerServerId = $derived(
     directoryPickerServerIdOverride ??
       (directoryPickerTargetTabId
@@ -102,24 +72,18 @@ export function createProjectPicker(session: WorkspaceContext) {
       serverConnections.runOnHostId() ??
       LOCAL_SERVER_ID,
   )
-  // apiFor() opens the connection as a side effect, so only reach for the
-  // chosen host's api while the picker is actually on screen.
   const directoryPickerApi = $derived.by(() => {
     if (directoryPickerOpen) return serverConnections.apiFor(directoryPickerServerId)
     const idleServerId = serverConnections.runOnHostId()
     return idleServerId ? serverConnections.apiFor(idleServerId) : undefined
   })
-  // The chip names a host only when it is not the one already being worked on.
   const directoryPickerHostLabel = $derived(
     directoryPickerServerId === serversStore.activeServer?.id
       ? undefined
       : serversStore.hostFor(directoryPickerServerId)?.label,
   )
-  // Changing an existing tab's folder starts where that tab already is. Every
-  // other entry point lets the picker resolve the selected host's projects root.
   const directoryPickerInitialPath = $derived.by(() => {
     const targetSession = directoryPickerTargetTabId ? session.sessionFor(directoryPickerTargetTabId) : null
-    // `~` is a folder not chosen yet, so it starts in the projects root too.
     const folder = checkoutPlace(targetSession?.run)
     if (folder?.serverId === directoryPickerServerId && folder.path !== '~') return folder.path
     return undefined
@@ -136,14 +100,11 @@ export function createProjectPicker(session: WorkspaceContext) {
       const targetTabId = detail?.tabId ?? (requesterDraftId ? undefined : requesterId)
       const tab = targetTabId ? session.tabs[targetTabId] : null
       const requestedIntent = detail?.intent ?? 'open-project'
-      // A folder choice starts in the tab's folder and browses its host; the tab stays where it is.
       directoryPickerFolderChoice = folderChoiceOf(detail)
       const opensInNewTab = directoryPickerFolderChoice ? false : tab?.sessionId != null
       directoryPickerNewTab = opensInNewTab
       directoryPickerTargetTabId = opensInNewTab ? undefined : targetTabId
       directoryPickerServerIdOverride = detail?.serverId
-      // Adding a project retargets nothing, so it keeps the plain open-project
-      // run intent and states itself with its own flag.
       directoryPickerForAddProject = requestedIntent === 'add-project'
       directoryPickerOnProjectAdded = detail?.onProjectAdded
       directoryPickerIntent = requestedIntent === 'dispatch' ? 'dispatch' : 'open-project'
@@ -167,7 +128,6 @@ export function createProjectPicker(session: WorkspaceContext) {
     directoryPickerOpen = false
     const folderChoice = directoryPickerFolderChoice
     if (folderChoice) {
-      // Read the browsed host before the request is cleared.
       const chosenServerId = directoryPickerServerId
       directoryPickerFolderChoice = undefined
       directoryPickerTargetTabId = undefined
@@ -182,8 +142,6 @@ export function createProjectPicker(session: WorkspaceContext) {
       return
     }
     if (directoryPickerForAddProject) {
-      // Read the browsed host before the override is cleared — the project is
-      // recorded against the machine the folder is actually on.
       const addServerId = directoryPickerServerId
       directoryPickerForAddProject = false
       directoryPickerServerIdOverride = undefined
@@ -204,8 +162,6 @@ export function createProjectPicker(session: WorkspaceContext) {
       directoryPickerServerIdOverride = undefined
       directoryPickerIntent = 'open-project'
       if (draft) {
-        // A browse that started from a host row carries that host with it —
-        // the picked folder is a path on that machine, not this one.
         draft.moveTo(
           draftHostOverride && runHost(draft.run) !== draftHostOverride
             ? applyHostIntent(draft.run.location, draftHostOverride, dir, draftIntent)
@@ -224,9 +180,6 @@ export function createProjectPicker(session: WorkspaceContext) {
     directoryPickerIntent = 'open-project'
     if (directoryPickerNewTab) {
       directoryPickerNewTab = false
-      // A started conversation keeps its folder; the project opens as a new
-      // draft beside it. Choosing a host is part of that draft's run config —
-      // there is no tab to move, because nothing has started.
       const draft = session.drafts.openSessionDraft({ freshTask: intent === 'open-project' }, dir)
       if (overrideServerId) draft.moveTo(applyHostIntent(draft.run.location, overrideServerId, dir, intent))
     } else if (
@@ -234,8 +187,6 @@ export function createProjectPicker(session: WorkspaceContext) {
       overrideServerId &&
       runHost(session.sessionFor(targetTabId)?.run) !== overrideServerId
     ) {
-      // The folder lives on another host, so the tab has to move there too —
-      // setBaseDirectory alone would point the current host at a missing path.
       placeTabOnHost(targetTabId, overrideServerId, dir, intent)
     } else {
       await session.config.setBaseDirectory(dir, targetTabId)
@@ -254,8 +205,6 @@ export function createProjectPicker(session: WorkspaceContext) {
     directoryPickerForAddProject = false
     directoryPickerOnProjectAdded = undefined
     directoryPickerFolderChoice = undefined
-    // Cancelling a browse that the Open project flow started returns to that
-    // flow, on the step it left — not to an empty screen.
     if (directoryPickerForOpenProject) {
       directoryPickerForOpenProject = false
       openProjectStore.back()
@@ -264,7 +213,6 @@ export function createProjectPicker(session: WorkspaceContext) {
     requestInputFocus()
   }
 
-  /** The tab moves; no session does — nothing has started on it yet. */
   function placeTabOnHost(tabId: string, serverId: string, path: string, intent: PickerIntent = 'open-project') {
     const tabSession = session.sessionFor(tabId)
     if (!tabSession) return
@@ -272,17 +220,10 @@ export function createProjectPicker(session: WorkspaceContext) {
     if (intent === 'open-project') tabSession.task = { kind: 'none' }
   }
 
-  /** A folder chosen on a host is that host's project, while a dispatch leaves
-   *  the project where it is. */
   function applyHostIntent(location: RunLocation, serverId: string, path: string, intent: PickerIntent): RunLocation {
     return openFolder(location, { serverId, path }, { keepProject: intent === 'dispatch' })
   }
 
-  /**
-   * Every machine the Open project flow can land a project on, active one
-   * first — the flow binds the head of this list, so the chip defaults to the
-   * machine you are already working on.
-   */
   function openProjectHosts(): HostOption[] {
     const activeId = serversStore.activeServer?.id
     return [...serversStore.executionServers].sort((a, b) => Number(b.id === activeId) - Number(a.id === activeId))
@@ -290,13 +231,13 @@ export function createProjectPicker(session: WorkspaceContext) {
 
   function startOpenProject(options: { sourceId?: string; source?: ProjectSource; serverId?: string } = {}) {
     const hosts = openProjectHosts()
-    const targetServerId =
-      options.serverId ??
-      (session.projectPageScope.kind === 'project'
-        ? session.projectPageScope.checkout?.serverId
-        : options.sourceId
-          ? runHost(session.runFor(options.sourceId))
-          : undefined)
+    const sourceHostId = options.sourceId ? runHost(session.runFor(options.sourceId)) : undefined
+    const projectHostId = session.projectPageScope.kind === 'project'
+      ? session.projectPageScope.checkout?.serverId
+      : undefined
+    const targetServerId = options.serverId
+      ?? (options.source === 'new' ? sourceHostId ?? projectHostId : projectHostId ?? sourceHostId)
+      ?? serverConnections.runOnHostId()
     openProjectStore.open(hosts, {
       tabId: options.sourceId,
       source: options.source,
@@ -309,7 +250,6 @@ export function createProjectPicker(session: WorkspaceContext) {
     })
   }
 
-  /** Lands the chosen project in a session on the host that holds it. */
   async function openProjectAtPath(path: string, source: ProjectSource | null) {
     const cloned = source === 'clone' || source === 'github'
     const serverId = openProjectStore.serverId
@@ -324,17 +264,11 @@ export function createProjectPicker(session: WorkspaceContext) {
     const project = projectsStore.addProject(serverId, serverConnections.apiFor(serverId), path)
     const name = hostPathBaseName(path) || path
 
-    // The flow may have been started from a draft (RunOnPicker passes its
-    // requester id through `tabId`); re-aim that draft instead of opening a
-    // second one and orphaning the prompt already typed into it.
     const requesterDraft = tabId ? session.drafts.sessionDrafts.get(tabId) : undefined
-    // A started session keeps its folder — the project opens beside it instead.
     const reusableTabId =
       !requesterDraft && tabId && session.tabs[tabId] && !hasSessionStarted(session.sessionFor(tabId))
         ? tabId
         : null
-    // A reusable tab is moved across; with none, the project opens as a draft
-    // that simply names the host it will run on.
     if (onProjectOpened && project) {
       onProjectOpened(project)
     } else if (requesterDraft) {
@@ -351,8 +285,6 @@ export function createProjectPicker(session: WorkspaceContext) {
       requestInputFocus()
     }
 
-    // A clone that authenticated as nobody works right up until the push, which
-    // is 25 minutes away at PR time. Say so now, without blocking the session.
     if (pushNote) {
       const onboardingHost = { id: serverId, label: hostLabel || serverId }
       toasts.info('Git push is not set up', {
@@ -369,7 +301,6 @@ export function createProjectPicker(session: WorkspaceContext) {
     })
   }
 
-  /** "Open an existing folder" and "Change" — the same folder browser, handed back to the flow. */
   function browseForOpenProject() {
     if (!openProjectStore.serverId) return
     directoryPickerForOpenProject = true
@@ -383,7 +314,6 @@ export function createProjectPicker(session: WorkspaceContext) {
     directoryPickerOpen = true
   }
 
-  /** A folder chosen for the flow: opened as-is, or used as the clone's parent. */
   async function finishBrowsedOpenProject(dir: string) {
     directoryPickerForOpenProject = false
     directoryPickerServerIdOverride = undefined
@@ -393,7 +323,6 @@ export function createProjectPicker(session: WorkspaceContext) {
       await openProjectAtPath(dir, 'local')
       return
     }
-    // A new project only takes the folder as its location; "Create" still commits.
     if (openProjectStore.source === 'new') {
       openProjectStore.newProjectParent = dir
       return

@@ -10,10 +10,9 @@
 
 namespace {
 
-constexpr uint32_t kSnapshotMagic = 0x54563354;  // "T3VT" in little endian.
+constexpr uint32_t kSnapshotMagic = 0x54563354;
 constexpr uint16_t kSnapshotVersion = 1;
-// The pinned ABI measures max_scrollback in bytes despite its header saying lines.
-// Match Ghostty's default scrollback-limit.
+
 constexpr size_t kMaxScrollbackBytes = 10'000'000;
 
 enum CellFlag : uint16_t {
@@ -197,7 +196,7 @@ uint16_t StyleFlags(const GhosttyStyle& style, bool selected) {
   return flags;
 }
 
-}  // namespace
+}
 
 extern "C" JNIEXPORT jlong JNICALL
 Java_expo_modules_t3terminal_GhosttyBridge_nativeCreate(
@@ -345,8 +344,7 @@ Java_expo_modules_t3terminal_GhosttyBridge_nativeClearSelection(JNIEnv*, jclass,
   ghostty_terminal_set(session->terminal, GHOSTTY_TERMINAL_OPT_SELECTION, nullptr);
 }
 
-// Returns the active selection as UTF-8 bytes (soft-wrapped lines unwrapped,
-// trailing whitespace trimmed), or null when there is no selection.
+
 extern "C" JNIEXPORT jbyteArray JNICALL
 Java_expo_modules_t3terminal_GhosttyBridge_nativeGetSelectionText(JNIEnv* env, jclass,
                                                                    jlong handle) {

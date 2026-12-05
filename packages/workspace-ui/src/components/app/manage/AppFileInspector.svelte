@@ -6,11 +6,6 @@
   import { fileAddedLongText, fileOriginText, shortFileId } from "./lib/app-file-list";
   import type { FilePreview } from "./lib/app-file-preview.svelte";
 
-  /**
-   * The selected app file, plain beside the table: a preview, its facts, its
-   * id to copy for the backend's `files.get(id)`, Download, and Delete, which
-   * asks first in place.
-   */
   interface Props {
     file: AppFileView;
     preview: FilePreview;
@@ -23,7 +18,6 @@
   }
   let { file, preview, nowMs, isBusy, isCopied, onCopyId, onDownload, onDelete }: Props = $props();
 
-  /** The parent keys this inspector by the file, so a new selection never keeps the question of the last one. */
   let isConfirming = $state(false);
 </script>
 

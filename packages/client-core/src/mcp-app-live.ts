@@ -2,16 +2,8 @@ import type { McpAppLiveDocument, McpAppLiveRequest } from '@solus/contracts/mcp
 import type { HostApi } from './host-api'
 import type { McpAppLiveCall } from './mcp-app-host'
 
-/** Answers kept for tool names; each one is small, most are null. */
 const KEPT_ANSWERS = 64
 
-/**
- * The live app cards of one host (docs/plans/mcp-first-class.md §14.1). The
- * host decides which tool has an app; its answer for a tool is asked once, a
- * null too. A mounted live card holds its call, so the saved card of the same
- * call stays hidden and hands its activity to the live card: the app keeps
- * its frame.
- */
 export class McpAppLiveCards {
   private readonly answers = new Map<string, Promise<McpAppLiveDocument | null>>()
   private readonly holders = new Map<string, Set<(activityId: string) => void>>()
@@ -19,7 +11,6 @@ export class McpAppLiveCards {
 
   constructor(private readonly api: Pick<HostApi, 'mcpAppLiveRead'>) {}
 
-  /** The app of a tool, or null. A read that fails is null, and the next call asks again. */
   document(request: McpAppLiveRequest): Promise<McpAppLiveDocument | null> {
     const key = `${request.sessionId}\0${request.toolName}`
     const kept = this.answers.get(key)
@@ -36,7 +27,6 @@ export class McpAppLiveCards {
     return answer
   }
 
-  /** A mounted live card holds its call; `adopt` gets the activity of the call's saved app. Returns the release. */
   hold(sessionId: string, toolUseId: string, adopt: (activityId: string) => void): () => void {
     const key = callKey(sessionId, toolUseId)
     let holders = this.holders.get(key)
@@ -57,7 +47,6 @@ export class McpAppLiveCards {
     return toolUseId !== undefined && this.holders.has(callKey(sessionId, toolUseId))
   }
 
-  /** The saved card of a held call gives its activity to the live card. */
   handOver(sessionId: string, toolUseId: string, activityId: string): void {
     for (const adopt of this.holders.get(callKey(sessionId, toolUseId)) ?? []) adopt(activityId)
   }
@@ -72,14 +61,12 @@ export class McpAppLiveCards {
   }
 }
 
-/** One tool call of one session. */
 function callKey(sessionId: string, toolUseId: string): string {
   return `${sessionId}\0${toolUseId}`
 }
 
 const cards = new WeakMap<HostApi, McpAppLiveCards>()
 
-/** The live app cards of one host's API. */
 export function mcpAppLiveFor(api: HostApi): McpAppLiveCards {
   let live = cards.get(api)
   if (!live) {
@@ -89,13 +76,6 @@ export function mcpAppLiveFor(api: HostApi): McpAppLiveCards {
   return live
 }
 
-/**
- * What a live card gives its bridge, from a transcript tool row. A call that
- * ended in an error after the person's Stop was stopped. The transcript does
- * not tell a denial or a timeout from another error, so both are `failed`.
- * A conversation that is hidden gets nothing while the call runs: its input
- * would only be healed and dropped. The newest arrives when it shows again.
- */
 export function mcpAppLiveCall(
   tool: { input: string | null | undefined; status: 'running' | 'completed' | 'error' | undefined },
   isStopped: boolean,

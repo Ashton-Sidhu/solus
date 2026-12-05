@@ -348,7 +348,6 @@ const isRefusedRequestedReviewersOnly = (error: unknown): boolean =>
   isGraphQlClientError(error) &&
   error.reason._tag === "ResponseError" &&
   error.reason.status === 200 &&
-  // A missing pull ref can come along; the retried read tolerates it.
   error.reason.errors.every((graphQlError) => {
     const { path, type } = graphQlError;
     return (
@@ -375,10 +374,6 @@ const isMissingPullRefOnly = <E>(
   error.reason.status === 200 &&
   error.reason.errors.every(isMissingPullRef);
 
-/**
- * GitHub can lack `refs/pull/<number>/head` for a pull request it otherwise answers, and then
- * fails only the comparison against it. The rest of that answer stands, its comparison unknown.
- */
 const toleratingMissingPullRef =
   <A, R2>(decode: (data: unknown) => Effect.Effect<A, Schema.SchemaError, R2>) =>
   <E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -390,10 +385,8 @@ const toleratingMissingPullRef =
 const decodePullRequestCore = Schema.decodeUnknownEffect(PullRequestCore.result);
 const decodePullRequestActionState = Schema.decodeUnknownEffect(PullRequestActionState.result);
 
-/** A large pull request can produce a multi-megabyte patch; past this it is truncated. */
 const DIFF_MAX_OUTPUT_BYTES = 8 * 1024 * 1024;
 const WITHHELD_FILE_DIFF_MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
-// Withheld files are mostly minified bundles; megabyte lines would freeze the client's layout.
 const WITHHELD_FILE_MAX_LINE_LENGTH = 1_000;
 const DIFF_TIMEOUT = Duration.seconds(60);
 const DIFF_FILE_MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -411,10 +404,6 @@ interface GitHubPullRequestListPage<Item = GitHubPullRequestListItem> {
   readonly endCursor: string | null;
 }
 
-/**
- * Pages of up to a hundred until `rows` have arrived or GitHub has no more. Each page asks
- * for only the rows still missing, so the last one does not overshoot.
- */
 const collect = Effect.fn("GitHubPullRequestApi.collect")(function* <Item, E>(
   rows: number,
   page: (after: string | null, rows: number) => Effect.Effect<GitHubPullRequestListPage<Item>, E>,
@@ -430,7 +419,6 @@ const collect = Effect.fn("GitHubPullRequestApi.collect")(function* <Item, E>(
     pages.push(read);
     const next = read.endCursor;
     if (next === null) break;
-    // `truncated` also covers a cursor GitHub repeated before `rows` arrived.
     if (seen.has(next) || countRows(pages) >= rows) {
       truncated = true;
       break;
@@ -447,7 +435,6 @@ const collect = Effect.fn("GitHubPullRequestApi.collect")(function* <Item, E>(
 
 const PULL_REQUEST_FALLBACK_MAX_ROWS = 1_000;
 
-// Larger pages make GitHub drop patches and report those files as 0/0.
 const DIFF_FILES_PAGE_SIZE = 30;
 const FILES_VIEWED_MAX_PAGES = 5;
 const FILES_VIEWED_PER_REQUEST = 100;
@@ -461,7 +448,6 @@ const CHECK_CONTEXT_PAGES = 10;
 export interface GitHubPullRequestListBatch {
   readonly items: ReadonlyArray<GitHubPullRequestListItem>;
   readonly truncated: boolean;
-  /** False for unsearchable pages returned in `gh` order. */
   readonly continues: boolean;
 }
 
@@ -472,9 +458,7 @@ export interface GitHubPullRequestStat {
   readonly deletions: number;
 }
 
-/** Four parallel batches of 25 took ~2.1s; one batch of 100 took ~5.2s. */
 const STAT_ALIASES_PER_REQUEST = 25;
-// Cache checks stagger reads across scheduler ticks; allow time to batch.
 const SUMMARY_BATCH_WINDOW = "10 millis";
 
 export interface GitHubPullRequestSearchBatch {
@@ -484,7 +468,6 @@ export interface GitHubPullRequestSearchBatch {
 
 export interface GitHubPullRequestDiffSlice {
   readonly patch: string;
-  /** Hunks were withheld within this slice. */
   readonly truncated: boolean;
   readonly nextCursor: string | null;
   readonly omittedFileStats?: ReadonlyArray<PullRequestOmittedFileStat>;
@@ -565,7 +548,6 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly host: string;
       readonly number: number;
     }) => Effect.Effect<ProviderChangeRequestSummary, GitHubPullRequestApiError>;
-    /** Null triggers a full watch read when GitHub gives no answer. */
     readonly getPullRequestWatchFingerprint: (input: {
       readonly cwd: string;
       readonly repository: string;
@@ -604,7 +586,6 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly isCrossRepository: true;
     }) => Effect.Effect<ReadonlyArray<GitHubWorkflowRunApproval>, GitHubPullRequestApiError>;
 
-    /** The head's workflow runs that have not finished, the latest 100. */
     readonly listUnfinishedWorkflowRuns: (input: {
       readonly cwd: string;
       readonly repository: string;
@@ -665,10 +646,6 @@ export class GitHubPullRequestApi extends Context.Service<
       readonly number: number;
     }) => Effect.Effect<GitHubPullRequestFileStats, GitHubPullRequestApiError>;
 
-    /**
-     * GitHub takes a single path per mutation, so a burst is batched with aliases into one
-     * document rather than one subprocess per press.
-     */
     readonly setPullRequestFilesViewed: (input: {
       readonly cwd: string;
       readonly repository: string;
@@ -921,7 +898,6 @@ function parseRepositorySelector(value: string): {
   return { name: parts.at(-1) ?? "", owner: parts.at(-2) ?? "" };
 }
 
-/** Bound decimal length to prevent exponential notation in request paths. */
 function diffCursorPage(cursor: string): number | null {
   return /^[1-9][0-9]{0,6}$/.test(cursor) ? Number(cursor) : null;
 }
@@ -933,7 +909,6 @@ const REVIEW_QUALIFIERS = {
   none: "none",
 } as const;
 
-/** Labels/logins cannot contain quotes; strip them to prevent qualifier injection. */
 function qualifierValue(value: string): string {
   return `"${value.replaceAll('"', "").trim()}"`;
 }
@@ -944,7 +919,6 @@ function filterQualifiers(
 ): ReadonlyArray<string> {
   if (filters === undefined) return [];
   return [
-    // Commas within a qualifier mean OR to GitHub.
     ...(filters.labels ?? []).flatMap((group) =>
       group.length === 0 ? [] : [`label:${group.map(qualifierValue).join(",")}`],
     ),
@@ -1005,7 +979,6 @@ function matchesUnsortedListing(
 
 const SEARCH_REPOSITORY = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 
-/** Unquoted repo: values must not inject qualifiers. */
 function searchQuery(input: {
   readonly repositories: ReadonlyArray<string>;
   readonly state: PullRequestListState;
@@ -1045,14 +1018,12 @@ const decodeRevisionRefs = Schema.decodeUnknownOption(
   ),
 );
 
-/** Where a pull request's head forked off its base, the commit its patch is computed from. */
 const decodeMergeBase = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({ merge_base_commit: Schema.Struct({ sha: Schema.String }) }),
   ),
 );
 
-// GitHub has no fast-forward-only merge; the service refuses methods a host does not advertise.
 const GRAPHQL_MERGE_METHODS: Partial<
   Record<PullRequestMergeMethod, "MERGE" | "SQUASH" | "REBASE">
 > = { merge: "MERGE", squash: "SQUASH", rebase: "REBASE" };
@@ -1073,7 +1044,6 @@ interface RestReadInput<A> {
   readonly decode: (raw: string) => Result.Result<A, unknown>;
 }
 
-/** @public */
 export const make = Effect.gen(function* () {
   const api = yield* GitHubRest.GitHubRest;
   const appAccess = yield* GitHubAppAccess.GitHubAppAccess;
@@ -1107,7 +1077,6 @@ export const make = Effect.gen(function* () {
     }) {
       const unavailable = () => new GitHubViewerLoginUnavailableError({ cwd: input.cwd });
       const host = input.host.toLowerCase();
-      // A pinned credential is never handed on to another, so pick one that reaches the repository.
       const { token, fingerprint: key } =
         input.repository === undefined
           ? yield* api.credential(host)
@@ -1127,7 +1096,6 @@ export const make = Effect.gen(function* () {
               const cached = routingIdentities.get(key);
               if (cached !== undefined && now - cached.at < 10 * 60_000)
                 return { ...credential, ...cached.value };
-              // Pin verification so an auth switch cannot poison its cache entry.
               const identity = yield* api
                 .rest({ host, operation: "getRoutingIdentity", path: "user", allowReserve: true })
                 .pipe(
@@ -1135,7 +1103,6 @@ export const make = Effect.gen(function* () {
                     decodeRoutingIdentity(response.body).pipe(Effect.mapError(unavailable)),
                   ),
                   Effect.catchTags({
-                    // The enclosing operation owns the span for this inline handler.
                     GitHubApiResponseError: Effect.fnUntraced(function* (error) {
                       if (error.status !== 403) return yield* error;
                       const { viewer } = yield* client.RoutingIdentityViewer({}).pipe(
@@ -1238,11 +1205,6 @@ export const make = Effect.gen(function* () {
           )
         : Effect.succeed(value);
 
-  /**
-   * The pages of a cursor connection, read one after another until GitHub has no more,
-   * `maxPages` have been read, or `until` is satisfied. `truncated` says pages remained when
-   * reading stopped; a cursor GitHub hands back a second time stops the read as truncated too.
-   */
   const readPages = Effect.fn("GitHubPullRequestApi.readPages")(function* <Page, E, R>(
     stream: Stream.Stream<Page, E | GraphQLClientError.GraphQLClientError, R>,
     options: {
@@ -1256,7 +1218,6 @@ export const make = Effect.gen(function* () {
     const pages: Page[] = [];
     let repeated = false;
     yield* stream.pipe(
-      // `pages` fails a cursor GitHub hands back unchanged, which would page forever.
       Stream.catch((error) =>
         isGraphQlClientError(error) && error.reason._tag === "PaginationError"
           ? Stream.sync(() => {
@@ -1279,7 +1240,6 @@ export const make = Effect.gen(function* () {
     return { pages, truncated: repeated || (last !== undefined && options.hasNextPage(last)) };
   });
 
-  // Immutable PR node IDs can be cached across viewed-file toggles.
   const nodeIds = new Map<string, string>();
 
   const pullRequestNodeId = (input: {
@@ -1313,7 +1273,6 @@ export const make = Effect.gen(function* () {
     );
   };
 
-  /** Mutations follow node IDs; reject IDs from other PRs. */
   const subjectBelongsToPullRequest = (input: {
     readonly cwd: string;
     readonly repository: string;
@@ -1358,7 +1317,6 @@ export const make = Effect.gen(function* () {
       : Effect.fail(readError(cwd, operation, decoded.failure));
   };
 
-  /** A REST read whose JSON answer is decoded the same way. */
   const restRead = <A>(input: RestReadInput<A>): Effect.Effect<A, GitHubPullRequestApiError> =>
     api
       .rest({ host: input.host, operation: input.operation, path: input.path })
@@ -1368,10 +1326,6 @@ export const make = Effect.gen(function* () {
         ),
       );
 
-  // The last ETag and body of each polled REST read, so an unchanged answer comes back as a
-  // 304, which GitHub does not charge. Keyed by the credential the request is pinned to, so a
-  // validator never revalidates another account's body. A 304 writes the entry back, so one
-  // that is still polled outlives its time to live.
   const validators = yield* Cache.make({
     capacity: 512,
     timeToLive: "1 hour",
@@ -1434,7 +1388,6 @@ export const make = Effect.gen(function* () {
       })
       .pipe(
         Effect.flatMap((response) => {
-          // Byte-truncated responses are unparseable JSON prefixes.
           if (response.truncated) {
             return Effect.fail(
               readError(
@@ -1452,7 +1405,6 @@ export const make = Effect.gen(function* () {
           );
         }),
         Effect.map((files) => {
-          // Use raw row counts so malformed files cannot prematurely end pagination.
           const morePages = files.rawCount >= DIFF_FILES_PAGE_SIZE;
           return {
             patch: files.patch,
@@ -1505,9 +1457,6 @@ export const make = Effect.gen(function* () {
           ...(input.commit === undefined ? {} : { commit: input.commit }),
         });
       }
-      // A pull request's patch runs from the merge base, and the base branch may have moved on
-      // since, so its old side is read there. Page 2 of a compare leaves out the file list; a
-      // failed read falls back to the base branch tip.
       const oldRef =
         input.commit === undefined && input.changeType !== "new"
           ? yield* api
@@ -1566,14 +1515,8 @@ export const make = Effect.gen(function* () {
       return { oldContents, newContents };
     });
 
-  /** Older Enterprise servers may lack `isRequired`. */
   const asksRequired = (host: string) => host.toLowerCase() === "github.com";
 
-  /**
-   * Every check context of the head commit, a page at a time, for a rollup the detail read cut at
-   * its first hundred. Each page names the head it read, so a push mid-walk fails rather than
-   * mixing two revisions' checks.
-   */
   const readAllCheckContexts = Effect.fn("GitHubPullRequestApi.readAllCheckContexts")(function* (
     input: Parameters<GitHubPullRequestApi["Service"]["getPullRequestDetail"]>[0],
     allowReserve: boolean,
@@ -1608,8 +1551,6 @@ export const make = Effect.gen(function* () {
     return { contexts, truncated: first.nextCursor === null || after !== null };
   });
 
-  // GitHub refuses a requested-reviewer list holding a team the viewer cannot see. Remember the
-  // refusal so later reads of that pull request skip straight to the read without reviewers.
   const refusedReviewers = yield* Cache.make({
     capacity: 512,
     timeToLive: "10 minutes",
@@ -1725,7 +1666,6 @@ export const make = Effect.gen(function* () {
       const known = yield* KnownWorkflowRuns;
       if (known !== null && known.headSha === input.headSha) {
         return known.runs.flatMap((run) =>
-          // Maintainer-gated runs can report completed/action_required.
           (run.conclusion === "action_required" || run.status === "action_required") &&
           run.head_branch === input.headBranch
             ? [
@@ -1841,7 +1781,6 @@ export const make = Effect.gen(function* () {
         .pipe(Effect.map((result) => result.reopenPullRequest?.pullRequest)),
   } satisfies Partial<Record<PullRequestAction, unknown>>;
 
-  /** The mutation already landed, so a reply that does not decode only loses the summary. */
   const actionSummary = <E, R>(
     effect: Effect.Effect<PullRequestActionSummary | null | undefined, E, R>,
   ) =>
@@ -1853,7 +1792,6 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  /** Preserve policy errors; map not-found per lookup and other failures to read errors. */
   const batchedRead = <A, E, R>(
     input: { readonly cwd: string; readonly host: string; readonly operation: string },
     effect: Effect.Effect<A, E, R>,
@@ -1882,7 +1820,6 @@ export const make = Effect.gen(function* () {
       ),
     );
 
-  // Batch by host/credential; isolate missing PRs.
   const summaryResolver = GraphQLResolver.aliased(client.PullRequestSummary, {
     batchKey: GitHubGraphQlClient.batchKey,
   }).pipe(
@@ -1919,7 +1856,6 @@ export const make = Effect.gen(function* () {
       ),
   );
 
-  // A missing fingerprint triggers a full watch read; a failed request fails the whole batch.
   const watchFingerprintResolver = GraphQLResolver.aliased(client.PullRequestWatchFingerprint, {
     batchKey: GitHubGraphQlClient.batchKey,
   }).pipe(
@@ -1949,7 +1885,6 @@ export const make = Effect.gen(function* () {
   const stackMembershipResolver = GraphQLResolver.aliased(client.PullRequestStackMembership, {
     batchKey: GitHubGraphQlClient.batchKey,
   }).pipe(RequestResolver.batchN(STAT_ALIASES_PER_REQUEST));
-  // GitHub has no bulk viewed-file mutation; aliases combine individual paths into one request.
   const setFileViewedResolver = GraphQLResolver.aliased(client.SetFileViewed, {
     batchKey: GitHubGraphQlClient.batchKey,
   }).pipe(RequestResolver.batchN(FILES_VIEWED_PER_REQUEST));
@@ -1984,8 +1919,6 @@ export const make = Effect.gen(function* () {
         pageInfo: { hasNextPage: page.endCursor !== null, endCursor: page.endCursor },
       });
       const stacks = input.host.toLowerCase() === "github.com";
-      // Search cannot exclude numbers, so the rows already delivered at the boundary come back
-      // first; read past them so they do not use up the limit.
       const seenAt = new Set(input.cursor?.seenAt ?? []);
       const isSeen = (item: GitHubPullRequestListItem) =>
         item.updatedAt === input.cursor?.updatedBefore && seenAt.has(item.number);
@@ -2000,7 +1933,6 @@ export const make = Effect.gen(function* () {
                   q: query,
                   first: pageRows(rows),
                   after,
-                  // Stack badges come from their own batched read below, for the rows that stay.
                   stacks: false,
                   stats: true,
                 })
@@ -2037,7 +1969,6 @@ export const make = Effect.gen(function* () {
             }
             return Effect.succeed({
               items: items.slice(0, input.limit),
-              // Probe one raw row past the limit; malformed rows must not prematurely end paging.
               truncated:
                 cutShort ||
                 (continues
@@ -2047,8 +1978,6 @@ export const make = Effect.gen(function* () {
             });
           }),
         );
-      // Unindexed repositories silently return no search rows, and search can fail while the
-      // listing answers. The listing cannot apply a text query or an `updated:<=` cursor.
       const listingServes = input.cursor === undefined && (input.query?.trim().length ?? 0) === 0;
       const listed = read(true).pipe(
         Effect.matchEffect({
@@ -2093,9 +2022,6 @@ export const make = Effect.gen(function* () {
             ),
         ),
       );
-      // GitHub answers a private repository the token cannot see as missing, and its error names
-      // the credential that request carried. A personal credential is pinned for the whole
-      // read, so a token changed mid-read does not split it; the app keeps the policy's fallback.
       const host = normalizeHost(input.host);
       return api.credential(host).pipe(
         Effect.flatMap(({ token, fingerprint, source }) =>
@@ -2121,8 +2047,6 @@ export const make = Effect.gen(function* () {
           operation: "searchPullRequests",
         });
       }
-      // Search cannot exclude numbers, so the rows already delivered at the boundary come back
-      // first; read past them so they do not use up the limit.
       const seenAt = new Set(
         (input.cursor?.seenAt ?? []).map(
           ({ repository, number }) => `${repository.trim().toLowerCase()}#${number}`,
@@ -2143,7 +2067,6 @@ export const make = Effect.gen(function* () {
               graphql({ ...input, operation: "searchPullRequests" }),
               Effect.map(({ search }) => {
                 const page = toPullRequestRows(search);
-                // A short page that says it has more is where this read stops, not a gap to read past.
                 const short = page.endCursor !== null && page.rawCount < pageRows(rows);
                 if (short) endedShort = true;
                 return {
@@ -2224,7 +2147,6 @@ export const make = Effect.gen(function* () {
     listUnfinishedWorkflowRuns: Effect.fn("GitHubPullRequestApi.listUnfinishedWorkflowRuns")(
       function (input) {
         const { owner, name } = parseRepositorySelector(input.repository);
-        // Read with every pull request detail, so revalidate it.
         return revalidatedRestRead({
           cwd: input.cwd,
           host: input.host,
@@ -2237,7 +2159,6 @@ export const make = Effect.gen(function* () {
 
     getPullRequestStack: Effect.fn("GitHubPullRequestApi.getPullRequestStack")(function (input) {
       const { owner, name } = parseRepositorySelector(input.repository);
-      // Polled by the pull request sync for every linked pull request, so revalidate it.
       return revalidatedRestRead({
         cwd: input.cwd,
         host: input.host,
@@ -2256,7 +2177,6 @@ export const make = Effect.gen(function* () {
             decode: (raw) => decodePullRequestStacksJson(`[${raw}]`),
           });
         }),
-        // 404 means stacks are unsupported; other failures must preserve synced stacks for a retry.
         Effect.catchTags({
           GitHubApiNotFoundError: () => Effect.succeed(null),
         }),
@@ -2363,8 +2283,6 @@ export const make = Effect.gen(function* () {
           maxResponseBytes,
           timeout: DIFF_TIMEOUT,
         });
-      // GitHub has no per-file diff, so a withheld file is cut from the whole patch here and
-      // only its section reaches the client.
       if (input.path !== undefined) {
         const path = input.path;
         return fullDiff(WITHHELD_FILE_DIFF_MAX_OUTPUT_BYTES).pipe(
@@ -2397,7 +2315,6 @@ export const make = Effect.gen(function* () {
           ? Effect.fail(new GitHubDiffCursorError({ cwd: input.cwd }))
           : filesPage(page);
       }
-      // A withheld file is read from the whole diff, so it is readable unless GitHub refused that.
       const readableFirstPage = () =>
         filesPage(1).pipe(
           Effect.map((slice): GitHubPullRequestDiffSlice => ({
@@ -2414,8 +2331,6 @@ export const make = Effect.gen(function* () {
             ? readableFirstPage()
             : Effect.succeed({ patch: response.body, truncated: false, nextCursor: null }),
         ),
-        // Above 300 changed files (or about 20,000 lines), GitHub returns 406; use the paged
-        // files API. That refusal also covers a single file's read, so none is offered.
         Effect.catchTags({
           GitHubApiResponseError: (error) => filesPage(1).pipe(Effect.mapError(() => error)),
         }),
@@ -2470,7 +2385,6 @@ export const make = Effect.gen(function* () {
         const dismissalCursor = first.nextDismissalCursor;
         let cursor = first.nextCursor;
         let page = 1;
-        // Later pages carry the threads alone; the PR-wide fields above come from the first.
         while (cursor !== null && page < REVIEW_THREAD_PAGES) {
           const later: Pick<
             GitHubReviewThreadPage,
@@ -2496,7 +2410,6 @@ export const make = Effect.gen(function* () {
             readonly dismissalsByReviewId: ReadonlyMap<string, string>;
           }> = [];
           const seen = new Set<string>();
-          // Carries on from the thread read's own cursor, which `GraphQLClient.pages` cannot.
           while (after !== null && pages.length < REVIEW_THREAD_PAGES && !seen.has(after)) {
             seen.add(after);
             const read: {
@@ -2624,7 +2537,6 @@ export const make = Effect.gen(function* () {
       function (input) {
         const { owner, name } = parseRepositorySelector(input.repository);
         const parsed = /^\d+$/.test(input.query ?? "") ? Number(input.query) : 0;
-        // GraphQL validates `$number: Int!` even when `@include` skips the lookup.
         const exact = parsed > 0 && parsed <= 2_147_483_647;
         const search = (lookup: boolean) =>
           client.RepositoryReferences({
@@ -2635,7 +2547,6 @@ export const make = Effect.gen(function* () {
             exact: lookup,
           });
         return search(exact).pipe(
-          // A missing number fails the whole query, which would discard the search results.
           Effect.catchIf(
             (error) => exact && isNotFoundOnly(error),
             () => search(false),
@@ -2756,7 +2667,6 @@ export const make = Effect.gen(function* () {
       if (input.stackNumber !== undefined) {
         const stackNumber = input.stackNumber;
         const target = { ...input, operation: "runPullRequestAction" };
-        // A stack auto-merge request sits on the layer it was armed on and covers those below.
         if (input.action === "disable-auto-merge")
           return pullRequestNodeId(target).pipe(
             Effect.flatMap((pullRequestId) =>
@@ -2796,7 +2706,6 @@ export const make = Effect.gen(function* () {
                 .pipe(Effect.map((result) => result.enablePullRequestAutoMerge?.pullRequest)),
             ).pipe(graphql(target)),
           ),
-          // Like `gh pr merge --auto`: a stack that can merge now merges, re-pinned to its heads.
           Effect.catchIf(
             (error) =>
               error._tag === "GitHubApiResponseError" &&
@@ -2907,7 +2816,6 @@ export const make = Effect.gen(function* () {
       }
       return Effect.gen(function* () {
         const { owner, name } = parseRepositorySelector(input.repository);
-        // Fresh head and merge-queue state determine the mutation's revision and route.
         const target = { ...input, operation: "runPullRequestAction" };
         const state = yield* client
           .PullRequestActionState({
@@ -2951,7 +2859,6 @@ export const make = Effect.gen(function* () {
               Effect.map((result) => result.repository?.pullRequest ?? null),
               Effect.flatMap(found(target)),
             );
-          // GitHub's merge queue chooses its own message and ignores custom text.
           if (!message.isMergeQueueEnabled) {
             const cleaned = removeAgentCredits(message.viewerMergeBodyText);
             if (cleaned !== message.viewerMergeBodyText) {
@@ -2960,8 +2867,6 @@ export const make = Effect.gen(function* () {
             }
           }
         }
-        // Merge queues always use auto-merge. A PR that became ready since detail loaded
-        // merges directly, matching `gh pr merge --auto`.
         const auto =
           state.isMergeQueueEnabled === true ||
           (action === "enable-auto-merge" &&
@@ -3003,8 +2908,6 @@ export const make = Effect.gen(function* () {
         api
           .rest({ host: input.host, operation: "readCheckRun", path })
           .pipe(Effect.flatMap((response) => decode(response.body)));
-      // A job that never started (billing block, skipped) or whose log expired has no log;
-      // its check run (an Actions job id is its check run id) says why.
       const missingLog = (check: ProviderCheckReference, jobId: string, fallback: string) =>
         Effect.all(
           [
@@ -3048,7 +2951,6 @@ export const make = Effect.gen(function* () {
               detail: "This check is not a GitHub Actions job, so GitHub holds no log for it.",
             });
           }
-          // The log is a redirect to storage; fetch drops the credential when it leaves GitHub.
           return api
             .rest({
               host: input.host,
@@ -3069,7 +2971,6 @@ export const make = Effect.gen(function* () {
                     : null,
                 };
               }),
-              // Sign-in and rate-limit failures fail the call; the rest are this check's.
               Effect.catchTags({
                 GitHubApiNotFoundError: (error) => missingLog(check, jobId, error.message),
                 GitHubApiResponseError: (error) => missingLog(check, jobId, error.message),
@@ -3105,7 +3006,6 @@ export const make = Effect.gen(function* () {
         },
         { concurrency: 4 },
       );
-      // GitHub refuses a second job re-run while the run re-runs, so a run's jobs go together.
       const byRun = new Map<number, Array<LocatedCheckJob>>();
       for (const entry of located) {
         if (entry.runId === null) continue;
@@ -3128,7 +3028,6 @@ export const make = Effect.gen(function* () {
           })
           .pipe(
             Effect.flatMap((response) => decodeRunJobs(response.body)),
-            // Jobs past the first page are unseen, so such a run counts as unknown.
             Effect.map(({ total_count, jobs }) =>
               total_count > jobs.length
                 ? new Set<string>()
@@ -3152,7 +3051,6 @@ export const make = Effect.gen(function* () {
             const [first, ...rest] = jobs;
             if (first === undefined) return;
             if (rest.length > 0) {
-              // Re-running a run's failed jobs fits only when they are exactly the selection.
               const failed = yield* failedJobsOf(runId);
               if (failed.size === jobs.length && jobs.every((job) => failed.has(job.jobId ?? ""))) {
                 const detail = yield* post(`${root}/runs/${runId}/rerun-failed-jobs`);
@@ -3266,7 +3164,6 @@ export const make = Effect.gen(function* () {
         const target = { ...input, operation: "setPullRequestFilesViewed" };
         return pullRequestNodeId(target).pipe(
           Effect.flatMap((pullRequestId) =>
-            // Top-level mutation fields run in order, so the last toggle for a path wins.
             Effect.forEach(
               input.files,
               (file) =>

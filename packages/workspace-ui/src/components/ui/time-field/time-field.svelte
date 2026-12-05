@@ -1,10 +1,3 @@
-<!-- shadcn-svelte ships no time picker, so this is the stock field look applied
-     to the bits-ui segmented TimeField the rest of the primitives are built on.
-     It replaces `<input type="time">`, whose inner chrome is drawn by the
-     browser: the segments, the separator and the AM/PM box could never take our
-     type scale, focus wash or dark scheme, and each engine drew them its own
-     way. Here every segment is our own element, so the field looks the same in
-     the desktop shell and in a browser, and each part is arrow-key editable. -->
 
 <script lang="ts">
 	import { TimeField as TimeFieldPrimitive } from "bits-ui";
@@ -12,13 +5,11 @@
 	import { formatClock, parseClock } from "./clock.js";
 
 	interface Props {
-		/** 24-hour `HH:MM`, whatever face the locale shows. */
 		value: string;
 		onChange: (value: string) => void;
 		id?: string;
 		label?: string;
 		disabled?: boolean;
-		/** Omit to follow the locale; pin it where a stored value must read back literally. */
 		hourCycle?: 12 | 24;
 		class?: string;
 	}

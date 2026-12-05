@@ -8,6 +8,7 @@ import ImageViewing from "react-native-image-viewing";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { openAttachmentInViewer } from "../../lib/attachmentDownload";
+import { nativeSvgPreviewUri } from "../../lib/svgDataUrl";
 import { useMediaActions } from "../../state/mediaActions";
 import type {
   FilePreviewImages,
@@ -137,7 +138,6 @@ const ImagePreviewContext = createContext<
   (ImagePreviewProps & { readonly getSaveImageSignal: () => AbortSignal }) | null
 >(null);
 
-// Keyed by page so swiping away clears the busy state and aborts pending share preparation.
 function ImagePreviewHeader(header: { readonly imageIndex: number }) {
   return <ImagePreviewPageHeader key={header.imageIndex} imageIndex={header.imageIndex} />;
 }
@@ -162,12 +162,10 @@ function ImagePreviewPageHeader(header: { readonly imageIndex: number }) {
   );
 }
 
-// Images still resolving show the viewer's loading page, and remount by key once their URL arrives.
 function imageViewingProps(source: FilePreviewImages) {
   return {
-    images: source.images.map((image) => (image.uri ? { uri: image.uri } : {})),
+    images: source.images.map(({ uri }) => (uri ? { uri: nativeSvgPreviewUri(uri) } : {})),
     keyExtractor: (_: unknown, index: number) => source.images[index]?.uri ?? `pending:${index}`,
-    // Stays fixed: react-native-image-viewing remounts the Modal and replays its fade when it changes.
     imageIndex: source.selectedIndex,
   };
 }
@@ -223,7 +221,6 @@ function AndroidFilePreview(props: FilePreviewViewerProps) {
   );
 }
 
-/** Shows images, PDFs and documents full screen. */
 export function FilePreviewModal(props: FilePreviewModalProps) {
   return <FilePreviewSession {...props} progressiveGallery={false} Viewer={AndroidFilePreview} />;
 }

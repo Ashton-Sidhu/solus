@@ -3,7 +3,7 @@ import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments"
 import { useAudioPlayerStatus } from "expo-audio";
 import { useGT, useMessages } from "gt-react-native";
 import { useContext, useEffect, useRef, useState } from "react";
-import { AppState, Pressable, View } from "react-native";
+import { AppState, Pressable, Text as SystemText, View } from "react-native";
 import type { FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { filePreviewKey } from "../../lib/filePreviewGallery";
 import { PierreEntryIcon } from "../../components/PierreEntryIcon";
@@ -71,7 +71,6 @@ function InlineAudio(
 ) {
   const gt = useGT();
   const { onPlaybackActivityChange } = props;
-  // An empty source keeps native buffering off until the user explicitly plays.
   const player = usePlaybackAudioPlayer(null);
   const status = useAudioPlayerStatus(player);
   const [loading, setLoading] = useState(false);
@@ -234,13 +233,17 @@ function InlineAudio(
           >
             <View className="h-1 bg-foreground-muted" style={{ width: `${progress * 100}%` }} />
           </View>
-          <Text className="text-xs text-foreground-muted" numberOfLines={1}>
+          <SystemText
+            className="text-xs text-foreground-muted"
+            numberOfLines={1}
+            style={{ fontVariant: ["tabular-nums"] }}
+          >
             {error || status.error
               ? gt("Unavailable · tap play to retry")
               : busy
                 ? gt("Loading…")
                 : `${timestamp(status.currentTime)} / ${status.isLoaded ? timestamp(status.duration) : "--:--"}`}
-          </Text>
+          </SystemText>
         </View>
       </View>
     </>
@@ -250,7 +253,6 @@ function InlineAudio(
 function VisibleFilePreview(
   props: PreviewProps & { readonly onPlaybackActivityChange?: (active: boolean) => void },
 ) {
-  // Each mounted preview owns its source; feed streaming must not restart a fetch or player.
   const [source] = useState(props.source);
   const refresh = useRefreshAssetUrl(
     "environmentId" in source ? source.environmentId : null,
@@ -264,9 +266,6 @@ export function ThreadInlineFilePreview(props: PreviewProps) {
   const visible = useContext(ThreadMediaVisibleContext);
   const focused = useIsFocused();
   const retainRow = useContext(ThreadMediaRetainContext);
-  // Unmounting disposes the native player, so a started player stays mounted off-screen
-  // (and its feed row out of recycling) until it finishes or fails. Leaving the screen
-  // disposes it, so the latch resets too; the feed drops its row pin on blur itself.
   const [playbackActive, setPlaybackActive] = useState(false);
   if (!focused && playbackActive) setPlaybackActive(false);
   const onPlaybackActivityChange = (active: boolean) => {

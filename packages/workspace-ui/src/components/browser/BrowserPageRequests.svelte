@@ -8,14 +8,6 @@
   import BrowserBasicAuthPrompt from "./BrowserBasicAuthPrompt.svelte";
   import { Input } from "../ui/input";
 
-  /**
-   * What a streamed page asks of the person watching it: a JavaScript dialog,
-   * or files for its file chooser.
-   *
-   * A page the host renders headless has no system dialog or picker that
-   * anyone could see, so the question is page state and every client that
-   * streams the page asks it here. The first answer from any client wins.
-   */
 
   interface Props {
     pageKey: string;
@@ -27,7 +19,6 @@
   const dialog = $derived(page.dialog ?? null);
   const choices = $derived(dialog ? browserDialogChoices(dialog) : null);
   const fileChooser = $derived(page.fileChooser ?? null);
-  /** The prompt's text, kept per dialog so a new one starts from its own default. */
   let promptDrafts = $state<Record<number, string>>({});
   let busy = $state(false);
   let picker = $state<HTMLInputElement | null>(null);

@@ -1,4 +1,3 @@
-// Adapted from T3 Code apps/mobile/src/features/devices/device-stream-document.ts (MIT, see UPSTREAM.md).
 import type { DeviceHostSummary, DevicePlatform } from "@solus/contracts/device-types";
 import { z } from "zod";
 
@@ -11,7 +10,6 @@ export interface DeviceStreamConfiguration {
   };
 }
 
-/** What the viewer script asks of the app. A stream URL is short-lived, so the script asks for one each time it dials. */
 const deviceStreamMessageSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("control") }),
   z.object({ type: z.literal("url"), requestId: z.number().int() }),
@@ -29,9 +27,6 @@ export function deviceStreamBaseUrl(
   httpBase: string,
 ) {
   if (viewerPlatform !== "android") return "file:///";
-  // H.264 decodes through WebCodecs, which needs a secure context. An iOS
-  // Simulator streams JPEG from the host, which a synthetic https document
-  // would block as mixed content on a plain-http host.
   if (target.platform === "android" || target.kind === "simlock") return "https://localhost/";
   return `${new URL(httpBase).origin}/`;
 }

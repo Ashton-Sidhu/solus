@@ -26,8 +26,7 @@ import {
 
 const MAX_PULL_REQUEST_SNAPSHOTS = 500;
 
-// One bounded cache survives row virtualization (the summary query is dropped once idle) without
-// retaining one live atom for every pull request ever seen.
+
 const pullRequestSnapshotsAtom = Atom.make<ReadonlyMap<string, PullRequestSummary>>(new Map()).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:thread-pr-snapshots"),
@@ -63,7 +62,6 @@ const pullRequestSummaryAtom = createLinkedPullRequestSummaryAtomFamily(
 
 export { type ThreadPr, type ThreadPrPresentation } from "./thread-pr-presentation";
 
-/** Seeds a pull request page with a summary already in memory, never another pull request's. */
 export function withKnownPullRequestSummary<
   Params extends { readonly host?: string; readonly repository: string; readonly number: number },
 >(params: Params) {
@@ -106,7 +104,6 @@ export function useThreadPr(thread: EnvironmentThreadShell): ThreadPrPresentatio
     ],
   );
   const key = pullRequestRef === null ? null : snapshotKey(thread.environmentId, pullRequestRef);
-  // Select this row's entry so answers for other pull requests do not re-render it.
   const snapshot = useAtomValue(pullRequestSnapshotsAtom, (current) =>
     key === null ? undefined : current.get(key),
   );
@@ -123,7 +120,6 @@ export function useThreadPr(thread: EnvironmentThreadShell): ThreadPrPresentatio
         }),
   );
   const summary = pullRequestRef === null ? undefined : (pullRequestSummary.data ?? snapshot);
-  // Rows pass `pr` into callbacks; a fresh object per render would invalidate them.
   const summaryPresentation =
     summary === undefined
       ? null

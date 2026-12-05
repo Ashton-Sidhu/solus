@@ -78,12 +78,7 @@
   let { paneId }: InlinePageProps = $props();
 
   const session = getSurfaceContext();
-  // The board is mounted by the workspace and by the cloud console alike
-  // (docs/plans/cloud-console-native-pages.md §9). Starting a session from a
-  // row, marking a task unread, and the page's close need a workspace.
   const workspace = session.workspace;
-  /** A task held anywhere but this machine names its host on its row and card:
-   *  "Solus Cloud" for the workspace service, the host's own name otherwise. */
   function homeFor(taskId: string): string | null {
     const serverId = session.issuesStore.get(taskId).serverId;
     const host = serversStore.hostFor(serverId);
@@ -94,27 +89,15 @@
   const sessionSidebar = workspace ? getSessionSidebarStore() : null;
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // A console page is open for as long as it is mounted.
   const open = $derived(workspace?.router.at("tasks") ?? true);
 
-  // ── Tasks and their sources ──
-  // Tasks belong to no project (docs/tasks.md). The page shows every task of
-  // the person's task sources, which are a personal setting, and the task host
-  // reads them.
   const configured = $derived(session.settings.issueSources);
-  // The host's last answer can still name a source the person just removed,
-  // and it holds that source's tasks until its next read: the settings decide.
   const configuredKeys = $derived(new Set(configured.map(issueSourceKey)));
   const tasks = $derived(tasksOfSources(store.tasks, configuredKeys));
   const sources = $derived(issueSourcesStore.sources.filter((source) => configuredKeys.has(source.sourceKey)));
   const sourcesError = $derived(issueSourcesStore.error);
   const hasNoSource = $derived(configured.length === 0);
-  // The person has sources, but no connected machine runs agents, so no
-  // machine can read GitHub or Jira.
   const hasNoHost = $derived(!hasNoSource && issueSourcesStore.host === null);
-  // A person with no source sets up their first sources here. The setup stays
-  // from the first add until they choose to see the tasks, so they add several
-  // and can take one back; adding one does not drop them into the list.
   let isAddingSources = $state(false);
   const isSettingUp = $derived(hasNoSource || isAddingSources);
   function setupChanged() {
@@ -122,17 +105,11 @@
     void store.load();
   }
 
-  // A new task is created on the provider, in one of the person's sources.
   const canCreate = $derived(sources.length > 0);
 
-  // ── List-view multi-select ──
   const selection = new ListSelection();
-  // The composer: open for a new task, with the column it was opened from on a
-  // board. Null = closed.
   let composing = $state<{ columnId?: string } | null>(null);
 
-  // Tick the clock so relative row times ("12m") age instead of freezing at the
-  // moment the list loaded.
   let now = $state(Date.now());
   $effect(() => {
     if (!open) return;
@@ -140,7 +117,6 @@
     return () => clearInterval(interval);
   });
 
-  // Running, not linked: a link outlives the agent that worked on it.
   function runningSessionsFor(taskId: string): number {
     const task = store.get(taskId);
     return task.sessions.filter((link) =>
@@ -150,9 +126,6 @@
     ).length;
   }
 
-  // ── View state ──
-  // Which source is on screen, the search, the filters and the sort, and the
-  // rows and columns that follow from them.
   let loadingSource = $state<string | null>(null);
   async function loadMoreSource(source: typeof sources[number]) {
     if (loadingSource) return;
@@ -170,9 +143,6 @@
     homeFor,
     providerSearch,
   });
-  // A truncated source did not list every task, so filtering what is loaded
-  // answers "of the tasks the host read" while looking like it answered "in
-  // the source". The search text then goes to the provider too.
   $effect(() => {
     const searches = open && (view.truncated || view.involvement !== "all");
     const text = view.query;
@@ -184,10 +154,6 @@
     });
   });
 
-  // There is no default source. On a source's own board a new task goes to
-  // that source; else to the source of the person's last new task on this
-  // device, or to their only source (`inferIssueSourceKey`). Read when the
-  // composer opens, so the last choice is the one it offers.
   function newTaskSourceKey(): string | undefined {
     if (view.source) return view.source.sourceKey;
     const sourceKeys = sources.map((source) => source.sourceKey);
@@ -209,7 +175,6 @@
     y: number;
   } | null>(null);
 
-  /** Clears what the Filters badge counts. The search stays. */
   function clearMenuFilters() {
     view.clearMenuFilters();
   }
@@ -253,8 +218,6 @@
     selection.setOrder(view.flatVisibleIds);
   });
 
-  // Through the store, not the listed tasks: a row can be a task that only
-  // the provider's search found.
   function taskById(id: string): Issue | undefined {
     return store.peek(id) ?? undefined;
   }
@@ -347,17 +310,11 @@
     openTaskId = nextId;
   }
 
-  // New task opens the composer: a task is created on the provider, so it
-  // needs a title and a source first.
   function startNewTask(columnId?: string) {
     if (!canCreate) return;
     composing = { columnId };
   }
 
-  // New task from the command palette or the global shortcut
-  // (`composeNewTask`): open the composer when the sources are read. A person
-  // with no source gets no composer; the page then shows the source setup,
-  // which is the step that is missing.
   $effect(() => {
     if (!open || !workspace?.taskComposerRequested) return;
     if (!hasNoSource && issueSourcesStore.host === undefined) return;
@@ -365,12 +322,8 @@
     if (canCreate) composing = {};
   });
 
-  // ── Data loading ──
-  // The tasks come with each host's snapshot; the task host reads the sources.
   $effect(() => {
     if (!open) return;
-    // The reads start from this effect, but their own state is not what it
-    // waits on: only the page being open starts a read.
     untrack(() => {
       void store.load();
       void issueSourcesStore.load();
@@ -391,8 +344,6 @@
   useKeybinding(
     "tasks.close",
     () => {
-      // Esc backs out one layer at a time: a held selection, then an active
-      // search, and only then the panel itself.
       if (panelOpen) closePanel();
       else if (selection.size > 0) selection.clear();
       else if (view.query) {
@@ -402,8 +353,6 @@
     },
     { enabled: () => open },
   );
-  // The global binding, taken over while this page is up: the composer opens
-  // here, over the list.
   useKeybinding("global.new-task", () => startNewTask(), {
     enabled: () => open && canCreate,
   });
@@ -412,19 +361,12 @@
     requestInputFocus();
   }
 
-  // A person's refresh: the task host reads the sources from the provider
-  // again, and says when the read ends.
-  // The repair of a connection failure: the connections page of the task host,
-  // where GitHub and Atlassian are connected.
   const shell = getClientShellContext();
   function openConnections() {
     const serverId = issueSourcesStore.host;
     if (serverId) shell.openResource({ kind: "connections", serverId });
   }
 
-  // While tasks show, a source that cannot be read is said in a toast, as the
-  // pull request list does: the rows stay. One failure is said one time; a
-  // source that fails in a new way is said again.
   let toastedFailureKey: string | null = null;
   $effect(() => {
     const failure = view.failure;
@@ -456,7 +398,6 @@
     selection.clear();
   }
 
-  // A row opens its task page over the list.
   function onOpen(task: Issue) {
     externalIssue = null;
     selectedKey = task.id;
@@ -497,8 +438,6 @@
     toasts.error(`Couldn't ${action}`, { description: message });
   }
 
-  // The move goes to the provider. A refused move shows its error, and the
-  // task goes back to where it was.
   async function onMoveTask(task: Issue, target: IssueMoveTarget) {
     try {
       await task.move(target);
@@ -512,8 +451,6 @@
     if (target && boardColumnIdOf(task, view.board) !== columnId) void onMoveTask(task, target);
   }
 
-  /** Only a draft item of a GitHub Project can be deleted. An issue is closed
-   *  or moved on its provider. */
   function deleteTasks(ids: string[], label: string) {
     const tasks = ids.map((id) => taskById(id)).filter((task): task is Issue => !!task);
     const draftIds = tasks.filter((task) => task.canDelete).map((task) => task.id);
@@ -526,7 +463,6 @@
     const pending = store.softRemove(draftIds);
     if (!pending.length) return;
     toasts.undo(label, () => store.restorePending(pending), {
-      // commitPending restores any rows whose delete failed; surface why.
       onDismiss: () =>
         store
           .commitPending(pending)
@@ -538,7 +474,6 @@
     deleteTasks([task.id], "Draft item deleted");
   }
 
-  // ── Bulk actions over the current selection ──
   const selectedTasks = $derived(
     [...selection.ids].map((id) => taskById(id)).filter((task): task is Issue => !!task),
   );
@@ -581,13 +516,10 @@
     }
   }
 
-  // The board is a single-selection surface. Both list views share this one
-  // selection store and the same bulk-action bar.
   $effect(() => {
     if (view.boardLayout || !open) selection.clear();
   });
 
-  // ── Keyboard nav over the rendered rows ──
   function onBodyKeydown(e: KeyboardEvent) {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       const ids = view.flatVisibleIds;
@@ -615,15 +547,11 @@
       saveLastTaskSource(issueSourceKey(input.source));
     } catch (err) {
       toastTaskError("create the issue", err);
-      // Rethrow so the composer keeps the modal (and the user's draft) open; the
-      // composer owns dismissal on success so "Create more" can stay open.
       throw err;
     }
   }
 </script>
 
-<!-- Where the person's tasks come from, and the one place to change it. With
-     no source, the empty state adds the first one instead. -->
 {#snippet sourceStrip()}
   <TaskSourceStrip
     sourceKey={view.source?.sourceKey ?? null}
@@ -634,8 +562,6 @@
   />
 {/snippet}
 
-<!-- GitHub, Jira and Linear own every task, so a person with no task source has
-     no tasks. The body is the source setup. -->
 {#snippet sourceSetup()}
   <TaskSourceSetup
     onChanged={setupChanged}
@@ -643,8 +569,6 @@
   />
 {/snippet}
 
-<!-- Opening one issue by its URL is a page action, not a source, so it has
-     one place in every state: the head row, beside Refresh. -->
 {#snippet headActions()}
   <TaskUrlInspector {resolveIssue} onOpen={openExternalIssue} />
 {/snippet}
@@ -660,8 +584,6 @@
     onClearFilters={clearMenuFilters}
   >
     {#snippet filterContent()}
-      <!-- The board plots every column itself, so a column filter there
-           would only ever empty one. -->
       {#if !view.boardLayout}
         <ListFilterGroup label={view.source ? "Column" : "Status"} icon={CircleDashedIcon} options={view.columnOptions} selected={view.columnIds} onChange={(next) => (view.selectedColumnIds = next)} multiple showAll emptyLabel="None" />
       {/if}
@@ -677,7 +599,6 @@
         <button type="button" class="rounded-md px-2 py-1 text-workspace-chrome text-muted-foreground hover:bg-muted pointer-coarse:min-h-12" disabled={loadingSource !== null} onclick={() => void loadMoreSource(source)}>{loadingSource === source.sourceKey ? 'Loading…' : `Load more · ${source.label}`}</button>
       {/each}
       {#if view.truncationNote}
-        <!-- Why the list is short, said where the narrowing is done. -->
         <span
           class="shrink-0 text-xs whitespace-nowrap text-muted-foreground @max-[44rem]:hidden"
           >{view.truncationNote}</span
@@ -704,8 +625,6 @@
     aria-label="Issues"
     tabindex="-1"
   >
-    <!-- Beside an open task the list takes what the panel leaves, as on the
-         pull requests page; the reader drags the panel's edge. -->
     <div
       class="flex min-h-0 min-w-0 shrink-0 {splitList ? '' : 'w-full'}"
       style={splitList ? `width: ${pageWidth - panelWidth}px` : undefined}
@@ -735,8 +654,6 @@
       bind:contentHeight
     >
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <!-- The board and its skeleton fill the scroll region. Empty states
-           keep the same natural height in both layouts. -->
       <div
         bind:this={listEl}
         class={view.boardLayout && (loadingTasks || view.awaitingProvider || view.visibleTasks.length > 0) ? "flex h-full min-h-0 flex-col" : ""}
@@ -752,7 +669,6 @@
             <ListSkeleton identWidth={62} />
           {/if}
         {:else if view.failure && tasks.length === 0}
-          <!-- Nothing loaded: the failure takes the page, with its repair. -->
           <PageEmpty icon={WarningCircleIcon} tone="muted" title={view.failure.title}>
             {view.failure.detail}
             {#snippet actions()}
@@ -797,7 +713,6 @@
               session from it to give the agent its full context.
             {/if}
             {#snippet actions()}
-              <!-- The header holds New task; a split list hides the header. -->
               {#if canCreate && splitList}
                 <button
                   type="button"
@@ -811,8 +726,6 @@
             {/snippet}
           </PageEmpty>
         {:else if view.awaitingProvider}
-          <!-- The provider is still answering the search or the involvement
-               filter: the rows on screen do not answer it yet. -->
           {#if view.boardLayout}
             <TaskBoardSkeleton />
           {:else}
@@ -866,11 +779,6 @@
     </div>
 
     {#if externalIssue || openTask}
-      <!-- Full screen means over the crumb line too. The project and page
-           crumbs raise their own triggers to z-40 so their menus clear the
-           list, so a panel at z-20 covered the rows and left "my-workspace ⌄
-           Tasks ⌄" painted across the task's own record bar. A panel that
-           replaces the page outranks the page's chrome. -->
       <div
         bind:this={detailPane}
         tabindex="-1"

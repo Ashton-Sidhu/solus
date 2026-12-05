@@ -21,11 +21,6 @@ import {
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as Persistence from "../platform/persistence.ts";
 
-/**
- * Standalone issue trackers (Linear, Jira) per environment: which are connected, as whom, which
- * scopes they reach, and which project is bound to which scope. One query carries all of it, and
- * every mutation refreshes that query, so the settings page never shows a stale status.
- */
 export function createIssueTrackerEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | Persistence.EnvironmentCacheStore | R, E>,
 ) {
@@ -36,15 +31,12 @@ export function createIssueTrackerEnvironmentAtoms<R, E>(
   });
   const refresh = (environmentId: Parameters<typeof connections>[0]["environmentId"]) =>
     connections({ environmentId, input: {} });
-  // Connect, disconnect and bind all edit one environment's tracker state; serialized so a
-  // disconnect cannot race the bind of a project to the tracker being removed.
   const serialPerEnvironment = {
     mode: "serial" as const,
     key: ({ environmentId }: { readonly environmentId: string }) => environmentId,
   };
   return {
     connections,
-    /** Saves a credential the tracker accepted, or removes the stored one with a null token. */
     connect: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:issue-trackers:connect",
       tag: WS_METHODS.issueTrackersConnect,
@@ -64,8 +56,7 @@ export function createIssueTrackerEnvironmentAtoms<R, E>(
   };
 }
 
-// Tracker packages name their credential and scope in English, so a sentence is translated only
-// when it matches a known tracker's whole sentence; any other tracker keeps the English one.
+
 function knownTrackerSentence(
   english: string,
   candidates: ReadonlyArray<string>,
@@ -77,19 +68,16 @@ function knownTrackerSentence(
 
 const SERVER_TRACKER_DETAILS = [msg("Issues cannot be browsed for this host yet.")];
 
-/** A tracker's `detail` from the issue list, translated when it is a fixed server line. */
 export function issueTrackerDetailText(detail: string, resolve: MFunctionType = mFallback): string {
   return knownTrackerSentence(detail, SERVER_TRACKER_DETAILS, resolve);
 }
 
-/** Every project's binding, whichever account it was made with. */
 export function issueTrackerBindings(
   list: IssueTrackerConnectionList | null | undefined,
 ): IssueTrackerConnectionList["bindings"] {
   return { ...list?.bindings, ...list?.accountBindings };
 }
 
-/** Whether a project binding reads through this account of the tracker. */
 function issueTrackerBindingIsFor(
   binding: IssueTrackerProjectBinding,
   tracker: Pick<IssueTrackerConnection, "tracker" | "accountId">,
@@ -97,10 +85,6 @@ function issueTrackerBindingIsFor(
   return binding.tracker === tracker.tracker && binding.accountId === tracker.accountId;
 }
 
-/**
- * The line under a tracker's name. A connected tracker lists nothing until a project is linked
- * to one of its scopes, so the line says how many are, and what to do when none is.
- */
 export function issueTrackerSummary(
   tracker: IssueTrackerConnection,
   bindings: IssueTrackerConnectionList["bindings"],
@@ -163,7 +147,6 @@ export function issueTrackerBindingFor(
   };
 }
 
-/** The request that saves a project's picks under this account; an unbind names the account. */
 export function issueTrackerBindInput(
   projectId: ProjectId,
   { accountId }: TrackerAccount,

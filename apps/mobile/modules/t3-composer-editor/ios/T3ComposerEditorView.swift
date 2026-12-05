@@ -17,7 +17,6 @@ private struct ComposerTokenPayload: Decodable, Equatable {
     var moved = other
     moved.start = start
     moved.end = end
-    // String == accepts canonically equivalent sources, but their UTF-16 lengths differ.
     return moved == self && source.utf16.elementsEqual(other.source.utf16)
   }
 }
@@ -86,7 +85,6 @@ private final class ComposerTextView: UITextView {
   ])
 
   var onPasteImages: (([String], Int) -> Void)?
-  /// Change in how many pasted images are still loading: +n when a paste is accepted, -n once it settles.
   var onPasteImagesPending: ((Int) -> Void)?
   var onPasteContext: (([String: String], NSRange) -> Void)?
   var onPasteRichTextProvider: ((NSItemProvider, NSRange) -> Void)?
@@ -99,7 +97,6 @@ private final class ComposerTextView: UITextView {
   var preservePastedLinks = false
   var maxInputChars = Int.max
   var enterBehavior: ComposerEnterBehavior = .send
-  /// JS supplies the actual send outcomes so the iPad Command-hold HUD names the configured actions.
   var submitTitle = "Send Message"
   var alternateSubmitTitle = "Send Message"
   private var bypassTextPasteInterception = false
@@ -211,7 +208,6 @@ private final class ComposerTextView: UITextView {
 
   override func canPaste(_ itemProviders: [NSItemProvider]) -> Bool {
     guard isEditable, !isReadOnly else { return false }
-    // UIKit checks canPaste before forwarding a drag to UITextDropDelegate.
     if !itemProviders.isEmpty,
        itemProviders.allSatisfy({ $0.canLoadObject(ofClass: UIImage.self) }) {
       return true
@@ -278,13 +274,11 @@ private final class ComposerTextView: UITextView {
       return
     }
 
-    // pasteboard.string is only the first item; super.paste inserts every text item.
     if !bypassTextPasteInterception,
        let text = pasteboard.strings?.joined(), shouldInterceptTextPaste(text) {
       onPasteText?(text, selectedRange)
       return
     }
-    // read() sees only the first item; native paste keeps every item of a longer pasteboard.
     if !bypassTextPasteInterception, pasteboard.numberOfItems == 1,
        T3ComposerClipboard.hasThreadLink(context["text", default: ""]) {
       onPasteContext?(context, selectedRange)
@@ -302,15 +296,12 @@ private final class ComposerTextView: UITextView {
     if hasLineBreaks(text, textPasteThresholdLineBreaks) {
       return true
     }
-    // Chips occupy one display character but expand to their source in the
-    // submitted message. Measure that source, including the replaced selection.
     let sourceLength = sourceOffset(forDisplayOffset: attributedText.length)
     let selectedLength = sourceOffset(forDisplayOffset: NSMaxRange(selectedRange)) -
       sourceOffset(forDisplayOffset: selectedRange.location)
     return sourceLength - selectedLength + pastedLength > maxInputChars
   }
 
-  /// Solus: many short lines fold too, although they stay under the byte threshold.
   private func hasLineBreaks(_ text: String, _ count: Int) -> Bool {
     guard count > 0 else { return false }
     var found = 0
@@ -369,8 +360,6 @@ private final class ComposerTextView: UITextView {
           store((object as? UIImage)?.pngData().map { ($0, "png") })
         }
       }
-      // Re-encoding a photo as PNG inflates it several times and keeps only a GIF's first frame,
-      // so pass the provider's own encoding through when it is one the attachment path reads.
       if let original = Self.passthroughImageType(of: provider) {
         _ = provider.loadDataRepresentation(forTypeIdentifier: original.type.identifier) { data, _ in
           if let data { store((data, original.fileExtension)) } else { loadPNG() }
@@ -473,7 +462,6 @@ private final class ComposerTextView: UITextView {
     (.gif, "gif"), (.jpeg, "jpg"), (.heic, "heic"), (.png, "png"), (.webP, "webp"),
   ]
 
-  /// Providers list representations best first, so the first supported one is the original.
   private static func passthroughImageType(
     of provider: NSItemProvider
   ) -> (type: UTType, fileExtension: String)? {
@@ -534,8 +522,6 @@ private final class ComposerTextView: UITextView {
 }
 
 public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDropDelegate, UIGestureRecognizerDelegate {
-  // This view reads `layoutManager`, which otherwise swaps a live TextKit 2 view to
-  // TextKit 1 mid-edit; that swap can leave typed text laid out but never drawn.
   private let textView = ComposerTextView(usingTextLayoutManager: false)
   private let placeholderLabel = UILabel()
   private var value = ""
@@ -555,7 +541,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   private var isReadOnly = false
   private var isApplyingControlledValue = false
   private var nativeEventCount = 0
-  // Count of the latest intercepted paste, so a flush can tell whether JS has received it.
   private var lastPasteEventCount = 0
   private var hasControlledDocument = false
   private var resetGeneration = 0
@@ -596,8 +581,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     textView.showsVerticalScrollIndicator = true
     textView.adjustsFontForContentSizeCategory = true
     if #available(iOS 26.0, *) {
-      // UIKit can attach a nearby bar's scroll edge effect to this text view; its backdrop
-      // then draws over the typed text while the caret stays visible.
       let edges = [textView.topEdgeEffect, textView.leftEdgeEffect, textView.bottomEdgeEffect, textView.rightEdgeEffect]
       for edge in edges {
         edge.isHidden = true
@@ -648,7 +631,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     guard let (index, attachment) = contextAttachment(at: recognizer.location(in: textView)) else {
       textView.becomeFirstResponder()
       if selectionBeforeFocusingTap != nil {
-        // UIKit places the caret from its own tap recognizer during this same touch.
         DispatchQueue.main.async { [weak self] in
           self?.restoreSelectionBeforeFocusingTap()
         }
@@ -691,8 +673,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   }
 
   public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    // The collapsed editor only shows the draft's first line, so a tap that expands an
-    // overflowing draft returns to the caret it was left at instead of moving it there.
     let collapsedOverflow = !textView.isFirstResponder && !textView.isScrollEnabled && draftOverflowsBounds()
     selectionBeforeFocusingTap = collapsedOverflow ? (sourceSelection(), value) : nil
     return true
@@ -703,7 +683,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   }
 
   public func textView(_ textView: UITextView, shouldInteractWith textAttachment: NSTextAttachment, in characterRange: NSRange, interaction: UITextItemInteraction) -> Bool {
-    // A chip is text context, not an image to save to the camera roll.
     !(textAttachment is ComposerTextAttachment)
   }
 
@@ -776,20 +755,15 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     guard let document = decode(ComposerControlledDocumentPayload.self, from: documentJson) else {
       return
     }
-    // A parent reset (a send clear) wins over native edits it could not see; JS drops their events
-    // by generation, so the revision restarts where the parent last acknowledged.
     let isReset = document.resetGeneration > resetGeneration
     guard isReset || document.mostRecentEventCount >= nativeEventCount else {
       return
     }
     if isReset {
       resetGeneration = document.resetGeneration
-      // JS drops a paste from before the reset by generation, so the flush must not wait for it.
       lastPasteEventCount = 0
       endComposition()
     }
-    // iOS destroys this view under display: none and mounts a fresh one while JS keeps its
-    // revision and draft. Continue from them, or JS drops every event the new view sends.
     nativeEventCount = document.mostRecentEventCount
     if document.isNativeEcho && !isReset && hasControlledDocument && textView.serializedText() != document.value {
       return
@@ -798,9 +772,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     if tokensJson != document.tokensJson {
       tokensJson = document.tokensJson
       let nextTokens = decode([ComposerTokenPayload].self, from: document.tokensJson) ?? []
-      // Rebuild only when a chip on screen would look different: typing before a chip moves its
-      // offsets, and Undo restores the chip it removed. A rebuild there makes iOS autocorrect
-      // behind the caret, and replacing the text drops UIKit's Redo.
       tokensNeedRebuild = tokensNeedRebuild || !nextTokens.elementsEqual(renderedChipTokens(), by: { $0.rendersLike($1) })
       tokens = nextTokens
     }
@@ -871,8 +842,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   func setScrollEnabled(_ scrollEnabled: Bool) {
     guard textView.isScrollEnabled != scrollEnabled else { return }
     if !scrollEnabled {
-      // Disabling scrolling discards UITextView's offset. Restore it after
-      // expansion has laid out the text, regardless of prop update order.
       pendingContentOffset = pendingContentOffset ?? textView.contentOffset
     }
     textView.isScrollEnabled = scrollEnabled
@@ -956,9 +925,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
       return
     }
     restoreBaseTypingAttributes()
-    // UIKit moves the selection before textViewDidChange runs. Emitting here
-    // would pair the post-edit text with a pre-edit revision counter, so let
-    // the change event that follows carry both; only pure caret moves emit.
     guard self.textView.serializedText() == value else {
       return
     }
@@ -985,7 +951,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
       return drop.suggestedProposal
     }
 
-    // The composer attaches images and reads rich text at the actual drop position.
     let proposal = UITextDropProposal(operation: .copy)
     proposal.dropAction = .insert
     proposal.dropPerformer = .delegate
@@ -1063,9 +1028,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   }
 
   private func applyControlledDocument(force: Bool = false) {
-    // Rebuilding the attributed string tears down an active IME composition.
-    // Skip while marked text exists; committing the composition sends a new
-    // value from JS, and that update rebuilds, keeping any skipped force.
     if textView.markedTextRange != nil {
       hasDeferredForcedRebuild = hasDeferredForcedRebuild || force
       updatePlaceholderVisibility()
@@ -1188,8 +1150,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
       string: label,
       attributes: [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
     )
-    // The size reads as metadata, not part of the name, so it renders a step down from the
-    // label the way the web chip does.
     if let detail, !detail.isEmpty {
       let detailFont = font.withSize(font.pointSize * 0.84)
       attributedLabel.append(
@@ -1203,9 +1163,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
     let iconSlot: CGFloat = icon == nil ? 0 : iconSide * 1.25
     let padding: CGFloat = 5
     let height = ceil(font.ascender - font.descender)
-    // A long path would otherwise draw a chip wider than the composer and clip. Cap the label
-    // to the text the editor can actually show and truncate inside it, as Android's
-    // `maximumWidth` does, so the chip always fits the line it sits on.
     let availableWidth = textView.textContainer.size.width > 0
       ? textView.textContainer.size.width - textView.textContainer.lineFragmentPadding * 2
       : (textView.window?.bounds.width ?? bounds.width)
@@ -1224,8 +1181,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
           in: CGRect(x: padding, y: (height - iconSide) / 2, width: iconSide, height: iconSide)
         )
       }
-      // Exactly the measured width: a spare pixel here would let a capped label draw past
-      // the cap instead of truncating inside it.
       attributedLabel.draw(
         in: CGRect(x: padding + iconSlot, y: 0, width: labelWidth, height: height)
       )
@@ -1327,9 +1282,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   }
 
   private func emitSelection() {
-    // Caret moves advance the revision counter like text edits do: a
-    // controlled payload computed before this move is stale and must fail the
-    // revision guard instead of yanking the caret back mid-typing.
     let currentValue = textView.serializedText()
     let selection = sourceSelection()
     nativeEventCount += 1
@@ -1376,9 +1328,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
       return
     }
     self.requestedSelection = nil
-    // Programmatically assigning selectedRange resets the keyboard's
-    // autocorrect and predictive-text context even when the range is
-    // unchanged, so a no-op assignment must be skipped.
     guard !NSEqualRanges(nextRange, textView.selectedRange) else {
       return
     }
@@ -1393,7 +1342,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
       return
     }
     selectionBeforeFocusingTap = nil
-    // A draft that changed during the touch, such as a transcript landing, owns the caret now.
     guard textView.isFirstResponder, textView.markedTextRange == nil, value == snapshot.value else {
       return
     }
@@ -1427,8 +1375,6 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
 
   private func emitContentSizeIfNeeded() {
     guard bounds.width > 0 else { return }
-    // Fit independently of the animated viewport: when scrolling is disabled,
-    // its current height can clip TextKit's laid-out line fragments.
     let fittedHeight = textView.sizeThatFits(CGSize(width: bounds.width, height: .greatestFiniteMagnitude)).height
       - textView.textContainerInset.top - textView.textContainerInset.bottom
     let measuredHeight = min(lineHeight * 4, fittedHeight)

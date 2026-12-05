@@ -7,7 +7,6 @@ import type {
 } from '@solus/client-core/document-sync'
 import { z } from 'zod'
 
-/** The browser as the sync engines see it: network and visibility, timers, and the other tabs. */
 
 export function browserSyncEnvironment(): DocumentSyncEnvironment {
   return {
@@ -37,10 +36,6 @@ export const browserSyncClock: DocumentSyncClock = {
   },
 }
 
-/**
- * Tabs of one browser profile share a sync record; this tells the others it
- * changed. One channel per synced document. Absent without BroadcastChannel.
- */
 const syncMessageSchema = z.object({ accountKey: z.string() })
 
 export function browserSyncBroadcast(channelName: string): DocumentSyncBroadcast | undefined {

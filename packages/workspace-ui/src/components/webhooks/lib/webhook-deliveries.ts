@@ -8,16 +8,13 @@ import type {
 import { isFailingOutcome, type WebhookOutcomeFilter } from './webhooks-view'
 import { filterOpLabel } from './webhook-draft'
 
-/** The deliveries log in words (docs/plans/webhooks.md §2.3, §3.3, §3.7). */
 
-/** Whether a delivery passes the list's outcome filter; an empty filter passes all. */
 export function deliveryMatches(outcome: WebhookDeliveryOutcome, filter: '' | WebhookOutcomeFilter): boolean {
   if (filter === '') return true
   if (filter === 'failing') return isFailingOutcome(outcome)
   return outcome === filter
 }
 
-/** The forwarder's lost count (plan §2.3). "Not verified": the forwarder does not check tokens. */
 export function lostRequestsText(count: number): string {
   return count === 1
     ? '1 request was lost while this host was offline (not verified).'
@@ -43,7 +40,6 @@ export function actionStatusLabel(status: WebhookActionStatus): string {
   }
 }
 
-/** The step that failed, never a secret or a computed signature. */
 export function verificationFailureText(failure: WebhookVerificationFailure): string {
   const detail = failure.detail ? ` (${failure.detail})` : ''
   switch (failure.step) {
@@ -56,7 +52,6 @@ export function verificationFailureText(failure: WebhookVerificationFailure): st
   }
 }
 
-/** "headers.x-github-event equals pull_request". */
 export function filterText(filter: WebhookFilter): string {
   if (filter.op === 'exists') return `${filter.path} exists`
   if (filter.op === 'in') return `${filter.path} ${filterOpLabel('in')} ${filter.values.join(', ')}`

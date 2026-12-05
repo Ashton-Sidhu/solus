@@ -130,15 +130,13 @@ its old author with a new account's token. This applies to lazy blob fetches too
   paired-device behavior. Solus-owned Git reads that fetch missing blobs must use
   the acting member's credentials too, not only commit/push commands.
 
-Tests: add `tests/unit/git-identity-manager.test.ts`; update
-`member-git-env.test.ts` and focused provider lifecycle tests. Cover host, two
+Cover host, two
 members, missing account, account-service failure, connection/change with an
 existing Codex process, idle replacement, busy refusal, revocation, and helper
 execution in a fresh process context. Use the existing temporary Git fixture;
 replace its assertion that an unconnected member commits as Host. Avoid sleeps.
 
-Verify: `bun scripts/test-unit.ts git-identity member-git-env github-credential seat codex`
-must exit 0. Missing-member tests must prove no host-authored commit or host helper
+Missing-member tests must prove no host-authored commit or host helper
 invocation occurs.
 
 ## Stage 2 — Put profile files behind one class
@@ -164,13 +162,8 @@ No full atomicity guarantee: an I/O failure after writes begin can leave a parti
 copy. Another copy repairs it. Do not add staging trees, revision history, a
 database, or rollback machinery. This is the smaller scope requested by the user.
 
-Tests in `tests/unit/agent-profile.test.ts` must cover the class's read/apply/remove,
-login preservation, skipped files, oversized input, duplicate paths, and a
-destination symlink whose external target remains unchanged. Use temporary homes.
-Keep current surface behavior: desktop reads its local source; web and mobile can
+Use temporary homes. Keep current surface behavior: desktop reads its local source; web and mobile can
 inspect and remove the copy. No new profile UI or RPC is required.
-
-Verify: `bun scripts/test-unit.ts agent-profile` must exit 0.
 
 ## Stage 3 — Use full-history partial clones
 
@@ -193,20 +186,15 @@ Make required PR diff failures in `git/pull-request-authoring.ts` visible. Faile
 lazy blob fetches must not look like empty patches. Check its direct review
 consumer for the same distinction. No new history manager is required.
 
-Replace/rename `tests/unit/dispatch-shallow-checkout.test.ts` with
-`dispatch-partial-checkout.test.ts`. Use a local bare origin with
+Use a local bare origin with
 `uploadpack.allowFilter=true` and `file://` transport. Create divergent main and
-feature commits with changed contents and an old blob unnecessary for checkout.
-Assert full ancestry and a merge base, complete working files, feature worktree
+feature commits with changed contents and an old blob unnecessary for checkout. Assert full ancestry and a merge base, complete working files, feature worktree
 creation, an initially absent old blob fetched on demand, a real PR diff, and an
 error on failed blob fetch. Also cover a non-filtering origin and conversion of a
 shallow checkout without changing dirty files, local commits, or HEAD.
 
 Do not use wall-clock speed as a test threshold. Benchmark transfer/time only
 when separately requested; the plan does not claim a measured speed improvement.
-
-Verify: `bun scripts/test-unit.ts dispatch-partial-checkout dispatch-history-roots pull-request-authoring run-model-selection run-on-dispatch`
-must exit 0.
 
 ## Scope and execution order
 
@@ -273,9 +261,7 @@ Confirmed cleanup sites:
 5. `git/pull-request-authoring.ts:75–79`: stop converting required log/diff errors
    into empty change context. This is a general error-handling correction, not
    proof that those catches were originally written for shallow clones.
-6. `tests/unit/managed-pr-checkout.test.ts:55–57`: replace the assertions that the
-   repository is shallow and `.git/shallow` exists with full-history/partial-clone
-   behavior assertions. Preserve exact revision and guide-file isolation tests.
+6. Preserve exact revision and guide-file isolation tests.
 
 Keep the following behavior; full history does not replace it:
 
@@ -290,9 +276,7 @@ Keep the following behavior; full history does not replace it:
 - Missing/mistyped target handling in `review/guide-producer.ts:102–112`. Review
   its product behavior separately; it is not solely a shallow-clone workaround.
 - Support for imported shallow repositories. Solus controls its own clone policy,
-  not how a developer cloned a repository. Keep `pr-checkout-fetch.test.ts` as an
-  imported-shallow compatibility test; do not require a full-repository conversion
-  merely to inspect its provider-supplied PR base.
+  not how a developer cloned a repository.
 
 Correction after the user's reminder: stacked PRs were removed on 2026-09-22.
 The earlier review mistook residual implementation for supported behavior.
@@ -306,10 +290,7 @@ detection or add compatibility machinery for an intentionally removed feature.
 This cleanup is part of the touched comparison paths in stage 3; retain any
 non-stack use of a shared guide-key helper discovered during the call-site check.
 
-This extends stages 1 and 3 to the listed consumers and focused tests. Add the
-managed-review auth and revision tests to the final run:
-`bun scripts/test-unit.ts managed-pr-checkout pr-checkout-fetch github-publish git-auth-env github-credential pr-guide-diff`.
-All must pass. Add a regression that a PR-base fetch into a full clone leaves it
+This extends stages 1 and 3 to the listed consumers and focused tests. All must pass. Add a regression that a PR-base fetch into a full clone leaves it
 non-shallow, and that a lazy blob fetch for member A never uses member B or host
 credentials. No builds or interactive app run are required to write this plan.
 
@@ -423,10 +404,6 @@ closes this.
 
 ### Verification
 
-- `bun scripts/test-unit.ts git-identity codex-seat-pool agent-profile
-  git-action-manager dispatch-partial-checkout dispatch-history-roots
-  pull-request-authoring run-model-selection run-on-dispatch managed-pr-checkout
-  pr-checkout-fetch github-publish git-auth-env pr-guide-diff` passes.
 - Failures that existed before, in code this plan did not change:
   - `github-credential-chain`: repository-scoped viewer.
   - `seat-manager`: `turnActorFor` now returns `principal`.

@@ -35,17 +35,10 @@
     sessions: IssueSessionLink[];
     taskTitle: string;
     onOpen: (sessionId: string) => void;
-    /** Open beside the conversation. Null on a client with no companion pane. */
     onOpenSplit: ((sessionId: string) => void) | null;
-    /** Stop the session on the host that runs it (`serverId`). */
     onStop: (sessionId: string, serverId: string) => void;
     onUnlink: (sessionId: string) => void;
-    /** Start a session on this task. Null where the task's host runs none (the workspace service). */
     onNewSession: (() => void) | null;
-    /** True where the section is a tab of its own. The wide table hides four
-     *  controls behind hover and spreads the attempt across five columns;
-     *  neither survives a thumb, so each attempt becomes a card that states its
-     *  own facts and carries its own actions at touch size. */
     stacked?: boolean;
   }
 
@@ -61,29 +54,16 @@
   }: Props = $props();
 
   const session = getSurfaceContext();
-  // The sidebar's own answer for a session's state, so an attempt wears the
-  // glyph its sidebar row wears. The console has no sidebar; there the row
-  // knows only whether it runs.
   const sidebarStore = session.workspace ? getSessionSidebarStore() : null;
   const now = Date.now();
 
-  /** The agent activity and the host's reach, for a live state mark. The
-   *  console has no sidebar to ask: its running rows show Working. */
   function liveFactsFor(sessionId: string, serverId: string | null, attention: AttentionState): LiveMarkFacts {
     return sidebarStore?.liveFactsOf({ sessionId, serverId }, attention) ?? {};
   }
 
-  /** Six rows, then "Show all", as the Linked list does. The lead is pinned
-   *  first, so the cap never hides it. */
   const CAP = 6;
   let expanded = $state(false);
 
-  // Only "is it running right now" is read live — from the open session, or
-  // from the host's status feed for a session with no tab — as that is the one
-  // live fact the row acts on (Stop). Everything else comes off the link,
-  // except who is in the session: that is the host's roster, so a row can name
-  // a teammate in an attempt this client never opened. The lead — the session
-  // that owns the task's conversation — is pinned first, above the workers.
   const rows = $derived(
     sessions.map((link) => {
       const taskServerId = link.issueId
@@ -103,9 +83,6 @@
       const running = open
         ? isAgentRunningStatus(open.status)
         : session.issuesStore.isSessionRunning(serverId, link.sessionId);
-      // Stop is an execution RPC: it goes to the host running the session. A
-      // cloud task's home runs nothing, so with no connected machine to ask
-      // the row offers no Stop rather than one that fails.
       const executionServerId = serverId ? serverConnections.resolveId(serverId) : null;
       const stopServerId =
         executionServerId &&
@@ -113,10 +90,6 @@
         serversStore.readinessFor(executionServerId).readiness === "ready"
           ? executionServerId
           : null;
-      // A session runs on one machine, and only a client connected to it can
-      // open it. On an organization's task a teammate's session names a
-      // machine this client does not have: the row says who ran what, and
-      // offers nothing that would fail.
       const isReachable = !!host && !("unknown" in host);
       const attention: AttentionState =
         sidebarStore?.sessionAttention(serverId, link.sessionId) ?? (running ? "running" : null);
@@ -151,9 +124,6 @@
 
   type Row = (typeof rows)[number];
 
-  /** The session menu every other session row opens, with this row's run. The
-   *  console has no workspace and so no session menu. The row is read live, so
-   *  Stop follows the run while the menu is open. */
   let contextMenu = $state<{ sessionId: string; x: number; y: number } | null>(null);
   const contextMenuRow = $derived(
     contextMenu ? rows.find((row) => row.sessionId === contextMenu?.sessionId) ?? null : null,
@@ -170,7 +140,6 @@
     };
   }
 
-  /** Shift+F10 or the menu key: the keyboard's right-click, under the row. */
   function openContextMenuFromKeyboard(event: KeyboardEvent, row: Row): boolean {
     if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return false;
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -184,11 +153,6 @@
 </script>
 
 {#if stacked}
-  <!-- One card per attempt. The wide table's Agent, Host and Started columns
-       become the card's own meta line, and the four hover controls become two
-       real buttons: Stop where there is something to stop, Open session always,
-       and unlink as the way back out. "Open in split" is not among them —
-       there is no second pane on a phone to open into. -->
   <div class="flex flex-col gap-3 pt-3.5">
     {#if !rows.length}
       <div class="px-1 py-3.5 text-muted-foreground">
@@ -240,9 +204,6 @@
                     <span class="truncate">{row.host.label}</span>
                   </span>
                 {/if}
-                <!-- Who is in this attempt right now, at full ink: the one live
-                     fact on the line. The ring marks whose prompt is running,
-                     the dot a draft being typed. -->
                 <PresenceStack people={row.people} size={16} max={3} activeUserId={row.activeUserId} />
               </span>
             </span>
@@ -297,12 +258,6 @@
     {/if}
   </div>
 {:else}
-<!-- Drawn like the Linked list above it: a quiet header, then one line per
-     attempt with its state glyph where Linked has its kind icon. No column
-     header and no rules — the glyph, the title and a muted meta cluster read
-     without them, and a column of Agent / Host / Started labels only restated
-     what each row already says. The section keeps the page's
-     `text-chrome-dense` rung so it steps with the pointer. -->
 <div class="flex flex-col gap-[7px] pt-[26px]">
   <div class="flex items-center gap-2">
     <span class="font-normal text-muted-foreground uppercase">Sessions</span>
@@ -333,8 +288,6 @@
   {:else}
     <div class="flex flex-col">
       {#each shown as row (row.sessionId)}
-        <!-- An unreachable row is plain text: it names the session and the
-             machine, and keeps only Unlink, which edits this task. -->
         <div
           class={[
             "group flex h-[34px] items-center gap-[11px] rounded-md px-1",
@@ -363,15 +316,9 @@
 
           <span class="flex min-w-0 flex-1 items-center gap-2">
             <span class="min-w-0 truncate" title={row.title}>{row.title}</span>
-            <!-- Who is in this attempt right now, from the host's roster. The
-                 ring marks whose prompt is running, the dot a draft being typed. -->
             <PresenceStack people={row.people} size={14} max={3} activeUserId={row.activeUserId} />
           </span>
 
-          <!-- Agent and machine, one muted cluster instead of two columns. The
-               agent is its logo and the machine its OS logo, each named in the
-               tooltip; a host that cannot be named is left out rather than
-               defaulting to this machine. -->
           <span
             class="flex max-w-[16rem] shrink-0 items-center gap-1.5 overflow-hidden whitespace-nowrap text-muted-foreground opacity-70 @max-[40rem]:hidden"
           >
@@ -405,9 +352,6 @@
             {row.date}
           </span>
 
-          <!-- Stop stays in view on a running row: it is the one action a user
-               may need without hunting for it. The rest appear on hover or
-               focus, as Linked's do; the row itself opens the session. -->
           <span class="flex shrink-0 items-center gap-0.5">
             {#if row.running && row.stopServerId}
               {@const stopServerId = row.stopServerId}

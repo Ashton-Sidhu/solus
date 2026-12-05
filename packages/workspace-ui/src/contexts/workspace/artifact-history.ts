@@ -10,10 +10,6 @@ import { nextMsgId } from './session.utils'
 
 const updateInput = z.object({ work_id: z.string(), content: z.string().optional(), html_path: z.string().optional(), title: z.string().optional() })
 
-/** Restore successful work cards and artifact previews from tool input. Explicit failures and running
- * calls do not become completed previews. Never use today's work content. A call
- * that named an `html_path` has no HTML in its input: `fileBody` is the revision
- * that call wrote (`loadArtifactFileBodies`). */
 export function workUpdateFromHistory(
   tool: WireSessionLoadMessage,
   result: WireSessionLoadMessage,
@@ -50,7 +46,6 @@ function artifactUpdateMessage(
   if (!ref || ref.workId !== input.work_id) return
   return {
     id: nextMsgId(), role: 'assistant', content: '',
-    // The call's id lets a replayed save find this card instead of adding one.
     artifact: { kind: 'html', html, toolId: tool.toolId },
     workRef: { workId: ref.workId, title: ref.title, workType: 'artifact', contentVersion: ref.contentVersion },
     timestamp: result.timestamp ?? tool.timestamp ?? Date.now(),
@@ -59,13 +54,6 @@ function artifactUpdateMessage(
 
 const htmlPathInput = z.object({ html_path: z.string() })
 
-/**
- * The HTML each `html_path` artifact call in a page wrote, by tool id. The
- * host read the file, so the transcript holds only the path. Every agent write
- * keeps a revision at the content version the receipt names; this reads that
- * revision from the work's owner, which Share can move off the session's host.
- * A call whose revision cannot be read is left out, and its card is not rebuilt.
- */
 export async function loadArtifactFileBodies(
   sources: ArtifactHtmlSources,
   history: WireSessionLoadMessage[],
@@ -99,14 +87,11 @@ const inputHtml = z.object({ html: z.string() })
 const htmlReads = new WeakMap<Message, Promise<void>>()
 
 interface ArtifactHtmlSources {
-  /** The work as it is now, one cached read: its body is the one a call wrote
-   *  when the version still matches. */
   currentWork?(workId: string, likelyServerId?: string): Promise<Pick<Work, 'content' | 'contentVersion'> | null>
   bodyAtVersion(workId: string, contentVersion: number, likelyServerId?: string): Promise<string | null>
   apiFor?(serverId: string): Pick<HostApi, 'loadSessionToolInputs'>
 }
 
-/** The works store as the HTML sources of a transcript's artifacts. */
 export function worksArtifactHtmlSources(works: Pick<WorksStore, 'ensureContent' | 'history'>): ArtifactHtmlSources {
   return {
     currentWork: (workId, likelyServerId) => works.ensureContent(workId, 'transcript-artifact', likelyServerId),
@@ -114,9 +99,6 @@ export function worksArtifactHtmlSources(works: Pick<WorksStore, 'ensureContent'
   }
 }
 
-/** The body a call saved at `contentVersion`: the work's current body while it
- *  is still that version (one read the works store caches), else the revision
- *  at that version (two reads). */
 async function savedBody(sources: ArtifactHtmlSources, workId: string, contentVersion: number, likelyServerId?: string): Promise<string | null> {
   const current = await sources.currentWork?.(workId, likelyServerId).catch(() => null)
   return current?.contentVersion === contentVersion
@@ -124,13 +106,6 @@ async function savedBody(sources: ArtifactHtmlSources, workId: string, contentVe
     : sources.bodyAtVersion(workId, contentVersion, likelyServerId)
 }
 
-/**
- * Fill in the HTML a history page left on its host (`historyHtml`), on the
- * reactive message, when its frame mounts. The work's revision at the version
- * the receipt names comes first: it is a small read the works store caches.
- * The call's own input, read from the transcript, answers when the work cannot
- * (deleted, or moved to a host this client does not reach).
- */
 export function loadArtifactHtml(message: Message, sources: ArtifactHtmlSources): Promise<void> {
   const pending = htmlReads.get(message)
   if (pending) return pending

@@ -13,15 +13,13 @@ const WINDOWS_SHELL_PROGRAMS = new Set([
   "pwsh.exe",
 ]);
 const SHELL_OPTIONS_WITH_VALUE = new Set(["-o", "-O", "--rcfile", "--init-file"]);
-// `-euo pipefail` and `+o history`: a short-option bundle ending in o or O takes the next word.
 const SHELL_OPTION_BUNDLE_WITH_VALUE = /^[-+][a-zA-Z]*[oO]$/;
 const TIMEOUT_OPTION =
   /^(?:-(?:[fpv]+|[fpv]*[ks].+)|--(?:foreground|preserve-status|verbose)|--(?:kill-after|signal)=.+)$/u;
 const SHELL_COMMAND_WRAPPERS = new Set(["builtin", "command", "exec"]);
 const SHELL_PRECOMMAND_MODIFIERS = new Set(["nocorrect", "noglob", "time"]);
 const POWERSHELL_SETUP_PROGRAMS = new Set(["pop-location", "push-location", "set-location"]);
-// powershell.exe and pwsh accept any prefix of a parameter name that is at least
-// as long as its shortest unambiguous form, plus a few extra aliases.
+
 const POWERSHELL_PARAMETERS: ReadonlyArray<readonly [string, string, ...string[]]> = [
   ["command", "c"],
   ["configurationname", "config"],
@@ -50,7 +48,6 @@ const POWERSHELL_OPTIONS_WITH_VALUE = new Set([
   "workingdirectory",
 ]);
 
-// pwsh prints its version and exits at -Version; Windows PowerShell reads a version value and runs.
 function isPwshVersion(shell: string, parameter: string | null): boolean {
   return parameter === "version" && shell.startsWith("pwsh");
 }
@@ -236,19 +233,16 @@ function shellCommandArgumentIndex(
   tokens: ReadonlyArray<string>,
   start: number,
 ): number | null {
-  // Bash reads every option before taking the script, so `-c` only marks command mode.
   let commandMode = false;
   for (let index = start; index < tokens.length; index += 1) {
     const option = tokens[index]!;
     if (option === "--" || option === "-") return commandMode ? index + 1 : null;
     if (!/^[-+]/.test(option)) return commandMode ? index : null;
-    // zsh and ksh attach `-o` names (`-onoclobber`), which end the bundle.
     const attachesName = shell === "zsh" || shell === "ksh";
     const takesValue = attachesName
       ? /^[-+][a-zA-Z]+$/.test(option) && option.indexOf("o") === option.length - 1
       : SHELL_OPTION_BUNDLE_WITH_VALUE.test(option);
     const flags = attachesName ? option.split("o", 1)[0]! : option;
-    // zsh honors `c` in `+` bundles too (`zsh +bc 'git status'`).
     const hasShortCommand = (
       shell === "zsh" ? /^[-+][a-zA-Z]*c[a-zA-Z]*$/ : /^-[a-zA-Z]*c[a-zA-Z]*$/
     ).test(flags);
@@ -265,7 +259,6 @@ function shellCommandArgumentIndex(
       continue;
     }
     if (option === "--command" || hasShortCommand) {
-      // fish takes the next token as the script even when it is `--`.
       return index + (shell !== "fish" && tokens[index + 1] === "--" ? 2 : 1);
     }
   }
@@ -764,8 +757,7 @@ function commandWithoutLeadingShellComments(command: string): string | null {
   return remainingCommand || null;
 }
 
-// Bash keeps a backslash before CR, so only labels, not the displayed script,
-// treat backslash-CRLF as a continuation.
+
 function withoutShellLineContinuations(command: string, joinCrlf = true): string {
   let normalizedCommand = "";
   let quote: ShellQuote | null = null;
@@ -844,8 +836,6 @@ function transparentWrapperCommandIndex(
   }
 
   if (wrapper === "script") {
-    // BSD `script` takes an output file before the optional command. Requiring
-    // an option and both operands avoids guessing about a plain `script file`.
     return /^-[adkpqr]+$/u.test(tokens[index + 1] ?? "") && tokens[index + 3] !== undefined
       ? index + 3
       : null;
@@ -952,8 +942,6 @@ function powerShellAssignmentProgramName(
   }
 
   const value = assignment[2]!.trim();
-  // The POSIX-oriented segment splitter does not balance PowerShell arrays or
-  // hashtables. Do not mistake a key after an internal semicolon for a command.
   if (/^(?:\[ordered\]\s*)?@\s*[{(]/iu.test(value)) {
     return { matched: true, program: null };
   }
@@ -1243,8 +1231,6 @@ function parseCommandProgramName(
     return null;
   }
   if (/^[A-Za-z_][A-Za-z0-9_]*\s*\(\s*\)\s*\{/u.test(commandWithoutComments)) return null;
-  // `&&` and `||` inside a `[[ ... ]]` expression are not top-level command
-  // separators. Keep the label conservative instead of scanning the test body.
   if (commandWithoutComments.startsWith("[[")) return null;
   const commandSplit = splitFirstShellCommand(commandWithoutComments);
   if (/^@["'](?:\r?\n)/u.test(commandSplit.firstCommand.trimStart())) {
@@ -1395,7 +1381,6 @@ function parseCommandProgramName(
                   )
                 : null;
             }
-            // An attached payload such as -S"FOO=1" can be followed by the program itself.
             const payloadProgram = commandProgramNameInternal(
               token.slice(optionIndex + 2),
               depth + 1,
@@ -1557,9 +1542,7 @@ export function commandProgramName(command: string, depth = 0): string | null {
   return commandProgramNameInternal(command, depth, "shell", MAX_COMMAND_SEGMENTS);
 }
 
-// Escape bytes and other control characters render as invisible gaps; display
-// shows them as Unicode control pictures (ESC becomes ␛) instead. Tab, newline
-// and carriage return lay out as whitespace, so CRLF scripts stay unmarked.
+
 const CONTROL_CHARACTERS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu;
 
 export function commandDisplayText(command: string): string {
@@ -1572,9 +1555,7 @@ export function withVisibleControlCharacters(text: string): string {
   );
 }
 
-// A wrapper whose quoting does not balance is kept: the script's end cannot be
-// known, which happens when Codex's secret redaction removes the backslash of
-// an escaped quote inside `-lc "…"`.
+
 function withoutShellWrapper(command: string): string {
   const trimmed = command.trim();
   const split = splitFirstShellCommand(trimmed);
@@ -1593,7 +1574,6 @@ function withoutShellWrapper(command: string): string {
     : WINDOWS_SHELL_PROGRAMS.has(executable)
       ? windowsShellScriptIndex(program, tokens)
       : null;
-  // Positional arguments can affect the script; keep those invocations intact.
   if (scriptIndex === null || scriptIndex !== tokens.length - 1) return trimmed;
   return tokens[scriptIndex]?.trim() || trimmed;
 }

@@ -90,16 +90,12 @@ export type AgentAwarenessRegistrationServices =
   | MobileStorage.MobileStorage
   | MobilePreferencesStore;
 
-// ActivityKit returns new wrappers per id; serialize by id to prevent stale-token registration.
 const activityPushTokenLocks = new Map<string, Semaphore.Semaphore>();
-// Each accepted registration replays the relay aggregate, repairing drifted or orphaned activities.
 const ACTIVITY_TOKEN_REREGISTER_INTERVAL_MS = 60_000;
-// Match the relay's STALE_AFTER_SECONDS so activities expire even if registration fails.
 const LIVE_ACTIVITY_STALE_AFTER_MS = 10 * 60_000;
 const liveActivityStaleDate = () => new Date(Date.now() + LIVE_ACTIVITY_STALE_AFTER_MS);
 const registeredActivityPushTokens = new Map<string, number>();
-// Refreshes can overlap (sign-in, foreground, retry); only the newest read may
-// repaint, so a slow older response never overwrites newer rows.
+
 let widgetSnapshotReads = 0;
 let androidDeviceReplayedAt: number | null = null;
 let lastNativePushToken: string | null = null;
@@ -130,8 +126,7 @@ export function getAgentAwarenessRegistrationStatus(): AgentAwarenessRegistratio
   return registrationStatus;
 }
 
-// Live Activities use their own push tokens, so device registration alone does not mean
-// the relay can deliver notifications.
+
 export function agentAwarenessNotificationsReady(): boolean {
   return registrationStatus === "registered" && registeredWithPushToken;
 }
@@ -202,7 +197,6 @@ export function setAgentAwarenessRelayTokenProvider(
     provider !== null &&
     !shouldRegisterAgentAwarenessDeviceForProvider(relayTokenProviderIdentity, identity);
   if (!isExistingIdentity) {
-    // An unset JS identity may mean remount; native configure checks the persisted account on cold start.
     if (relayTokenProviderIdentity && identity !== relayTokenProviderIdentity) {
       clearAndroidAgentNotifications();
     }
@@ -227,7 +221,6 @@ export function setAgentAwarenessRelayTokenProvider(
       clearTimeout(activeLiveActivityRegistrationRetry);
       activeLiveActivityRegistrationRetry = null;
     }
-    // Signed-out activities would be orphaned because the relay can no longer update or end them.
     endLocalLiveActivities("live activity cleanup after cloud sign-out failed");
     publishWidget({ kind: "signed-out" });
     setRegistrationStatus("unknown");
@@ -251,7 +244,6 @@ export function setAgentAwarenessRelayTokenProvider(
   enqueueDeviceRegistration({}, "device registration after cloud sign-in failed");
 }
 
-// Provider remounts retain a valid relay registration; teardown must preserve it and lock-screen activities.
 export function releaseAgentAwarenessRelayTokenProvider(): void {
   relayTokenProvider = null;
   relayTokenProviderIdentity = null;
@@ -291,7 +283,6 @@ const nativePushTokenRegistration = Effect.fn("remoteRegistration.nativePushToke
           cause,
         }),
     });
-    // Android FCM data delivery is independent of notification presentation permission.
     if (!permissions.granted && Platform.OS !== "android") {
       return { notificationsEnabled: false, pushToken: null, notificationPermissionGranted: false };
     }
@@ -339,12 +330,10 @@ const nativePushTokenRegistration = Effect.fn("remoteRegistration.nativePushToke
       token?.type === Platform.OS && typeof token.data === "string" && token.data.trim().length > 0
         ? token.data.trim()
         : null;
-    // A rotation observed while this lookup ran is newer than what the lookup returned.
     if (lookedUpPushToken && rotationsBeforeLookup === nativePushTokenRotations) {
       lastNativePushToken = lookedUpPushToken;
     }
     const pushToken = lastNativePushToken;
-    // A missing token must not disable notifications the relay accepted.
     return {
       notificationsEnabled: alertsEnabled,
       pushToken,
@@ -416,15 +405,10 @@ const registerDeviceWithRelay = Effect.fn("remoteRegistration.registerDeviceWith
     Effect.orElseSucceed(() => null),
   );
   if (expectedGeneration !== deviceRegistrationGeneration) {
-    // Signed out while the record loaded — do not resurrect the cleared
-    // record or report the previous account's registration as current.
     return;
   }
   const payload = body;
   const signature = `${relayConfig.url}|${registrationSignature(payload)}`;
-  // Android registration also silently replays the current card. Collapse
-  // foreground bursts, but repair missed pushes on cold start or a return
-  // after time away, just like re-registering an iOS activity token.
   const now = yield* Clock.currentTimeMillis;
   const needsAndroidReplay =
     body.platform === "android" &&
@@ -446,9 +430,6 @@ const registerDeviceWithRelay = Effect.fn("remoteRegistration.registerDeviceWith
     payload,
   });
   if (expectedGeneration !== deviceRegistrationGeneration) {
-    // Signed out while the request was in flight: the sign-out path already
-    // reset the status and cleared the record for the next account, so a
-    // stale success must not overwrite either.
     return;
   }
   if (body.platform === "android") androidDeviceReplayedAt = yield* Clock.currentTimeMillis;
@@ -662,8 +643,6 @@ function startPendingDeviceRegistration(): void {
       runtime.runPromiseExit(registerDevice(next.input, generation)),
     );
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      // Refresh failures leave the relay's accepted registration intact; preserve registered status.
-      // A sign-out or account switch meanwhile owns the status, so an obsolete run leaves it alone.
       if (generation === deviceRegistrationGeneration && registrationStatus !== "registered") {
         setRegistrationStatus("failed");
       }
@@ -812,7 +791,6 @@ function publishWidget(source: AgentActivityWidgetSource): void {
   });
 }
 
-// Binaries built before the native dismissEnded method throw here.
 function dismissEndedLocalLiveActivities(): void {
   try {
     dismissEndedAgentLiveActivities();
@@ -957,7 +935,6 @@ export const registerLiveActivityPushToken = Effect.fn(
   );
 });
 
-// Observe every token replacement: the relay otherwise keeps pushing to the old token until APNs rejects it.
 function observeLiveActivityPushTokens(
   activity: LiveActivity<AgentActivityProps>,
 ): Semaphore.Semaphore {
@@ -1029,17 +1006,12 @@ export const refreshActiveLiveActivityRemoteRegistration = Effect.fn(
     return;
   }
 
-  // The home-screen widget has no push path of its own, so every foreground
-  // refresh repaints it from one snapshot read. Yields undefined once the
-  // account changed or a newer read started, so a stale result is never
-  // shown or primed.
   const generation = deviceRegistrationGeneration;
   const isCurrentAccount = () =>
     relayTokenProvider !== null && deviceRegistrationGeneration === generation;
   let read = 0;
   const isNewestRead = () => isCurrentAccount() && read === widgetSnapshotReads;
   const refreshWidget = Effect.gen(function* () {
-    // An obsolete refresh must not supersede the current account's read.
     if (!isCurrentAccount()) {
       return undefined;
     }
@@ -1073,8 +1045,6 @@ export const refreshActiveLiveActivityRemoteRegistration = Effect.fn(
     ),
   );
 
-  // The relay tracks exactly one card per device; if concurrent arming ever
-  // produced extras, end them so only one keeps receiving updates.
   const hadActivities = activities.length > 0;
   if (activities.length > 1) {
     for (const extra of activities.slice(1)) {
@@ -1085,10 +1055,6 @@ export const refreshActiveLiveActivityRemoteRegistration = Effect.fn(
     activities = activities.slice(0, 1);
   }
 
-  // Activities are only ever created here, in the foreground, where the
-  // update token can be observed and registered immediately — the relay never
-  // remote-starts one (background push-to-start wakes proved too unreliable
-  // to hand the token over).
   if (!hadActivities) {
     const widgetRead = yield* refreshWidget;
     if (!widgetRead) {
@@ -1106,14 +1072,10 @@ export const refreshActiveLiveActivityRemoteRegistration = Effect.fn(
       ),
       Effect.orElseSucceed(() => null),
     );
-    // A sign-out, account switch, or newer read during the preference read
-    // makes this snapshot stale; priming now could bring old rows back.
     if (!isNewestRead()) {
       return;
     }
     if (preferences?.liveActivitiesEnabled !== false) {
-      // The snapshot and preference reads yield; an arm-on-send may have
-      // created the card in the meantime. Re-check so two cards are never started.
       const armedMeanwhile = yield* Effect.try({
         try: () => getAgentLiveActivities(),
         catch: () => [] as ReadonlyArray<LiveActivity<AgentActivityProps>>,
@@ -1174,8 +1136,6 @@ export const refreshActiveLiveActivityRemoteRegistration = Effect.fn(
     scheduleActiveLiveActivityRegistrationRetry();
   }
 
-  // An existing card keeps its push token registered without waiting on the
-  // relay; the widget still repaints afterwards.
   if (hadActivities) {
     yield* refreshWidget;
   }

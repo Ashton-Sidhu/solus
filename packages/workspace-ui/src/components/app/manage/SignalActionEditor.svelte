@@ -17,28 +17,19 @@
     type SignalActionDraft,
   } from "./lib/signal-actions";
 
-  /**
-   * The fields of one signal action (docs/plans/apps.md §8.4): a notification
-   * has a title and a detail; a prompt to a session and a run of an automation
-   * have a prompt template.
-   */
   interface Props {
     draft: SignalActionDraft;
-    /** The automations of the app's host, for `run_automation`. */
     automations: Automation[];
-    /** Why the last save was refused; null when nothing was. */
     error: string | null;
     disabled: boolean;
     saveLabel: string;
     onSave: () => void;
     onCancel: () => void;
-    /** Deletes the action; absent for a new one. */
     onDelete?: () => void;
   }
   let { draft = $bindable(), automations, error, disabled, saveLabel, onSave, onCancel, onDelete }: Props = $props();
 
   const typeChoices = SIGNAL_ACTION_TYPES.map((type) => ({ value: type, label: signalActionTypeLabel(type) }));
-  // A saved automation stays a choice while the list loads, or after it was deleted.
   const automationChoices = $derived([
     { value: "", label: "Choose" },
     ...(draft.automationId && !automations.some((automation) => automation.id === draft.automationId) ? [{ value: draft.automationId, label: draft.automationId }] : []),

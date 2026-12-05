@@ -36,7 +36,6 @@ function jiraProject(source: IssueSource): JiraProject {
   return source
 }
 
-/** The issues of one Jira project. Its columns are the statuses of its workflows. */
 export class JiraProjectSource implements TaskSourceAdapter {
   readonly kind = 'jira-project' as const
 
@@ -81,8 +80,6 @@ export class JiraProjectSource implements TaskSourceAdapter {
     }
   }
 
-  /** Jira gives the statuses for each issue type. A column is a status, one
-   *  time, in the sequence Jira first gives it. */
   private async columns(cloudId: string, projectKey: string): Promise<IssueColumn[]> {
     const issueTypes = await this.jira.request(
       { cloudId, path: `/rest/api/3/project/${encodeURIComponent(projectKey)}/statuses` },
@@ -100,11 +97,6 @@ export class JiraProjectSource implements TaskSourceAdapter {
     return [...columns.values()]
   }
 
-  /**
-   * A project larger than the cap cannot be searched by a filter of the list
-   * Solus holds: the issue a person looks for is frequently an older one. The
-   * text goes to Jira, which searches the whole project.
-   */
   async search(source: IssueSource, query: string, involvement: TaskInvolvement = 'all'): Promise<ProviderTask[]> {
     if (involvement === 'mentioned') throw new Error('Jira does not expose a reliable mentioned-by-me issue search. Open Jira to use its mention notifications.')
     const { cloudId, projectKey } = jiraProject(source)
@@ -141,13 +133,11 @@ export class JiraProjectSource implements TaskSourceAdapter {
   async move(input: SourceMove): Promise<ProviderTask> {
     jiraProject(input.source)
     if (input.home.provider !== 'jira') throw new Error('A Jira project can move only a Jira issue.')
-    // A column of a Jira project is one status, so the move is a transition to it.
     const statusId = input.columnId
     const to = await transitionJiraIssue(this.jira, input.home, (status) => status.id === statusId, `status ${statusId}`)
     return movedJiraTask(input.current, to)
   }
 
-  /** Solus does not write the assignee of a Jira issue, so it lists no candidates. */
   async assignees(source: IssueSource): Promise<IssueAssigneeCandidate[]> {
     jiraProject(source)
     return []

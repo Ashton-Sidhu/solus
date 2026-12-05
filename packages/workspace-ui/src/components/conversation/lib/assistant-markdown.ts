@@ -13,11 +13,6 @@ import { decodeHtmlEntities } from "./html-entities";
 
 export const assistantMarkdownOptions: SvelteMarkdownOptions = {};
 
-/**
- * A code span inside a file link would otherwise render CodeSpan's clickable
- * file chip inside MarkdownLink's clickable file chip. Return its plain label
- * so the outer link remains the only interactive shell.
- */
 export function codeFileLinkLabel(text: string | undefined, line?: number): string | null {
   const match = text?.match(/^(`+)([\s\S]*)\1$/);
   if (!match) return null;
@@ -32,8 +27,6 @@ export function codeFileLinkLabel(text: string | undefined, line?: number): stri
 const ALERT_RE = /^ {0,3}>\s*\[!(?:note|tip|important|warning|caution)\]/im;
 const FOOTNOTE_RE = /\[\^[^\]\s]+\]/;
 
-/** One array per combination, so the parser config keeps its identity while a
- *  reply streams and the incremental parser is not rebuilt on every token. */
 const extensionSets = new Map<number, MarkedExtension[]>();
 
 function extensionSet(
@@ -58,12 +51,9 @@ function extensionSet(
   return set;
 }
 
-/** The scan of a reply as of its last complete line. */
 type ExtensionScan = {
   source: string;
-  /** Index after the last newline scanned. */
   lineStart: number;
-  /** The open code fence at `lineStart`, if any. */
   fence: string | undefined;
   rawHtml: boolean;
   alert: boolean;
@@ -72,8 +62,6 @@ type ExtensionScan = {
   fileChipPunctuation: boolean;
 };
 
-/** Reads one line outside or inside a code fence: the fence it leaves open,
- *  and whether it holds raw HTML. */
 function scanLine(line: string, fence: string | undefined): { fence: string | undefined; rawHtml: boolean } {
   const marker = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
   if (marker) {
@@ -84,8 +72,6 @@ function scanLine(line: string, fence: string | undefined): { fence: string | un
   return { fence, rawHtml: !fence && line.includes("<") };
 }
 
-/** The last reply scanned. A streaming reply only grows, so the next token
- *  scans only the new text, not the whole reply again. */
 let lastScan: ExtensionScan | undefined;
 
 function scanExtensions(source: string): ExtensionScan {
@@ -93,8 +79,6 @@ function scanExtensions(source: string): ExtensionScan {
   const scan: ExtensionScan = previous
     ? { ...previous, source }
     : { source, lineStart: 0, fence: undefined, rawHtml: false, alert: false, footnote: false, spacedImagePath: false, fileChipPunctuation: false };
-  // A pattern can begin on the last line of old text, and an alert's `>` can
-  // sit before blank lines: test from the line of the last non-blank text.
   let last = scan.lineStart - 1;
   while (last >= 0 && /\s/.test(source[last])) last--;
   const tail = source.slice(source.lastIndexOf("\n", last) + 1);
@@ -107,23 +91,15 @@ function scanExtensions(source: string): ExtensionScan {
     const lineEnd = source.indexOf("\n", lineStart);
     const line = scanLine(source.slice(lineStart, lineEnd === -1 ? undefined : lineEnd), scan.fence);
     scan.rawHtml = line.rawHtml;
-    // The last line is not complete: a closing fence can still grow into text.
     if (lineEnd === -1) break;
     scan.fence = line.fence;
     lineStart = lineEnd + 1;
   }
-  // Raw HTML is final: the fence state no longer matters.
   scan.lineStart = scan.rawHtml ? source.lastIndexOf("\n") + 1 : lineStart;
   lastScan = scan;
   return scan;
 }
 
-/** Raw HTML can merge adjacent blocks and requires the full parser, and so do
- * footnotes, whose references and definitions cross blocks. GitHub alerts,
- * image paths with spaces, and a file chip with its punctuation stay inside their own span and keep the incremental
- * parser. Each extension is added only
- * when the reply uses its syntax, so ordinary prose and fenced source keep the
- * library's stable-prefix incremental parser. */
 export function assistantMarkdownExtensions(source: string): MarkedExtension[] {
   const scan = scanExtensions(source);
   return extensionSet(scan.rawHtml, scan.alert, scan.footnote, scan.spacedImagePath, scan.fileChipPunctuation);

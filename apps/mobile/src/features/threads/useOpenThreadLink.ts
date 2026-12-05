@@ -4,10 +4,6 @@ import { EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
 import { solus } from "../../solus/runtime";
 import { useOpenLinkedThread, useOpenLinkedThreadRead } from "./useOpenLinkedThread";
 
-/**
- * Opens a thread that a link or chip in `viaEnvironmentId` points at: in place when this app is
- * connected to its environment, else read-only through `viaEnvironmentId`'s link to it.
- */
 export function useOpenThreadLink(viaEnvironmentId: EnvironmentId | null) {
   const openThread = useOpenLinkedThread();
   const openLinkedRead = useOpenLinkedThreadRead();

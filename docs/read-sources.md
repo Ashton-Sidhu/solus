@@ -95,7 +95,7 @@ size of their output and not the output, and turn diffs.
 | Automations | Fan out to hosts, not the Solus API | None: each automation has one host | `automations.store.svelte.ts` |
 | Codebases | Fan out to hosts that run work | Newest `updatedAt`; the client sends the newest copy back to each host | `client-core/src/codebases.ts` `mergeCodebases` |
 | Projects of a host | Fan out to hosts that run work | None | `projects.store.svelte.ts` |
-| Projects of an organization | The Solus API | None | `workspace-projects.store.svelte.ts` |
+| Projects of an organization | Solus Cloud, through the host | None | `project-list.store.svelte.ts` |
 | Settings, agent profile | The account | None; each host pulls from the account | `account-sync.store.svelte.ts` |
 | Host directory | The account (`GET /v1/hosts`) | None | `client-core/src/host-catalog.ts` |
 | Facts of a host | One host | None | `client-core/src/host-facts.ts` |

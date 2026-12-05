@@ -1,13 +1,8 @@
 import type { AgentId, AgentTarget, ReasoningEffort } from '@solus/contracts/types'
 
-/**
- * The runner check that start_sessions and send_session share. It imports no
- * other session tool, so either tool module can load first.
- */
 
 export type Checked<T> = T | { error: string }
 
-/** The provider, model and reasoning level a session runs on. */
 export interface Runner {
   provider: AgentId
   modelId: string
@@ -15,7 +10,6 @@ export interface Runner {
   contextWindow: number | null
 }
 
-/** Checks the requested provider, model and reasoning level against what the host offers. */
 export function chooseRunner(targets: readonly AgentTarget[], requestedProvider: string, requestedModel: string | undefined, requestedEffort: ReasoningEffort | undefined): Checked<Runner> {
   const target = targets.find((candidate) => candidate.provider === requestedProvider)
   if (!target) return { error: `Unknown agent provider "${requestedProvider}". Call list_agent_targets for current choices.` }

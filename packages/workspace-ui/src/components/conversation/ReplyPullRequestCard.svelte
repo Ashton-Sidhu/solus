@@ -15,9 +15,6 @@
   import { openArtifact } from "../session/artifacts/lib/artifact-open";
   import { watchRefusal } from "./lib/pull-request-card";
 
-  /** A pull request the turn linked, where its final reply mentions it
-   *  (`placeReplyPullRequests`): the card, kept fresh by PR sync, with the
-   *  session's watch on it. Grouped, it is a row of `ReplyPullRequestGroup`. */
   let { link, tabId, grouped = false }: { link: SessionPullRequestLink; tabId: string; grouped?: boolean } = $props();
 
   const session = getWorkspaceContext();
@@ -28,8 +25,6 @@
   const canWatch = $derived(canDriveSession(serverId, link.sessionId, "edit"));
   let isWatchBusy = $state(false);
 
-  // PR sync keeps the pull request fresh while the card shows it. The key is
-  // a string: a new read of the links writes a new link object.
   const linkKey = $derived(pullRequestKey(link));
   $effect(() => {
     void linkKey;

@@ -7,17 +7,15 @@
 
 namespace margelo::nitro::t3highlights {
 
-/** A JS string as the UTF-8 bytes the lexer reads. */
 struct SourceText {
   std::string utf8;
 };
 
-} // namespace margelo::nitro::t3highlights
+}
 
 namespace margelo::nitro {
 
-// Hermes' own utf8() is several times slower than this for strings it stores as
-// UTF-16, which is any string with one non-ASCII character in it.
+
 template <>
 struct JSIConverter<t3highlights::SourceText> final {
   static inline t3highlights::SourceText fromJSI(jsi::Runtime& runtime, const jsi::Value& arg) {
@@ -40,4 +38,4 @@ struct JSIConverter<t3highlights::SourceText> final {
   }
 };
 
-} // namespace margelo::nitro
+}

@@ -1,10 +1,4 @@
 <script lang="ts">
-  /** "Where apps reach this host" (plans/035 §0.8, docs/outside-apps.md): one
-   *  card with the one address cloud apps and your devices use, its test, Copy,
-   *  and Change. Change turns the card into the choice of ways to give the host
-   *  an address; a host with no address shows that choice at once. The local
-   *  address, which needs no setup, is one line under the card. The host tests
-   *  the address once the card shows it. */
   import { untrack } from "svelte";
   import { Check as CheckIcon, Copy as CopyIcon, Info as InfoIcon, TriangleAlert as WarningIcon } from "@lucide/svelte";
   import { connectionsStore } from "../../../contexts";
@@ -32,7 +26,6 @@
   const health = $derived(address ? addressHealth(test, address.url) : null);
   const failure = $derived(address && health === "fails" ? appAddressTestText(test, address.url) : null);
 
-  // The address is tested once for its current url; "Check again" tests it again.
   $effect(() => {
     const current = address;
     if (!current || test?.url === current.url) return;
@@ -46,7 +39,6 @@
   }
 </script>
 
-<!-- One address on its own line: the address without its scheme, and a copy icon. -->
 {#snippet addressLine(label: string, url: string)}
   <span class="flex min-w-0 items-center gap-1">
     <span class="shrink-0 text-(--solus-text-tertiary)">{label}</span>
@@ -61,8 +53,6 @@
   {@render addressLine(`On ${hostName}`, localUrl)}
 {/snippet}
 
-<!-- A host with an address shows the address callout. The prose callouts (MarkdownAlert) are for an
-     error and for the choice of ways: Important when the host has no address. -->
 <section class="flex flex-col gap-3 text-[0.8125rem] leading-5" aria-label="Where apps reach this host">
   {#if endpointError}
     <MarkdownAlert alertType="caution" content={endpointErrorText} />
@@ -70,8 +60,6 @@
     <p class="px-0.5 text-(--solus-text-tertiary)">Reading addresses…</p>
   {:else if address && !isChoosing}
     {@const url = address.url}
-    <!-- The address callout: a boxed Note (a Warning when the test fails) in the colours of the
-         app's callouts. Its title row holds the actions; the address that apps use is the main value. -->
     <div
       class="flex min-w-0 flex-col gap-2.5 rounded-xl border border-[color-mix(in_oklch,var(--callout)_24%,transparent)] bg-[color-mix(in_oklch,var(--callout)_6%,transparent)] px-4 pt-3 pb-3.5 {failure ? '[--callout:var(--solus-art-2)]' : '[--callout:var(--solus-art-5)]'}"
       role="note"

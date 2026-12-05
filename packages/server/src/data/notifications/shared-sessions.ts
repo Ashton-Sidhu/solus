@@ -26,22 +26,6 @@ const grantRowSchema = z.object({
   custom_title: z.string().nullable(),
 })
 
-/**
- * Write the reader's `session.shared` notifications before their hub is read
- * (docs/plans/shared-with-you.md §4.4). A host does not know who is in a team:
- * it learns a person's teams from their own credential. So a share writes no
- * row per member; each reader's rows are found here, with the same match as
- * their session list, when they read. One row per grant: the event id names
- * the session, the subject, and the grant time, so a repeated read writes
- * nothing and a higher role writes a new row. It names no row id: a Solus API
- * writes a runner's rows again, with new ids, each time they arrive. Only grants inside the list's idle window
- * count, so a person who joins a team does not get its whole history.
- *
- * Only the session's home writes them, the same home a client reads the
- * session's list from (`sessionHomeId`): the organization's Solus API for a
- * published organization session, the machine for any other. A client reads
- * the hub of both, so a row written at each would show the same share twice.
- */
 export async function recordSharedSessions(reader: NotificationReader, now = Date.now()): Promise<void> {
   const personKey = ownerKeyOf(reader.actor)
   if (!personKey) return

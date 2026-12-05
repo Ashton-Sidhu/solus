@@ -8,10 +8,6 @@ import { ThemedSwitch } from "../../../components/ui/ThemedSwitch";
 import { cn } from "../../../lib/cn";
 import { ConnectionStatusDot } from "../../connection/ConnectionStatusDot";
 
-/**
- * One integration in a settings list: its mark with a status dot, what state it is in, an
- * optional switch, and its own page behind the row. The layout of the Environments list's rows.
- */
 export function SettingsProviderRow(props: {
   readonly icon: ReactNode;
   readonly label: string;
@@ -19,7 +15,6 @@ export function SettingsProviderRow(props: {
   readonly description: string;
   readonly ready: boolean;
   readonly separated: boolean;
-  /** Opens the integration's page; a row without one only reports. */
   readonly onPress?: () => void;
   readonly toggle?: {
     readonly accessibilityLabel: string;

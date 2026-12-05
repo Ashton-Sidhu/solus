@@ -3,20 +3,7 @@ import { basename, join } from 'node:path'
 import { z } from 'zod'
 import type { NormalizedEvent } from '@solus/contracts/types'
 
-/**
- * A replay scenario: recorded Solus events, split into turns. Each prompt plays
- * the next turn and wraps around (docs/replay-provider.md).
- *
- * A scenario file is NDJSON, one entry per line:
- *   {"kind":"scenario","label":"Showcase"}          first line: the model's label
- *   {"kind":"turn"}                                 starts the turn the next prompt plays
- *   {"kind":"event","event":{...},"afterMs":400}    one NormalizedEvent; afterMs is optional
- *
- * The backend owns the turn lifecycle, so a file holds what happens inside a
- * turn only: `session_init`, `task_complete`, errors, and status are refused.
- */
 
-/** The events a scenario may hold. Lifecycle and host-owned events are not here. */
 const REPLAYABLE_EVENT_TYPES = [
   'text_chunk',
   'thinking',
@@ -43,15 +30,12 @@ const REPLAYABLE_EVENT_TYPES = [
   'agent_conversation_update',
 ] as const satisfies readonly NormalizedEvent['type'][]
 
-/** Whether a scenario may hold an event of this type. */
 export function isReplayableEventType(type: NormalizedEvent['type']): boolean {
   return REPLAYABLE_EVENT_TYPES.some((replayable) => replayable === type)
 }
 
 const replayEventHeadSchema = z.looseObject({ type: z.enum(REPLAYABLE_EVENT_TYPES) })
 
-/** One recorded event. The schema checks the event's type; its other fields
- *  are the recording's, written by the real normalizers or by hand. */
 const replayEventSchema = z.custom<NormalizedEvent>(
   (value) => replayEventHeadSchema.safeParse(value).success,
   { message: `event.type must be one of: ${REPLAYABLE_EVENT_TYPES.join(', ')}` },
@@ -69,13 +53,11 @@ export interface ReplayStep {
 }
 
 export interface ReplayScenario {
-  /** The file name without `.ndjson`: the model id the picker sends. */
   id: string
   label: string
   turns: ReplayStep[][]
 }
 
-/** Parses one scenario file. Throws with the file and line on a bad entry. */
 export function parseReplayScenario(id: string, ndjson: string): ReplayScenario {
   let label: string | null = null
   const turns: ReplayStep[][] = []
@@ -108,7 +90,6 @@ export function parseReplayScenario(id: string, ndjson: string): ReplayScenario 
   return { id, label, turns }
 }
 
-/** Every `*.ndjson` scenario in a folder, sorted by id with `showcase` first. */
 export function loadReplayScenarios(directory: string): ReplayScenario[] {
   return readdirSync(directory)
     .filter((name) => name.endsWith('.ndjson'))
@@ -118,7 +99,6 @@ export function loadReplayScenarios(directory: string): ReplayScenario[] {
 
 const WORDS_PER_CHUNK = 3
 
-/** Splits text into chunks of about three words. Joined, they are the text. */
 export function streamChunks(text: string): string[] {
   const words = text.match(/\S+\s*|\s+/g) ?? []
   const chunks: string[] = []
@@ -128,20 +108,13 @@ export function streamChunks(text: string): string[] {
   return chunks.length === 0 ? [text] : chunks
 }
 
-/** Fields that name a tool call, task, or request, as they appear in an
- *  event's JSON. Prefixed per play, so a replayed turn adds rows instead of
- *  updating the rows of an earlier play. A JSON string inside the event (a tool
- *  input) escapes its quotes, so its own keys do not match. */
 const ID_FIELD_PATTERN = /"(toolId|toolUseId|parentToolUseId|planToolUseId|taskId|questionId)":"(?=[^"])/g
 
 export interface ReplayLive {
-  /** The working directory that replaces `<workspace>`. */
   workspace: string
-  /** A key unique to this play of the turn. */
   turnKey: string
 }
 
-/** A recorded event made live: the workspace path filled in, ids made fresh. */
 export function materializeEvent(event: NormalizedEvent, live: ReplayLive): NormalizedEvent {
   const workspace = JSON.stringify(live.workspace).slice(1, -1)
   const text = JSON.stringify(event)

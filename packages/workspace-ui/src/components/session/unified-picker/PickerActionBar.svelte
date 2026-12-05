@@ -13,24 +13,9 @@
   import TaskStatusGlyph from "../../tasks/TaskStatusGlyph.svelte";
   import { CATEGORY_META, PROVIDER_NAMES, TASK_CATEGORIES } from "../../tasks/lib/tasks-api";
 
-  /**
-   * The row of things you can do to the previewed task without opening it.
-   *
-   * Status is an edit to a row you are still choosing between, so it runs
-   * here and leaves the picker open. The picker mixes task sources, so the
-   * menu offers the three status categories; the host chooses the column of
-   * each source. The two buttons on the right
-   * navigate; the parent owns them because they close the picker, and it
-   * names them, so the same bar serves a task ("Resume latest") and a session
-   * ("Resume") without knowing which it is under.
-   */
   interface Props {
-    /** Null for a session no task claims: the bar then has only its leaving
-     *  actions, and nothing to edit. */
     task: Issue | null;
-    /** Where the dropdowns portal, so they paint above the picker's scrim. */
     portalTarget: HTMLElement | null;
-    /** What ⏎ does. */
     primaryLabel: string;
     onPrimary: () => void;
     secondaryLabel?: string;
@@ -66,8 +51,6 @@
   }
 </script>
 
-<!-- Desktop reads left to right: edit the row, then leave it. A thumb gets the
-     leaving buttons first at 50px, and the edits as chips on a second line. -->
 <div class="flex flex-wrap items-center gap-1.5 max-md:gap-[9px]">
   {#if showTaskControls && task}
     <DropdownMenu.Root>
@@ -123,10 +106,6 @@
     </DropdownMenu.Root>
   {/if}
 
-  <!-- Desktop: the gap that pushes the leaving buttons to the right edge.
-       Phone: a full-width break between the row you leave by and the chips you
-       edit with, so the primary keeps a whole line and its label never wraps.
-       Both are the same element because both are the same idea — the seam. -->
   <span class="flex-1 max-md:order-4 max-md:h-0 max-md:basis-full" aria-hidden="true"></span>
 
   {#if secondaryLabel && onSecondary}

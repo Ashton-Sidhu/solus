@@ -13,9 +13,6 @@
 Before implementation, read both repositories' operating instructions and codebase maps. Record `git status --short` in each. Compare the scoped source against these baselines:
 
 ```sh
-# In solus
-git diff --stat 750983cd..HEAD -- apps/standalone-server packages/server packages/contracts packages/client-core scripts packaging tests/unit
-git diff --stat
 
 # In solus-cloud
 git diff --stat df66c14..HEAD -- src worker scripts package.json vite.config.ts .github
@@ -170,7 +167,7 @@ Keep cookie authentication/CSRF checks scoped to their existing cloud routes and
 - `packages/server/src/db/` and `platform/` only for explicit migration/resource locations and lifecycle needed by the new entry.
 - Exact immediate dependency edges that prevent loading record services without execution; document each before editing it. No general Data refactor.
 - `packages/server/package.json` and necessary package exports/dependency declarations.
-- Focused tests under `tests/unit/`, reusable Lab fixtures, and `packages/lab/` scenarios where required.
+
 - `scripts/release-api.ts`, API image/release helpers, and `packaging/solus-api/` for the new ownership/runbook and retirement of obsolete cloud packaging after cutover.
 - Relevant architecture/deployment docs and this plan/index.
 
@@ -212,7 +209,7 @@ Use a dedicated branch/worktree only after accounting for the existing uncommitt
 1. Separate record-service construction and subscriptions from listener startup in `boot-solus-api.ts` and `transport/http.ts`.
 2. Expose the request handler, live-transport attachment, readiness, and idempotent cleanup through narrow interfaces. State which component owns the HTTP server and database shutdown; it must be exactly one component.
 3. Keep standalone API mode and local host behavior unchanged. Preserve disabled execution methods, bearer admission, guest restrictions, outbox/mirror intake, work locks, and after-commit events.
-4. Add `tests/unit/solus-api-composition.test.ts`. Extend `solus-api-service.test.ts` for standalone compatibility. Use its temporary-directory and module-isolation pattern.
+4. Use its temporary-directory and module-isolation pattern.
 
 **Verify:** Run Solus API tests and package checks in §7. The composable service can use one injected listener, cannot start execution, and releases resources after successful boot and failed boot. Standalone API and local record fixtures still pass.
 
@@ -223,7 +220,7 @@ Use a dedicated branch/worktree only after accounting for the existing uncommitt
 3. Validate all required configuration before accepting traffic. Report readiness only after both application services can use the database and live transport is attached. Do not require an HTTP call to this process's own not-yet-open listener for startup.
 4. Change account database lifecycle to a bounded Node pool without changing request authority or response-background semantics. Close pools once during application shutdown.
 5. Preserve canonical origin, issuer, cookies, and callback behavior behind Fly/Cloudflare proxying. Cloudflare may remain DNS/proxy/tunnel infrastructure without hosting the account Worker.
-6. Add `src/server/{routing,application,lifecycle}.test.ts` and focused runtime tests. Test dispatch with injected handlers before requiring a packaged SvelteKit build; package verification remains a later gate.
+6. Test dispatch with injected handlers before requiring a packaged SvelteKit build; package verification remains a later gate.
 
 **Verify:** Run cloud checks, existing OAuth/two-factor tests, and new Node composition tests from §7. Test both canonical and retained API origins. Cookie-only record requests fail; existing bearer clients succeed. Authentication requests reach Better Auth exactly once.
 
@@ -235,7 +232,7 @@ Use a dedicated branch/worktree only after accounting for the existing uncommitt
 4. On shutdown, fail readiness, stop accepting new scheduled work, drain active requests and scheduled operations within a defined deadline, close live connections and subscriptions, complete required durable writes, and close pools. Do not claim unacknowledged prompts survived a restart.
 5. Add fake-clock and explicit-latch tests for schedule overlap, lock contention, failure, and shutdown. Avoid fixed sleep assertions.
 
-**Verify:** `src/server/scheduler.test.ts` and lifecycle tests pass. Use disposable Postgres for real advisory-lock behavior. A restarted process resumes the next scheduled check; repeated checks must not duplicate provisioning effects or usage rows. If existing operations cannot tolerate this, stop and specify the missing idempotency rule before changing behavior.
+Use disposable Postgres for real advisory-lock behavior. A restarted process resumes the next scheduled check; repeated checks must not duplicate provisioning effects or usage rows. If existing operations cannot tolerate this, stop and specify the missing idempotency rule before changing behavior.
 
 ### Stage 4 — Build and promote one cloud artifact
 
@@ -269,8 +266,6 @@ Commands below were checked against the current scripts and test filenames. They
 ### Existing Solus checks
 
 ```sh
-bun scripts/test-unit.ts solus-api-service.test.ts solus-api-auth.test.ts solus-api-records.test.ts api-mode.test.ts server-module-boundaries.test.ts
-bun scripts/test-unit.ts access-tokens.test.ts principal.test.ts work-live.test.ts work-live-doc.test.ts
 bun run --cwd packages/server check
 bun run --cwd packages/contracts check
 bun run --cwd packages/client-core check
@@ -279,9 +274,9 @@ bun run api:check
 git diff --check
 ```
 
-Repeat relevant API/storage tests with `bun scripts/test-unit.ts --engine=postgres <same selected filenames>` only when `POSTGRES_ADMIN_URL` explicitly names a disposable database server. That runner creates and drops a database per file. Never obtain this setting from production config.
+That runner creates and drops a database per file. Never obtain this setting from production config.
 
-New Solus tests: `solus-api-composition.test.ts`, `cloud-build-boundaries.test.ts`, and `local-without-cloud.test.ts`. Run with `bun scripts/test-unit.ts` and those exact filters. The local test must prove record persistence and host behavior, not only assert imports or configuration constants.
+The local test must prove record persistence and host behavior, not only assert imports or configuration constants.
 
 ### Existing cloud checks
 
@@ -289,19 +284,16 @@ From `/Users/sidhu/solus-cloud`:
 
 ```sh
 bun run check
-bun run test -- src/lib/server/auth/oauth.test.ts src/lib/server/auth/two-factor.test.ts src/lib/server/auth/two-factor-sign-in.test.ts
-bun run test -- src/lib/server/uplink/hosts.test.ts src/lib/server/uplink/grants.test.ts src/lib/server/uplink/organization-vms.test.ts
-bun run test -- src/lib/server/managed/managed-hosts.test.ts src/lib/server/managed/usage.test.ts
 git diff --check
 ```
 
 These suites use isolated fixtures/PGlite. If the current Vite configuration requires a Worker binding merely to run Node unit tests, use an explicit test-only Node config with the same includes, assertion rules, and timeouts; do not source live environment files or start Wrangler to work around it. Record this baseline issue.
 
-New cloud tests: `src/server/routing.test.ts`, `application.test.ts`, `lifecycle.test.ts`, `scheduler.test.ts`, and `release-inputs.test.ts`. Run with `bun run test -- src/server`. Production Node composition must also be exercised under Node itself, because Bun-only tests can hide runtime differences.
+Run with `bun run test -- src/server`. Production Node composition must also be exercised under Node itself, because Bun-only tests can hide runtime differences.
 
 Add a **new** `test:cloud-integration` command in solus-cloud for the cross-repository composition proof. It must require explicit disposable fixtures, report the two source revisions, clean up only its own processes/data, and fail on no tests. Add a **new** `verify:cloud-artifact` command accepting the exact CI-built image digest; it validates packaged dependencies/assets/migrations and boot/lifecycle without modifying production. Document full arguments and prerequisites when these scripts are implemented. These commands do not exist yet and are not baseline proof.
 
-All tests must verify behavior: wrong-organization/guest access refused, standalone local use still succeeds, one route owner consumes each request, background work drains, one scheduler acts, and acknowledged state survives restart. Use `tests/unit/solus-api-service.test.ts` and cloud `auth/oauth.test.ts` as fixture patterns. New code uses precise types and existing logging/error conventions; do not copy broad unknown-record types from old code.
+All tests must verify behavior: wrong-organization/guest access refused, standalone local use still succeeds, one route owner consumes each request, background work drains, one scheduler acts, and acknowledged state survives restart. New code uses precise types and existing logging/error conventions; do not copy broad unknown-record types from old code.
 
 ## 8. Completion criteria
 
@@ -381,21 +373,17 @@ Solus:
 - `transport/http.ts` — exports `HTTP_SERVER_TIMEOUTS` and the registered `routes`.
 - `work-live-manager.ts` — `flushAll`, which the service's `close` awaits before the database closes, so live rooms' bodies are written on shutdown.
 - `scripts/build-record-service.ts` (uses `bundleServerEntry` extracted from `scripts/package-server.ts`).
-- Tests: `solus-api-composition.test.ts` (injected listener, route-ownership guard over every registered route, failed-boot release, standalone listener and port release), `cloud-build-boundaries.test.ts` (record bundle graph and externals; standalone and desktop main graphs; import-specifier and manifest scan of clients and packages), a `flushAll` case in `work-live.test.ts`.
 
 solus-cloud:
 - `src/server/` — `routing.ts`, `application.ts` (one listener; `/readyz`; `/health` fails until ready; draining answers 503), `lifecycle.ts` (ordered shutdown with one 25 s deadline), `scheduler.ts` (wall-clock five-minute boundaries, no local overlap, Postgres advisory lock on a dedicated connection, `assertHeld` before each operation), `config.ts`, `release-inputs.ts`, `main.ts` (`serve` and `migrate`).
 - `src/lib/server/db/index.ts` — `openSharedDatabase` (bounded process pool that tracks response work) and the `globalThis` handoff to `hooks.server.ts`; `runtime.ts` borrows it without closing it; `scheduled.ts` takes the pool and a per-operation guard.
 - `vite.config.ts` — adapter-node.
 - `scripts/build-server.ts`, `scripts/verify-artifact.ts`, `scripts/sync-client.ts` (clears every earlier client file), `release-inputs.json` (Solus revision `null` until a maintainer pins the commit that contains this work), `packaging/Dockerfile`, `packaging/fly.toml`, `.github/workflows/release.yml` (manual; build → staging → promote one digest), `docs/deploy-node.md` (runbook).
-- Tests: `src/server/{routing,application,lifecycle,scheduler,config,release-inputs}.test.ts`, `src/lib/server/runtime.test.ts`. `application.test.ts` builds the real record service from the Solus checkout and runs it under Node behind the application.
 
 ### Verification run
 
 ```sh
 # Solus
-bun scripts/test-unit.ts solus-api-service.test.ts solus-api-auth.test.ts solus-api-records.test.ts api-mode.test.ts server-module-boundaries.test.ts solus-api-composition.test.ts cloud-build-boundaries.test.ts   # 7 passed
-bun scripts/test-unit.ts access-tokens.test.ts principal.test.ts work-live.test.ts work-live-doc.test.ts   # 4 passed
 bun run --cwd packages/contracts check   # passes
 bun run api:check                        # passes
 git diff --check                         # clean
@@ -416,8 +404,7 @@ The record bundle was also built to a temporary directory and booted under Node 
 ### Remaining gates
 
 - Commit both repositories, pin the Solus SHA in `release-inputs.json`.
-- Stage 5: `test:cloud-integration` (Better Auth test authority, two organizations, a
-  guest, a mock runner), `local-without-cloud.test.ts`, restart proof.
+
 - First deploy per solus-cloud `docs/deploy-node.md`: Fly apps, volumes, secrets, the
   workflow's settings; then `verify:cloud-artifact` with a disposable database, staging,
   production, DNS, and deleting the Worker and `solus-sh-api`.

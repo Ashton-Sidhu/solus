@@ -5,12 +5,6 @@
   import { requestInputFocus } from "../../../lib/inputFocus";
   import { FILTER_CHIP_OFF } from "../../ui/list-page/filter-styles";
 
-  /**
-   * A pick-one control of a section's bar, in the shape of a chip of the list
-   * pages' filter band: a quiet name of what it picks, then the value. The choices open in a menu under it. `value`
-   * snippet draws the value when it says more than a label, as the run picker
-   * does with the run's state and age.
-   */
   let {
     name,
     options,
@@ -19,7 +13,6 @@
     disabled = false,
     value,
   }: {
-    /** "Workflow", "Run": what the pill picks. */
     name: string;
     options: ReadonlyArray<{ value: T; label: string; detail?: string }>;
     selected: T | null;

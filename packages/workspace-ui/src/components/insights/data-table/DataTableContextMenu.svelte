@@ -10,8 +10,6 @@
   import * as ContextMenu from '../../ui/context-menu'
   import type { CellContext } from './table-pointer'
 
-  // One menu for all three grains. What it copies is what the row shows, so a
-  // duration copies as `26m54` rather than as the epoch difference behind it.
 
   export interface DataTableMenuAction {
     label: string
@@ -31,9 +29,7 @@
     x: number
     y: number
     cell?: CellContext
-    /** The trace identifier that owns this row, independent of which cell was clicked. */
     insightsId?: string | null
-    /** Where this row leads — a turn, a session, a span. */
     actions?: DataTableMenuAction[]
     onHideColumn?: () => void
     onResetWidths?: () => void

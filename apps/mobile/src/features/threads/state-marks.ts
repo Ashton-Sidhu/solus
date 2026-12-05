@@ -7,17 +7,9 @@ import { msg } from "gt-react-native";
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
 import { m, type MessageResolver } from "../../i18n/messages";
 
-/**
- * The state marks of mobile (docs/plans/session-state-marks.md): dots move
- * while an agent works, and a still line glyph shows when a person must act
- * or the work is done. Input, Approval, and Limited add a word; Failed and
- * Done show the glyph only. The thread rows and the agent cards read these
- * tables, so every surface says the same thing.
- */
 
 export interface StateGlyph {
   readonly label: string;
-  // Failed and Done show only the glyph; their label is still spoken.
   readonly glyphOnly?: true;
   readonly icon: AppSymbolName;
   readonly className: string;
@@ -61,7 +53,6 @@ export const STATE_GLYPHS = {
 
 export type StateGlyphName = keyof typeof STATE_GLYPHS;
 
-// What a dot mark says to VoiceOver and TalkBack.
 export const DOT_MARK_LABEL = {
   starting: msg("Starting", { $context: "thread status, the agent starts" }),
   thinking: msg("Thinking", { $context: "thread status" }),
@@ -78,14 +69,12 @@ export const DOT_MARK_LABEL = {
   }),
 } satisfies Record<DotMarkName, string>;
 
-/** One state mark: a dot mark with the time its work started, or a line glyph. */
 export type StateMark =
   | { readonly kind: "dot"; readonly mark: DotMarkName; readonly startedAt: number | null }
   | { readonly kind: "glyph"; readonly glyph: StateGlyphName };
 
 const glyph = (name: StateGlyphName): StateMark => ({ kind: "glyph", glyph: name });
 
-/** The agent list has its own elapsed time column. Marks here carry no timer. */
 export function agentListStateMark(status: OrchestrationV2Subagent["status"]): StateMark | null {
   switch (status) {
     case "pending":
@@ -104,19 +93,12 @@ export function agentListStateMark(status: OrchestrationV2Subagent["status"]): S
   }
 }
 
-/** The word a mark says to VoiceOver and TalkBack; the card puts it in its sentence. */
 export function stateMarkLabel(mark: StateMark, resolve: MessageResolver = m): string {
   return resolve(mark.kind === "dot" ? DOT_MARK_LABEL[mark.mark] : STATE_GLYPHS[mark.glyph].label);
 }
 
 type SubagentTool = Pick<ToolItem, "status" | "timestamp" | "children" | "lastToolName">;
 
-/**
- * What a provider sub-agent does now. Its own transcript keeps the live
- * activity. A history page carries none, so the newest row tells what runs.
- * A background sub-agent whose rows do not reach the client reports only its
- * last tool. Only the newest step is read, never the whole transcript.
- */
 function subagentActivity(tool: SubagentTool): AgentActivity {
   const children = tool.children;
   if (children) {
@@ -131,7 +113,6 @@ function subagentActivity(tool: SubagentTool): AgentActivity {
   return (tool.lastToolName && agentActivityOfTool(tool.lastToolName)) || "other";
 }
 
-/** The mark of a provider sub-agent's card. */
 export function subagentStateMark(tool: SubagentTool): StateMark {
   if (tool.status === "completed") return glyph("done");
   if (tool.status === "error") return glyph("failed");
@@ -142,8 +123,6 @@ export function subagentStateMark(tool: SubagentTool): StateMark {
   };
 }
 
-/** The mark of any other tool card: its own kind while it runs (a command
- *  runs, an MCP call works), Failed when it failed, and none once it is done. */
 export function toolStateMark(tool: Pick<ToolItem, "toolName" | "status" | "timestamp">): StateMark | null {
   if (tool.status === "error") return glyph("failed");
   if (tool.status === "completed") return null;

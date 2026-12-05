@@ -61,9 +61,6 @@
   const showWorktreeToggle = $derived((hasGit || forceShowWorktreeToggle) && !alreadyInWorktree)
 
   const hasRevise = $derived(actionComment.trim().length > 0 || inlineCommentCount > 0)
-  // Keyboard hints, not layout: only name ⌥ chords where there is an ⌥ to
-  // press. A tablet with a keyboard should read them; a phone in a wide
-  // landscape window should not.
   const hasKeyboard = $derived(runtime.hasKeyboardPointer)
 
   useScope('plan-action-bar');
@@ -76,7 +73,6 @@
   useKeybinding('plan-review.toggle-worktree', () => { useWorktree = !useWorktree }, { enabled: () => showWorktreeToggle && !collapsed });
   useKeybinding('plan-review.toggle-collapsed', () => { collapsed = !collapsed });
 
-  /** Expands first — a hidden editor can't take focus. */
   async function focusComposer() {
     collapsed = false
     await tick()
@@ -86,8 +82,6 @@
   function handleApprove(mode: PlanApprovalMode) {
     menuOpen = false
     const picked = composerRef?.payload()
-    // Only pass provider/model when they differ from the session's effective
-    // config — the pair triggers a provider switch + agent-session reset.
     const current = statusBar.ctxFor(session.activeTabId)
     const modelChanged = picked
       && !!picked.modelId

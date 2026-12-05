@@ -2,7 +2,6 @@ import { isAbsoluteHostPath } from '@solus/contracts/host-path'
 import type { ProjectRef } from '../../../contexts/projects/project-catalog'
 import type { ListProjectOption } from '../../ui/list-page/list-page'
 
-/** Use the viewed checkout when it belongs to this scope and can start a session. */
 export function scopedNewCheckout(
   scope: ListProjectOption,
   checkouts: readonly ProjectRef[],

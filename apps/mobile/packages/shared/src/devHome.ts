@@ -1,11 +1,9 @@
-/** Worktrees use isolated .t3 state; ambient T3CODE_HOME could otherwise select the live userdata database. */
 
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
-// Match worktrees/<name>; bare repos and GIT_COMMON_DIR need not use a directory named .git.
 const pointsAtLinkedWorktree = (gitFileContents: string, path: Path.Path): boolean => {
   const gitdir = gitFileContents
     .split(/\r?\n/)
@@ -50,10 +48,6 @@ export const resolveGitWorktreePath = Effect.fn("devHome.resolveGitWorktreePath"
   }
 });
 
-/**
- * Deliberately does not require the directory to exist yet: falling back
- * because it is missing would send callers at the shared home.
- */
 export const resolveWorktreeT3Home = Effect.fn("devHome.resolveWorktreeT3Home")(function* (
   cwd: string,
 ): Effect.fn.Return<string | undefined, never, FileSystem.FileSystem | Path.Path> {

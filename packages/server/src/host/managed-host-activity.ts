@@ -8,36 +8,17 @@ import { hasManagedCompute } from './machine-kind'
 
 const log = createLogger('main', 'managed-host-activity')
 
-/**
- * Keeps a managed host awake while work or a foreground client needs it.
- * Cloudflare reads an atomic heartbeat file; Sprites uses its local Tasks API.
- * Both report busy state and the next scheduled run to the control plane.
- * Personal and self-hosted machines remain under their owner's control.
- */
 
-/** The Sprites management socket (docs.fly.io/sprites/keeping-sprites-running). */
 export const SPRITE_API_SOCKET = '/.sprite/api.sock'
 const HOLD_TASK_PATH = '/v1/tasks/solus-work'
-/** A task lives this long unless renewed: a host that dies frees the Sprite within it. */
 const HOLD_EXPIRE_SECONDS = 600
 const HOLD_RENEW_MS = 4 * 60_000
 const REPORT_RENEW_MS = 60 * 60_000
 const CHECK_MS = 30_000
 const REQUEST_TIMEOUT_MS = 15_000
-/**
- * The machine holds itself this long before an automation is due. The control plane
- * wakes it between ten and five minutes before (its sweep runs every five minutes),
- * so the hold must start earlier than the earliest wake.
- */
 export const DUE_HOLD_LEAD_MS = 15 * 60_000
-/**
- * The machine stays awake this long after a client was last foregrounded. A person
- * who looks at the app must not find it paused; a short switch to another window
- * must not cost a cold start; a tab forgotten in the background must not bill all night.
- */
 export const FOREGROUND_HOLD_GRACE_MS = 15 * 60_000
 
-/** Parses `SOLUS_IDLE_TIMEOUT_MINUTES`: `0` disables inactivity sleep (`null`); positive values convert to ms. */
 export function parseIdleTimeoutGraceMs(raw: string | undefined): number | null {
   if (raw === undefined || raw.trim() === '') return FOREGROUND_HOLD_GRACE_MS
   const minutes = Number(raw)
@@ -52,8 +33,6 @@ export interface ManagedHostActivityFacts {
   lastForegroundAt: number | null
 }
 
-/** Whether the machine must stay awake now: busy, inactivity sleep disabled (`null`),
- *  a client foregrounded within the grace, or an automation due within the lead. */
 export function shouldHold(
   facts: ManagedHostActivityFacts,
   now: number,
@@ -65,23 +44,18 @@ export function shouldHold(
     || (facts.nextDueAt !== null && facts.nextDueAt - now <= DUE_HOLD_LEAD_MS)
 }
 
-/** One call to the Sprites Tasks API; answers the HTTP status. */
 export type SpriteTaskCall = (method: 'PUT' | 'DELETE', path: string, body?: string) => Promise<number>
 
 export interface ManagedHostActivityDeps {
   isBusy: () => boolean
   nextDueAt: () => number | null
-  /** When a client last reported it was foregrounded (its activity lease). */
   lastForegroundAt: () => number | null
   registration: () => HostRegistration | null
-  /** The host credential of the current registration; its control token authenticates the report. */
   credential: () => Pick<HostCredential, 'hostAccessToken'> | null
   fetchImpl?: FetchLike
   spriteTask?: SpriteTaskCall
   now?: () => number
-  /** A Cloudflare container reports its hold through an ephemeral file read by its controller. */
   activityFile?: string
-  /** Override foreground grace window in ms (`null` disables inactivity sleep). Defaults to `SOLUS_IDLE_TIMEOUT_MINUTES`. */
   foregroundHoldGraceMs?: number | null
 }
 
@@ -109,7 +83,6 @@ export class ManagedHostActivity {
     await this.release()
   }
 
-  /** One pass: hold or release, then report what changed. */
   check(): Promise<void> {
     this.checking ??= this.checkNow().finally(() => { this.checking = null })
     return this.checking
@@ -129,7 +102,6 @@ export class ManagedHostActivity {
     const activityFile = this.deps.activityFile ?? (process.env.SOLUS_MANAGED_RUNTIME === 'cloudflare' ? '/run/solus-managed/activity.json' : null)
     if (activityFile) {
       try {
-        // Atomic rename prevents the controller from reading a partial heartbeat.
         await writeFile(`${activityFile}.tmp`, JSON.stringify({ at: now, hold, nextWakeAt: facts.nextDueAt }), { mode: 0o600 })
         await rename(`${activityFile}.tmp`, activityFile)
       } catch (error) {
@@ -148,7 +120,6 @@ export class ManagedHostActivity {
       this.heldAt = now
       this.holdFailed = false
     } else if (!this.holdFailed) {
-      // Logged once per failure run: a socket this user cannot open fails every pass.
       log.warn('sprite_hold_failed', { status })
       this.holdFailed = true
     }
@@ -158,7 +129,6 @@ export class ManagedHostActivity {
     if (this.heldAt === null) return
     this.heldAt = null
     const status = await this.task('DELETE', HOLD_TASK_PATH)
-    // 404: the task expired already. Either way the Sprite may pause now.
     log.info('sprite_hold_released', { status })
   }
 
@@ -183,7 +153,6 @@ export class ManagedHostActivity {
       this.reported = next
       this.reportedAt = now
     } catch (error) {
-      // The next pass sends it again.
       log.warn('host_activity_report_failed', { error: error instanceof Error ? error.message : String(error) })
     }
   }
@@ -202,7 +171,6 @@ export class ManagedHostActivity {
   }
 }
 
-/** Plain HTTP over the Sprite's management socket, virtual host `sprite`. */
 const spriteSocketTask: SpriteTaskCall = (method, path, body) => new Promise((resolve, reject) => {
   const request = httpRequest({
     socketPath: SPRITE_API_SOCKET,

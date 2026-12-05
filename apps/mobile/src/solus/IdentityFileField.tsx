@@ -17,27 +17,18 @@ import { browseHostFiles } from "./project-host";
 import { solus } from "./runtime";
 import { useCheckoutAccess } from "./use-checkout-files";
 
-// The folder Browse opens first, as on desktop and web.
 const KEYS_FOLDER = "~/.ssh/";
 
-/** T3's browse helpers read Windows paths by this platform name. */
 function browsePlatform(hostId: string): string {
   const os = solus.registry.host(hostId)?.os;
   return os === "windows" ? "Win32" : os === "macos" ? "MacIntel" : os === "linux" ? "Linux" : "";
 }
 
-/**
- * The Identity file field of an SSH add (`ssh -i`): a private key on the host
- * that runs SSH, never on this phone. Browse lists that host's files from
- * `~/.ssh/` with T3's folder browsing, and a tap on a file chooses it.
- */
 export function IdentityFileField(props: {
-  /** The host that runs SSH; null while there is none. */
   readonly hostId: string | null;
   readonly hostLabel: string;
   readonly value: string;
   readonly onChangeText: (value: string) => void;
-  /** A refusal that belongs to this field, such as "No file at …". */
   readonly error: string | null;
   readonly disabled?: boolean;
 }) {
@@ -89,7 +80,6 @@ export function IdentityFileField(props: {
   );
 }
 
-/** The files of one folder on the host: ".." and folders open, a file is chosen. */
 function KeyFileBrowser(props: { readonly hostId: string; readonly onChoose: (path: string) => void }) {
   const [path, setPath] = useState(KEYS_FOLDER);
   const browsePath = getFilesystemBrowsePath(path, browsePlatform(props.hostId));

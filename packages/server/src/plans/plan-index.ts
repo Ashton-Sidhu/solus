@@ -38,9 +38,7 @@ type IndexedPlanRow = z.infer<typeof indexedPlanRowSchema>
 
 export interface IndexedPlanInput {
   provider: AgentId
-  /** The session the plan belongs to. */
   sessionId: string
-  /** The thread whose transcript holds it. */
   threadId: string
   planToolUseId: string
   projectPath: string
@@ -53,12 +51,6 @@ export interface IndexedPlanInput {
   derivedStatus: 'pending' | 'accepted' | 'rejected'
 }
 
-/**
- * The plan index is a query model over the provider transcripts this machine
- * holds (docs/plans/cloud-service-model.md). A plan is its session's child
- * (organization-scope §3): every row carries the session's organization, a read
- * names its scope, and the provider completion marks are this machine's own.
- */
 
 export async function indexLivePlan(
   input: Omit<IndexedPlanInput, 'title' | 'excerpt' | 'derivedStatus'>,
@@ -101,7 +93,6 @@ async function insertPlan(db: Db, organizationId: string, input: IndexedPlanInpu
   `)
 }
 
-/** Replace what one transcript holds: the plans of one thread. */
 export async function replaceIndexedPlansForThread(
   provider: AgentId,
   threadId: string,
@@ -123,9 +114,6 @@ export async function replaceIndexedPlansForProvider(
 ): Promise<void> {
   const organizations = await organizationsOfSessions(plans.map((plan) => plan.sessionId))
   await getDatabase().transaction(async (db) => {
-    // A full provider rebuild reconciles live transcripts only. Rows already
-    // marked unavailable are durable saved artifacts whose source transcript
-    // cannot be rediscovered, so a rebuild must not erase them.
     await db.run(sql`
       DELETE FROM ${indexedPlans}
       WHERE provider = ${provider} AND session_available = 1
@@ -141,7 +129,6 @@ export async function replaceIndexedPlansForProvider(
   })
 }
 
-/** The thread's transcript is gone: its plans stay, but cannot be resumed. */
 export async function markIndexedPlanThreadUnavailable(
   provider: AgentId,
   threadId: string,
@@ -152,7 +139,6 @@ export async function markIndexedPlanThreadUnavailable(
   `)
 }
 
-/** Whether this machine finished indexing a provider's transcripts once. */
 export async function isPlanIndexComplete(provider: AgentId): Promise<boolean> {
   return !!await getDatabase().get(sql`
     SELECT 1 AS present FROM ${planIndexProviders}
@@ -253,7 +239,6 @@ export async function listIndexedPlans(
   return rowsToDescriptors(rows)
 }
 
-/** The plans these sessions wrote, newest first: ids and title only. */
 export async function listPlanRefsForSessions(
   scope: RecordScope,
   sessionIds: readonly string[],

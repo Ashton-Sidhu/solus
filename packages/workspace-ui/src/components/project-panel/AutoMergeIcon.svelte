@@ -1,7 +1,4 @@
 <script lang="ts">
-  // Auto-merge as one glyph: the merge mark with a clock, "merge when ready".
-  // Drawn in Lucide's grid and stroke so it sits beside the Lucide icons of
-  // the pull request row.
   interface Props {
     size?: number;
     class?: string;

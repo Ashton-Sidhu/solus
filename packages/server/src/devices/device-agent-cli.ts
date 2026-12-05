@@ -2,17 +2,6 @@ import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 
-/**
- * The agent's `agent-device` launcher and its per-binding config. Adapted from
- * T3 Code (MIT, pingdotgg/t3code@43bd667, apps/server/src/device/AgentDeviceShim.ts
- * and AgentDeviceTarget.ts).
- *
- * The launcher runs the pinned install with a real Node and refuses commands
- * without `--config` and `--session`, so an agent cannot reach a daemon
- * through ambient environment variables. The config names the Solus bridge
- * and a bridge token, never the daemon's own token. Files are 0600 in a 0700
- * directory and removed when the binding ends.
- */
 
 const shellQuote = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`
 
@@ -47,7 +36,6 @@ export function agentDeviceConfigPath(dir: string, agentSession: string): string
   return join(dir, 'bindings', `${createHash('sha256').update(agentSession).digest('hex').slice(0, 24)}.json`)
 }
 
-/** Write the CLI config for one binding atomically, readable only by the host user. */
 export async function writeAgentDeviceConfig(file: string, bridgeUrl: string, token: string, stateDir?: string): Promise<void> {
   await mkdir(join(file, '..'), { recursive: true, mode: 0o700 })
   const content = JSON.stringify({ daemonBaseUrl: bridgeUrl, daemonAuthToken: token, daemonTransport: 'http', stateDir })

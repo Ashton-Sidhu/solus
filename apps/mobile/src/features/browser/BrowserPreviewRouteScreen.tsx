@@ -118,8 +118,6 @@ function BrowserPreviewScreen({
     setPictureInPicture(NO_PICTURE_IN_PICTURE);
     setSelectedTabId(next);
   };
-  // A popup of the shown page takes the viewer, and its close returns it to
-  // the opener (docs/plans/browser-popups.md).
   const knownPageIds = useRef<ReadonlySet<string>>(new Set());
   const shownPage = useRef(tab);
   useEffect(() => {
@@ -144,11 +142,9 @@ function BrowserPreviewScreen({
     );
   };
   const showPictureInPicture =
-    // Android WebView cannot play video in picture in picture.
     Platform.OS === "ios" && pictureInPicture.supported;
 
   return (
-    // The route spans the Duo's rail, so the screen insets its own sides.
     <SafeAreaView
       edges={["left", "right"]}
       style={{ flex: 1, backgroundColor: themeVariables["--color-sheet-solid"] }}

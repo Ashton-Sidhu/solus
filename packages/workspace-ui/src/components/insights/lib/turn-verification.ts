@@ -5,26 +5,16 @@ import { parseToolInput, toolPathsFromParsed } from '../../conversation/lib/acti
 import { asStringOrNull } from './result-columns'
 import { withoutLeadingCd } from './waterfall'
 
-// Can the reader trust what this turn changed, or must they check it?
-//
-// The answer is read off the order of the turn's tool calls: when it last
-// edited a file, which checks it ran after that, and how each one ended. Every
-// fact is a tool span's own record — a path in an edit's input, a command, an
-// exit status — and nothing is inferred from the answer text.
-//
-// Two limits are stated, not guessed around:
-// - A span keeps no command output. A check piped into another command (`bun
-//   test | tail`) or chained with `;` or `||` exits with that other command's
-//   status, so its result is "hidden", never "passed".
-// - A file edited through the shell has no edit span. The turn's git snapshot
-//   sees it; this model does not.
-//
-// Pure and non-reactive.
+
+
+
+
+
+
+
 
 export type CheckKind = 'test' | 'typecheck' | 'lint'
 
-/** How one check run ended. `hidden`: another command's exit status stands in
- *  for it. `unknown`: the run reported no status (interrupted, still running). */
 export type CheckResult = 'passed' | 'failed' | 'hidden' | 'unknown'
 
 export interface CheckRun {
@@ -33,17 +23,13 @@ export interface CheckRun {
   result: CheckResult
 }
 
-/** One command the turn used to check its work, with every time it ran. */
 export interface CheckTarget {
-  /** The check as a reader names it: the runner and its arguments, with the
-   *  `cd` before it and the pipe after it removed. */
   command: string
   kind: CheckKind
   runs: CheckRun[]
   last: CheckRun
 }
 
-/** A shell command that failed and did not succeed on a later run. */
 export interface UnresolvedFailure {
   spanId: string
   command: string
@@ -51,24 +37,17 @@ export interface UnresolvedFailure {
   error: string | null
 }
 
-/** A file an editing tool named, and when the turn last wrote it. */
 export interface EditedFile {
   path: string
   lastEditAt: number
 }
 
 export type VerificationVerdict =
-  /** A check's last run failed. */
   | { kind: 'failing'; targets: CheckTarget[] }
-  /** Code changed after the last passing check. */
   | { kind: 'stale'; files: EditedFile[] }
-  /** A check passed after the final code edit. */
   | { kind: 'verified' }
-  /** Checks ran, but none reported a result the model can read. */
   | { kind: 'hidden' }
-  /** Files changed and no check ran. */
   | { kind: 'unchecked' }
-  /** Nothing changed and nothing ran: there is nothing to verify. */
   | { kind: 'none' }
 
 export interface TurnVerification {
@@ -83,18 +62,10 @@ const CHECK_PATTERNS: Array<[CheckKind, RegExp]> = [
   ['lint', /\b(eslint|oxlint|biome\s+(check|lint)|ruff|cargo\s+clippy|golangci-lint|(npm|pnpm|yarn|bun)\s+run\s+lint)\b/],
 ]
 
-/** Probes whose non-zero exit is an answer, not a failure: `grep` finding
- *  nothing, `test -f` saying no. */
 const PROBE_COMMAND = /^(grep|rg|ag|diff|test|\[|which|command)\b/
 
-/** Paths whose edit does not need a check to run again after it. */
 const NON_CODE_PATH = /\.(md|mdx|txt)$/i
 
-/**
- * The command a shell span ran, as the agent wrote it. Claude records the tool
- * input as JSON; Codex records the command string itself, often in a login
- * shell. The `cd` into the project is removed, as the waterfall's labels do.
- */
 export function shellCommand(span: MetricsSpan): string | null {
   if (agentActivityKind(span.name) !== 'run') return null
   const raw = asStringOrNull(span.attrs.input)?.trim()
@@ -105,9 +76,7 @@ export function shellCommand(span: MetricsSpan): string | null {
 
 interface CheckMatch {
   kind: CheckKind
-  /** The runner and its arguments, up to the first pipe or chain. */
   command: string
-  /** Another command's exit status stands in for the check's. */
   isHidden: boolean
 }
 
@@ -130,8 +99,6 @@ export function matchCheck(command: string): CheckMatch | null {
   return null
 }
 
-/** Claude reports a non-zero exit as an errored call and gives no code; Codex
- *  gives the code. Either way an ok status with no code means it exited 0. */
 function commandResult(span: MetricsSpan): 'passed' | 'failed' | 'unknown' {
   const exitCode = span.attrs.exitCode ?? null
   if (span.status === 'error' || (exitCode != null && exitCode !== 0)) return 'failed'
@@ -139,7 +106,6 @@ function commandResult(span: MetricsSpan): 'passed' | 'failed' | 'unknown' {
   return 'unknown'
 }
 
-/** The files an editing tool named, from either provider's input shape. */
 function editedFiles(tools: MetricsSpan[]): EditedFile[] {
   const byPath = new Map<string, EditedFile>()
   for (const span of tools) {
@@ -180,7 +146,6 @@ export function turnVerification(spans: MetricsSpan[]): TurnVerification {
     const command = shellCommand(span)
     if (!command) continue
     const result = commandResult(span)
-    // `grep -n "bun test"` searches for a check; it does not run one.
     const isProbe = PROBE_COMMAND.test(command)
     const check = isProbe ? null : matchCheck(command)
     if (check) {
@@ -198,7 +163,6 @@ export function turnVerification(spans: MetricsSpan[]): TurnVerification {
       }
       continue
     }
-    // A later success of the same command answers an earlier failure.
     if (result === 'passed') failures.delete(command)
     else if (result === 'failed' && !isProbe) {
       failures.set(command, {
@@ -238,8 +202,6 @@ function namedList(names: string[], limit = 3): string {
   return names.length > limit ? `${shown} and ${names.length - limit} more` : shown
 }
 
-/** The verdict as the one sentence the section leads with. Null when there is
- *  nothing to verify. */
 export function verdictSummary(verdict: VerificationVerdict, projectRoot: string | null): VerdictSummary | null {
   switch (verdict.kind) {
     case 'verified':

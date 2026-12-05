@@ -1,18 +1,8 @@
 import { z } from 'zod'
 
-/**
- * A suggestion (docs/plans/custom-roles.md §7): a message a person who may only
- * propose sends to a session. It waits until someone who may prompt the session
- * sends it as their own turn, or dismisses it. The agent receives it prefixed
- * with who wrote it (`agentTextOf` on the host); the transcript shows its
- * author's text and names them (`suggestedBy`). Its
- * author can withdraw it while it waits.
- */
 export const SUGGESTION_TEXT_MAX = 4000
-/** Waiting suggestions one author may have on one session. */
 export const SUGGESTIONS_WAITING_MAX = 3
 
-/** A file uploaded to the session (`attachUpload`) for this suggestion. The host checks the path is in the session's own uploads. */
 export const suggestionAttachmentSchema = z.object({
   name: z.string().min(1).max(255),
   mimeType: z.string().min(1).max(127),
@@ -31,15 +21,12 @@ export type SuggestionState = 'waiting' | 'sent' | 'dismissed' | 'withdrawn'
 export interface SessionSuggestion {
   id: string
   sessionId: string
-  /** Who wrote it, as they named themselves. */
   authorName: string
-  /** Whether the caller wrote it: only its author may withdraw it. */
   isMine: boolean
   text: string
   attachments: SuggestionAttachment[]
   state: SuggestionState
   createdAt: number
-  /** Who sent or dismissed it. */
   decidedByName?: string
 }
 

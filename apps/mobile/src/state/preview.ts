@@ -76,7 +76,6 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
   return Atom.make((get) => {
     let disposed = false;
     let state = EMPTY_TABS;
-    // Lists can land after events they predate; replay newer events on each list.
     let list: PreviewListResult | null = null;
     let events: ReadonlyArray<PreviewEvent> = [];
     const publish = (next: ThreadPreviewTabs) => {
@@ -105,7 +104,6 @@ const threadPreviewTabsAtom = Atom.family((threadKey: string) => {
       const event = result.value;
       if (list?.serverEpoch === event.serverEpoch && event.revision <= list.revision) return;
       events = [...events.slice(1 - MAX_REPLAY_EVENTS), event];
-      // A restarted server resets revisions; only a fresh list is authoritative.
       if (state.serverEpoch !== null && event.serverEpoch !== state.serverEpoch) {
         get.refresh(listAtom);
         return;
@@ -139,7 +137,6 @@ export function useThreadServerBrowserTabs(input: {
   return { tabs: sessions, loaded: tabs.listed };
 }
 
-// The earliest time the next access request may go out.
 const previewStreamNotBeforeAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make(0).pipe(Atom.withLabel(`mobile-preview-stream-retry:${environmentId}`)),
 );
@@ -153,14 +150,12 @@ const previewStreamAccessAtom = Atom.family((environmentId: EnvironmentId) =>
       const notBefore = get(previewStreamNotBeforeAtom(environmentId));
       if (prepared === null) return Effect.never;
       const resolve = resolveDeviceHubAccess({ prepared, hubBasePath: PREVIEW_STREAM_BASE_PATH });
-      // A recompute interrupts the wait, so only the newest retry resolves.
       const wait = notBefore - Date.now();
       return wait > 0 ? Effect.andThen(Effect.sleep(wait), resolve) : resolve;
     })
     .pipe(Atom.setIdleTTL(60_000), Atom.withLabel(`mobile-preview-stream-access:${environmentId}`)),
 );
 
-/** Resolves fresh stream access once `delayMs` has passed. */
 function retryPreviewStreamAccess(environmentId: EnvironmentId, delayMs: number) {
   appAtomRegistry.set(previewStreamNotBeforeAtom(environmentId), Date.now() + delayMs);
 }

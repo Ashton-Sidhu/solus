@@ -29,14 +29,12 @@ import * as Hosts from "./tanStackSourceHosts.ts";
 import * as Json from "./tanStackSourceJson.ts";
 
 const HOST = TanStackSource.TANSTACK_SOURCE_HOST;
-/** Pull requests from one branch name, across forks, read in full when looking one up. */
 const MAX_BRANCH_MATCHES = 20;
 const LABEL = "TanStack Source";
 const LOGIN = `src auth login --web --hostname ${HOST}`;
 
 const INSTALL_HINT = `Install the TanStack Source CLI with \`curl -fsSL https://${HOST}/install | sh\`, then run \`${LOGIN}\`, save a token in Settings, or set SRC_TOKEN on the server.`;
 
-/** The account a request would use: SRC_TOKEN, else the one picked in Settings, else the active one. */
 export function effectiveAccount(
   accounts: ReturnType<typeof parseTanStackSourceAuthStatus>,
   choice: string | undefined,
@@ -66,10 +64,6 @@ const authAccounts = (accounts: ReturnType<typeof parseTanStackSourceAuthStatus>
         : { environmentVariable: entry.environmentVariable }),
     }));
 
-/**
- * `src` has no version flag, so its sign-in status is the only probe. A saved token or SRC_TOKEN
- * is checked against the API, since the CLI knows nothing of the first.
- */
 export const makeDiscovery = Effect.gen(function* () {
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
   const api = yield* TanStackSourceApi.TanStackSourceApi;
@@ -216,7 +210,6 @@ export const makeDiscovery = Effect.gen(function* () {
     label: LABEL,
     installHint: INSTALL_HINT,
     probe,
-    // Source's remotes are recognized by host alone, so an unknown remote is never one.
     refineUnknownRemote: () => Effect.succeed(null),
   } satisfies SourceControlManagedCliDiscoverySpec;
 });
@@ -235,7 +228,6 @@ interface Target {
 
 const cloneUrls = (target: Target, cloneUrl?: string) => {
   const url = cloneUrl ?? `${Hosts.webRepositoryUrl(target.host, target.repository)}.git`;
-  // Source serves git over HTTPS only.
   return { nameWithOwner: target.repository, url, sshUrl: url };
 };
 
@@ -305,7 +297,6 @@ export const make = Effect.gen(function* () {
   const toChangeRequest = (target: Target, pull: Json.SourcePullDetail): ChangeRequest => {
     const headRepository = pull.headRepo ?? target.repository;
     const headBranch = Json.headBranchName(pull.head);
-    // A pull request synced from a GitHub fork names its head only by its pull ref.
     const crossRepository =
       headRepository.toLowerCase() !== target.repository.toLowerCase() ||
       headBranch.startsWith("refs/");
@@ -373,8 +364,6 @@ export const make = Effect.gen(function* () {
           { host: target.host, path: `/repos/${target.repository}/pulls?${query}` },
           Json.SourcePulls,
         );
-        // List rows name neither the base nor the head's repository, so matches are read in full
-        // and the limit counts only those whose head is the one asked for.
         const matches = page.items
           .filter((pull) => Json.headBranchName(pull.head) === branch)
           .slice(0, MAX_BRANCH_MATCHES);
@@ -507,8 +496,6 @@ export const make = Effect.gen(function* () {
         return repository.defaultBranch;
       },
     ),
-    // A pull request's head is published as `refs/pull/<n>/head`, forks and GitHub sync too. A
-    // private one has no such ref: its branch is read from the companion repository.
     checkoutChangeRequest: Effect.fn("TanStackSourceSourceControlProvider.checkoutChangeRequest")(
       function* (input) {
         const pull = yield* getPull(input);
@@ -560,7 +547,6 @@ export const make = Effect.gen(function* () {
               yield* git.execute({
                 operation,
                 cwd: input.cwd,
-                // The upstream is recorded next, through the host's serialized config write.
                 args: [
                   "checkout",
                   "--no-track",
@@ -571,7 +557,6 @@ export const make = Effect.gen(function* () {
                 ],
               });
             yield* git.setBranchUpstream({ ...remoteBranch, branch: localBranch });
-            // Whatever push defaults say, this branch must not be published to the public remote.
             if (companion !== null)
               yield* git.writeConfigValue({
                 cwd: input.cwd,
@@ -581,7 +566,6 @@ export const make = Effect.gen(function* () {
             yield* Effect.scoped(git.switchRef({ cwd: input.cwd, refName: localBranch }));
             return;
           }
-          // A fork's head, or one synced from GitHub, is only reachable through its pull ref.
           const localBranch = `pr-${pull.number}`;
           const tracking = `refs/remotes/${remoteName}/pull/${pull.number}`;
           yield* git.execute({
@@ -590,9 +574,6 @@ export const make = Effect.gen(function* () {
             args: ["fetch", "--no-tags", remoteName, `+refs/pull/${pull.number}/head:${tracking}`],
           });
           const exists = branches.includes(localBranch);
-          // T3 records which pull request it made `pr-<n>` for, and reuses only that branch, and
-          // only while it holds nothing the pull request lacks: an unrelated branch of the name,
-          // or local commits, are never switched to, moved or lost.
           const ownerKey = `branch.${localBranch}.t3TanstackSourcePull`;
           const owner = `${pullRepository ?? ""}#${pull.number}`;
           if (exists && input.force !== true) {

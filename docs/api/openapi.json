@@ -332,14 +332,13 @@
             }
           },
           {
-            "name": "projectId",
+            "name": "projectKey",
             "in": "query",
             "required": false,
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 256,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
+              "maxLength": 4096
             }
           },
           {
@@ -517,19 +516,6 @@
                               "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
                             }
                           },
-                          "projectId": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 256,
-                                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
                           "pinned": {
                             "type": "boolean"
                           },
@@ -615,7 +601,6 @@
                           "type",
                           "preview",
                           "sessionIds",
-                          "projectId",
                           "pinned",
                           "editable",
                           "cwd",
@@ -640,7 +625,6 @@
                             "type": "doc",
                             "preview": "Review notes",
                             "sessionIds": [],
-                            "projectId": null,
                             "pinned": false,
                             "editable": true,
                             "cwd": "~",
@@ -930,19 +914,6 @@
                         "maxLength": 256,
                         "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
                       }
-                    },
-                    "projectId": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 256,
-                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
                     },
                     "pinned": {
                       "type": "boolean"
@@ -1400,7 +1371,6 @@
                     "type",
                     "preview",
                     "sessionIds",
-                    "projectId",
                     "pinned",
                     "editable",
                     "cwd",
@@ -1429,7 +1399,6 @@
                       "type": "doc",
                       "preview": "Review notes",
                       "sessionIds": [],
-                      "projectId": null,
                       "pinned": false,
                       "editable": true,
                       "cwd": "~",
@@ -1591,19 +1560,6 @@
                       {
                         "type": "string",
                         "maxLength": 4096
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
-                  "projectId": {
-                    "anyOf": [
-                      {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 256,
-                        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
                       },
                       {
                         "type": "null"
@@ -2300,19 +2256,6 @@
                         "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
                       }
                     },
-                    "projectId": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 256,
-                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
                     "pinned": {
                       "type": "boolean"
                     },
@@ -2769,7 +2712,6 @@
                     "type",
                     "preview",
                     "sessionIds",
-                    "projectId",
                     "pinned",
                     "editable",
                     "cwd",
@@ -2798,7 +2740,6 @@
                       "type": "doc",
                       "preview": "Review notes",
                       "sessionIds": [],
-                      "projectId": null,
                       "pinned": false,
                       "editable": true,
                       "cwd": "~",
@@ -3087,19 +3028,6 @@
                         "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
                       }
                     },
-                    "projectId": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 256,
-                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
                     "pinned": {
                       "type": "boolean"
                     },
@@ -3556,7 +3484,6 @@
                     "type",
                     "preview",
                     "sessionIds",
-                    "projectId",
                     "pinned",
                     "editable",
                     "cwd",
@@ -3585,7 +3512,6 @@
                       "type": "doc",
                       "preview": "Review notes",
                       "sessionIds": [],
-                      "projectId": null,
                       "pinned": false,
                       "editable": true,
                       "cwd": "~",
@@ -4574,17 +4500,6 @@
             }
           },
           {
-            "name": "projectId",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 256,
-              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
-            }
-          },
-          {
             "name": "repositoryKey",
             "in": "query",
             "required": false,
@@ -4784,19 +4699,6 @@
                               {
                                 "type": "string",
                                 "maxLength": 500
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "projectId": {
-                            "anyOf": [
-                              {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 256,
-                                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
                               },
                               {
                                 "type": "null"
@@ -5986,6 +5888,130 @@
                               "additionalProperties": false
                             }
                           },
+                          "issues": {
+                            "maxItems": 500,
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "issueId": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 512,
+                                  "description": "The task key."
+                                },
+                                "providerId": {
+                                  "type": "string",
+                                  "enum": [
+                                    "github",
+                                    "jira",
+                                    "linear"
+                                  ]
+                                },
+                                "reference": {
+                                  "description": "`owner/repo#123` or `PROJ-12`.",
+                                  "type": "string",
+                                  "maxLength": 512
+                                },
+                                "title": {
+                                  "type": "string",
+                                  "maxLength": 1000
+                                },
+                                "url": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "maxLength": 2048
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "state": {
+                                  "anyOf": [
+                                    {
+                                      "type": "object",
+                                      "properties": {
+                                        "id": {
+                                          "type": "string",
+                                          "maxLength": 256
+                                        },
+                                        "name": {
+                                          "type": "string",
+                                          "maxLength": 256
+                                        },
+                                        "category": {
+                                          "type": "string",
+                                          "enum": [
+                                            "open",
+                                            "active",
+                                            "done"
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "name",
+                                        "category"
+                                      ],
+                                      "additionalProperties": false
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "category": {
+                                  "anyOf": [
+                                    {
+                                      "type": "string",
+                                      "enum": [
+                                        "open",
+                                        "active",
+                                        "done"
+                                      ]
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "role": {
+                                  "type": "string",
+                                  "enum": [
+                                    "working",
+                                    "referenced"
+                                  ]
+                                },
+                                "source": {
+                                  "type": "string",
+                                  "enum": [
+                                    "manual",
+                                    "agent",
+                                    "system"
+                                  ]
+                                },
+                                "linkedAt": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 9007199254740991
+                                }
+                              },
+                              "required": [
+                                "issueId",
+                                "providerId",
+                                "title",
+                                "url",
+                                "state",
+                                "category",
+                                "role",
+                                "source",
+                                "linkedAt"
+                              ],
+                              "additionalProperties": false,
+                              "description": "An issue the session is linked to. State is null when the host has no copy of the task."
+                            }
+                          },
                           "hasPendingQuestion": {
                             "type": "boolean",
                             "const": true
@@ -6003,7 +6029,6 @@
                           "provider",
                           "title",
                           "customTitle",
-                          "projectId",
                           "projectPath",
                           "projectRemote",
                           "runnerHostId",
@@ -6048,7 +6073,6 @@
                             "provider": "codex",
                             "title": "Review the API",
                             "customTitle": null,
-                            "projectId": "project_example",
                             "projectPath": "project-example",
                             "projectRemote": null,
                             "runnerHostId": "host_example",
@@ -6561,19 +6585,6 @@
                                   {
                                     "type": "string",
                                     "maxLength": 500
-                                  },
-                                  {
-                                    "type": "null"
-                                  }
-                                ]
-                              },
-                              "projectId": {
-                                "anyOf": [
-                                  {
-                                    "type": "string",
-                                    "minLength": 1,
-                                    "maxLength": 256,
-                                    "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
                                   },
                                   {
                                     "type": "null"
@@ -7763,6 +7774,130 @@
                                   "additionalProperties": false
                                 }
                               },
+                              "issues": {
+                                "maxItems": 500,
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "issueId": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 512,
+                                      "description": "The task key."
+                                    },
+                                    "providerId": {
+                                      "type": "string",
+                                      "enum": [
+                                        "github",
+                                        "jira",
+                                        "linear"
+                                      ]
+                                    },
+                                    "reference": {
+                                      "description": "`owner/repo#123` or `PROJ-12`.",
+                                      "type": "string",
+                                      "maxLength": 512
+                                    },
+                                    "title": {
+                                      "type": "string",
+                                      "maxLength": 1000
+                                    },
+                                    "url": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "maxLength": 2048
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "state": {
+                                      "anyOf": [
+                                        {
+                                          "type": "object",
+                                          "properties": {
+                                            "id": {
+                                              "type": "string",
+                                              "maxLength": 256
+                                            },
+                                            "name": {
+                                              "type": "string",
+                                              "maxLength": 256
+                                            },
+                                            "category": {
+                                              "type": "string",
+                                              "enum": [
+                                                "open",
+                                                "active",
+                                                "done"
+                                              ]
+                                            }
+                                          },
+                                          "required": [
+                                            "name",
+                                            "category"
+                                          ],
+                                          "additionalProperties": false
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "category": {
+                                      "anyOf": [
+                                        {
+                                          "type": "string",
+                                          "enum": [
+                                            "open",
+                                            "active",
+                                            "done"
+                                          ]
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "role": {
+                                      "type": "string",
+                                      "enum": [
+                                        "working",
+                                        "referenced"
+                                      ]
+                                    },
+                                    "source": {
+                                      "type": "string",
+                                      "enum": [
+                                        "manual",
+                                        "agent",
+                                        "system"
+                                      ]
+                                    },
+                                    "linkedAt": {
+                                      "type": "integer",
+                                      "minimum": 0,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "issueId",
+                                    "providerId",
+                                    "title",
+                                    "url",
+                                    "state",
+                                    "category",
+                                    "role",
+                                    "source",
+                                    "linkedAt"
+                                  ],
+                                  "additionalProperties": false,
+                                  "description": "An issue the session is linked to. State is null when the host has no copy of the task."
+                                }
+                              },
                               "hasPendingQuestion": {
                                 "type": "boolean",
                                 "const": true
@@ -7780,7 +7915,6 @@
                               "provider",
                               "title",
                               "customTitle",
-                              "projectId",
                               "projectPath",
                               "projectRemote",
                               "runnerHostId",
@@ -7825,7 +7959,6 @@
                                 "provider": "codex",
                                 "title": "Review the API",
                                 "customTitle": null,
-                                "projectId": "project_example",
                                 "projectPath": "project-example",
                                 "projectRemote": null,
                                 "runnerHostId": "host_example",
@@ -8269,19 +8402,6 @@
                         {
                           "type": "string",
                           "maxLength": 500
-                        },
-                        {
-                          "type": "null"
-                        }
-                      ]
-                    },
-                    "projectId": {
-                      "anyOf": [
-                        {
-                          "type": "string",
-                          "minLength": 1,
-                          "maxLength": 256,
-                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]*$"
                         },
                         {
                           "type": "null"
@@ -9471,6 +9591,130 @@
                         "additionalProperties": false
                       }
                     },
+                    "issues": {
+                      "maxItems": 500,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "issueId": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 512,
+                            "description": "The task key."
+                          },
+                          "providerId": {
+                            "type": "string",
+                            "enum": [
+                              "github",
+                              "jira",
+                              "linear"
+                            ]
+                          },
+                          "reference": {
+                            "description": "`owner/repo#123` or `PROJ-12`.",
+                            "type": "string",
+                            "maxLength": 512
+                          },
+                          "title": {
+                            "type": "string",
+                            "maxLength": 1000
+                          },
+                          "url": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "maxLength": 2048
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "state": {
+                            "anyOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string",
+                                    "maxLength": 256
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "maxLength": 256
+                                  },
+                                  "category": {
+                                    "type": "string",
+                                    "enum": [
+                                      "open",
+                                      "active",
+                                      "done"
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "name",
+                                  "category"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "category": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "enum": [
+                                  "open",
+                                  "active",
+                                  "done"
+                                ]
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "role": {
+                            "type": "string",
+                            "enum": [
+                              "working",
+                              "referenced"
+                            ]
+                          },
+                          "source": {
+                            "type": "string",
+                            "enum": [
+                              "manual",
+                              "agent",
+                              "system"
+                            ]
+                          },
+                          "linkedAt": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          }
+                        },
+                        "required": [
+                          "issueId",
+                          "providerId",
+                          "title",
+                          "url",
+                          "state",
+                          "category",
+                          "role",
+                          "source",
+                          "linkedAt"
+                        ],
+                        "additionalProperties": false,
+                        "description": "An issue the session is linked to. State is null when the host has no copy of the task."
+                      }
+                    },
                     "hasPendingQuestion": {
                       "type": "boolean",
                       "const": true
@@ -9488,7 +9732,6 @@
                     "provider",
                     "title",
                     "customTitle",
-                    "projectId",
                     "projectPath",
                     "projectRemote",
                     "runnerHostId",
@@ -9533,7 +9776,6 @@
                       "provider": "codex",
                       "title": "Review the API",
                       "customTitle": null,
-                      "projectId": "project_example",
                       "projectPath": "project-example",
                       "projectRemote": null,
                       "runnerHostId": "host_example",
@@ -10566,6 +10808,12 @@
                             "type": "string"
                           },
                           "source": {
+                            "type": "string"
+                          },
+                          "reference": {
+                            "type": "string"
+                          },
+                          "url": {
                             "type": "string"
                           }
                         },

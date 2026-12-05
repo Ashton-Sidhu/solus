@@ -53,8 +53,6 @@ export function filePreviewKind(
   if (mime === "text/markdown" || mime === "text/x-markdown") return "markdown";
   if (richDocuments && mime === "text/vnd.mermaid") return "mermaid";
   if (richDocuments && mime.startsWith("font/")) return "font";
-  // Linux's MIME database also assigns .otf to OpenDocument formula templates.
-  // FontFace validates the actual bytes before a specimen is shown.
   if (
     richDocuments &&
     extension === ".otf" &&
@@ -64,7 +62,6 @@ export function filePreviewKind(
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("video/") && !generic) return "video";
   if (mime.startsWith("audio/")) return "audio";
-  // Linux also assigns these MIME types to Tiled tilesets and Genesis ROMs.
   if (extension === ".tsx" && mime === "application/x-tiled-tsx") return "text";
   if (extension === ".mdx" && mime === "application/x-genesis-32x-rom") return "markdown";
   if (generic) {
@@ -231,7 +228,6 @@ export function isWorkspaceBrowserPreviewPath(path: string): boolean {
   return hasPreviewExtension(path, WORKSPACE_BROWSER_PREVIEW_EXTENSIONS);
 }
 
-/** File viewers receive literal filesystem paths, not Markdown URLs. */
 export function isWorkspaceVideoPreviewPath(path: string): boolean {
   return videoMimeType({ name: path, mimeType: "" }) !== null;
 }

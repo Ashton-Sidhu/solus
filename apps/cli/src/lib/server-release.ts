@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { serverReleaseManifestSchema } from '@solus/contracts/server-update'
+import { serverArchiveName, serverReleaseManifestSchema } from '@solus/contracts/server-update'
 import { isManagedVersion } from '@solus/contracts/host-install'
 import { verifyArchiveSha256 } from './update'
 import { nodeBinary, windowsSystemTool } from './runtime'
@@ -24,7 +24,6 @@ export function assertCompatibleRelease(currentDir: string, nextDir: string, ver
   if (!isManagedVersion(nextDir)) throw new Error('The release is missing server files.')
 }
 
-/** `onProgress` gets the part downloaded, 0 to 1, when the server names the size. */
 async function download(url: string, file: string, onProgress?: (fraction: number) => void): Promise<void> {
   const response = await fetch(url, { signal: AbortSignal.timeout(120_000), headers: { 'user-agent': 'solus-updater' } })
   if (!response.ok) throw new Error(`Download failed: HTTP ${response.status}`)
@@ -51,24 +50,13 @@ export async function runReleaseCommand(command: string, args: string[]): Promis
   })
 }
 
-/** The release archive for this host. Windows gets a `.zip`; Windows on ARM
- *  is not built (`docs/plans/windows.md` §6). */
-export function serverArchiveName(platform: NodeJS.Platform, arch: string): string {
-  if (platform !== 'win32') return `solus-server-${platform}-${arch}.tar.gz`
-  if (arch !== 'x64') throw new Error(`Solus does not support Windows on ${arch}. Only x64 Windows is built and tested.`)
-  return 'solus-server-win32-x64.zip'
-}
+export { serverArchiveName }
 
-/** Windows 10 and later ship bsdtar as `System32\tar.exe`, which reads a zip.
- *  Its full path is used, so an MSYS `tar` on PATH, which cannot, is never run. */
 export function extractCommand(archive: string, destination: string, platform: NodeJS.Platform): [string, string[]] {
   if (platform === 'win32') return [windowsSystemTool('tar.exe'), ['-xf', archive, '-C', destination]]
   return ['tar', ['-xzf', archive, '-C', destination]]
 }
 
-/** Stage beside `versions/`. Never touch `current` here — the caller
- *  finalizes into `versions/<version>` and activates it only once the
- *  running child confirms it started. */
 export async function stageServerRelease(runtimeDir: string, currentDir: string, version: string, onProgress?: (fraction: number) => void): Promise<string> {
   if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid release version.')
   const repo = process.env.SOLUS_RELEASE_REPO || 'Ashton-Sidhu/solus'

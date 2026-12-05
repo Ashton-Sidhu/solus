@@ -2,21 +2,20 @@
   import type { SessionCloudReadView } from "@solus/client-core/session-cloud-read";
   import { sessionCloudReadText } from "@solus/client-core/session-cloud-read-text";
   import { serverConnections } from "@solus/client-core/server-connections";
-  import { getWorkspaceContext } from "../../contexts";
+  import { accountStore, getWorkspaceContext } from "../../contexts";
   import { runHost } from "../../contexts/workspace/run-location";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { Button } from "../ui/button";
+  import AwayHostCard from "./AwayHostCard.svelte";
   import ConversationLoading from "./ConversationLoading.svelte";
   import { knownHostLabel } from "./lib/session-sync-view";
 
-  /**
-   * A session's conversation read from Solus Cloud while no host shows it
-   * (docs/plans/portable-sessions-cloud.md, Phase 5B). `pane` fills an empty
-   * conversation with its state; `notice` is one line above the rows of the
-   * copy. Not an error unless reading failed: the copy is read only, and the
-   * composer below still sends unless the tab is read only.
-   */
-  let { tabId, view, placement }: { tabId: string; view: SessionCloudReadView; placement: "pane" | "notice" } = $props();
+  let {
+    tabId,
+    view,
+    placement,
+    awayHostId = null,
+  }: { tabId: string; view: SessionCloudReadView; placement: "pane" | "notice"; awayHostId?: string | null } = $props();
 
   const workspace = getWorkspaceContext();
   const sess = $derived(workspace.sessionFor(tabId));
@@ -25,6 +24,7 @@
 
   function act(): void {
     if (text.action === "show-live") workspace.runHosts.showRunHostConversation(tabId);
+    else if (text.action === "sign-in") void accountStore.signIn();
     else void workspace.cloudTranscripts.reload(tabId);
     requestInputFocus({ tabId });
   }
@@ -33,13 +33,15 @@
 {#snippet action()}
   {#if text.action}
     <Button variant="outline" size="xs" class="shrink-0" onclick={act}>
-      {text.action === "show-newer" ? "Show newer turns" : text.action === "show-live" ? "Show it" : "Try again"}
+      {text.action === "show-newer" ? "Show newer turns" : text.action === "show-live" ? "Show it" : text.action === "sign-in" ? "Sign in" : "Try again"}
     </Button>
   {/if}
 {/snippet}
 
 {#if placement === "pane"}
-  {#if view.kind === "loading"}
+  {#if awayHostId}
+    <AwayHostCard {tabId} serverId={awayHostId} {view} />
+  {:else if view.kind === "loading"}
     <ConversationLoading />
   {:else}
     <div class="flex h-full items-center justify-center px-6">

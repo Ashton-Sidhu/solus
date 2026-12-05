@@ -2,10 +2,6 @@
   import LabelChip from "../labels/LabelChip.svelte";
   import { chipSkin, type ListChipSpec } from "./list-page";
 
-  /** Slot 4 of the row: the domain (label / branch), a state that needs colour
-   *  (conflicts, blocked), or — on pages whose rows travel outside their group,
-   *  like the PR inbox — the lifecycle state itself. A domain label is the one
-   *  shared pastel pill; neutral chips ring; tinted chips fill and drop the ring. */
   interface Props {
     chip: ListChipSpec;
   }

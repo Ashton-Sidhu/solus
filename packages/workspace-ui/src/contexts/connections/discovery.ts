@@ -42,7 +42,6 @@ export function compareNearbyHosts(a: NearbyHost, b: NearbyHost): number {
   return a.server.name.localeCompare(b.server.name)
 }
 
-/** Merges a scan into the known set, refreshing lastSeenAt and evicting stale hosts. */
 export function mergeNearbyHosts(
   known: ReadonlyMap<string, NearbyHost>,
   scanned: DiscoveredServer[],

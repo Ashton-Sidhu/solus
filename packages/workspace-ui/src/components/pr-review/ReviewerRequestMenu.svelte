@@ -7,13 +7,6 @@
   import { MenuSearch } from "../ui/menu";
   import * as Popover from "../ui/popover";
 
-  /**
-   * The menu that asks someone to review: a search field over the host's
-   * collaborators, less the people already on the request, and the teams
-   * already requested. It hangs from the
-   * "Request another reviewer" row in the rail, on the same surface every
-   * other picker in the app opens.
-   */
   let {
     open = $bindable(false),
     anchor,
@@ -28,16 +21,12 @@
     onRemove,
   }: {
     open?: boolean;
-    /** The trigger the menu hangs from. */
     anchor: HTMLElement | null;
-    /** Compact facts triggers open into the detail pane; rail rows align at the end. */
     align?: "start" | "end";
-    /** People already requested or reviewed are not offered again here. */
     reviewers: PrReviewer[];
     candidates: PrReviewerCandidate[];
     loading?: boolean;
     loadFailed?: boolean;
-    /** The login of a request in flight, disabled in the list meanwhile. */
     mutation?: string | null;
     onOpenChange: (open: boolean) => void;
     onRequest: (login: string) => void;
@@ -77,13 +66,6 @@
   >
     <Command.Root shouldFilter={false} class="h-auto min-h-0 [&>[data-slot=command-list]]:min-h-0 [&>div:first-child]:shrink-0">
       <MenuSearch bind:value={query} placeholder="Search reviewers" />
-      <!-- The list is the
-           scrollport and the search field stays fixed above it — the only way
-           to reach a name past the fold. The ceiling is measured against the
-           window by the floating layer, less the search header.
-
-           Keep matching rows mounted so arrow keys can reach every result.
-           Search filters all collaborators loaded by the host. -->
       <Command.List
         class="max-h-[min(17.5rem,calc(var(--bits-popover-content-available-height,20rem)-3rem))] overflow-y-auto overscroll-contain p-1.5"
       >

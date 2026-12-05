@@ -8,23 +8,10 @@ import { audioAssetExtension, rasterImageMimeOf } from '../data/assets/assets'
 import { formatByteSize, leftOutLine } from '../data/assets/tool-result-media'
 import { agentResultOf } from './result-content'
 
-/**
- * The messages of `prompts/get` as one message of the person
- * (docs/plans/mcp-first-class.md §10). A provider takes one user input for a
- * turn, so the host makes one text: a user message's text as it is, an
- * assistant message's text under "Assistant:", an image or audio as an
- * attachment in the conversation's attachment store (the only place a run
- * reads an image from), and every other part as §6 maps it. The text comes
- * from a server, so it is data: it is cut at `MAX_MCP_PROMPT_TEXT_CHARS`, and a
- * `[Left out: …]` line names each part a limit or a check left out.
- */
 
 export interface PromptContentOptions {
-  /** The prompt's name: it names the saved files. */
   prompt: string
-  /** The conversation folder of the attachment store; null when the request named no conversation. */
   bucketId: string | null
-  /** A test passes temporary folders. */
   attachmentsDir?: string
   assetsDir?: string
 }
@@ -41,7 +28,6 @@ export async function promptContentOf(result: GetPromptResult, options: PromptCo
   const texts: string[] = []
   const counts = { image: 0, audio: 0 }
 
-  /** Saves one image or audio part as an attachment; answers the line that replaces it, or null when it is attached. */
   const attach = async (kind: 'image' | 'audio', declared: string, data: string): Promise<string | null> => {
     const mimeType = declared.toLowerCase().split(';', 1)[0].trim()
     const label = `${kind} ${++counts[kind]}`
@@ -70,7 +56,6 @@ export async function promptContentOf(result: GetPromptResult, options: PromptCo
       const line = await attach(content.type, content.mimeType, content.data)
       if (line) lines.push(line)
     } else {
-      // A resource, a resource link, or a later type: as a tool result maps it (§6).
       const mapped = await agentResultOf({ content: [content] }, { tool: options.prompt, assetsDir: options.assetsDir })
       if (mapped.text) lines.push(mapped.text)
       for (const image of mapped.images ?? []) {

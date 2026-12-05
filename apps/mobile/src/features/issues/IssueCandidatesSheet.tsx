@@ -19,7 +19,6 @@ interface Candidate {
   readonly selected: boolean;
 }
 
-/** The searchable checklist behind the label and assignee pickers. */
 export function IssueCandidatesSheet(props: {
   readonly title: string;
   readonly noun: "labels" | "people";

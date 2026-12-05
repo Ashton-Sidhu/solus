@@ -9,13 +9,9 @@
   import type { SidebarListInput } from "./lib/sidebar-list-items";
   import { buildProjectListItems, type SidebarFolder } from "./lib/sidebar-project-folders";
 
-  /** The sidebar's project view: the person's open sessions in one folder per
-   *  project, working or not, with the shelves below
-   *  (docs/plans/sidebar-project-view.md). */
   interface Props {
     input: SidebarListInput;
     list: SidebarListShared;
-    /** A search opens every folder, so each hit has a row to land on. */
     isSearching: boolean;
     onSessionSelect?: () => void;
   }
@@ -50,9 +46,6 @@
 
   let folderMenu = $state<{ folder: SidebarFolder; x: number; y: number } | null>(null);
 
-  /** A session in the folder's project, on the host of the checkout the
-   *  folder names. Absent where no session can start: a project no
-   *  connected host holds, or a host that does not let this person start one. */
   function newSessionIn(folder: SidebarFolder): (() => void) | undefined {
     if (folder.key === CHATS_GROUP_KEY) {
       return () => {
@@ -70,7 +63,6 @@
     };
   }
 
-  /** The path a folder names on its host. A chat or `~` has none worth copying. */
   function pathOf(folder: SidebarFolder): string | undefined {
     return folder.key === CHATS_GROUP_KEY || folder.key === "~" ? undefined : folder.project?.projectKey;
   }

@@ -6,12 +6,6 @@ import { callerText } from '../../lib/app-view'
 import { callClockText, callDurationText, callMillisText, callerKindLabel, inputFacts, type CallFieldName } from './activity'
 import { modelCallDuration } from './model-calls'
 
-/**
- * The call sheet of the Activity section (docs/plans/apps.md §9.2): one call
- * over the page, read as a log document. Its key facts, its fields in
- * groups, its JSON, its trace, and the calls around it. Pure, so the facts a
- * reader filters by are tested.
- */
 
 export const CALL_SHEET_TABS = ['fields', 'json', 'trace', 'around'] as const
 export type CallSheetTab = (typeof CALL_SHEET_TABS)[number]
@@ -23,20 +17,17 @@ export const CALL_SHEET_TAB_LABELS = {
   around: 'Around this call',
 } satisfies { [Tab in CallSheetTab]: string }
 
-/** When a call started, to the millisecond: "Nov 27, 14:02:11.482", or with the year: "Nov 27, 2026 14:02:11.482". */
 export function callStampText(at: number, withYear = false): string {
   const day = new Date(at).toLocaleDateString(undefined, withYear ? { month: 'short', day: 'numeric', year: 'numeric' } : { month: 'short', day: 'numeric' })
   return `${day}${withYear ? ' ' : ', '}${callClockText(at, false)}${callMillisText(at)}`
 }
 
-/** The line under the call's name: how it ended and when it started. "Failed after 30.0 s · Nov 27, 14:02:11.482". */
 export function callSheetSummary(call: Pick<AppCallView, 'outcome' | 'durationMs' | 'startedAt'>): string {
   const duration = call.durationMs === null ? null : formatDuration(call.durationMs)
   const ending = call.outcome === 'running' ? 'Running' : call.outcome === 'failed' ? (duration ? `Failed after ${duration}` : 'Failed') : duration ? `Took ${duration}` : 'Ended'
   return `${ending} · ${callStampText(call.startedAt)}`
 }
 
-/** One key fact of the call, over the sheet's fields: a label, the value, and a quiet line under it. */
 export interface CallSheetFact {
   label: string
   value: string
@@ -54,11 +45,6 @@ function callerDetail(call: Pick<AppCallView, 'caller'>, webhooks: readonly AppW
   }
 }
 
-/**
- * The key facts of a call: who called it, its run, how long it took against
- * the p95 of the calls in the query, and its version. `liveVersion` is the
- * version that runs now.
- */
 export function callSheetFacts(call: AppCallView, p95Ms: number | null, liveVersion: number | null, webhooks: readonly AppWebhookView[]): CallSheetFact[] {
   const facts: CallSheetFact[] = [{ label: 'Caller', value: callerKindLabel(call.caller), detail: callerDetail(call, webhooks), mono: false }]
   if (call.caller.kind === 'workflow') facts.push({ label: 'Run', value: call.caller.runId, detail: call.caller.step ? `step ${call.caller.step}` : null, mono: true })
@@ -67,11 +53,6 @@ export function callSheetFacts(call: AppCallView, p95Ms: number | null, liveVers
   return facts
 }
 
-/**
- * One field of the call. `term` is what "filter for" and "filter out" add to
- * the query; `column` is the field a row can show as a chip. Null where the
- * field can do neither.
- */
 export interface CallSheetField {
   key: string
   value: string
@@ -90,7 +71,6 @@ function field(key: string, value: string, extra: Partial<CallSheetField> = {}):
   return { key, value, copyValue: value, mono: false, term: null, column: null, ...extra }
 }
 
-/** The fields of a call of an operation: the call, then its input when it is a JSON object. */
 export function callFieldGroups(detail: AppCallDetail, webhooks: readonly AppWebhookView[]): CallSheetFieldGroup[] {
   const call: CallSheetField[] = [
     field('@timestamp', callStampText(detail.startedAt, true), { copyValue: new Date(detail.startedAt).toISOString() }),
@@ -102,17 +82,14 @@ export function callFieldGroups(detail: AppCallDetail, webhooks: readonly AppWeb
   ]
   if (detail.runId) call.push(field('run', detail.runId, { mono: true, term: { field: 'run', value: detail.runId }, column: 'run' }))
   if (detail.resultBytes !== null) call.push(field('result.size', formatFileSize(detail.resultBytes), { copyValue: String(detail.resultBytes) }))
-  // The OpenTelemetry trace id: the key of this call in Insights and at a collector.
   if (detail.traceId) call.push(field('trace.id', detail.traceId, { mono: true }))
   call.push(field('call.id', detail.id, { mono: true }))
   const groups: CallSheetFieldGroup[] = [{ label: 'Call', fields: call }]
-  // An input value is found as text: the host keeps the input as JSON, so a term of a key is the nearest it can ask.
   const input = inputFacts(detail.input, detail.inputTruncated).map((fact) => field(fact.key, fact.value, { term: { field: 'text', value: fact.value } }))
   if (input.length > 0) groups.push({ label: 'Input', fields: input })
   return groups
 }
 
-/** The fields of a model call. `row` is its row in the log, which has its version and how it ended. */
 export function modelCallFieldGroups(call: AppModelCallView, row: AppCallView | null, webhooks: readonly AppWebhookView[]): CallSheetFieldGroup[] {
   const fields: CallSheetField[] = [
     field('@timestamp', callStampText(call.createdAt, true), { copyValue: new Date(call.createdAt).toISOString() }),
@@ -138,7 +115,6 @@ export function modelCallFieldGroups(call: AppModelCallView, row: AppCallView | 
   return groups
 }
 
-/** The groups with the fields whose key or value holds the text, in any case. A group with none goes. */
 export function fieldGroupsMatching(groups: readonly CallSheetFieldGroup[], text: string): CallSheetFieldGroup[] {
   const needle = text.trim().toLowerCase()
   if (!needle) return [...groups]
@@ -148,7 +124,6 @@ export function fieldGroupsMatching(groups: readonly CallSheetFieldGroup[], text
   })
 }
 
-/** The call as JSON, as the JSON tab shows it and Copy as JSON gives it: the input as data when it is whole JSON. */
 export function callJsonText(detail: AppCallDetail): string {
   if (detail.input === null || detail.inputTruncated) return JSON.stringify(detail, null, 2)
   try {
@@ -158,13 +133,11 @@ export function callJsonText(detail: AppCallDetail): string {
   }
 }
 
-/** The calls next to one call in the list, `reach` on each side, the call among them. Empty when the call is not in the list. */
 export function callsAround(calls: readonly AppCallView[], callId: string, reach = 5): readonly AppCallView[] {
   const index = calls.findIndex((call) => call.id === callId)
   return index === -1 ? [] : calls.slice(Math.max(0, index - reach), index + reach + 1)
 }
 
-/** The call after (`1`) or before (`-1`) one call in the list; null at either end. */
 export function neighbourCall(calls: readonly AppCallView[], callId: string, step: 1 | -1): AppCallView | null {
   const index = calls.findIndex((call) => call.id === callId)
   return index === -1 ? null : (calls[index + step] ?? null)

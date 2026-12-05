@@ -9,13 +9,6 @@ import { type HandshakeCredential, type HostKind, type SocketHandshake } from '@
 import type { LabIssuer } from './issuer'
 import type { Persona } from './personas'
 
-/**
- * One persona's connection to the Lab host (plan §8.2). It walks the real admission
- * path: one credential in the socket handshake (docs/plans/simplify-auth-and-sync.md
- * §3 rule 4) — a fresh grant per dial, a paired session token, or a guest's share
- * secret with its id and name. RPC answers and host events come back typed; a
- * refusal keeps its code so a scenario can assert it.
- */
 
 export class LabRpcError extends Error {
   constructor(readonly method: string, readonly code: string | undefined, message: string) {
@@ -30,32 +23,17 @@ export type DialOutcome =
 
 export interface LabClientOptions {
   persona: Persona
-  /** The proxied listener, or the ordinary one for a local-owner route. */
   hostUrl: string
-  /** The Lab's fake issuer mints a grant per dial; absent in cloud mode, where `accessToken` gives one. */
   issuer?: LabIssuer
-  /** A real sign-in's access token for this host (cloud mode: `OAuthSession.accessToken`). */
   accessToken?: () => Promise<string | null>
-  /** A device paired on the local network dials with its session token instead. */
   sessionToken?: () => Promise<string>
   hostId: string
-  /** What the grant the Lab issuer mints says it admits to: a personal host, a cloud machine, or the Solus API. A real sign-in's token says it itself. */
   hostKind: HostKind
-  /** A member's grant for a personal host names the account that owns it. A cloud machine has no owner. */
   hostOwnerUserId?: string
-  /** A guest presents the link secret alone, with the id and name it states (host-sharing.md §4.1). */
   shareSecret?: string
-  /**
-   * The organization the connection of a personal host's owner names: the host then
-   * makes her delegation for it too, beside the personal one (ADR 0001 stage 4). A
-   * member always names their own.
-   */
   organizationId?: string
-  /** No grant at all: a trusted loopback caller, the local owner (personal hosts). */
   credentialFree?: boolean
-  /** The paired token a credential-free caller presents to the record API, which admits no one without a bearer. */
   localOwnerToken?: () => Promise<string>
-  /** Seconds; a short grant proves the expiry disconnect. */
   grantTtlSeconds?: number
   onTimeline?: (entry: TimelineEntry) => void
 }
@@ -75,9 +53,7 @@ type RpcResult<M extends RpcInvokeMethod> = Awaited<ReturnType<SolusAPI[M]>>
 
 export class LabClient {
   readonly persona: Persona
-  /** The record API over HTTP, with the persona's access token or the owner's paired token as its bearer. */
   readonly api: SolusApiClient
-  /** The record methods as the clients call them, over `api`. */
   readonly records: ReturnType<typeof workspaceRecordMethods>
   private socket: DialedHostSocket | null = null
   private readonly events: HostEvent[] = []
@@ -104,7 +80,6 @@ export class LabClient {
     return this.socket?.isOpen ?? false
   }
 
-  /** The persona's access token; null for a guest, who holds none. */
   private async grant(): Promise<string | null> {
     const persona = this.persona
     if (persona.kind === 'guest') return null
@@ -118,7 +93,6 @@ export class LabClient {
     })
   }
 
-  /** The one credential this persona's dial presents; undefined for a credential-free caller. */
   async credential(): Promise<HandshakeCredential | undefined> {
     const persona = this.persona
     if (this.options.credentialFree) return undefined
@@ -136,7 +110,6 @@ export class LabClient {
     return this.dial(await this.credential())
   }
 
-  /** Dials with the credential given (a scenario may present one by hand). */
   async dial(credential: HandshakeCredential | undefined): Promise<DialOutcome> {
     const handshake: SocketHandshake = credential ? { credential, clientInstanceId: this.clientInstanceId } : { clientInstanceId: this.clientInstanceId }
     this.disconnectedAt = null
@@ -147,11 +120,9 @@ export class LabClient {
     const socket = dialed.socket
     this.socket = socket
     socket.onEvent((wire) => {
-      // SAFETY: the host sends typed host events; a scenario reads only the ones it waits for.
       const event = wire as HostEvent
       this.events.push(event)
       this.timeline({ kind: 'event', method: event.type, detail: event.payload })
-      // A satisfied waiter removes itself, so iterate a copy.
       for (const waiter of Array.from(this.eventWaiters)) waiter(event)
     })
     socket.onClose((close) => {
@@ -173,11 +144,9 @@ export class LabClient {
       throw new LabRpcError(method, envelope.error.code, envelope.error.message ?? `${method} failed`)
     }
     this.timeline({ kind: 'rpc', method, ok: true })
-    // SAFETY: the host answered method M, so the result has M's return type; the wire cannot prove it and the scenario's generic already assumed it.
     return envelope.result as RpcResult<M>
   }
 
-  /** The events received so far, of one type. */
   received<K extends HostEvent['type']>(type: K): Array<Extract<HostEvent, { type: K }>> {
     return this.events.filter((event): event is Extract<HostEvent, { type: K }> => event.type === type)
   }
@@ -193,7 +162,6 @@ export class LabClient {
       }, timeoutMs)
       const waiter = (event: HostEvent) => {
         if (event.type !== type) return
-        // SAFETY: the `type` check above narrows the distributive union to this member.
         const typed = event as Extract<HostEvent, { type: K }>
         if (!matches(typed)) return
         clearTimeout(timeout)
@@ -205,7 +173,6 @@ export class LabClient {
     })
   }
 
-  /** Resolves when the host ends the socket; rejects when it stays open past the timeout. */
   waitForDisconnect(timeoutMs: number): Promise<number> {
     if (this.disconnectedAt !== null) return Promise.resolve(this.disconnectedAt)
     if (!this.socket) return Promise.reject(new Error(`${this.persona.id} never connected`))

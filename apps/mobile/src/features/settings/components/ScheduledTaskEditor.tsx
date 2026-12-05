@@ -63,7 +63,6 @@ export function ScheduledTaskEditor({
   return (
     <SettingsScreen
       title={title}
-      // Native Back pops before removal guards; a bar action lets the guard run first.
       guardBack={guardBack}
     >
       <ScrollView

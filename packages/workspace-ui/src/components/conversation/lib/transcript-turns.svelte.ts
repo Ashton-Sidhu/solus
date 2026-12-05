@@ -17,14 +17,7 @@ import {
 import { messageTurnIds } from './transcript-navigation'
 import { artifactRevisions, reuseArtifactRevisions, type ArtifactRevision } from './artifact-revisions'
 
-/**
- * One run of messages from a prompt or divider up to the next. Its grouping
- * and its turns are its own deriveds, so a change inside one segment — a
- * streamed token, a tool result — recomputes that segment and nothing else.
- */
 class TranscriptSegment {
-  /** The grouping of every message but the last. It reads only those
-   *  messages, so a token streamed into the last one does not regroup them. */
   private readonly head: Grouping = $derived.by(() => {
     const grouping = emptyGrouping()
     groupInto(grouping, this.messages, 0, this.messages.length - 1)
@@ -39,25 +32,18 @@ class TranscriptSegment {
     return next
   })
 
-  /** A boolean of its own: a change in which segments are live re-asks every
-   *  segment, but rebuilds only those whose answer changed. */
   private readonly live: boolean = $derived.by(() => this.isLive(this))
 
   readonly turns: Turn[] = $derived.by(() => buildTurns(this.grouped, { running: this.live }))
 
   private previousArtifacts: ArtifactRevision[] = []
-  /** The artifact revisions this segment holds: a streamed token rescans this
-   *  segment only, and hands back the same list when no revision changed. */
   readonly artifacts: ArtifactRevision[] = $derived.by(() => {
     this.previousArtifacts = reuseArtifactRevisions(artifactRevisions(this.messages), this.previousArtifacts)
     return this.previousArtifacts
   })
 
-  /** Which of this segment's turns holds each of its messages. */
   readonly turnIdByMessage: Map<string, string> = $derived(messageTurnIds(this.turns))
 
-  /** `previousGrouped` seeds item identity from the segment this one grew
-   *  from, so a row the new message did not touch keeps its object. */
   constructor(
     readonly messages: Message[],
     private readonly isLive: (segment: TranscriptSegment) => boolean,
@@ -71,12 +57,6 @@ function sameMessages(a: readonly Message[], b: readonly Message[], start: numbe
   return true
 }
 
-/** Whether a message starts a segment never changes after it is made: every
- *  field `opensSegment` reads is set when the message is created, and a later
- *  write (a question's answer on its tool row, a work on its artifact row)
- *  lands on a row that could not start one. So the answer is cached per
- *  message and read untracked, and the cut depends only on which messages
- *  the transcript holds, in which order. */
 const segmentStarts = new WeakMap<Message, boolean>()
 function startsSegment(message: Message): boolean {
   let starts = segmentStarts.get(message)
@@ -91,13 +71,6 @@ function isProviderSwitch(message: Message): boolean {
   return message.activity?.kind === 'agent_switched'
 }
 
-/**
- * How many leading segments an append leaves as they are: all but the last,
- * unless the transcript ends in provider switches, which a new switch can
- * still cancel (`withoutProviderRoundTrips`). Then the cut goes back to the
- * segment that holds the last other message, so those switches and the
- * messages a cancel brings together are cut again.
- */
 function keptOnAppend(segments: TranscriptSegment[]): number {
   let from = segments.length - 1
   if (!isProviderSwitch(segments[from].messages[segments[from].messages.length - 1])) return from
@@ -105,31 +78,11 @@ function keptOnAppend(segments: TranscriptSegment[]): number {
   return from
 }
 
-/**
- * The turns of one transcript, built segment by segment (`opensSegment`).
- *
- * The cut reads which messages the transcript holds, never their text, so
- * streaming does not re-cut. A segment whose messages are unchanged keeps
- * its object and therefore its deriveds; only the segment that grew is built
- * again. The whole-transcript rebuild this replaces ran on every streamed
- * chunk, for every mounted tab.
- */
 export class TranscriptTurns {
   private previousSegments: TranscriptSegment[] = []
   private previousRows: Message[] = []
-  /** Where the rows the last `rows` call added begin, when it only appended
-   *  to the end; -1 for any other change. */
   private appendedFrom = -1
 
-  /**
-   * A plain copy of the transcript's rows. Tracked: the length and the two
-   * ends. Every structural change to a transcript moves one of them — an
-   * append, a prepended page, a released page, a removed row, or a wholesale
-   * replacement (which brings new objects, starting with the first). No code
-   * swaps a middle row for another object in place. So an append or a
-   * prepend reads only the new rows through the proxy; the rest are the
-   * previous copy. Any other change copies every row.
-   */
   private rows(source: Message[]): Message[] {
     const length = source.length
     const first = source[0]
@@ -160,15 +113,10 @@ export class TranscriptTurns {
   readonly segments: TranscriptSegment[] = $derived.by(() => {
     const rows = this.rows(this.messages())
     const previous = this.previousSegments
-    // An append changes only the end: the last segment, and the provider
-    // switches still open before it, which a new switch can cancel. Every
-    // segment before those is kept and not walked. Any other change cuts the
-    // whole transcript again.
     const kept = this.appendedFrom >= 0 && previous.length > 0 ? untrack(() => keptOnAppend(previous)) : 0
     const recut = kept > 0
       ? previous.slice(kept).flatMap((segment) => segment.messages).concat(rows.slice(this.appendedFrom))
       : rows
-    // Untracked like `startsSegment`: a switch's activity is set when the row is made.
     const messages = untrack(() => withoutProviderRoundTrips(recut))
     const previousByFirst = new Map<Message, TranscriptSegment>()
     for (let i = kept; i < previous.length; i++) previousByFirst.set(previous[i].messages[0], previous[i])
@@ -189,8 +137,6 @@ export class TranscriptTurns {
     return segments
   })
 
-  /** The segments a running run still reaches: the last one, and before it
-   *  every segment a steered prompt continued. Reads groupings, never turns. */
   private previousLive = new Set<TranscriptSegment>()
   private readonly liveSegments: Set<TranscriptSegment> = $derived.by(() => {
     const live = new Set<TranscriptSegment>()
@@ -201,8 +147,6 @@ export class TranscriptTurns {
         if (!runContinuesBefore(segment.grouped)) break
       }
     }
-    // Every segment asks this set whether it is live. An equal set stays the
-    // same object, so a new message does not re-ask every segment.
     const previous = this.previousLive
     if (live.size === previous.size && [...live].every((segment) => previous.has(segment))) return previous
     this.previousLive = live
@@ -213,11 +157,6 @@ export class TranscriptTurns {
 
   private segmentByMessage = new Map<string, TranscriptSegment>()
   private indexedSegments = new Set<TranscriptSegment>()
-  /**
-   * The turn that holds a message, for Find and the message navigator. The
-   * message → segment index is kept up to date by the segments that changed,
-   * not rebuilt; each segment answers for its own turns.
-   */
   readonly messageTurns: { get(messageId: string): string | undefined } = $derived.by(() => {
     const segments = this.segments
     untrack(() => {

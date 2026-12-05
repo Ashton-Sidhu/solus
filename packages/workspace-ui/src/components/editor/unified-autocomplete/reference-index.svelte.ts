@@ -1,10 +1,6 @@
-// The candidate index behind `#`: plans, docs, pull requests, sessions, tasks,
-// automations and hosts, normalized to one row shape.
-//
-// It lives apart from the autocomplete controller because it has nothing to do
-// with editors or trigger text — the task page's link picker queries exactly the
-// same six categories with no caret and no composer anywhere in sight. The
-// controller owns the state machine; this owns what there is to reach.
+
+
+
 import { planKey } from '@solus/contracts/types'
 import type {
   Automation,
@@ -45,14 +41,10 @@ function freshness(value: string | number | undefined | null): string {
   return at ? threadTime(at, Date.now()) : ''
 }
 
-/** A task link stores its target's live status as free text. Only the three
- *  plan states mean anything to a plan chip; anything else reads as pending. */
 function planRefStatus(status: string | undefined): PlanReference['status'] {
   return status === 'accepted' || status === 'rejected' ? status : 'pending'
 }
 
-/** A referenced session's chip label: its slug, else the first line of its
- *  first message, else a short id. */
 export function sessionRefTitle(session: SessionMeta): string {
   const customTitle = session.customTitle?.trim()
   if (customTitle) return customTitle
@@ -84,9 +76,6 @@ export function filterPlanAutocompleteDescriptors(
   return matching.sort((a, b) => b.timestamp - a.timestamp)
 }
 
-/** A host as a `#` row: how this client reaches it and whether it answers, and
- *  the host chip that accepting the row inserts. The chip does not say how
- *  many sessions the host runs. */
 export function hostMenuItem(machine: FleetMachine): MenuItem {
   const host = hostReferenceOf(machine)
   return {
@@ -108,30 +97,21 @@ export interface ReferenceIndexDeps {
   pullRequests: PrsStore
   planStore: PlanStore
   workingDirectory: () => string | undefined
-  /** Other folders of the composer on the same host: their plans are listed too. */
   otherFolders?: () => readonly string[]
-  /** Tab whose server owns the session listing. Omit where there is no tab —
-   *  the sessions category is then simply empty. */
   tabId?: () => string | undefined
-  /** The hosts of this client. Omit where a host is not a thing to name: the
-   *  task page's link picker. */
   hosts?: () => readonly FleetMachine[]
 }
 
-/** An open pull request, and the folder it was read from when that is not the working directory. */
 interface PullRequestCandidate {
   pr: PullRequest
   folder?: string
 }
 
-/** How many sessions `#` lists: the newest by last activity. */
 const SESSION_CANDIDATE_LIMIT = 200
 
 export class ReferenceIndex {
   #prCandidates = $state<PullRequestCandidate[]>([])
   #sessionCandidates = $state<SessionMeta[]>([])
-  /** The host is still reading its sessions into its index for the first
-   *  time, so the sessions category is not complete yet. */
   sessionsIndexing = $state(false)
   #prLoadId = 0
   #sessionLoadId = 0
@@ -184,8 +164,6 @@ export class ReferenceIndex {
 
   prItems = $derived.by((): MenuItem[] =>
     this.#prCandidates.map(({ pr, folder }) => {
-      // A pull request of another folder names its repository and that folder,
-      // so the chip reads `api#12` and opens there.
       const token: PrReferenceToken = {
         kind: 'pr',
         number: pr.number,
@@ -208,14 +186,11 @@ export class ReferenceIndex {
   )
 
   sessionItems = $derived.by((): MenuItem[] => {
-    // You can't reference your own conversation (matches send_session).
     const tabId = this.deps.tabId?.()
     const currentSessionId = tabId
       ? this.deps.session.sessionFor(tabId)?.agentSessionId
       : undefined
     return this.#sessionCandidates
-      // An incomplete provider record cannot be targeted and would render as a
-      // blank row because its short-id fallback is blank too.
       .filter(
         (session) =>
           session.sessionId.trim().length > 0 &&
@@ -276,12 +251,8 @@ export class ReferenceIndex {
       })),
   )
 
-  /** Every host of this client. */
   hostItems = $derived.by((): MenuItem[] => (this.deps.hosts?.() ?? []).map(hostMenuItem))
 
-  /** The task this conversation is working on. A link records the durable Solus
-   *  session id, so the provider-native id only answers for links written
-   *  before that identity existed. */
   linkedTask = $derived.by((): Issue | null => {
     const tabId = this.deps.tabId?.()
     if (!tabId) return null
@@ -294,11 +265,8 @@ export class ReferenceIndex {
     )
   })
 
-  /** The task's short name, so the band says whose context it is showing. */
   linkedTaskRef = $derived(this.linkedTask ? taskRef(this.linkedTask) : '')
 
-  /** What the current task is linked to, in one band ahead of the categories.
-   *  The work you are in has the shortest path to its own PR, docs and plans. */
   linkedItems = $derived.by((): MenuItem[] => {
     const task = this.linkedTask
     if (!task) return []
@@ -310,8 +278,6 @@ export class ReferenceIndex {
       .filter((item): item is MenuItem => item !== null)
   })
 
-  /** A link carries a link-time snapshot, so a row renders even when its target
-   *  is remote (`pr`) or has since been deleted. */
   #linkedItem(link: IssueLink): MenuItem | null {
     const title = link.liveTitle || link.title
     const shared = {
@@ -359,8 +325,6 @@ export class ReferenceIndex {
       }
       case 'pr': {
         const number = Number(link.targetKey)
-        // A PR number that will not parse cannot be resolved by any surface the
-        // chip opens, so it is not offered at all.
         if (!Number.isSafeInteger(number)) return null
         return {
           ...shared,
@@ -394,10 +358,6 @@ export class ReferenceIndex {
     host: this.hostItems,
   }))
 
-  /** One call, all six categories concurrently, because any of them is
-   *  reachable by typing three letters without drilling first. Each store
-   *  dedupes its own in-flight load and caches the result, so warming again
-   *  costs nothing until the data actually changes. */
   warm(): void {
     const { session, planStore } = this.deps
     const workingDirectory = this.deps.workingDirectory()
@@ -417,9 +377,6 @@ export class ReferenceIndex {
     if (!session.automationsStore.loaded) void session.automationsStore.loadAll().catch(() => {})
 
     if (workingDirectory) {
-      // The session→task binding only exists once the list has loaded, so the
-      // links of this conversation's task are fetched behind that load rather
-      // than on a second `#`.
       void session.issuesStore
         .ensureLoaded()
         .then(() => this.#loadTaskLinks())
@@ -429,8 +386,6 @@ export class ReferenceIndex {
     void this.#loadPullRequests()
   }
 
-  /** Links ride the task's detail read. Linking anywhere in the app writes back
-   *  to the same cache, so this only has to fill it the first time. */
   async #loadTaskLinks(): Promise<void> {
     const task = this.linkedTask
     const { issuesStore } = this.deps.session
@@ -438,13 +393,9 @@ export class ReferenceIndex {
     try {
       await issuesStore.get(task.id).loadDetails()
     } catch {
-      // A task whose host is unreachable simply contributes no linked band.
     }
   }
 
-  /** The open pull requests of each folder of the composer. The working
-   *  directory is read first, so a repository that two folders hold is listed
-   *  as the working directory's. */
   async #loadPullRequests(): Promise<void> {
     const requestId = ++this.#prLoadId
     const workingDirectory = this.deps.workingDirectory()
@@ -460,7 +411,6 @@ export class ReferenceIndex {
           .query({ state: 'open' })
         return result.items.map((pr) => (index > 0 && folder ? { pr, folder } : { pr }))
       } catch {
-        // A folder with no repository or no host connection has no pull requests to offer.
         return []
       }
     }))
@@ -480,9 +430,6 @@ export class ReferenceIndex {
     const tabId = this.deps.tabId?.()
     if (!tabId) return
     try {
-      // The run host's sessions in every project, not only this one's: a
-      // session in another project is often the one to point at. The newest
-      // ones only, so opening `#` does not read every page of a long history.
       const { records, indexing } = await this.deps.session
         .apiFor(tabId)
         .sessionRecordList({ scope: 'all', limit: SESSION_CANDIDATE_LIMIT })
@@ -491,10 +438,8 @@ export class ReferenceIndex {
       const sourceServerId = runHost(this.deps.session.runFor(tabId))
       if (!sourceServerId) return
       const serverId = serverConnections.resolveId(sourceServerId)
-      // Records arrive newest activity first.
       this.#sessionCandidates = stampSessionMetas(records.map(sessionMetaFromRecord), serverId)
     } catch {
-      // Same: no transcripts on disk is an empty category, not an error.
     }
   }
 }

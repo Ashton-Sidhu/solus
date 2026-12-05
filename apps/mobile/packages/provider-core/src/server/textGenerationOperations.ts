@@ -30,11 +30,9 @@ export interface Request<S extends Schema.Top> {
   readonly outputSchema: S;
   readonly modelSelection: ModelSelection;
   readonly attachments?: ReadonlyArray<ChatAttachment> | undefined;
-  /** Investigate cwd with read-only tools across turns; fail if the runner cannot guarantee read-only access. */
   readonly investigate?:
     | {
         readonly timeoutMs: number;
-        /** cwd holds the content under review; paths the user configured resolve here instead. */
         readonly projectCwd: string;
       }
     | undefined;
@@ -79,7 +77,6 @@ export const decodeJsonReply = <S extends Schema.Top>(
 
 export const generatedThreadTitle = (raw: string) => {
   const title = sanitizeThreadTitle(raw);
-  // Some models echo the output schema's key instead of a title.
   return title.toLowerCase() === "title"
     ? Effect.fail(
         new TextGenerationError({

@@ -8,13 +8,6 @@ import { mcpStore } from '../../../contexts/mcp'
 import { codebaseOf, projectRoot, runHost } from '../../../contexts/workspace/run-location'
 import { switchInScope } from './mcp-place-actions'
 
-/**
- * Palette entries that turn an MCP server on or off in the place of the active
- * session only (docs/plans/project-mcp-servers.md): its codebase when it has
- * one (decision 9), else its project. Shared by desktop and web. A chat has no
- * place. The palette is built at once, so the first build asks the host for
- * the place and a later one lists its servers.
- */
 export function mcpPlaceCommands(shell: { activeSession: { run: Pick<RunConfig, 'location'> } | null | undefined; fallbackServerId: string }): Command[] {
   const run = shell.activeSession?.run
   if (!run) return []

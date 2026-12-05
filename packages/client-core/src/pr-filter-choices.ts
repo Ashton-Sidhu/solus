@@ -1,11 +1,5 @@
-/**
- * The label and author choices several repositories answered for a pull
- * request list's filters (`prFilterOptions`), as one list. Shared by the
- * workspace UI and the mobile app.
- */
 import type { PrFilterChoice } from '@solus/contracts/providers'
 
-/** First seen first, one choice per value whatever its case. */
 export function mergeFilterChoices(lists: readonly (readonly PrFilterChoice[])[]): PrFilterChoice[] {
   const merged = new Map<string, PrFilterChoice>()
   for (const list of lists) {

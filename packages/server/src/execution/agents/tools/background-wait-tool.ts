@@ -3,11 +3,6 @@ import type { AgentTool, AgentToolResult } from './agent-tool'
 import { getSessionController } from './session-tools'
 import type { AgentId } from '@solus/contracts/types'
 
-/**
- * `background_wait` (docs/background-work.md): the agent marks the background
- * shells or Monitors it waits on. Only marked work keeps the session in
- * 'background'; work it leaves running, such as a dev server, does not.
- */
 
 const DESCRIPTION =
   "Set whether a running command holds this session after the prompt ends. For Claude shells and Monitors, call with waiting=true to wait for the result. Codex and Antigravity wait by default. Use waiting=false for a service you intend to leave running. Use waiting=true to restore the wait before the turn ends. For Codex, use the exec_command terminal session ID or command item ID. For Antigravity, use the ACP tool call ID. If an Antigravity ID does not match, the result lists running commands and their IDs for a retry. This does not stop the command. Sub-agents always hold. IDs that do not match come back as unmatched."

@@ -2,19 +2,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'net'
 import type { BrowserAuthorization, BrowserAuthorizer } from '@solus/client-core/oauth-session'
 
-/**
- * The desktop's browser step (RFC 8252 §7.3, loopback redirect): a one-shot HTTP
- * server on 127.0.0.1 and a free port, the system browser on the authorize page, and
- * exactly one `GET /callback` that carries the `state` of this sign-in. Any other
- * request is refused and the server keeps waiting; the right one gets a small page
- * that says the tab can close, and the server closes.
- */
 
-/** How long the person has to finish signing in in the browser. */
 export const LOOPBACK_TIMEOUT_MS = 10 * 60_000
 
 export interface LoopbackAuthorizerDeps {
-  /** Opens the authorize page in the system browser (`shell.openExternal`). */
   openExternal(url: string): Promise<void>
   timeoutMs?: number
 }
@@ -42,7 +33,6 @@ export function loopbackAuthorizer(deps: LoopbackAuthorizerDeps): BrowserAuthori
           resolve()
         })
       })
-      // SAFETY: a server listening on a TCP address answers `address()` with an AddressInfo.
       const { port } = server.address() as AddressInfo
       const redirectUri = `http://127.0.0.1:${port}/callback`
       let finish: (callback: URL | null) => void = () => {}
@@ -64,7 +54,6 @@ export function loopbackAuthorizer(deps: LoopbackAuthorizerDeps): BrowserAuthori
           response.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' }).end('Not found')
           return
         }
-        // The server closes once the page is sent, so the page arrives whole.
         response.once('finish', () => finish(url))
         response.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', connection: 'close' }).end(DONE_PAGE)
       })
@@ -87,6 +76,5 @@ export function loopbackAuthorizer(deps: LoopbackAuthorizerDeps): BrowserAuthori
 
 function closeServer(server: Server): void {
   server.close()
-  // A browser keeps its connection open; the server must not wait for it.
   server.closeAllConnections()
 }

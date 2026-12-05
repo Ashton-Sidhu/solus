@@ -14,14 +14,7 @@ import { sessionExecutionSchema } from '@solus/contracts/session-execution'
 import { readSessionExecutions, writeSessionExecution } from './session-executions'
 import { readArtifactsBySession } from './session-artifacts'
 
-/**
- * Each session's stored digest, the copies of sessions another host runs, and
- * the session tree that reads them (docs/plans/session-digests.md). The host's
- * digest owner (`execution/sessions/session-digests.ts`) decides what a digest
- * holds; the orchestrator decides when a remote child is copied.
- */
 
-/** A delegation tree is never this large; the bound also ends a cycle in the rows. */
 const MAX_TREE_SESSIONS = 200
 
 
@@ -61,20 +54,17 @@ const jsonRowSchema = z.object({ session_id: z.string(), value: z.string() })
 type ChangeListener = (sessionId: string) => void
 const listeners = new Set<ChangeListener>()
 
-/** Hear each session whose tree changed: what it, or a session below it, did. */
 export function onSessionDigestChanged(listener: ChangeListener): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
-/** Announce a change to a session's digest, to the session and each ancestor: an event reaches only the readers of the session it names. */
 export async function emitSessionDigestChanged(sessionId: string): Promise<void> {
   for (const reader of await ancestorsOf(sessionId)) {
     for (const listener of listeners) listener(reader)
   }
 }
 
-/** Replace the session's digest, in the session's organization. */
 export async function writeSessionDigest(digest: SessionDigest): Promise<void> {
   const organizationId = await organizationOfSession(digest.sessionId)
   await getDatabase().run(sql`
@@ -84,7 +74,6 @@ export async function writeSessionDigest(digest: SessionDigest): Promise<void> {
   `)
 }
 
-/** The stored digests of these sessions; a session with none is not in the map. */
 export async function readSessionDigests(scope: RecordScope, sessionIds: readonly string[]): Promise<Map<string, SessionDigest>> {
   if (sessionIds.length === 0) return new Map()
   const rows = jsonRowSchema.array().parse(await getDatabase().all(sql`
@@ -94,14 +83,6 @@ export async function readSessionDigests(scope: RecordScope, sessionIds: readonl
   return new Map(rows.map((row) => [row.session_id, sessionDigestSchema.parse(JSON.parse(row.value))]))
 }
 
-/**
- * The session, then every session below it, level by level, oldest started
- * first: each with its record, its digest, and its artifacts. One statement
- * walks the tree and reads the records. The digests and executions each use
- * a batched read. The artifacts are the batched read of `session-artifacts.ts` for the sessions this host
- * runs, and the stored copies for the sessions another host runs. The count of
- * reads does not grow with the tree. Empty when the session has no record.
- */
 export async function readSessionTree(scope: RecordScope, sessionId: string): Promise<SessionTree> {
   const records = levelOrder(sessionId, await readSessionMetadataPage(sql`${scopeClause(scope, sql`session_records.organization_id`)} AND session_records.session_id IN (
     WITH RECURSIVE tree(session_id, depth) AS (
@@ -137,7 +118,6 @@ export async function readSessionTree(scope: RecordScope, sessionId: string): Pr
   }
 }
 
-/** One session another host runs, as this host stores it: the record facts its host reported, checked at the boundary. */
 export interface RemoteSessionNode {
   record: SessionRecordUpsert
   digest: SessionDigest | null
@@ -145,12 +125,6 @@ export interface RemoteSessionNode {
   artifacts: SessionArtifact[]
 }
 
-/**
- * Store a subtree of sessions that another host runs, under the local session
- * that started its root: each record (with the host that runs it), each
- * digest, and each artifact list as a copy. Then tell the readers of the local
- * session and its ancestors. A parent this host no longer has stores nothing.
- */
 export async function storeRemoteSessionTree(parentSessionId: string, nodes: readonly RemoteSessionNode[]): Promise<void> {
   const parent = await getSessionRecord(await organizationOfSession(parentSessionId), parentSessionId)
   if (!parent || nodes.length === 0) return
@@ -183,7 +157,6 @@ async function readArtifactCopies(scope: RecordScope, sessionIds: readonly strin
   return new Map(rows.map((row) => [row.session_id, artifactSchema.array().parse(JSON.parse(row.value))]))
 }
 
-/** The root, then each level below it, oldest started first. A record the walk cannot reach from the root is left out. */
 function levelOrder(rootId: string, records: SessionRecord[]): SessionRecord[] {
   const children = new Map<string, SessionRecord[]>()
   let root: SessionRecord | undefined

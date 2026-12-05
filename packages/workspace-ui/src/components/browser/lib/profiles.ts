@@ -8,10 +8,7 @@ import type {
   BrowserTarget,
 } from "@solus/contracts/browser-types"
 
-/** How the profile surfaces read: every line is a sentence a user can act on. */
 
-/** The project a target's profiles belong to. A device target has none, and
- *  shares the hostless jar with every other page that has none. */
 export function targetProjectRoot(target: BrowserTarget): string | undefined {
   return target.kind === "url" ? target.projectRoot : undefined
 }
@@ -20,14 +17,6 @@ export function projectRootOf(page: BrowserPage): string | undefined {
   return targetProjectRoot(page.target)
 }
 
-/**
- * What to ask the host for when a page opens from the picker.
- *
- * A profile is chosen against one project's set, and its id means nothing in
- * another — the host would refuse it. So the choice rides along only for a
- * target in the project it was made for; any other target takes that project's
- * own default, which the page's chip then states.
- */
 export function openRequestFor(
   target: BrowserTarget,
   chosenProjectRoot: string | undefined,
@@ -40,9 +29,6 @@ export function openRequestFor(
   return request
 }
 
-/** What a profile row means, in the two places the chip appears. On a page the
- *  identity is fixed (ADR 0023), so another row is a second page; in the picker
- *  the row is the identity the page about to open will take. */
 export type ProfileSelection = "page" | "next"
 
 export function profileRowTitle(
@@ -72,7 +58,6 @@ function cookieCount(count: number): string {
   return `${count.toLocaleString()} cookie${count === 1 ? "" : "s"}`
 }
 
-/** Which profile this is, in the words a person picking one needs. */
 export function sourceDetail(source: BrowserCookieSource, now = Date.now()): string {
   if (source.unavailable) return source.unavailable
   if (source.importable === 0) return "Nothing to import"
@@ -85,11 +70,6 @@ export function sourceDetail(source: BrowserCookieSource, now = Date.now()): str
   return `${cookies} · not used this month`
 }
 
-/**
- * Where the user is in granting access to a blocked source. The host opened the
- * operating system's setting; what remains is on the user, and the row says so
- * in the words for that step.
- */
 export type AccessStep = "idle" | "requested" | "rechecked"
 
 export function blockedSourceDetail(source: BrowserCookieSource, step: AccessStep): string {
@@ -98,10 +78,8 @@ export function blockedSourceDetail(source: BrowserCookieSource, step: AccessSte
   return source.unavailable ?? "Not available on this host."
 }
 
-/** The sources a person can actually choose, and the ones they cannot. */
 export interface CookieSourceGroups {
   available: BrowserCookieSource[]
-  /** Found on the host, and refused by it. Shown with the reason. */
   blocked: BrowserCookieSource[]
 }
 
@@ -112,17 +90,10 @@ export function partitionSources(sources: BrowserCookieSource[]): CookieSourceGr
   }
 }
 
-/**
- * Whether the "Stay signed in" prompt may appear: some browser on the host has
- * cookies a person could import now. Without one the prompt stays away, so it
- * never offers a button that leads to "Nothing to import".
- */
 export function offersCookieImport(scan: BrowserCookieSourceScan): boolean {
   return scan.supported && scan.sources.some((source) => !source.unavailable && source.importable > 0)
 }
 
-/** What an import actually did: the number that matters first, every rejection
- *  named after it. */
 export interface ImportSummary {
   headline: string
   detail: string | null

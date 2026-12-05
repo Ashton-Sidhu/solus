@@ -2,7 +2,6 @@ import type { Page } from '@playwright/test'
 
 const ACTIVE_SHELL = '.workspace-shell'
 
-/** Top-level app interactions that span the whole window. */
 export class AppPage {
   constructor(readonly page: Page) {}
 
@@ -25,7 +24,6 @@ export class AppPage {
       .waitFor({ state: 'visible', timeout: 10_000 })
   }
 
-  /** Waits for the desktop workspace. */
   async waitForWorkspace() {
     await this.page.locator('.workspace-layout').waitFor({ state: 'visible', timeout: 2_000 })
   }

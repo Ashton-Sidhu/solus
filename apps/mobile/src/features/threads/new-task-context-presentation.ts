@@ -13,7 +13,6 @@ export function resolveNewTaskWorkspaceSelection(input: {
   readonly selection: ComposerDraftWorkspaceSelection | undefined;
   readonly fallback: ComposerDraftWorkspaceSelection;
   readonly isGitRepo: boolean;
-  /** A project folder that is no repository can still take a worktree of one it tracks. */
   readonly tracksGitRepositories?: boolean | undefined;
 }): ComposerDraftWorkspaceSelection {
   const selection = input.selection ?? input.fallback;
@@ -121,7 +120,6 @@ export function resolveNewTaskBranchLabel(
     return input.branchName;
   }
 
-  // Only the server can determine a local branch's configured remote.
   return input.startFromOrigin
     ? resolve(msg("From {branchName} (remote)", { branchName: input.branchName }))
     : resolve(msg("From {branchName}", { branchName: input.branchName }));
@@ -145,12 +143,6 @@ export function filterNewTaskBranches<T extends { readonly name: string }>(
     : branches.filter((branch) => branch.name.toLowerCase().includes(query));
 }
 
-/**
- * A worktree with no chosen base starts from the default branch, and a local
- * selection the user just switched to follows the current checkout until refs
- * load. Both are derived, never written back, so a late ref list or t3.json
- * default still wins.
- */
 export function fillNewTaskWorkspaceBranch(input: {
   readonly selection: ComposerDraftWorkspaceSelection;
   readonly branches: ReadonlyArray<{
@@ -166,7 +158,6 @@ export function fillNewTaskWorkspaceBranch(input: {
   const { selection } = input;
   if (selection.branch !== null) return selection;
   if (selection.mode === "worktree") {
-    // The default may only exist as origin/<default>, so search remote refs too.
     const base =
       input.branches.find((branch) => branch.isDefault) ??
       input.branches.find((branch) => !branch.isRemote && branch.current) ??
@@ -185,12 +176,6 @@ export function fillNewTaskWorkspaceBranch(input: {
     : { ...selection, branch: local.branch, worktreePath: local.worktreePath };
 }
 
-/**
- * The workspace a new-task draft starts in: its own selection, else the
- * project's default mode, with the branch filled in as above. The new-task
- * flow, its send path and the home pending-drafts list all resolve through
- * this, so what each shows is what is sent.
- */
 export function resolveNewTaskDraftWorkspace(input: {
   readonly selection: ComposerDraftWorkspaceSelection | undefined;
   readonly canChooseWorkspace: boolean;

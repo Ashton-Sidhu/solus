@@ -1,5 +1,4 @@
-# Writes to a pull request and the remarks on it. Only pull request actions read their answer back,
-# so clients can show the result without another read.
+
 
 fragment PullRequestActionSummary on PullRequest {
   number
@@ -65,9 +64,7 @@ mutation UnresolveReviewThread($threadId: ID!) {
   }
 }
 
-# Rewrites the pull request's own words or its maintainer-edit setting. Every field is nullable so
-# that one document serves any combination: a variable the request does not send puts no entry in
-# the input at all, which leaves that field as it was rather than clearing it.
+
 mutation UpdatePullRequest(
   $pullRequestId: ID!
   $title: String
@@ -88,7 +85,6 @@ mutation UpdatePullRequest(
   }
 }
 
-# Creates a new pull request that reverses a merged pull request.
 mutation RevertPullRequest($pullRequestId: ID!) {
   revertPullRequest(input: { pullRequestId: $pullRequestId }) {
     revertPullRequest {
@@ -97,8 +93,7 @@ mutation RevertPullRequest($pullRequestId: ID!) {
   }
 }
 
-# The two comment mutations name their comment differently; the variable is spelled the same in
-# both, so a rewrite sends one set of variables whichever kind of remark it is.
+
 mutation UpdateIssueComment($commentId: ID!, $body: String!) {
   updateIssueComment(input: { id: $commentId, body: $body }) {
     issueComment {
@@ -115,9 +110,7 @@ mutation UpdateReviewComment($commentId: ID!, $body: String!) {
   }
 }
 
-# Clears one file, or puts it back. GitHub has no bulk form of either mutation, so
-# `GraphQLResolver.aliased` repeats this under an alias per file and a burst of ticks is one
-# request; `$viewed` picks which of the two each alias runs.
+
 mutation SetFileViewed($pullRequestId: ID!, $path: String!, $viewed: Boolean!) {
   markFileAsViewed(input: { pullRequestId: $pullRequestId, path: $path }) @include(if: $viewed) {
     clientMutationId
@@ -151,7 +144,6 @@ mutation DisablePullRequestAutoMerge($pullRequestId: ID!) {
   }
 }
 
-# Its own document: Enterprise Server rejects `includeStack` wherever it is named.
 mutation DisableStackAutoMerge($pullRequestId: ID!) {
   disablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId, includeStack: true }) {
     pullRequest {
@@ -216,7 +208,6 @@ mutation AddComment($subjectId: ID!, $body: String!) {
   }
 }
 
-# Deletes a branch only while it still points at `beforeOid`, which `refUpdates` carries.
 mutation DeletePullRequestBranch($input: UpdateRefsInput!) {
   updateRefs(input: $input) {
     clientMutationId

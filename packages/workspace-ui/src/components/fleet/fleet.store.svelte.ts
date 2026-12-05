@@ -9,43 +9,28 @@ import { hostUpdater } from '../../contexts/updates/host-updater.svelte'
 import { isCloudHost } from '../servers/lib/managed-host'
 import { fleetMachine, type FleetMachine, type FleetZoneId, type Traffic, type ZoneAnswers } from './lib/fleet-model'
 
-/** Machine load moves slowly, and a host caches it for 5 s. */
 const LOAD_REFRESH_MS = 5_000
-/** Reads at once, so a large fleet does not ask every host in the same instant. */
 const LOAD_CONCURRENCY = 4
-/** The CPU history a host page draws: 40 reads, a little over 3 minutes. */
 const HISTORY_POINTS = 40
 
 export interface HostLoad {
-  /** 0 to 100. */
   cpu: number | null
   memory: number | null
-  /** The round trip of the last `hostResources()` call: the latency the map shows. */
   latencyMs: number | null
   cpuCount: number | null
   totalMemoryBytes: number | null
-  /** The disk of the host's Solus data folder. Null when the host could not read it, or is too old to say. */
   disk: HostDiskSpace | null
   cpuHistory: number[]
-  /** KB/s each way on this device's connection to the host, between the last two reads; null until there are two. */
   traffic: Traffic | null
 }
 
-/**
- * Every host as a `FleetMachine`, and the load of the hosts a surface holds.
- * A host is asked for its load only while the map or
- * its page holds it: a fleet nobody looks at costs nothing. The load comes from
- * `hostResources()` alone, not the process telemetry, so a large fleet stays cheap.
- */
 class FleetStore {
   readonly loads = new SvelteMap<string, HostLoad>()
   readonly #holders = new Map<string, number>()
-  /** The byte counts of each host's connection at its last read, to take a rate from the next. */
   readonly #trafficReads = new Map<string, { at: number; in: number; out: number }>()
   #timer: ReturnType<typeof setInterval> | null = null
   #isReading = false
 
-  /** The fleet now. `busyByHost` is the count of working sessions on each host, which only a workspace knows. */
   machines(busyByHost: ReadonlyMap<string, number>): FleetMachine[] {
     const organizationNames = new Map(serversStore.organizations.map((organization) => [organization.organizationId, organization.name]))
     return serversStore.servers.map((server) => this.machineOf(server, busyByHost.get(server.id) ?? 0, organizationNames))
@@ -78,7 +63,6 @@ class FleetStore {
     })
   }
 
-  /** Read the load of these hosts until the result is called. Holds count, so two surfaces may hold one host. */
   hold(serverIds: readonly string[]): () => void {
     for (const serverId of serverIds) this.#holders.set(serverId, (this.#holders.get(serverId) ?? 0) + 1)
     if (!this.#timer && this.#holders.size > 0) {
@@ -98,28 +82,23 @@ class FleetStore {
     }
   }
 
-  /** Installs every update these hosts have, Solus and agent CLIs alike, as "Update all" does. */
   updateHosts(serverIds: readonly string[]): void {
     const updates = serverIds.flatMap((serverId) => hostUpdatesStore.installableUpdatesFor(serverId))
     if (updates.length && !hostUpdater.isRunning) void hostUpdater.update(updates)
   }
 
-  /** Whether each zone's hosts are read yet: yours from the host list, the rest from the account directory (plans/033 §3 Q2). */
   get answers(): ZoneAnswers {
     return { own: serversStore.listState, cloud: serversStore.directoryState, shared: serversStore.directoryState }
   }
 
-  /** Reads a zone's hosts again after its read failed. */
   retryZone(zone: FleetZoneId): void {
     serversStore.retryHosts(zone === 'own' ? 'list' : 'directory')
   }
 
-  /** Dials these hosts again now. */
   retryHosts(serverIds: readonly string[]): void {
     for (const serverId of serverIds) serversStore.retry(serverId)
   }
 
-  /** Starts the stopped managed compute of these cloud machines. */
   startHosts(serverIds: readonly string[]): void {
     for (const serverId of serverIds) void serversStore.startManagedHost(serverId)
   }
@@ -128,7 +107,6 @@ class FleetStore {
     if (this.#isReading) return
     this.#isReading = true
     try {
-      // Only a host that answers now is asked; the others show their state, not a stale number.
       const ready = new Set(serversStore.servers.filter((server) => server.readiness === 'ready').map((server) => server.id))
       const serverIds = [...this.#holders.keys()].filter((serverId) => ready.has(serverId))
       let next = 0
@@ -141,11 +119,6 @@ class FleetStore {
     }
   }
 
-  /**
-   * KB/s each way on this device's connection to the host since the last read,
-   * from the byte counts of its transport. A new connection counts from zero, so
-   * a count that went down starts a new rate.
-   */
   private readTraffic(serverId: string): Traffic | null {
     const counted = serverConnections.connectionFor(serverId)?.transport.traffic
     if (!counted) return null
@@ -179,17 +152,14 @@ class FleetStore {
         traffic: this.readTraffic(serverId),
       })
     } catch {
-      // A dropped host shows its readiness; its last load stays until it answers again.
     }
   }
 }
 
-/** The kind of the route this client dials the host on now; its first route when none is dialed. */
 function routeKindInUse(server: ServerItem) {
   return dialedRouteKind(server) ?? server.routes[0]?.kind ?? null
 }
 
-/** The kind of the route this client dials the host on now; undefined when it dials none. */
 function dialedRouteKind(server: ServerItem) {
   const dialed = serverConnections.dialedUrl(server.id)
   return dialed ? server.routes.find((route) => route.url === dialed)?.kind : undefined

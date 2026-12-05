@@ -10,7 +10,6 @@ import * as Schema from "effect/Schema";
 
 const CITATION_PROTOCOL = "t3-citation:";
 const CITATION_HREF_PREFIX = `${CITATION_PROTOCOL}//v1/`;
-// Percent encoding needs up to nine characters per UTF-16 code unit; 1k covers keys and offsets.
 const MAX_CITATION_HREF_LENGTH =
   9 *
     (ASSISTANT_CITATION_MAX_TEXT_LENGTH +
@@ -233,7 +232,6 @@ export function createAssistantTextSelector(
   const end = normalizeWhitespace(text.slice(0, rawEnd)).length;
   let prefixStart = Math.max(0, start - ASSISTANT_CITATION_CONTEXT_LENGTH);
   let suffixEnd = Math.min(normalized.length, end + ASSISTANT_CITATION_CONTEXT_LENGTH);
-  // A split pair becomes a replacement character when the context enters a URL.
   if (splitsSurrogatePair(normalized, prefixStart)) prefixStart += 1;
   if (splitsSurrogatePair(normalized, suffixEnd)) suffixEnd -= 1;
   return {
@@ -245,7 +243,6 @@ export function createAssistantTextSelector(
   };
 }
 
-/** Offsets use normalized UTF-16 units. Saved offsets may drift, so they cannot break context ties. */
 export function findAssistantCitationText(
   text: string,
   selector: AssistantTextSelector,

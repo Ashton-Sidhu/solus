@@ -13,7 +13,6 @@ import { intentAsPurpose, intentInProgress } from './activity-phrase'
 import { hostPathBaseName } from '@solus/contracts/host-path'
 import { agentActivityKind, type AgentActivityKind } from '@solus/contracts/agent-activity'
 
-/** Past tense, because a finished block reads as a caption. */
 const VERB_FOR_KIND = {
   think: 'thought',
   ask: 'asked you',
@@ -70,11 +69,8 @@ export type ParsedToolInput = ParsedToolFields & {
   sourceJson: string
 }
 
-// A tool call's input string is stable per snapshot, but many surfaces
-// (activity rows, subagent headers, turn summaries) re-derive from it on every
-// stream tick or clock tick — and a running tool's input is re-snapshotted as
-// it streams, so superseded snapshots must not be pinned. Memoize on the raw
-// string, bounded by entry count AND total key characters, evicting FIFO.
+
+
 const PARSE_CACHE_MAX_ENTRIES = 1000
 const PARSE_CACHE_MAX_CHARS = 2_000_000
 let parseCacheChars = 0
@@ -90,7 +86,6 @@ export function parseToolInput(value: string): ParsedToolInput | null {
   } catch {
     parsed = null
   }
-  // An input larger than the whole budget is not worth pinning at all.
   if (value.length > PARSE_CACHE_MAX_CHARS) return parsed
   for (const key of parseCache.keys()) {
     if (parseCache.size < PARSE_CACHE_MAX_ENTRIES && parseCacheChars + value.length <= PARSE_CACHE_MAX_CHARS) break
@@ -102,9 +97,6 @@ export function parseToolInput(value: string): ParsedToolInput | null {
   return parsed
 }
 
-/** What a running tool is doing, said as one sentence: the label is the
- *  sentence, and the target is its object in the mono face — a file, a
- *  pattern, a command — or empty when the label already says it all. */
 export interface LiveToolStep {
   label: string
   target: string
@@ -117,7 +109,6 @@ function filesTarget(parsed: ParsedToolInput | null): string {
   return paths.length === 1 ? name : `${name} and ${paths.length - 1} more`
 }
 
-/** The tool's own name as words: `mcp__linear__create_issue` → "create issue". */
 function toolNameWords(name: string): string {
   return (name.split('__').at(-1) ?? name).replace(/_/g, ' ').trim()
 }
@@ -134,8 +125,6 @@ function webSearchStep(parsed: ParsedToolInput | null): LiveToolStep {
   return { label: query ? `Searching the web for “${query}”` : 'Searching the web', target: '' }
 }
 
-/** The step for a tool whose target is one input field, or a fuller label
- *  when that field has not arrived yet. */
 function objectStep(label: string, emptyLabel: string, target: string | undefined): LiveToolStep {
   return target ? { label, target } : { label: emptyLabel, target: '' }
 }
@@ -158,25 +147,14 @@ const STEP_FOR_TOOL = new Map<string, (parsed: ParsedToolInput | null) => LiveTo
   ['Agent', () => ({ label: 'Starting a subagent', target: '' })],
 ])
 
-/**
- * "Reading App.svelte", "Running unit tests", "Searching for TODO". The agent's
- * stated intent wins over the raw command, because it says why rather than how.
- */
 export function liveToolStep(name: string, input?: string): LiveToolStep {
   if (isQuestionTool(name)) return { label: 'Asking you a question', target: '' }
   const step = STEP_FOR_TOOL.get(name)
   if (step) return step(input ? parseToolInput(input) : null)
-  // Solus and MCP tools are named as commands ("Find works", "create_issue"),
-  // so a known verb reads as the step itself.
   const words = integrationAgentToolLabel(name) ?? (solusAgentToolName(name) ? prettyToolName(name) : toolNameWords(name))
   return { label: intentInProgress(words) ?? `Using ${words}`, target: '' }
 }
 
-/**
- * Friendly copy for the one agent activity row. The first two phases are held
- * briefly so a fast transport handshake does not make the row jump straight
- * from the prompt to "Thinking".
- */
 export function liveActivityLabel(
   activity: string | undefined,
   elapsedMs: number,
@@ -212,35 +190,14 @@ export function liveActivityLabel(
   return activity || (hasTools ? 'Planning the next step…' : 'Thinking it through…')
 }
 
-/** What the row says while a backgrounded command is still running, as one
- *  sentence: "Running unit tests in the background…". */
 export interface BackgroundWait {
   label: string
-  /** The command itself, set in the mono face after the label. Only when the
-   *  provider stated no intent the label can say instead. */
   command: string
-  /** Set while the turn waits on other agent sessions: the transcript item
-   *  (`itemKey`) of the card the row scrolls to. */
   agentCardKey?: string
-  /** How many of those sessions wait on a person. The first one's card is
-   *  `agentCardKey`. */
   agentsNeedYou?: number
 }
 
-/**
- * Other agents, sub-agents and commands this turn is still waiting on. A
- * backgrounded call — and a prompt or watch on another session — answers at
- * launch, so the row goes idle while the work continues — this, not
- * "planning the next step", is what the session is doing. Null when nothing is
- * in flight.
- *
- * Scans the whole turn rather than one group: the launching call can sit many
- * groups behind the row that owns the spinner, and its own card can be far
- * above the fold.
- */
 export function describeBackgroundWait(items: GroupedItem[]): BackgroundWait | null {
-  // Another session's reply is the whole reason the turn is still open: the
-  // host holds it running until the reply arrives, whatever else it said.
   const awaited = agentsAwaitingReply(items)
   if (awaited) {
     return {
@@ -254,7 +211,6 @@ export function describeBackgroundWait(items: GroupedItem[]): BackgroundWait | n
   const commands: Message[] = []
   for (const item of items) {
     if (item.kind === 'subagent-group') {
-      // toolStatus tracks the agent, not its tool call.
       for (const message of item.messages) {
         if (message.toolStatus === 'running') subagents.push(message)
       }
@@ -267,7 +223,6 @@ export function describeBackgroundWait(items: GroupedItem[]): BackgroundWait | n
       commands.push(message)
     }
   }
-  // The agents are the larger wait, and the turn resumes when they report.
   if (subagents.length > 1) {
     return { label: `Waiting on ${subagents.length} subagents…`, command: '' }
   }
@@ -279,8 +234,6 @@ export function describeBackgroundWait(items: GroupedItem[]): BackgroundWait | n
   return backgroundCommandWait(commands[0])
 }
 
-/** "Waiting on a subagent to study the diff panel". The prompt is too long to
- *  say in a row, so only the short description names the task. */
 function subagentWait(message: Message): string {
   const description = parseSubagentInput(message.toolInput).description?.trim()
   if (!description) return 'Waiting on a subagent'
@@ -288,16 +241,7 @@ function subagentWait(message: Message): string {
   return purpose ? `Waiting on a subagent ${purpose}` : `Waiting on the subagent “${description}”`
 }
 
-/**
- * What a settled turn's row says while the session is in `background`. The
- * task can have been launched by an earlier turn, so this turn may have no
- * wait of its own to name — the row still says that work goes on. The label is
- * a state marker here, not a sentence still being said, so it drops the
- * trailing ellipsis the live row uses.
- */
 export function settledBackgroundWait(items: GroupedItem[], tasks?: readonly BackgroundTask[]): BackgroundWait {
-  // The host names each running task, also one an earlier turn or a history
-  // this client never loaded launched. A wait on other sessions is no task.
   const wait = (tasks?.length && !agentsAwaitingReply(items) && backgroundTasksWait(tasks)) || describeBackgroundWait(items)
   return {
     label: (wait?.label ?? 'Running in the background').replace(/…$/, ''),
@@ -315,8 +259,6 @@ const TASK_NOUNS = {
   schedule: ['scheduled prompt', 'scheduled prompts'],
 } as const satisfies Record<BackgroundTaskKind, readonly [string, string]>
 
-/** "Starting the dev server in the background", or "Running 2 commands and a
- *  monitor in the background". One task says the agent's words for it. */
 export function backgroundTasksWait(tasks: readonly BackgroundTask[]): BackgroundWait {
   if (tasks.length === 1) return { label: backgroundTaskLabel(tasks[0]), command: '' }
   const counts = new Map<BackgroundTaskKind, number>()
@@ -326,15 +268,11 @@ export function backgroundTasksWait(tasks: readonly BackgroundTask[]): Backgroun
   return { label: `Running ${listed} in the background`, command: '' }
 }
 
-/** One line of the background row's open detail: one task of the session. */
 export interface BackgroundWorkEntry {
   key: string
   kind: BackgroundTaskKind
-  /** "Command", "Subagent": the kind, for a screen reader and the tooltip. */
   kindName: string
-  /** The agent's words for it, or the command when it stated none. */
   text: string
-  /** `text` is the command itself, set in the mono face. */
   isCommand: boolean
 }
 
@@ -346,8 +284,6 @@ const TASK_KIND_NAMES = {
   schedule: 'Scheduled prompt',
 } as const satisfies Record<BackgroundTaskKind, string>
 
-/** The host's description of a shell task is its description or, when the
- *  agent gave none, the command itself. Shell syntax says which one it is. */
 export function looksLikeShellCommand(text: string): boolean {
   return /&&|\|\||[|;<>`$]|(^|\s)--?[a-z]|(^|\s)\w+=\S|(^|\s)\.{0,2}\/\S/i.test(text)
 }
@@ -363,11 +299,6 @@ function entryOf(key: string, kind: BackgroundTaskKind, text: string | undefined
   }
 }
 
-/**
- * Each piece of the session's background work, for the row's open detail. The
- * host's task list names work an earlier turn launched too; without it, the
- * turn's own running background calls are the best the row knows.
- */
 export function backgroundWorkEntries(items: GroupedItem[], tasks?: readonly BackgroundTask[]): BackgroundWorkEntry[] {
   if (tasks?.length) {
     return tasks.map((task) =>
@@ -413,12 +344,6 @@ function backgroundTaskLabel(task: BackgroundTask): string {
   }
 }
 
-/**
- * The command's stated intent, never the command itself: a poll loop's own
- * script is unreadable in a status row. An intent without a known verb is
- * quoted as the work's name. Providers that state no intent fall back to the
- * command, which is the best the row can honestly say.
- */
 function backgroundCommandWait(message: Message): BackgroundWait {
   const parsed = message.toolInput ? parseToolInput(message.toolInput) : null
   const description = parsed?.description?.trim().replace(/\.$/, '')
@@ -427,7 +352,6 @@ function backgroundCommandWait(message: Message): BackgroundWait {
     return { label: `${intent ?? `Running “${description}”`} in the background…`, command: '' }
   }
   const command = parsed?.command?.trim() ?? ''
-  // The command follows the label, so the sentence does not end in an ellipsis.
   return command ? { label: 'Running in the background', command } : { label: 'Running in the background…', command: '' }
 }
 
@@ -471,7 +395,6 @@ function describeSolusTool(
 ): string {
   const label = prettyToolName(name)
   if (parsed.sourceJson.trim() === '{}') return label
-  // A batch reads as its count, not as a long list of URLs.
   const batch = pullRequestBatchOf(name, parsed.sourceJson)
   if (batch?.action === 'link') return `Link ${batch.count} pull request${batch.count === 1 ? '' : 's'}`
   if (batch) return `Unlink ${batch.states.join(' and ')} pull requests`
@@ -482,7 +405,6 @@ function describeSolusTool(
     : description
 }
 
-/** A failed tool's row label: "linear · export_issues failed". */
 export function failedToolLabel(name: string): string {
   return `${integrationAgentToolLabel(name) ?? mcpToolLabel(name) ?? prettyToolName(name)} failed`
 }
@@ -558,36 +480,24 @@ export function getToolDescription(
   return trimmed ? `${pretty}: ${trimmed}` : pretty
 }
 
-/** The target beside a live tool verb. A file call has no target until its
- * input arrives, so the row does not repeat its tool name during the stream. */
 export function toolActivityTarget(name: string, input?: string): string {
   if (['Read', 'NotebookRead', 'Edit', 'NotebookEdit', 'Write'].includes(name) && !input) return ''
-  // The label already names an MCP call's server and tool, so its object is its arguments alone.
   const mcpLabel = mcpToolLabel(name)
   if (mcpLabel) return getToolDescription(name, input).slice(mcpLabel.length).replace(/^: /, '').trim()
   return getToolDescription(name, input).replace(/^(Read|Edit|Write|Search files|Search|Fetch)[:\s]+/i, '').trim()
 }
 
-/** Formats elapsed activity time for the right-hand rail. */
 export function formatActivityDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return ''
-  // Round once, before the split: 25m 59.6s is 26m 0s, never "25m 60s".
   const seconds = Math.round(ms / 1000)
   if (seconds < 60) return `${seconds}s`
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 
-/** When a tool's work actually stopped. A backgrounded tool's `toolCompletedAt`
- *  records the launch, so a four-minute poll would otherwise report 0s; its
- *  settle is the real end. */
 export function toolEndMs(tool: Message): number | undefined {
   return tool.backgroundTaskSettledAt ?? tool.toolCompletedAt
 }
 
-/** Total wall time the block covers. A live block has not ended, so its time
- *  runs to `liveNow`, the clock; a settled block (`liveNow` null) ends at its
- *  last completion. Null when there is no end to measure to — the rail stays
- *  empty rather than printing a figure we don't have. */
 export function activityDurationMs(tools: Message[], liveNow: number | null): number | null {
   let start = Infinity
   let end = liveNow ?? -Infinity
@@ -609,24 +519,16 @@ function joinClauses(clauses: string[]): string {
   return `${clauses.slice(0, -1).join(', ')} and ${clauses[clauses.length - 1]}`
 }
 
-/** The distinct kinds this block covers, in the order they first happened —
- *  drives both the glyph stack and the verbs in the summary. */
 export function activityKinds(tools: Message[]): AgentActivityKind[] {
   const kinds: AgentActivityKind[] = []
   if (tools.some((tool) => tool.thinkingMs)) kinds.push('think')
   for (const tool of tools) {
-    // Codex can answer without a tool row; its receipt has no name to match.
     const kind = tool.questionAnswer ? 'ask' : agentActivityKind(tool.toolName)
     if (!kinds.includes(kind)) kinds.push(kind)
   }
   return kinds
 }
 
-/**
- * "Thought for 6s, searched, read and edited **3 files**" — one sentence in the
- * past tense, with the only number in it emphasised because that is the part
- * worth scanning.
- */
 export function activitySummary(tools: Message[]): SummarySegment[] {
   const thinkingMs = tools.reduce((total, tool) => total + (tool.thinkingMs ?? 0), 0)
   const clauses: string[] = []

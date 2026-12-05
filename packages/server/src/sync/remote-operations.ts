@@ -3,17 +3,6 @@ import { workspaceErrorCodeSchema } from '@solus/contracts/solus-api'
 import { SolusApiError } from '../admission/workspace-error'
 import type { WorkspaceOperations } from '../data/workspace/operations'
 
-/**
- * The record operations of an organization run, answered by its Solus API
- * (organization-vms §3). An agent tool in a session whose home is the API calls
- * the same `WorkspaceOperations` it calls for a Local session; these send each
- * one to the API as the person the run's authority names, synchronously, so a
- * create is readable the moment it returns. The session they name is already
- * there: the API wrote its record when it admitted the session. The API checks scope and access; the
- * context argument is the host's and is not sent. A failure answers the API's
- * own code, or that the API cannot be reached: nothing falls back to a Local
- * record.
- */
 export function remoteWorkspaceOperations(client: SolusApiClient): WorkspaceOperations {
   const call = async <T>(request: () => Promise<T>): Promise<T> => {
     try {
@@ -67,7 +56,6 @@ export function remoteWorkspaceOperations(client: SolusApiClient): WorkspaceOper
 
 const STATUSES = [400, 401, 403, 404, 409, 412, 413, 429, 500, 503] as const
 
-/** The API's own answer, with its status and code, as the shared operations report it. */
 function fromRequestError(error: WorkspaceRequestError): SolusApiError {
   const status = STATUSES.find((candidate) => candidate === error.status) ?? 503
   const code = workspaceErrorCodeSchema.safeParse(error.code)

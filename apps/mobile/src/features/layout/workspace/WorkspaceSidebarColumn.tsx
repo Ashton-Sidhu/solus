@@ -6,7 +6,6 @@ import { StandaloneStack } from "../nested-stacks";
 import { pageRoute } from "../route-options";
 import { getCompactBrandHeaderOptions } from "./brand-header-options";
 
-/** The iOS sidebar column hosts its own stack so it gets a native bar with the brand title. */
 export function WorkspaceSidebarColumn(props: {
   readonly width: number;
   readonly children: ReactNode;

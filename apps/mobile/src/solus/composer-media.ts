@@ -6,7 +6,6 @@ import {
   type DraftComposerAttachment,
 } from "../lib/composerImages";
 
-/** The T3 draft store owns files in Documents. The Solus upload controller takes cache files. */
 export async function takeComposerMedia(
   attachments: readonly DraftComposerAttachment[],
   isCurrent: () => boolean,

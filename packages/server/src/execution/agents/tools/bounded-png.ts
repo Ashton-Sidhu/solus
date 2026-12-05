@@ -1,20 +1,6 @@
 import { PNG } from 'pngjs'
 import { pngPixelSize } from '../../../docs/png'
 
-/**
- * A PNG no larger than `maxEdge` on its long side.
- *
- * A browser capture is taken at the page's device pixel ratio, so a desktop
- * page on a Retina display is 2880×1800 and a phone preset is three times its
- * CSS size. A provider replays every tool image on each later request, so those
- * extra pixels are paid for again on every turn, and they buy nothing: Claude
- * scales a larger image down before it looks at it.
- *
- * The decode and encode use pngjs's streaming API, whose zlib work runs off the
- * event loop, so a large capture does not stall the server for every client.
- * An image that is already small enough, or that is not a PNG, is returned
- * unchanged.
- */
 export async function downscalePng(png: Buffer, maxEdge: number): Promise<Buffer> {
   const size = pngPixelSize(png)
   if (!size || Math.max(size.width, size.height) <= maxEdge) return png
@@ -44,9 +30,6 @@ function encode(png: PNG): Promise<Buffer> {
   })
 }
 
-/** Each target pixel is the mean of the source pixels it covers. Text stays
- *  legible at the ratios a screenshot is reduced by, where nearest-neighbour
- *  sampling drops whole strokes. */
 function averageInto(source: PNG, target: PNG): void {
   const xRatio = source.width / target.width
   const yRatio = source.height / target.height

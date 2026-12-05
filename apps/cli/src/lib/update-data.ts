@@ -3,8 +3,6 @@ import { dirname, join, resolve } from 'node:path'
 import { isInsideHostPath } from '@solus/contracts/host-path'
 import { renameRetrying } from './rename-retry'
 
-/** The child must be stopped. Copy the complete host data, including SQLite
- * WAL files and auxiliary stores. Never follow links into project directories. */
 export function snapshotUpdateData(runtimeDir: string, dataDir: string): void {
   const runtime = resolve(runtimeDir)
   const data = resolve(dataDir)
@@ -24,8 +22,6 @@ export function snapshotUpdateData(runtimeDir: string, dataDir: string): void {
   syncDirectory(runtime)
 }
 
-/** Keep the backup until rollback is durably recorded. Retrying after a crash
- * restores the same snapshot, even if the previous restore stopped halfway. */
 export function restoreUpdateData(runtimeDir: string, dataDir: string): void {
   const backup = join(runtimeDir, 'update-data')
   if (!existsSync(backup)) return
@@ -45,16 +41,12 @@ export function discardUpdateData(runtimeDir: string): void {
   rmSync(join(runtimeDir, 'update-data-path'), { force: true })
 }
 
-/** Windows refuses to open a directory for fsync (EPERM). NTFS journals its
- *  metadata, so a rename there is durable without it. */
 export function syncDirectory(directory: string, platform: NodeJS.Platform = process.platform): void {
   if (platform === 'win32') return
   const fd = openSync(directory, 'r')
   try { fsyncSync(fd) } finally { closeSync(fd) }
 }
 
-/** fsync on Windows is FlushFileBuffers, which needs a handle open for writing.
- *  A read-only file there cannot be opened for writing; it is not flushed. */
 export function syncFile(file: string, platform: NodeJS.Platform = process.platform): void {
   let fd: number
   try { fd = openSync(file, platform === 'win32' ? 'r+' : 'r') } catch (error) {

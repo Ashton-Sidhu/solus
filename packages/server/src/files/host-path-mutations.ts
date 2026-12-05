@@ -6,19 +6,11 @@ import { moveToTrash } from '../platform/trash'
 import { expandHome } from './host-path'
 import { friendlyMutationError } from './project-mutations'
 
-/**
- * One edit the directory picker asks for, anywhere on the host. The picker
- * browses the whole machine, so the only fence is around the two folders whose
- * loss would take everything with them: the filesystem root and home.
- */
 export async function applyHostPathMutation(mutation: HostPathMutation): Promise<HostPathMutationResult> {
   const target = expandHome(mutation.path)
   try {
     if (mutation.op === 'rename') {
       const destination = expandHome(mutation.toPath)
-      // `rename` would replace an occupied destination without a word. A
-      // case-only rename on a case-insensitive filesystem resolves to the
-      // source itself, and that one is allowed through.
       const [occupant, source] = await Promise.all([
         realpath(destination).catch(() => null),
         realpath(target).catch(() => null),

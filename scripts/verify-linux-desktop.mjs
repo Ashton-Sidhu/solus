@@ -1,4 +1,3 @@
-/** Explicit native verification. Uses temporary data and closes only its own app. */
 import { chromium, expect } from '@playwright/test'
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises'
@@ -22,7 +21,6 @@ async function unusedPort() {
   await new Promise(done => probe.close(done))
   return port
 }
-// The host's session paths when it has them (a desktop login); a private one on a headless runner.
 const runtimeDir = process.env.XDG_RUNTIME_DIR || (existsSync(`/run/user/${process.getuid()}`) ? `/run/user/${process.getuid()}` : join(scratch, 'runtime'))
 await mkdir(runtimeDir, { recursive: true, mode: 0o700 })
 const sessionBus = process.env.DBUS_SESSION_BUS_ADDRESS || (existsSync(join(runtimeDir, 'bus')) ? `unix:path=${join(runtimeDir, 'bus')}` : undefined)
@@ -39,7 +37,6 @@ const env = {
   ELECTRON_ENABLE_LOGGING: '1',
 }
 if (sessionBus) env.DBUS_SESSION_BUS_ADDRESS = sessionBus
-// xvfb-run's display accepts only clients that present its cookie.
 if (process.env.XAUTHORITY) env.XAUTHORITY = process.env.XAUTHORITY
 if (appImage && process.env.APPIMAGE_EXTRACT_AND_RUN) env.APPIMAGE_EXTRACT_AND_RUN = process.env.APPIMAGE_EXTRACT_AND_RUN
 await mkdir(env.CODEX_HOME, { recursive: true })
@@ -105,7 +102,6 @@ try {
     await expect(input).toBeFocused()
     checks.push('real portal cancellation restores composer without attachment')
   }
-  // Close hides the workspace. A second launch must show the existing app again.
   await writeFile(join(evidence, 'stderr.log'), errors.join(''))
   console.log(JSON.stringify({ phase: 'before recovery', pid: owned.pid, exitCode: owned.exitCode, signal: owned.signalCode }))
   if (owned.exitCode !== null || owned.signalCode) throw new Error('App exited before recovery.')
@@ -154,7 +150,6 @@ try {
   console.log(JSON.stringify({ ok: true, backend, evidence, checks }))
 } catch (error) {
   console.error(error)
-  // The app's own output says why it did not start; CI shows only this log.
   console.error('--- app output (last 200 lines) ---\n' + errors.join('').split('\n').slice(-200).join('\n'))
   if (page) {
     await page.screenshot({ animations: 'disabled', timeout: 5000, path: join(evidence, 'failure.png') }).catch(() => {})
@@ -172,13 +167,11 @@ try {
   }
   if (owned?.exitCode === null) {
     const ended = new Promise(done => owned.once('exit', done))
-    // The group was created by this harness. AppImage may have a launcher parent.
     const deadline = setTimeout(() => { try { process.kill(-owned.pid, 'SIGKILL') } catch {} }, 5000)
     try {
       process.kill(desktopPid, 'SIGTERM')
       await ended
     } catch {
-      // It exited before its exit event arrived.
     }
     clearTimeout(deadline)
   }

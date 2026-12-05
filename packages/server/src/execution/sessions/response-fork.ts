@@ -14,8 +14,6 @@ export function needsResponseFork(sessionId: string): boolean {
   return !resolveSessionLineageById(sessionId)?.active.providerSessionId
 }
 
-/** Search backward in bounded provider pages. Only saved assistant rows that
- * name a provider checkpoint can set the boundary. */
 export async function readResponseForkPage(
   runtime: SessionRuntime,
   input: {

@@ -1,4 +1,3 @@
-// Adapted from T3 Code apps/mobile/src/features/pull-requests/guide/GuideNotice.tsx (MIT, see UPSTREAM.md).
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { SymbolView } from '../../../components/AppSymbol'
@@ -8,9 +7,6 @@ import { OFFLINE_REASON } from './pull-request-view'
 
 type GuideNoticeProps = { readonly compact: boolean; readonly canWrite: boolean; readonly onWrite: () => void; readonly onReload: () => void }
 
-/** One place for the guide's state and its action, so it does not jump as the
- *  state changes. A ready guide shows no card. The card itself holds no state:
- *  a guide that becomes ready, or stops being ready, keeps the hook order. */
 export function GuideNoticeCard(props: GuideNoticeProps & { readonly notice: GuideNotice }) {
   const { notice, ...rest } = props
   if (notice.kind === 'ready') return null

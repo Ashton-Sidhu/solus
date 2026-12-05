@@ -14,33 +14,15 @@ import { HostCredentialError, type HostCredential } from './host-credential'
 
 const log = createLogger('main', 'host-organizations')
 
-/**
- * What the control plane knows about this host's standing (organization-scope
- * §3, §3.1, §6.1): the account it is registered to, and every organization it may
- * deliver records to, each with its host rules, its policy, and the host policy it
- * assigned here. Read from `GET /v1/hosts/:id/organizations` under the host's
- * control token when the host registers, on demand, and every minute with an ETag,
- * so a policy change reaches the host within about a minute (plans/030 §5.2). An
- * unregistered host stands in no organization. The link plays no part
- * (docs/adr/0001-standard-authentication.md §2.2 rule 9).
- *
- * The last answer is kept on disk and loaded before the first read, so a host that
- * restarts offline keeps enforcing the policies it last saw. `HostPolicyStore` reads the
- * policies from here; nothing else decodes them.
- */
 
 export interface HostStanding {
   hostId: string
   kind: MachineKind
   owner: HostOwnerIdentity | null
   organizations: HostOrganization[]
-  /** The webhooks of this host an organization admin paused (docs/plans/webhooks.md §2.7). */
   pausedWebhookIds?: string[]
-  /** The organization whose host policy holds `host` on this host (plans/030 §3). */
   hostOwnerOrganizationId: string | null
-  /** `false`: the control plane keeps no session copies (`SESSION_CLOUD_SYNC`). Absent from an older control plane. */
   sessionCloudSync?: boolean
-  /** When the control plane last answered (epoch ms). */
   refreshedAt: number
 }
 
@@ -51,18 +33,14 @@ const cachedStandingSchema = z.object({
 
 export interface HostOrganizationsDeps {
   registration: () => HostRegistration | null
-  /** The host credential of the current registration; its control token authenticates the read. */
   credential: () => Pick<HostCredential, 'hostAccessToken'> | null
-  /** The account plane answered that this is not the host's current registration: the registrar checks it, and forgets one Solus cloud refused. */
   onRegistrationRefused?: () => void
   fetchImpl?: FetchLike
   setTimeoutFn?: typeof setTimeout
   clearTimeoutFn?: typeof clearTimeout
-  /** Where the last answer is kept (`<dataDir>/organization-standing.json`); none in tests that do not need it. */
   cachePath?: string
 }
 
-/** A key the account plane refused reads as no token: the registration is gone. Anything else is an outage. */
 function refusedAsNull(error: Error): null {
   if (error instanceof HostCredentialError && error.code === 'refused') return null
   throw error
@@ -89,7 +67,6 @@ export class HostOrganizations {
     return this.standing
   }
 
-  /** The organizations this host may deliver to; none while unregistered or before the first answer. */
   organizations(): HostOrganization[] {
     return this.standing?.organizations ?? []
   }
@@ -98,22 +75,18 @@ export class HostOrganizations {
     return this.organizations().find((entry) => entry.organizationId === organizationId) ?? null
   }
 
-  /** An organization admin paused this webhook (docs/plans/webhooks.md §2.7). */
   isWebhookPausedByAdmin(webhookId: string): boolean {
     return this.pausedWebhookIds().includes(webhookId)
   }
 
-  /** Every webhook of this host an organization admin paused; none before the first answer. */
   pausedWebhookIds(): string[] {
     return this.standing?.pausedWebhookIds ?? []
   }
 
-  /** The account this host is registered to, as the control plane knows it. */
   owner(): HostOwnerIdentity | null {
     return this.standing?.owner ?? null
   }
 
-  /** Hear every answer the control plane gives, changed or not: a retry that waits for the next read. */
   onRefreshed(listener: () => void): () => void {
     this.refreshedListeners.add(listener)
     return () => { this.refreshedListeners.delete(listener) }
@@ -134,13 +107,11 @@ export class HostOrganizations {
     this.clearTimer()
   }
 
-  /** The registration was made, removed, or superseded: forget the standing and ask again. */
   registrationChanged(): void {
     this.forget()
     if (!this.stopped) void this.refresh()
   }
 
-  /** Ask the control plane now. Resolves when the answer is in (or the attempt failed and a retry is scheduled). */
   refresh(): Promise<void> {
     if (this.inFlight) return this.inFlight
     this.inFlight = this.refreshNow().finally(() => { this.inFlight = null })
@@ -159,7 +130,6 @@ export class HostOrganizations {
     try {
       const token = await credential.hostAccessToken().catch(refusedAsNull)
       if (!token) {
-        // The account plane no longer knows this host's key: the registration is gone or superseded.
         log.info('host_organizations_unregistered', { status: 'key_refused' })
         this.forget()
         this.deps.onRegistrationRefused?.()
@@ -174,7 +144,6 @@ export class HostOrganizations {
           this.etag = response.headers.get('etag')
         } else log.warn('host_organizations_unreadable', { issues: parsed.error.issues.map((issue) => issue.path.join('.')) })
       } else if (response.status === 401 || response.status === 404) {
-        // The control token is not of this host's current registration: it is gone or superseded. Nothing to deliver to.
         log.info('host_organizations_unregistered', { status: response.status })
         this.forget()
         this.deps.onRegistrationRefused?.()
@@ -209,7 +178,6 @@ export class HostOrganizations {
     this.timer = null
   }
 
-  /** One read of the standing, conditional on the last answer's ETag. */
   private requestStanding(registration: HostRegistration, token: string): Promise<Response> {
     const headers = new Headers({ authorization: `Bearer ${token}`, accept: 'application/json' })
     if (this.etag && this.standing) headers.set('if-none-match', this.etag)
@@ -219,7 +187,6 @@ export class HostOrganizations {
     })
   }
 
-  /** A 304: nothing changed since the last answer. False when there is no answer to keep. */
   private keepUnchanged(): boolean {
     if (!this.standing) return false
     this.standing.refreshedAt = Date.now()
@@ -228,7 +195,6 @@ export class HostOrganizations {
     return true
   }
 
-  /** The registration is gone: no standing, and no cached copy to load at the next start. */
   private forget(): void {
     this.etag = null
     this.setStanding(null)

@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** A card of rows, as Settings draws it: a border and a soft shadow that lift
-   *  it off the page (a raised surface instead in dark mode), and a hairline
-   *  between one row and the next, inset sixteen pixels to the
-   *  rows' text column. Each child is one row and brings its own padding. */
   import type { Snippet } from "svelte";
 
   let { children }: { children: Snippet } = $props();

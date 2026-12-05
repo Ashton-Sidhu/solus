@@ -1,4 +1,3 @@
-/** Order writes to one provider task. A failed write must not block the next command. */
 const pending = new Map<string, Promise<void>>()
 export async function serializeTaskWrite<Result>(
   taskId: string,

@@ -17,10 +17,7 @@ opening, deleting, or migrating their live data.
 
 ## Scope and conventions
 
-Modify only `packages/server/src/db/migrations.ts`, a new
-`tests/unit/data-model-consolidation.test.ts`, and `docs/database-schema.md`.
-Match the existing migration array and the isolated SQLite fixture pattern in
-`tests/unit/browser-profiles.test.ts`. Do not change saved metrics queries,
+Do not change saved metrics queries,
 prompt UI, cloud schemas, or unrelated migration slots.
 
 ## Steps and verification
@@ -38,10 +35,7 @@ prompt UI, cloud schemas, or unrelated migration slots.
 4. Document the removed unused table and the distinction between logical tables
    and engine/migration bookkeeping.
 
-Verify steps 2–4 with:
-`bun scripts/test-unit.ts data-model-consolidation.test.ts`.
-Expected: all assertions pass. Run `bunx oxlint packages/server/src/db/migrations.ts tests/unit/data-model-consolidation.test.ts`;
-expected: no introduced lint failures.
+Expected: all assertions pass.
 
 ## Done and stop rules
 

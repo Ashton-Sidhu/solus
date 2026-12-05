@@ -33,7 +33,6 @@ export function togglePageRecording(entry: BrowserPageEntry, workspace: Workspac
   }
 }
 
-/** Offer the same saved recording action after a manual stop or a limit. */
 export function deliverRecording(workspace: WorkspaceContext, serverId: string, result: BrowserRecordingResult): void {
   const action = browserCaptureAttachAction(workspace, serverId, result.recording)
   const description = [recordingClock(result.recording.durationMs), recordingStopNote(result.recording)]
@@ -49,9 +48,6 @@ export function deliverRecording(workspace: WorkspaceContext, serverId: string, 
   })
 }
 
-/** "Start recording" or "Stop recording" for the page the browser pane shows.
- *  Absent while no page is open, or when the host cannot record and nothing
- *  is recording. */
 export function browserRecordingCommands(workspace: WorkspaceContext): Command[] {
   const entry = browserStore.activeEntry
   if (!entry) return []

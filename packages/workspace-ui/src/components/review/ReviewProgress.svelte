@@ -11,10 +11,6 @@
     type ReviewProgressSubject,
   } from "./lib/review-progress";
 
-  // The one generation screen for the guide and the lens. It stands in the
-  // canvas where the empty offer was, so it keeps that shape — one medallion,
-  // one headline, one line of copy — and adds the host's steps below it. The
-  // ring around the medallion fills as the steps advance.
   let {
     subject,
     step,
@@ -32,8 +28,6 @@
   const fraction = $derived(progressFraction(activeIndex, copy.steps.length, queued));
 </script>
 
-<!-- The chrome rung, not the surface's prose size: this is a state screen, and
-     it matches the rail and the notices. -->
 <div class="flex min-h-0 flex-1 items-center justify-center overflow-auto px-[clamp(20px,2.6cqi,56px)] py-10 text-workspace-chrome">
   <div class="prog-card flex w-full max-w-[22rem] flex-col items-center text-center">
     <span class="relative flex size-16 shrink-0 items-center justify-center" aria-hidden="true">
@@ -100,15 +94,11 @@
 </div>
 
 <style>
-  /* The screen fades up on mount, then its steps stagger in — so the loading
-     screen resolves rather than snapping into place. Each step then follows
-     the host's generation state. */
   .prog-card {
     animation: prog-card-in 0.3s ease-out backwards;
   }
   .prog-steps > :global(li) {
     animation: prog-row-in 0.32s ease-out backwards;
-    /* one row per ~70ms, sequenced off the inline --row index */
     animation-delay: calc(0.1s + var(--row) * 0.07s);
   }
 

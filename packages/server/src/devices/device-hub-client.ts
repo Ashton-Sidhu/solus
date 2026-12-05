@@ -3,10 +3,6 @@ import type { DevicePlatform, DeviceSummary } from '@solus/contracts/device-type
 import { boundedDetail } from './device-process'
 import { DeviceDomainError } from './device-errors'
 
-/**
- * The few hub JSON routes Solus calls itself. Only the host reaches the hub;
- * clients never receive its origin (docs/plans/native-devices.md, D2).
- */
 
 const BOOT_TIMEOUT_MS = 3 * 60_000
 const REQUEST_TIMEOUT_MS = 15_000
@@ -14,7 +10,6 @@ const SCREENSHOT_TIMEOUT_MS = 20_000
 const MAX_DEVICES_PER_HOST = 200
 const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024
 
-/** How the hub tags a discovery error with the platform it came from. */
 const HUB_ERROR_PREFIX = { ios: '[apple-utils]', android: '[android-utils]' } as const satisfies Record<DevicePlatform, string>
 
 export const vendorPrefix = (platform: DevicePlatform) => (platform === 'ios' ? '/vendor/serve-sim' : '/vendor/serve-emu')
@@ -28,7 +23,6 @@ const hubDeviceSchema = z.object({
   physical: z.boolean(),
 })
 
-/** Unreadable entries are dropped one by one; one bad device does not hide the rest. */
 const hubDeviceListSchema = z.object({
   simulators: z.array(z.unknown()).catch([]),
   emulators: z.array(z.unknown()).catch([]),
@@ -80,11 +74,6 @@ export class DeviceHubClient {
     }, operation, timeoutMs)
   }
 
-  /**
-   * Simulators and emulators, plus the first line of each discovery error.
-   * Errors from a platform in `unavailable` are dropped: the platform's own
-   * reason already says what is missing, so the hub's raw failure is noise.
-   */
   async listDevices(origin: string, deviceHostId: string, unavailable: readonly DevicePlatform[] = []): Promise<{ devices: DeviceSummary[]; detail?: string }> {
     const list = await this.parsed(hubDeviceListSchema, `${origin}/api/devices`, {}, 'listing devices')
     const devices: DeviceSummary[] = []
@@ -101,7 +90,6 @@ export class DeviceHubClient {
         physical: device.data.physical,
       })
     }
-    // Hub errors carry stack traces and host paths; only first lines travel on.
     const detail = list.errors
       .filter((entry) => !unavailable.some((platform) => entry.message.startsWith(HUB_ERROR_PREFIX[platform])))
       .map((entry) => boundedDetail(entry.message, 160)).filter(Boolean).slice(0, 4).join('\n')
@@ -109,7 +97,6 @@ export class DeviceHubClient {
     return { devices, detail }
   }
 
-  /** Boot through the hub so its list and its streaming helper both see the device. */
   async boot(origin: string, device: DeviceSummary): Promise<HubBootResult> {
     const result = await this.post(origin, '/api/devices/boot', {
       platform: device.platform,
@@ -123,11 +110,9 @@ export class DeviceHubClient {
       return { ok: false, reason: 'launch_failed' }
     }
     if (device.platform === 'ios') await this.attachIos(origin, device.deviceId)
-    // Android AVDs change id when they boot (AVD name to emulator serial).
     return { ok: true, deviceId: result.serial ?? result.id ?? device.deviceId }
   }
 
-  /** Booting alone does not attach serve-sim's capture helper; this does, idempotently. */
   async attachIos(origin: string, udid: string): Promise<void> {
     const result = await this.post(origin, `${vendorPrefix('ios')}/grid/api/start`, { udid }, 'attaching the stream', BOOT_TIMEOUT_MS)
     if (!result.ok) throw new DeviceDomainError('boot_failed', 'The simulator is running but its stream helper could not attach.')
@@ -160,7 +145,6 @@ export interface PngSize {
   height: number
 }
 
-/** Width and height from a PNG's IHDR chunk; anything else reports 0×0. */
 export function pngDimensions(png: Uint8Array): PngSize {
   if (png.length < 24) return { width: 0, height: 0 }
   const view = new DataView(png.buffer, png.byteOffset, png.byteLength)
@@ -168,7 +152,6 @@ export function pngDimensions(png: Uint8Array): PngSize {
   return isPng ? { width: view.getUint32(16), height: view.getUint32(20) } : { width: 0, height: 0 }
 }
 
-/** `simctl list devices available --json`: devices grouped by runtime identifier. */
 const simctlDevicesSchema = z.object({
   devices: z.record(z.string(), z.array(z.object({
     udid: z.string().min(1).max(256),
@@ -178,7 +161,6 @@ const simctlDevicesSchema = z.object({
   }).catch({ udid: '', name: '', state: '' }))),
 })
 
-/** Available iOS simulators from simctl, named the way the hub names them. */
 export function parseSimctlDevices(stdout: string, deviceHostId: string): DeviceSummary[] {
   let parsed: z.ZodSafeParseResult<z.infer<typeof simctlDevicesSchema>>
   try {

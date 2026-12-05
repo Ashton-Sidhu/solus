@@ -9,11 +9,6 @@ export interface HostRouteStateRow {
   readonly stateText: string;
 }
 
-/**
- * Each route of a host, in the order the phone tries them, with how it is
- * doing now (`routeState`): not only the route in use. The phone dials from no
- * page, so no route is blocked by a page origin.
- */
 export function hostRouteStates(holder: RouteHolder, dialedUrl: string | null, readiness: HostReadinessState): HostRouteStateRow[] {
   return routeRows(holder, { clientOrigin: "" }).map((row: RouteRow) => {
     const state = routeState(row, dialedUrl, readiness);

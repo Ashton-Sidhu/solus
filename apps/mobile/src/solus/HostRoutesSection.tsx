@@ -9,7 +9,6 @@ import { connectionTone } from "../features/connection/connectionTone";
 import { hostRouteStates, type HostRouteStateRow } from "./host-route-states";
 import { solus } from "./runtime";
 
-/** The tones of desktop's route list: in use works, a refusal fails, a wait may fail, the rest are quiet. */
 const STATE_PHASE = {
   "in-use": "connected",
   refused: "error",
@@ -21,7 +20,6 @@ const STATE_PHASE = {
   blocked: "available",
 } as const satisfies Record<RouteState, Parameters<typeof connectionTone>[0]>;
 
-/** Each address of a host with how it is doing now, not only the one in use (docs/plans/host-routes.md §12). */
 export function HostRoutesSection({ hostId }: { hostId: string }) {
   const host = useListened(solus.registry.changes, () => solus.registry.host(hostId));
   const readiness = useListened(solus.connections.changes, () => solus.connections.readiness(hostId));

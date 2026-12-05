@@ -8,7 +8,6 @@ import {
 } from "./usageFormat.ts";
 import type { UsageContractMismatch } from "./usageMerge.ts";
 
-/** @public */
 export function usageSourceMessages(
   sources: readonly UsageSource[],
   resolve: MFunctionType = mFallback,
@@ -23,7 +22,6 @@ export function usageSourceMessages(
   );
 }
 
-/** @public */
 export function formatUsageContractMismatch(
   environmentLabel: string,
   mismatch: Pick<UsageContractMismatch, "direction">,
@@ -43,7 +41,6 @@ export function formatUsageContractMismatch(
       );
 }
 
-/** @public */
 export function formatRelativeHourShort(
   hourStart: string,
   relativeTo: string,

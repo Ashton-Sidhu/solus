@@ -6,20 +6,11 @@
   import { runFlow } from "./lib/run-flow";
   import type { RunGraph } from "./lib/run-graph";
 
-  /**
-   * The graph of one run in the section's one card (docs/plans/apps.md
-   * §9.2): the trigger on top and each layer of steps under it, joined by
-   * curves. The nodes are built again only when the graph changes; the clock
-   * and the selection reach them through the view.
-   */
   interface Props {
-    /** The run the graph is of: another run fits the view again. */
     runId: string;
     graph: RunGraph;
     caller: AppCaller;
-    /** "github-release": who or what started the run. */
     triggerName: string;
-    /** "Webhook · 14:01:41". */
     triggerDetail: string;
     selectedStep: string | null;
     onSelectStep: (name: string) => void;
@@ -41,7 +32,6 @@
   const nodeTypes = { trigger: RunFlowNode, step: RunFlowNode };
 </script>
 
-<!-- A step that starts adds a node: the view fits it in. -->
 <FlowCanvas
   nodes={flow.nodes}
   edges={flow.edges}

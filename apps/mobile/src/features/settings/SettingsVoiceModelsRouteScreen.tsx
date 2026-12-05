@@ -37,7 +37,6 @@ export function SettingsVoiceModelsRouteScreen({
   const language = new Intl.DateTimeFormat().resolvedOptions().locale.split("-")[0]!.toLowerCase();
   const [query, setQuery] = useState("");
   const needle = query.trim().toLowerCase();
-  // Catalog order, not state order: re-sorting when a download finishes would move rows under a tap.
   const models = voice.models
     .map((model) => {
       const benchmark = benchmarks.get(model.id);

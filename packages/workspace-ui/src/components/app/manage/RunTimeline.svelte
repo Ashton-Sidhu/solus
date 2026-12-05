@@ -1,11 +1,6 @@
 <script lang="ts">
   import type { RunTimeline } from "./lib/run-graph";
 
-  /**
-   * The run on a time axis, plain under the canvas: one lane for each step
-   * that ran, a bar for each try, and a dashed line for the wait between two
-   * tries. The try that ended the step in failure is the strong colour.
-   */
   interface Props {
     timeline: RunTimeline;
     selectedStep: string | null;

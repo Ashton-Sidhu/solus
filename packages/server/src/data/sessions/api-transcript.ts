@@ -10,7 +10,6 @@ import { scopeClause } from '../scope'
 import { sessionTranscripts } from './transcript-schema'
 import { resolveSessionLineageById } from './session-lineage'
 
-/** Text leaves the database in chunks of this many code points; at most 16 chunks make one page. */
 const chunkSize = 16_384
 const partRow = z.object({ sequence: z.number(), revision: z.string(), message_id: z.string(), role: z.string(),
   timestamp: z.number(), content: z.string(), content_length: z.number(), tool_name: z.string().nullable(), parent_tool_use_id: z.string().nullable() })
@@ -42,7 +41,6 @@ async function transcriptSource(context: WorkspaceRequestContext, sessionId: str
   }
 }
 
-/** Text is sliced in SQL, in Unicode code points, before it crosses the database boundary. */
 export async function readApiTranscript(context: WorkspaceRequestContext, sessionId: string, query: WorkspacePageQuery): Promise<WorkspaceTranscriptPage> {
   const db = getDatabase()
   const { table, predicate, sequence, revision, messageId, role, timestamp, content, toolName, parentToolUseId } = await transcriptSource(context, sessionId)

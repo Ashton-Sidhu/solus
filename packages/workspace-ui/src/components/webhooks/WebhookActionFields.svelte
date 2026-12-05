@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** One action of a webhook (docs/plans/webhooks.md §3.1, §3.2): its type and
-   *  fields, up to 16 filters that must all match, and its prompt template. */
   import {
     AppWindow as AppWindowIcon,
     ChevronRight as ChevronRightIcon,
@@ -36,20 +34,15 @@
   }: {
     action: ActionDraft;
     index: number;
-    /** The webhook's host: an action runs there. */
     serverId: string;
-    /** The automations of the webhook's host, for `run_automation`. */
     automations: Automation[];
-    /** The apps of the webhook's host, for `call_app`. */
     apps: AppSummary[];
     disabled?: boolean;
-    /** A saved action can be turned off; a new one starts on. */
     showEnabled?: boolean;
     onRemove?: () => void;
   } = $props();
 
   const TYPE_ICONS = { start_session: StartSessionIcon, send_to_session: SendIcon, run_automation: WorkflowIcon, call_app: AppWindowIcon };
-  // Conditions are optional: closed until the person opens them, or an action has some.
   let areConditionsOpen = $state(untrack(() => action.filters.length > 0));
 
   const providerChoices: { value: ActionDraft["agentProvider"]; label: string }[] = [
@@ -73,14 +66,12 @@
     { value: "", label: "Choose" },
     ...apps.map((app) => ({ value: app.id, label: app.name })),
   ]);
-  // The mutations come from the descriptor of the chosen app's active version.
   $effect(() => {
     const hostId = serverId;
     const appId = action.type === "call_app" ? action.appId : "";
     if (appId) untrack(() => appsStore.ensureState(hostId, appId));
   });
   const mutations = $derived(action.appId ? appMutationNames(appsStore.stateFor(serverId, action.appId)?.descriptor) : []);
-  // A saved operation stays a choice while the descriptor loads, or after a deploy removed it.
   const operationChoices = $derived([
     { value: "", label: "Choose" },
     ...(action.operation && !mutations.includes(action.operation) ? [action.operation] : []).concat(mutations).map((name) => ({ value: name, label: name })),

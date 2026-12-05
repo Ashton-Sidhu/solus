@@ -12,26 +12,16 @@ import { createLogger } from '../logger'
 
 const log = createLogger('skills', 'registry-skill-cache.ts')
 
-/** A skill folder deeper than this is not read. */
 const MAX_DEPTH = 8
 const DOWNLOAD_TIMEOUT_MS = 120_000
 const execFileAsync = promisify(execFile)
 
-/** One file of a registry skill, by its path inside the skill's folder. */
 export interface RegistrySkillFile {
   path: string
   content: Buffer
   executable: boolean
 }
 
-/**
- * Registry skills as plain files (plans/020-agent-profile.md §2): each
- * `source@skillId` is downloaded once, as the server, into this host's data
- * folder, and read from there after. The agent profile writes the files into
- * each person's agent homes like any other profile file, so a registry skill
- * and a hand-written one end up in the same place. A file an agent profile
- * cannot hold (hidden, too large) is left out.
- */
 export class RegistrySkillCache {
   private readonly downloads = new Map<string, Promise<string>>()
 
@@ -46,7 +36,6 @@ export class RegistrySkillCache {
     return files
   }
 
-  /** The skill's cached folder, downloaded the first time; one download per id at a time. */
   private folder(id: string, name: string): Promise<string> {
     const folder = join(this.root, createHash('sha256').update(id).digest('hex').slice(0, 24))
     if (existsSync(join(folder, 'SKILL.md'))) return Promise.resolve(folder)
@@ -76,11 +65,6 @@ export class RegistrySkillCache {
   }
 }
 
-/**
- * The skills CLI downloads one skill into `home`, as the server and never as a
- * person: `home/.claude/skills/<name>` holds plain files afterwards. Its store,
- * links, and agent folders stay in this temporary home.
- */
 async function downloadSkill(id: string, home: string): Promise<void> {
   const addArgs = skillAddArgs(id)
   if (!addArgs) throw new Error(`"${id}" is not one source and one skill.`)

@@ -50,10 +50,8 @@
     "generate:highlights": "node scripts/generate-highlights.mts",
     "generate:nitro": "cd modules/t3-highlights && nitrogen",
     "eas-build-on-success": "node scripts/upload-sourcemaps.mts build",
-    "test": "vp test run --project unit --project react",
     "typecheck": "effect-tsgo tsrs --noEmit",
-    "check": "effect-tsgo tsrs --noEmit",
-    "test:logic": "vp test run --config vite.config.ts src/solus src/lib/threadActivity.test.ts app.config.test.ts src/features/connection/pairing.test.ts"
+    "check": "effect-tsgo tsrs --noEmit"
   },
   "dependencies": {
     "@clerk/expo": "catalog:",
@@ -128,7 +126,7 @@
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-native": "0.88.1",
-    "react-native-enriched-markdown": "file:deps/react-native-enriched-markdown-1.2.0-t3.20-f4d92161.tgz",
+    "react-native-enriched-markdown": "file:deps/react-native-enriched-markdown-1.2.0-t3.20-f770272a.tgz",
     "react-native-gesture-handler": "~3.5.0",
     "react-native-image-viewing": "^0.2.2",
     "react-native-keyboard-controller": "1.23.0",

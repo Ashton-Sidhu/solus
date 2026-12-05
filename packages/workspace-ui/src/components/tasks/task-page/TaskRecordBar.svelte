@@ -6,37 +6,26 @@
     LoaderCircle as CircleNotchIcon,
     MoreHorizontal as DotsIcon,
     Link as LinkIcon,
+    Link2 as SessionLinkIcon,
+    Unlink as UnlinkIcon,
     Trash2 as TrashIcon,
   } from "@lucide/svelte";
   import type { Issue } from "@solus/contracts/task-types";
   import * as DropdownMenu from "../../ui/dropdown-menu";
   import { PROVIDER_NAMES, taskRef } from "../lib/tasks-api";
+  import type { TaskSessionLinkControl } from "./lib/task-page-commands";
 
-  /**
-   * The task page's head at the record rung — back, what this is, everything
-   * else.
-   *
-   * `TaskChromeBar` spends its width on a project crumb, a provider pill and
-   * six round 26px controls. None of that survives 393px, and none of it is
-   * lost: the crumb becomes the subtitle under the reference, the pill and the
-   * five controls become one overflow menu, and the sixth — back to the list —
-   * becomes the leading arrow, because on a phone that is the move.
-   */
   interface Props {
     task: Issue;
-    /** A read of the task from its provider is on its way. */
     refreshing: boolean;
-    /** Read the task from its provider again. */
     onRefresh: () => void;
     onPrevious?: (() => void) | null;
     onNext?: (() => void) | null;
     onOpenSource?: (() => void) | null;
-    /** Replace an embedded detail panel with this task's standalone route. */
     onOpenPage?: () => void;
-    /** Copy the task's address on its provider. Null for a draft. */
     onCopyLink?: (() => void) | null;
-    /** Delete the task. Null for an issue: only a draft can be deleted. */
     onDelete?: (() => void) | null;
+    sessionLink?: TaskSessionLinkControl | null;
     onOpenList: () => void;
   }
 
@@ -50,15 +39,13 @@
     onOpenPage,
     onCopyLink = null,
     onDelete = null,
+    sessionLink = null,
     onOpenList,
   }: Props = $props();
 
   const providerName = $derived(PROVIDER_NAMES[task.providerId]);
 </script>
 
-<!-- The centred pair names the task by its reference and says which list the
-     back arrow returns to, so the one control on the left never has to be
-     guessed at. -->
 <div
   class="flex h-14 shrink-0 items-center gap-1 px-2 text-workspace-chrome"
 >
@@ -122,6 +109,12 @@
         <DropdownMenu.Item onSelect={() => onCopyLink?.()} data-testid="task-copy-link">
           <LinkIcon size={14} />
           <span class="flex-1 text-left">Copy {providerName} link</span>
+        </DropdownMenu.Item>
+      {/if}
+      {#if sessionLink}
+        <DropdownMenu.Item onSelect={sessionLink.run} data-testid="task-session-link">
+          {#if sessionLink.kind === "unlink"}<UnlinkIcon size={14} />{:else}<SessionLinkIcon size={14} />{/if}
+          <span class="flex-1 text-left">{sessionLink.label}</span>
         </DropdownMenu.Item>
       {/if}
       {#if onDelete}

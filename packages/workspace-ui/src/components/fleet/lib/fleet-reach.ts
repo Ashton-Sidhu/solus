@@ -1,14 +1,7 @@
 import type { ReachedMachine } from '@solus/client-core/reached-machines'
 import type { FleetMachine, Point } from './fleet-model'
 
-/**
- * Which of your hosts reach each other, as lines on the host map, and what a drop
- * of one host onto another does. A person's hosts reach each other with no step,
- * through introductions; the map shows that reach, its health, and lets the person
- * introduce two hosts again or forget an introduction.
- */
 
-/** How one way of a reach is doing. An introduction sends no health, so it reads as working. */
 export type ReachHealth = 'working' | 'unknown' | 'expiring' | 'failing' | 'expired'
 
 export function reachHealthOf(machine: ReachedMachine): ReachHealth {
@@ -29,7 +22,6 @@ export function reachNeedsAttention(health: ReachHealth): boolean {
   return TROUBLE[health] >= TROUBLE.expiring
 }
 
-/** How each health is drawn. A healthy line stays neutral so trouble stands out; each kind of trouble has its own dash. */
 export const REACH_STYLES = {
   working: { color: 'color-mix(in oklch, var(--foreground) 42%, transparent)', dash: null, width: 1.5 },
   unknown: { color: 'color-mix(in oklch, var(--foreground) 28%, transparent)', dash: null, width: 1 },
@@ -46,21 +38,15 @@ export const REACH_HEALTH_LABELS = {
   expired: 'Expired',
 } satisfies Record<ReachHealth, string>
 
-/** Two hosts that reach each other, one way or both, drawn as one line. */
 export interface ReachEdge {
-  /** Both server ids, in a fixed order. */
   id: string
   a: string
   b: string
-  /** How `a` reaches `b`; null when it does not. */
   forward: ReachedMachine | null
-  /** How `b` reaches `a`; null when it does not. */
   back: ReachedMachine | null
-  /** The worse of the two ways: a line wears its most troubled way. */
   health: ReachHealth
 }
 
-/** The machines one host reaches, as its owner reads them (`reachedMachinesStore`). */
 export interface ReachSource {
   serverId: string
   reached: readonly ReachedMachine[]
@@ -68,10 +54,6 @@ export interface ReachSource {
 
 export const reachEdgeId = (left: string, right: string): string => (left < right ? `${left}\n${right}` : `${right}\n${left}`)
 
-/**
- * One edge for each two hosts on the map where either reaches the other. A reached
- * machine that is not on the map (another person's host, an old record) has no line.
- */
 export function reachEdges(sources: readonly ReachSource[], serverIdOf: (installationId: string) => string | undefined): ReachEdge[] {
   const edges = new Map<string, ReachEdge>()
   for (const source of sources) {
@@ -92,7 +74,6 @@ export function reachEdges(sources: readonly ReachSource[], serverIdOf: (install
 
 export const isTwoWay = (edge: ReachEdge): boolean => edge.forward !== null && edge.back !== null
 
-/** The hosts one step from `serverId`: what selecting it lights. A reach is not followed through. */
 export function reachNeighbors(edges: readonly ReachEdge[], serverId: string): Set<string> {
   const neighbors = new Set<string>()
   for (const edge of edges) {
@@ -102,17 +83,10 @@ export function reachNeighbors(edges: readonly ReachEdge[], serverId: string): S
   return neighbors
 }
 
-/* ---------- lines ---------- */
 
-/** More lanes than this push the zone too far in: the longest lines share the outermost lane. */
 export const MAX_REACH_LANES = 5
 
-/**
- * The lane of each line that joins two cards: a line runs out to its lane, along
- * it, and back in. Short lines take the lanes nearest the cards, and two lines
- * share a lane only where they do not overlap, so no line runs over another.
- */
-/** The lane of each line drawn, by edge id, and how many lanes they take. */
+
 export interface ReachLaneAssignment {
   lanes: Map<string, number>
   count: number
@@ -138,7 +112,6 @@ export function reachLanes(edges: readonly ReachEdge[], cardY: ReadonlyMap<strin
 export interface ReachEnd {
   serverId: string
   point: Point
-  /** The way into this host exists, so the line ends in an arrowhead here. */
   isReached: boolean
 }
 
@@ -148,11 +121,6 @@ export interface ReachPath {
   ends: [ReachEnd, ReachEnd]
 }
 
-/**
- * The lines between cards. `cards` gives each card's outer edge and middle,
- * `laneX` the place of each lane, and `endSpread` the distance between two lines
- * that meet one card, all in the map's percent units.
- */
 export function reachPaths(
   edges: readonly ReachEdge[],
   cards: ReadonlyMap<string, { edge: number; y: number }>,
@@ -161,7 +129,6 @@ export function reachPaths(
   endSpread: number,
 ): ReachPath[] {
   const drawn = edges.filter((edge) => lanes.has(edge.id) && cards.has(edge.a) && cards.has(edge.b))
-  // The lines into one card spread across it, in the order of the cards at their other ends.
   const endsOf = new Map<string, Array<{ edgeId: string; otherY: number }>>()
   for (const edge of drawn) {
     for (const [here, there] of [[edge.a, edge.b], [edge.b, edge.a]] as const) {
@@ -192,9 +159,7 @@ export function reachPaths(
   })
 }
 
-/* ---------- introducing two hosts ---------- */
 
-/** Why a host cannot take part in an introduction from this device; null when it can. */
 export function introduceBlock(machine: FleetMachine, isLocalOwner: boolean): string | null {
   if (machine.zone === 'cloud') return `${machine.label} is a Solus Cloud machine. It reaches your hosts through your account.`
   if (machine.zone === 'shared') return `${machine.label} is shared with you. Only its owner can introduce it.`
@@ -208,12 +173,6 @@ export type IntroduceAction =
   | { kind: 'introduce'; sourceId: string; targetIds: string[]; skipped: string[] }
   | { kind: 'explain'; message: string }
 
-/**
- * What a drop of `sourceId`'s handle on `dropId` does. A drop on one of several
- * selected hosts introduces the source to each of them; a drop elsewhere, to that
- * one host. Hosts that cannot take part are skipped and named; when none can, the
- * drop says why in place. Null for a drop on the source itself.
- */
 export function introduceAction(input: {
   sourceId: string
   dropId: string

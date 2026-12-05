@@ -1,23 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Measure the packaged app's startup time.
- *
- * Launches `release/mac-arm64/Solus.app`'s binary N times with
- * `SOLUS_STARTUP_TRACE=1`, reads the phase marks it writes to stdout, and
- * reports the median split of the critical path. The headline number is
- * `spawn -> window shown`: process spawn to the `solus:renderer-ready` IPC that
- * makes the workspace window visible, which is the first moment a user sees Solus.
- *
- * Each run gets an isolated data directory and a free port so a bench never
- * touches — or races — the Solus the developer is actually using. The directory
- * is created once and reused across runs, so run 2..N see the warm caches a
- * relaunch really has.
- *
- * Usage:
- *   bun scripts/measure-startup.ts [--runs 7] [--app <path>] [--label baseline] [--transcript]
- * --transcript requires a disposable restored session in the isolated bench profile.
- * Never copy live application data into the benchmark profile.
- */
 import { spawn } from 'child_process'
 import { mkdirSync, rmSync } from 'fs'
 import { join, resolve } from 'path'
@@ -43,21 +24,15 @@ const PHASES = [
 ] as const
 type Phase = (typeof PHASES)[number]
 
-/** Reported as an absolute mark: these run beside the critical path, not on it. */
 const OFF_CRITICAL_PATH: ReadonlySet<string> = new Set(['core.booted', 'solus.boot.transcript.requested', 'solus.boot.transcript.received', 'solus.boot.transcript.applied', 'solus.boot.transcript.painted'])
 
-/** The mark that ends the measurement: main shows the window on this one. */
 const TERMINAL_PHASE: Phase = process.argv.includes('--transcript')
   ? 'solus.boot.transcript.painted' : 'renderer.ready'
-/** The renderer's own marks arrive just after it, so the run settles on the next tick. */
 const MARK_DRAIN_MS = 400
-/** A run that has not shown its window by now is a failure, not a slow start. */
 const RUN_TIMEOUT_MS = 60_000
-/** Away from 3001 (desktop) and 3000, so a bench never collides with the real app. */
 const BENCH_PORT = 43117
 
 interface RunResult {
-  /** Milliseconds from spawn to each phase. Absent if the phase never fired. */
   phases: Partial<Record<Phase, number>>
   total: number
 }
@@ -115,15 +90,10 @@ async function measureOnce(binary: string, dataDir: string): Promise<RunResult> 
     for (const line of lines) {
       if (!line.startsWith('SOLUS_STARTUP ')) continue
       const [, phase, epoch] = line.split(' ')
-      // SAFETY: an unrecognised phase name only adds a key the report never
-      // reads — it iterates PHASES, not the recorded keys.
       phases[phase as Phase] = Number(epoch) - spawnedAt
       if (phase === TERMINAL_PHASE) {
         const total = Number(epoch) - spawnedAt
         clearTimeout(timer)
-        // The renderer's marks are read back over the debug channel and land a
-        // few milliseconds behind the IPC that ends the run. Settling on this
-        // line would drop them from every report.
         setTimeout(() => settle({ phases, total }), MARK_DRAIN_MS)
       }
     }
@@ -137,8 +107,6 @@ async function measureOnce(binary: string, dataDir: string): Promise<RunResult> 
     return await done
   } finally {
     child.kill('SIGTERM')
-    // The app intercepts the first quit for a bounded cleanup pass; give it that
-    // window before insisting, so the next run starts from a clean database.
     await new Promise<void>((res) => {
       const kill = setTimeout(() => {
         child.kill('SIGKILL')
@@ -173,8 +141,6 @@ async function main(): Promise<void> {
   process.stdout.write(`data dir  ${dataDir}\n\n`)
 
   const results: RunResult[] = []
-  // Run 1 is discarded: it pays for the first read of an 877 MB bundle and, on a
-  // fresh data dir, for one-time setup. Neither is what a relaunch costs.
   for (let run = 0; run <= runs; run++) {
     const result = await measureOnce(binary, dataDir)
     const tag = run === 0 ? 'warmup' : `run ${run}`
@@ -188,8 +154,6 @@ async function main(): Promise<void> {
     const samples = results.map((r) => r.phases[phase]).filter((v): v is number => v !== undefined)
     if (samples.length === 0) continue
     const at = median(samples)
-    // Server boot runs concurrently with the renderer, so a delta against the
-    // previous row would be meaningless — report its absolute mark only.
     const offPath = OFF_CRITICAL_PATH.has(phase)
     const delta = offPath ? '' : `  (+${ms(at - previous)})`
     if (!offPath) previous = at

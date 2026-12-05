@@ -8,11 +8,8 @@ import { automaticCodebase } from './codebase-choice'
 import type { CodebaseDecisions } from './project-selection'
 
 interface CodebaseStartReads {
-  /** The tab or draft the strip describes. */
   readonly sourceId: string
-  /** Its run, or undefined while it has none of its own. */
   readonly run: RunConfig | undefined
-  /** The session of the tab has a first turn: no codebase is chosen for it without the person. */
   readonly isStarted: boolean
   store: {
     readonly hosts: readonly Pick<CodebaseHost, 'serverId' | 'status'>[]
@@ -23,45 +20,16 @@ interface CodebaseStartReads {
   }
   decisions: Pick<CodebaseDecisions, 'isDecided' | 'note'>
   applyLocation(next: RunLocation): void
-  /** The run asks for a new worktree of a folder with no repository, and the person named no base branch. */
   readonly needsBaseBranch: boolean
-  /** Open the start control, where the base branch field is. */
   openStartControl(): void
 }
 
-/** The folder whose codebases decide the automatic choice, or null when the run has none to decide for. */
 function decidableFolder(run: RunConfig | undefined, isStarted: boolean): Place | null {
-  // A clone has no folder on its run host until Send. A run that says "No
-  // codebase" uses its project: the person chose that, or the session it came from used a project.
   if (!run || isStarted || pendingClone(run) || refusesCodebase(run)) return null
   const folder = isDispatch(run) ? projectHome(run) : checkoutPlace(run)
   return folder && folder.path && folder.path !== '~' && !isChat(folder.path) ? folder : null
 }
 
-/**
- * The codebase reads of the destination strip (docs/plans/codebases.md §9,
- * "Start"). While the strip shows, the list of codebases is current, and so
- * are the members of the run's codebase.
- *
- * A run whose codebase is deleted has no codebase: a person deleted it on a
- * different client, or the record of the session names it still. This applies
- * to a started session also, and the host makes no codebase for that folder
- * again.
- *
- * A folder that is in exactly one codebase starts with that codebase. It is
- * decided one time for each folder, so "No codebase" stays the person's
- * choice. The directory picker moves a draft outside the strip, so the run is
- * observed, not the click on the project chip.
- *
- * A folder that no codebase holds is not decided: the host forms the
- * codebase of a container when a person opens the folder, and the record can
- * arrive after the draft is there. It then applies.
- *
- * The worktree shortcut asks for a new worktree with no menu open. A folder
- * with no repository has no branch for that worktree, so the start control
- * opens on its base branch field. A run that was restored in that state opens
- * nothing: the person did not just ask.
- */
 export function useCodebaseStart(reads: CodebaseStartReads): void {
   $effect(() => untrack(() => reads.store.watch()))
 

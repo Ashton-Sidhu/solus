@@ -35,7 +35,6 @@ function lexicalTypeParameterNames(node: ESTree.Node): ReadonlySet<string> {
   return names;
 }
 
-/** Ban function contracts that return unknown instead of a parsed domain type. */
 export const noUnknownReturnsRule = defineRule({
   meta: {
     type: "problem",

@@ -1,10 +1,5 @@
 <script lang="ts">
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
-  /** The hosts' own settings: they apply to all work on those machines and to
-   *  everyone who uses them. Choosing another host here changes none of your
-   *  personal settings. Its analytics consent is on Telemetry. With all servers
-   *  in scope, each control shows Mixed when the servers differ, and a change
-   *  sets every server (docs/plans/settings-scope.md). */
   import { hosts as hostDirectory } from "../../contexts";
   import { hostSettingsStore } from "../../contexts/app/host-settings.store.svelte";
   import { Switch } from "../ui/switch";
@@ -20,11 +15,9 @@
   import { firstLock, scopedValue } from "./lib/settings-scope";
   import { automationRetentionStore, recordingRetentionStore } from "../../contexts/hosts/host-retention.store.svelte";
 
-  /** The servers in the Settings host scope, the primary first. */
   let { hosts, searchQuery = "" }: { hosts: { serverId: string; label: string }[]; searchQuery?: string } = $props();
   const serverIds = $derived(hosts.map((host) => host.serverId));
   const states = $derived(serverIds.map((serverId) => hostSettingsStore.states.get(serverId)));
-  /** An older host has no preview tunnel setting: the switch covers the others. */
   const previewServerIds = $derived(serverIds.filter((_, index) => states[index]?.previewTunnelEnabled !== undefined));
   const previewTunnel = $derived(scopedValue(states.map((state) => state?.previewTunnelEnabled)));
   const previewTunnelLock = $derived(firstLock(serverIds.map((serverId) => hostLock(serverId, "previewTunnelEnabled"))));

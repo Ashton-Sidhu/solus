@@ -48,7 +48,6 @@ const GithubEmojiContext = createContext(false);
 const ChangeRequestUrlContext = createContext<string | null>(null);
 
 export function PullRequestMarkdownRepository(props: {
-  /** The change request the markdown belongs to, whose host decides what its text links. */
   readonly changeRequest: { readonly provider: string; readonly url: string } | null | undefined;
   readonly params: PullRequestParams;
   readonly children: ReactNode;
@@ -114,10 +113,6 @@ export function PullRequestMarkdown(props: {
   readonly markdown: string;
   readonly imageGroupMarkdown?: string;
   readonly lineBreaks?: boolean;
-  /**
-   * `markerOffset` is into `markdown`. Returning false, or a tap that can't be traced back to
-   * the source, undoes the tick the renderer already drew.
-   */
   readonly onTaskListChange?: (input: {
     readonly markerOffset: number;
     readonly checked: boolean;

@@ -13,8 +13,7 @@ export interface DeferredShellSnapshot extends OrchestrationV2ShellSnapshot {
   >;
 }
 
-// A zero sleep is a microtask yield, which on React Native runs before the next frame.
-// A 1ms sleep takes a host timer, so the rows can render before the deferred decode.
+
 const yieldToHost = Effect.sleep("1 millis");
 
 const decodeThreadLinks = Schema.decodeUnknownEffect(
@@ -22,10 +21,6 @@ const decodeThreadLinks = Schema.decodeUnknownEffect(
 );
 const LINKS_PER_BATCH = 400;
 
-/**
- * Removes each parsed thread row's pull request links from `snapshot` in place and returns
- * them in row order, for `deferPullRequests` once the rows are decoded.
- */
 export function detachPullRequests(snapshot: unknown): ReadonlyArray<unknown> {
   if (!Predicate.isObject(snapshot)) return [];
   const rows: unknown = snapshot.threads;
@@ -43,7 +38,6 @@ export function deferPullRequests<S extends OrchestrationV2ShellSnapshot>(
   rawLinks: ReadonlyArray<unknown>,
 ): S & Required<Pick<DeferredShellSnapshot, "loadPullRequests">> {
   const threadIds = snapshot.threads.map((thread) => thread.id);
-  // Schema decoding runs when called, so each thread's decode is built after a yield.
   const loadPullRequests = Effect.gen(function* () {
     const linksByThreadId = new Map<ThreadId, ReadonlyArray<ThreadPullRequestLink>>();
     let batchSize = LINKS_PER_BATCH;

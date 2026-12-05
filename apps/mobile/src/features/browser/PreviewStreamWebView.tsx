@@ -53,15 +53,12 @@ export interface PreviewPictureInPictureState {
 type NativeStreamBridge = {
   readonly ref?: Ref<PreviewStreamRef>;
   readonly onUnauthorized: () => void;
-  /** Asks for fresh access after a refusal, once `delayMs` has passed. */
   readonly onRefused: (delayMs: number) => void;
   readonly onGone?: () => void;
   readonly onViewport?: (viewport: { readonly width: number; readonly height: number }) => void;
-  /** The direction a drag scrolls the page, every few dozen pixels of it. */
   readonly onScrollDirection?: (direction: "up" | "down") => void;
   readonly onControl?: (control: PreviewStreamControl | null) => void;
   readonly onPictureInPicture?: (state: PreviewPictureInPictureState, detail?: string) => void;
-  /** True while frames show, so commands reach the page. */
   readonly onStreamingChange?: (streaming: boolean) => void;
   readonly compact?: boolean;
   readonly pdfUri?: string | null;
@@ -172,7 +169,6 @@ function AuthorizedPreviewStream({
   const gt = useGT();
   const [attempt, setAttempt] = useState(0);
   const [previousAccess, setPreviousAccess] = useState(props.access);
-  // Wait for refreshed access, including cookie credentials with unchanged JSON.
   if (props.access !== previousAccess) {
     setPreviousAccess(props.access);
     setAttempt((current) => current + 1);
@@ -276,8 +272,6 @@ function PreviewStreamDocumentView({
     webView.current?.injectJavaScript(
       `window.T3PreviewStream?.command(${JSON.stringify(input)}); true;`,
     );
-  // Reads here rather than in the screen: a tab switch during the iOS paste prompt unmounts
-  // this view and nulls its WebView ref, so the text can never type into another tab.
   const paste = () =>
     void Clipboard.getStringAsync().then(
       (text) => {
@@ -309,7 +303,6 @@ function PreviewStreamDocumentView({
     onStreamingChange?.(false);
     onControl?.(null);
   });
-  // The stream lives exactly as long as this view.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the bootstrap timeout and stops the WebView stream when this view unmounts
   useLayoutEffect(() => {
     active.current = true;
@@ -343,7 +336,7 @@ function PreviewStreamDocumentView({
   };
   return (
     <View className="flex-1" style={{ backgroundColor: background }}>
-      {/* With control, the bar's menu offers releasing it, so the row would only take space. */}
+      { }
       {!compact && control?.controller !== "you" ? (
         <View className="flex-row items-center justify-between gap-2 border-b border-secondary-border px-3 py-2">
           <AppText className="text-xs text-foreground-muted">
@@ -436,7 +429,6 @@ function PreviewStreamDocumentView({
                 }
                 setStatus(message.status);
                 if (message.status === "connecting") {
-                  // Dialogs may have closed and reopened while this viewer was disconnected.
                   dialogRef.current = null;
                   setControl(null);
                   onControl?.(null);

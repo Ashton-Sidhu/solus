@@ -19,49 +19,25 @@
   import { formatCost, formatCostTick } from "../../insights/lib/format";
   import { barClockTime, clockTime, turnClockLabel } from "./lib/overview-view";
 
-  /**
-   * The session as its work and its spend over time
-   * (docs/plans/session-artifacts.md). Each bar is one round span of working
-   * time, as tall as the tool calls the agent made in it; a span with none
-   * draws nothing. Over the bars, on its own axis at the right, a smooth line
-   * climbs with what the turns cost so far: each turn's cost is spread over its
-   * working time, so a costly turn is a steep climb. The time axis names when
-   * each turn started and marks where every turn begins. A wait of an hour or
-   * more is a break, and the line says how long it was. Pointing shows a card
-   * with the bar in numbers. Selecting a turn scopes the surface to it: one
-   * brush glides from turn to turn, and selecting the same turn again shows
-   * the whole session. A turn with no known cost adds nothing to the line, and
-   * with no known cost at all there is no line.
-   */
   interface Props {
     turns: readonly TimelineTurn[];
     toolCallTimes: readonly number[];
-    /** The tool calls of the sessions it started, stacked on its own bars. Empty draws its own alone. */
     agentCallTimes?: readonly number[];
-    /** What its turns cost, and under the whole tree its agents' turns too. Empty draws no cost line. */
     turnCosts?: readonly TurnCost[];
-    /** The session still works: the line ends at "now". */
     live: boolean;
-    /** The turn the surface is scoped to, by its prompt's id. Null is the whole session. */
     scopeTurnId: string | null;
     onScope: (turnId: string | null) => void;
-    /** Reads the turns before the first one shown. Present while the conversation holds only its recent history. */
     onLoadEarlier?: () => void;
     loadingEarlier?: boolean;
   }
   let { turns, toolCallTimes, agentCallTimes = [], turnCosts = [], live, scopeTurnId, onScope, onLoadEarlier, loadingEarlier = false }: Props = $props();
 
-  /** Tall enough that a costly turn reads as a climb and a busy minute as a peak. */
   const PLOT_HEIGHT = 160;
-  /** The room under the plot for the turn marks and the start times. */
   const LABEL_ROOM = 22;
-  /** The scroller's top padding: room for the brush, which reaches a little over the bars. */
   const PLOT_TOP = 6;
   const MIN_PITCH = 5;
   const LABEL_WIDTH = 52;
-  /** Room at the line's end for the "now" rule and its label. */
   const NOW_GUTTER = 28;
-  /** A bar with one call is still this tall. */
   const MIN_BAR_PX = 3;
 
   let viewWidth = $state(0);
@@ -69,9 +45,7 @@
   let scroller = $state<HTMLDivElement | null>(null);
   let turnButtons = $state<(HTMLButtonElement | null)[]>([]);
   let pointedBar = $state<number | null>(null);
-  /** Where the brush last was, so it fades in place when the scope clears. */
   let lastScopeIndex = $state(0);
-  /** False until the plot has its width, so the brush is placed, not flown in, on the first paint. */
   let placed = $state(false);
 
   const gutter = $derived(live ? NOW_GUTTER : 0);
@@ -82,19 +56,16 @@
   const costTop = $derived(costAxisTop(layout.totalCostUsd));
   const rows = $derived(timelineChartRows(layout, costTop, MIN_BAR_PX / PLOT_HEIGHT));
   const barIndexes = $derived(rows.map((row) => row.index));
-  // With more turns than the pane has room for, the plot keeps its bars readable and scrolls.
   const plotWidth = $derived(Math.max(roomWidth, layout.bars.length * MIN_PITCH));
   const pitch = $derived(layout.bars.length > 0 ? plotWidth / layout.bars.length : MIN_PITCH);
   const barWidth = $derived(Math.max(2, Math.min(5, Math.round(pitch * 0.6))));
 
-  /** A turn's stretch of the line: its bars and the wait after them, up to the next turn's start. */
   const stretches = $derived(
     layout.ranges.map((range, index) => {
       const end = layout.ranges[index + 1]?.from ?? layout.bars.length;
       return { from: range.from, end, left: range.from * pitch, width: (end - range.from) * pitch };
     }),
   );
-  /** The turn each bar's stretch belongs to. */
   const barTurns = $derived.by(() => {
     const owners: number[] = [];
     stretches.forEach((stretch, index) => {
@@ -116,7 +87,6 @@
   const pointed = $derived(pointedBar === null ? null : (layout.bars[pointedBar] ?? null));
   const pointedTurn = $derived(pointedBar === null ? null : (barTurns[pointedBar] ?? null));
   const pointedTurnCost = $derived(pointed?.turn == null ? null : (layout.turnCostUsd[pointed.turn] ?? null));
-  /** Where the card sits: beside the pointed bar, on the side with room. */
   const cardX = $derived(pointedBar === null ? 0 : (pointedBar + 0.5) * pitch - scrollLeft);
   const cardFlips = $derived(cardX > viewWidth / 2);
 
@@ -126,7 +96,6 @@
     return () => cancelAnimationFrame(frame);
   });
 
-  // The newest turn is at the end of the line: a plot too wide for the pane starts there.
   $effect(() => {
     if (scroller && plotWidth > roomWidth) scroller.scrollLeft = scroller.scrollWidth;
   });
@@ -136,7 +105,6 @@
     onScope(index === null ? null : turns[index].id);
   }
 
-  /** One turn forward or back. A step past either end returns to the whole session. */
   function step(delta: number, moveFocus: boolean) {
     const from = scopeIndex ?? (delta > 0 ? -1 : turns.length);
     const next = from + delta;
@@ -170,7 +138,6 @@
     pointed: "fill-(--solus-accent)",
     pointedOn: "fill-[color-mix(in_srgb,var(--solus-accent)_62%,var(--foreground))]",
   };
-  /** The bars are the accent, as the app's charts are: soft at rest, stronger for the turn under the pointer, full for the bar under it and for the selected turn, and faint for the turns a selection steps back. */
   function barTone(barIndex: number, turnIndex: number): keyof typeof BAR_TONE {
     const selected = scopeIndex === turnIndex;
     if (barIndex === pointedBar) return selected ? "pointedOn" : "pointed";
@@ -185,11 +152,9 @@
 </script>
 
 <div class="px-4 pt-3.5 pb-3">
-  <!-- The caption: the selected turn, else the whole session. At its end, the key to the chart. -->
   <div class="flex h-6 min-w-0 items-center gap-3">
     <span class="flex min-w-0 flex-1 items-baseline gap-2">
       {#if scopedTurn && scopeIndex !== null}
-        <!-- The turn's start leads, as "Whole session" does; the prompt follows it and gives way first. -->
         <span class="shrink-0 text-[13px] font-medium tabular-nums text-foreground">{clockTime(scopedTurn.startedAt)}</span>
         <span class="shrink-0 text-xs tabular-nums text-muted-foreground">{turnDuration(scopeIndex)}</span>
         {#if scopedTurnCost !== null}
@@ -208,7 +173,6 @@
         </span>
       {/if}
     </span>
-    <!-- The key: what a bar is, the agents' part of it, and the line. -->
     <span class="flex shrink-0 items-center gap-3 text-[11px] text-muted-foreground @max-[34rem]/pane:hidden">
       <span class="flex items-center gap-1.5">
         <span class="size-2 rounded-[2px] bg-[color-mix(in_srgb,var(--solus-accent)_60%,transparent)]"></span>Tool calls per {layout.span.label}
@@ -280,7 +244,6 @@
       onscroll={() => (scrollLeft = scroller?.scrollLeft ?? 0)}
     >
       <div class="relative" style:width="{plotWidth + gutter}px" style:height="{PLOT_HEIGHT + LABEL_ROOM}px">
-        <!-- The group takes no focus of its own: the turn in the tab order is one of its stretches. -->
         <!-- svelte-ignore a11y_interactive_supports_focus -->
         <div
           role="radiogroup"
@@ -303,7 +266,6 @@
               style:width="{Math.max(0, brush.width - 4)}px"
             ></span>
           {/if}
-          <!-- One plot 1 tall: the bars on the calls' scale, the line on the cost's. Neither takes the pointer: the turns under them do. -->
           <div class="pointer-events-none absolute inset-0" aria-hidden="true">
             <Chart
               data={rows}
@@ -316,7 +278,6 @@
             >
               <Svg class="overflow-visible">
                 {#if drawsCost}
-                  <!-- The cost axis's upper rungs; zero is the floor the bars stand on. -->
                   <Rule y={0.5} class="stroke-[var(--hairline)]" />
                   <Rule y={1} class="stroke-[var(--hairline)]" />
                   <Area
@@ -337,7 +298,6 @@
                     />
                   {/if}
                   {#if row.agents}
-                    <!-- The agents' calls of the same span, on top: the blue of the Changes card's kinds. -->
                     <Bar
                       data={row}
                       y={(bar: TimelineChartRow) => bar.agents}
@@ -349,7 +309,6 @@
                   {/if}
                 {/each}
                 <Rule y={0} class="stroke-[var(--hairline-strongest)]" />
-                <!-- Where each turn starts, marked on the time axis. -->
                 {#each stretches as stretch, index (turns[index].id)}
                   <line
                     class="stroke-[color-mix(in_srgb,var(--foreground)_24%,transparent)]"
@@ -360,7 +319,6 @@
                   />
                 {/each}
                 {#if drawsCost}
-                  <!-- A ring of card under the line keeps it a line where it crosses a bar. -->
                   <Spline
                     y={(row: TimelineChartRow) => row.cost}
                     curve={curveMonotoneX}
@@ -376,7 +334,6 @@
                     stroke-linejoin="round"
                   />
                   {#if pointedBar !== null}
-                    <!-- What was spent by the pointed bar. -->
                     <circle
                       class="fill-(--solus-tx-card-bg) stroke-[color-mix(in_oklab,var(--solus-art-4)_85%,var(--foreground))] stroke-2"
                       cx={(pointedBar + 0.5) * pitch}
@@ -403,7 +360,6 @@
               onclick={() => select(scopeIndex === index ? null : index)}
             ></button>
           {/each}
-          <!-- A break: the person was away, and the line says for how long. -->
           {#each layout.gaps as gap (gap.from)}
             {#if gap.isBreak}
               <span
@@ -417,7 +373,6 @@
           {/each}
         </div>
         {#if live}
-          <!-- Now: the line the session has reached. The bars stop here. -->
           <span
             aria-hidden="true"
             class="absolute -top-1 w-px bg-[color-mix(in_srgb,var(--foreground)_34%,transparent)]"
@@ -425,7 +380,6 @@
             style:height="{PLOT_HEIGHT + 4}px"
           ></span>
         {/if}
-        <!-- When each turn started, beside its mark. -->
         <div class="absolute inset-x-0 h-3.5 text-[11px] leading-[14px] tabular-nums text-muted-foreground" style:top="{PLOT_HEIGHT + 7}px">
           {#each labelled as index (turns[index].id)}
             <span
@@ -446,7 +400,6 @@
       </div>
     </div>
     {#if drawsCost}
-      <!-- The cost axis, beside the scroller so it stays in view however far the line scrolls. -->
       <div class="relative w-10 shrink-0" aria-hidden="true">
         {#each [0, costTop / 2, costTop] as tick (tick)}
           <span
@@ -459,7 +412,6 @@
       </div>
     {/if}
     {#if pointed && pointedBar !== null}
-      <!-- The pointed bar in numbers, beside it on the side with room. -->
       <div
         class="pointer-events-none absolute top-0 z-10 rounded-lg bg-(--solus-tx-card-bg) px-2.5 py-1.5 text-[11.5px] leading-[1.5] whitespace-nowrap tabular-nums shadow-[shadow:var(--solus-menu-shadow)]"
         style:left="{cardX}px"

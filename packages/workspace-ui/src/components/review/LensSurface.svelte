@@ -39,25 +39,15 @@
     type LensPullRequestAdapter,
   } from "./lib/lens-surface";
 
-  /**
-   * The Lens view of a change (docs/plans/review-lenses.md): one generated HTML
-   * artifact for this review target, made from the user's prompt. The host owns
-   * the job and the record; this surface reads them from the lens store and
-   * sends the user's commands back.
-   */
   let {
     subject,
     active,
     sourceTabId,
     pullRequest,
   }: {
-    /** Null while the checkout is still unknown. */
     subject: LensSubject | null;
-    /** The Lens view is the one showing. */
     active: boolean;
-    /** The conversation "Save as work" files the work against. */
     sourceTabId?: string;
-    /** Present on a pull-request review: comments can reach the pull request. */
     pullRequest?: LensPullRequestAdapter;
   } = $props();
 
@@ -87,8 +77,6 @@
   let editorOpen = $state(false);
   let floatingComposer = $state<ReturnType<typeof FloatingComposer> | null>(null);
   let composer = $state<ReturnType<typeof CommentComposer> | null>(null);
-  /** The model and reasoning for edits and regenerations from this lens. It
-   *  starts at the review companion in Settings; a change here is for this lens only. */
   let selection = $state(untrack(() => lensPickerSelection(settings, agentContext.metadata)));
   const agent = $derived<ResolvedReviewAgent>({
     agent: selection.provider,
@@ -96,16 +84,12 @@
     reasoningEffort: selection.reasoningEffort,
   });
 
-  // Read the lens again each time the view opens, so "Outdated" follows edits
-  // made while it was hidden. Never generate on open: a lens is manual in v1,
-  // and the empty state is a real offer.
   $effect(() => {
     const next = subject;
     if (!next || !active) return;
     void untrack(() => reviewLensStore.load(next));
   });
 
-  // Looking at the tab is what reads a new lens.
   $effect(() => {
     if (!active || !snapshot) return;
     void snapshot.revision;
@@ -193,7 +177,6 @@
       (target) => reviewLensStore.changeComments(target, { kind: "add", comment: { pin, label, body, ...anchor } }),
       false,
     );
-    // Open the new comment's card, so "Post to PR" is one click away.
     const added = current?.comments.find((comment) => !knownIds.has(comment.id));
     if (added && !draftPin) openCommentId = added.id;
   }
@@ -217,7 +200,6 @@
       try {
         await reviewLensStore.changeComments(target, { kind: "mark-drafted", commentId, draftId });
       } catch (error) {
-        // The draft and the lens comment move together, or not at all.
         adapter.removeDraft(draftId);
         throw error;
       }
@@ -320,14 +302,8 @@
         </TooltipUI.Root>
       {/snippet}
 
-      <!-- A floating header with no rule under it: the lens reads as the page
-           below. The actions sit in a group with a hairline edge and no shadow,
-           with the same soft corners as the diff toolbar. -->
       <header class="shrink-0 px-2 pt-2.5 pb-1 text-workspace-chrome">
         {#if showStart}
-          <!-- Setting up a new lens: the header names that step and offers what
-               helps with it. The lens it replaces stays one click back; Escape
-               does the same. -->
           <div class="flex h-11 min-w-0 items-center gap-2.5 pointer-coarse:h-13">
             <TooltipUI.Root>
               <TooltipUI.Trigger>
@@ -434,11 +410,7 @@
         </div>
       {/if}
 
-      <!-- Hidden, not unmounted, while a new lens is set up: going back shows
-           the lens at once instead of loading its HTML again. -->
       <div class="relative flex min-h-0 flex-1 flex-col" class:hidden={showStart}>
-      <!-- A flex column, so the frame can fill the pane: the lens skeleton
-           needs the room while the HTML loads. -->
       <div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <div class="relative flex-1" bind:this={frameWrapEl}>
           <SandboxFrame html={current.lens.html} isolated lazy={false} expandable={false} fillAvailable>

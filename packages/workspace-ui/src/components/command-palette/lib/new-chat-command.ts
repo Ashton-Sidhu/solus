@@ -5,7 +5,6 @@ import { effectiveCombo } from '../../../lib/keybindings/editing'
 import { formatComboText } from '../../../lib/keybindings/match'
 import type { Command } from './commands'
 
-/** "New chat", the same entry in every client's palette: a draft with no project. */
 export function newChatCommand(workspace: Pick<WorkspaceContext, 'drafts' | 'router' | 'settings'>): Command {
   return {
     id: 'new-chat',

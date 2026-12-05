@@ -3,16 +3,12 @@ import type { AttentionEntry, AttentionKind } from './attention-types'
 
 const NOTIFIABLE_KINDS = new Set<AttentionKind>(['needs_approval', 'question', 'failed'])
 
-// ─── Preferences ───
-//
-// Two independent axes. A channel is how a notification reaches the user; an
-// event is what happened. A notification is delivered only when its event is
-// on and the channel it would use is on, so "none" is every channel off.
+
+
 
 export const NOTIFICATION_CHANNELS = ['sound', 'toast', 'system'] as const
 export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number]
 
-/** Session events: what an agent did. Delivered through the channels. */
 export const SESSION_NOTIFICATION_EVENTS = [
   'needs_approval',
   'question',
@@ -26,8 +22,6 @@ export const SESSION_NOTIFICATION_EVENTS = [
 ] as const
 export type SessionNotificationEvent = (typeof SESSION_NOTIFICATION_EVENTS)[number]
 
-/** App notices: something happened around the workspace rather than in a
- *  session. Always an in-app toast; the event switch is the only gate. */
 export const APP_NOTICE_EVENTS = [
   'review_guide_ready',
   'review_lens_ready',
@@ -46,8 +40,6 @@ export interface NotificationPreferences {
   events: Record<NotificationEvent, boolean>
 }
 
-/** Sound and system alerts on, toasts off: the behavior before preferences
- *  existed, so an upgrade changes nothing a user did not choose. */
 export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   channels: { sound: true, toast: false, system: true },
   events: {
@@ -69,7 +61,6 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
   },
 }
 
-/** Partial on both axes: a settings switch sends the one flag it moved. */
 export const notificationPreferencesPatchSchema = z.object({
   channels: z.object({
     sound: z.boolean().optional(),
@@ -89,8 +80,6 @@ export const notificationPreferencesPatchSchema = z.object({
     review_guide_ready: z.boolean().optional(),
     review_lens_ready: z.boolean().optional(),
     update_available: z.boolean().optional(),
-    /** Retired with the host-found toast. Stored and synced settings still
-     *  carry it, so it is read and dropped rather than refused. */
     host_discovered: z.boolean().optional(),
     teammate_presence: z.boolean().optional(),
     share_revoked: z.boolean().optional(),
@@ -127,8 +116,6 @@ export function notificationEventForAttentionKind(kind: AttentionKind): SessionN
   }
 }
 
-/** A trigger is finer than an event so the sound log can tell an artifact
- *  from a document; the preference switch is per event. */
 export function notificationEventForSoundTrigger(trigger: NotificationSoundTrigger): SessionNotificationEvent {
   switch (trigger) {
     case 'turn_settled': return 'turn_finished'
@@ -211,8 +198,6 @@ export function payloadForAttentionEntry(
   return payload
 }
 
-/** A scoped chat route. A notification click always names the host that owns
- * the run — a bare session route would resolve against whichever host answers. */
 export function notificationSessionRoute(sessionId: string, serverId: string): string {
   return `/chat/${encodeURIComponent(sessionId)}~${encodeURIComponent(serverId)}`
 }

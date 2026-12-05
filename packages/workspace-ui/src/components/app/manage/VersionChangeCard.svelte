@@ -11,15 +11,6 @@
   import type { VersionActions } from "./lib/version-actions.svelte";
   import { changeWhen, diffTotals, missingSecretsTail, preflightBuildError, preflightLines, versionFactsText } from "./lib/versions";
 
-  /**
-   * The save the history selected, plain on the page beside it: no card. Its
-   * head says what it is against and holds its action (Deploy, or a rollback
-   * or roll forward to the version built from it). "This deploy" is the
-   * host's preflight, as plain facts: what a deploy of it changes against the
-   * live version. A secret it needs with no value is a warning callout with
-   * Set secret; a failed build is an error callout. The live save says what
-   * it may use and has its build log. Then the diff of each file.
-   */
   interface Props {
     serverId: string;
     appId: string;
@@ -28,7 +19,6 @@
     isDeploying: boolean;
     actions: VersionActions;
     now: number;
-    /** Opens the Secrets section, for a secret the revision needs. Absent: the line has no link. */
     onOpenSecrets?: () => void;
   }
   let { serverId, appId, entry, live, isDeploying, actions, now, onOpenSecrets }: Props = $props();
@@ -36,7 +26,6 @@
   const commit = $derived(entry.revision.commit);
   const liveVersion = $derived(live.live);
   const isLive = $derived(entry.position === "live");
-  // A save that is not live is read against the live save: what a deploy or a rollback of it changes.
   const against = $derived(!isLive && liveVersion && liveVersion.revision !== commit ? liveVersion.revision : undefined);
   const diffKey = $derived([serverId, appId, commit, against ?? ""].join("\n"));
   const diff = $derived.by(() => {
@@ -44,7 +33,6 @@
     return untrack(() => appsStore.revisionDiff(serverId, appId, commit, against));
   });
 
-  // The preflight builds a save that has no version: read it only for a save that is not live.
   $effect(() => {
     const hostId = serverId;
     const id = appId;

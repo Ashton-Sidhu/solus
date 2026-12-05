@@ -7,7 +7,6 @@ import { TOKEN_ICONS } from './tokenStyle'
 export interface PrRefAttrs {
   number: number
   title: string
-  /** Set for a pull request of another repository of the session, with the folder it was picked from. */
   repo: RepoRef | null
   cwd: string | null
 }
@@ -22,7 +21,6 @@ export const PrRefExtension = createReferenceNode<PrRefAttrs>({
     repo: { default: null },
     cwd: { default: null },
   },
-  // The link text carries `#N ` (or `repo#N `) ahead of the title; the chip re-adds it.
   fromUrl: (url, label) => {
     const reference = parsePullRequestReferenceHref(url.href)
     const number = reference?.number ?? Number(url.searchParams.get('number'))

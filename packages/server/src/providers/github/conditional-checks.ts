@@ -3,14 +3,9 @@ import type { NumberedPrChecksSummary } from '@solus/contracts/checks-rpc-types'
 import type { RepoRef } from '@solus/contracts/providers'
 import type { GitHubClient } from './octokit'
 
-/** A held summary is used again for at most this long. No REST answer says
- *  which checks are required, so the GraphQL read runs again this often. */
 const HELD_MS = 5 * 60_000
-/** Summaries held per account; the oldest goes first. */
 const MAX_HELD = 1_000
 
-/** What REST says about the checks of a pull request: its head, its check
- *  runs, and its commit statuses. */
 interface Validator {
   text: string
   merged: boolean
@@ -20,22 +15,9 @@ interface HeldChecks {
   validator: string
   summary: PrChecksSummary
   readAt: number
-  /** A merged pull request's checks do not change again. */
   merged: boolean
 }
 
-/**
- * Check runs as a conditional read (docs/plans/pr-sync.md §11), as T3 Code
- * does in `gitHubConditionalChecks.ts`.
- *
- * The GraphQL check read costs points on each poll. Before it, three REST
- * reads ask whether anything moved: `pulls/{n}` for the head, then
- * `commits/{sha}/check-runs` and `commits/{sha}/status`. These go through the
- * ETag layer (conditional-reads.ts), and GitHub does not count a 304 against
- * the quota. When the answers are the same as at the last GraphQL read, and
- * that read is younger than `HELD_MS`, its summary is used again. The GraphQL
- * read runs only for the pull requests that moved.
- */
 export class ConditionalChecks {
   private readonly held = new WeakMap<GitHubClient, Map<string, HeldChecks>>()
 
@@ -62,7 +44,6 @@ export class ConditionalChecks {
       if (!last || validator.text !== last.validator) return
       if (!validator.merged && this.now() - last.readAt >= HELD_MS) return
       last.merged = validator.merged
-      // Most recently used goes last.
       held.delete(key)
       held.set(key, last)
       answers.set(number, last.summary)

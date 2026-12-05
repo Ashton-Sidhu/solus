@@ -81,12 +81,6 @@
     if (!rootEl) return;
     let disposed = false;
 
-    // Render without waiting for the highlighter worker pool. The pool only
-    // moves tokenization off the main thread; this editor never hands its
-    // instance to one, and a pool that fails to spawn never reports ready at
-    // all — which used to leave the whole source view permanently blank with
-    // nothing to see or act on. Highlighting quality may degrade; the editor
-    // must not disappear.
     void setDiffWorkerPoolTheme(settings.isDark);
     fileInstance = new PierreFile<never>(buildOptions());
     fileInstance.render({ file: buildFile(value), containerWrapper: rootEl });
@@ -103,9 +97,6 @@
       detachEditor = editor.edit(fileInstance);
     }
 
-    // Once the pool does come up it owns the render theme, so re-apply the
-    // options the instance was built with rather than leaving it on the
-    // pool's initialization theme.
     const unsubscribe = onDiffWorkerPoolReady(() => {
       if (disposed || !fileInstance) return;
       fileInstance.setOptions(buildOptions());

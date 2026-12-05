@@ -87,25 +87,29 @@ export function startSolus() {
   let restoredRowsHeld = false;
   function restoreShellCache(hostId: string, presumed?: PresumedHost) {
     if (shellCacheRestores.has(hostId)) return;
-    // `hasHistoryKey` then answers true or false when a session opens.
     void solus.sessionCache.forHost(hostId).readKeys();
-    const pending = solus.threads.restore(hostId, presumed);
-    shellCacheRestores.set(hostId, pending);
-    void pending.finally(() => {
-      if (!active || shellCacheRestores.get(hostId) !== pending) return;
-      shellCacheRestores.set(hostId, null);
+    const finishRestore = () => {
       markStart(`restore_done:${solus.threads.threads().length}`);
-      // The saved rows keep the native splash until Home lays them out. This read can end
-      // before Home mounts, and Home holds the splash only from its own first rows.
       if (!restoredRowsHeld && solus.threads.threads().length > 0) {
         restoredRowsHeld = true;
         holdLaunchSplashForHomeRows();
       }
       shellCachesRead = [...shellCacheRestores.values()].every(read => read === null);
       changed();
+    };
+    if (solus.threads.restoreSync(hostId, presumed)) {
+      shellCacheRestores.set(hostId, null);
+      finishRestore();
+      return;
+    }
+    const pending = solus.threads.restore(hostId, presumed);
+    shellCacheRestores.set(hostId, pending);
+    void pending.finally(() => {
+      if (!active || shellCacheRestores.get(hostId) !== pending) return;
+      shellCacheRestores.set(hostId, null);
+      finishRestore();
     });
   }
-  // The saved lists of the last start show before the account and the hosts are read.
   keepStartTrace((value) => expoPlatform.storage.setItem(START_TRACE_KEY, value));
   const presumedHosts = solus.presumeLastSessionList();
   markStart(`presumed_hosts:${presumedHosts.length}`);
@@ -118,7 +122,6 @@ export function startSolus() {
       if (solus.account.isSignedIn) void solus.registry.refreshDirectory();
     }
     for (const host of solus.registry.hosts()) {
-      // A host that follows its session shell opens it again (`ThreadDirectory.load`).
       if (solus.threads.stateOf(host.id).kind === "error") void solus.threads.load(host.id);
     }
   }
@@ -130,7 +133,6 @@ export function startSolus() {
       abortComposerDraftOperationsWhere(() => true);
       hosts.forEach(stop => stop());
       hosts.clear();
-      // The restores of the last start stay when the account kept its scope.
       if (nextScope !== presumedScope) shellCacheRestores.clear();
       presumedScope = null;
       rowActions.clear();
@@ -158,14 +160,12 @@ export function startSolus() {
       let lastAutomationRows: ReturnType<typeof solus.threads.threads> | undefined;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let disposed = false;
-      /** The host has the `sessionShell` capability: its list comes from the shell (docs/plans/mobile-session-shell.md §6). */
       let followsShell = false;
       let readingRecords = false;
       const pendingRecords = new Set<string>();
       const deltas = new Map<string, SessionRowChange>();
       const flushRecords = async () => {
         if (followsShell) {
-          // The shell sends each row change; the record reads are the older path.
           pendingRecords.clear();
           deltas.clear();
           return;
@@ -180,7 +180,6 @@ export function startSolus() {
         const ids = [...pendingRecords];
         pendingRecords.clear();
         try {
-          // A large index sweep is cheaper as one snapshot than as individual RPCs.
           if (!ids.length) return;
           if (ids.length > 16) await solus.threads.load(host.id, 0, "sessions");
           else if (!await solus.threads.refreshRecords(host.id, ids)) {
@@ -214,11 +213,9 @@ export function startSolus() {
           if (request !== automationRequest) return;
           receiveAutomationNames(automations);
         }, () => {
-          // Older hosts can still list sessions without answering automation reads.
         });
       };
       const readAutomationNames = () => {
-        // The shell's rows carry their automation names.
         if (followsShell || generation === undefined || automationRequest > 0 || connection.state.readiness !== "ready") return;
         const rows = solus.threads.threads();
         if (rows === lastAutomationRows) return;
@@ -232,7 +229,6 @@ export function startSolus() {
         if (followsShell === hasShell) return hasShell;
         followsShell = hasShell;
         if (hasShell) {
-          // The shell gives the automation names; the names read before go.
           automationRequest++;
           if (automationNames.delete(host.id)) automationRevision++;
           clearTimeout(timer);
@@ -253,8 +249,9 @@ export function startSolus() {
           generation = state.sessionGeneration;
           markStart("host_ready");
           const decided = generation;
-          const hasShell = readsSessionShell(connection.facts);
-          // The choice of path waits for the host's capabilities once, on a connection that has not read them.
+          const hasShell = solus.shells.snapshotOf(host.id) !== null
+            ? true
+            : readsSessionShell(connection.facts);
           if (!(hasShell instanceof Promise)) startList(hasShell);
           else void hasShell.then((read) => { if (!disposed && generation === decided) startList(read); });
         }
@@ -284,7 +281,6 @@ export function startSolus() {
         timer = undefined;
         pendingRecords.clear();
         deltas.clear();
-        // The first pages of the rows at the top are read once the list is in.
         const listGeneration = generation;
         void solus.threads.load(host.id, 0, "all", directoryPage).then(() => {
           if (!disposed && generation === listGeneration) solus.warmHistory(host.id);
@@ -344,11 +340,8 @@ export function startSolus() {
     solus.connections.changes.subscribe(hostsChanged),
     solus.threads.changes.subscribe(changed),
     solus.threadList.changes.subscribe(changed),
-    // A shell's status can change with no change to its rows.
     solus.shells.changes.subscribe(changed),
-    // The project lists leave out each container root of a codebase, so the codebases are read for as long as the app runs.
     solus.codebases.watch(),
-    // A row of a session in a codebase shows the codebase's badge.
     solus.codebases.changes.subscribe(() => {
       codebaseRevision++;
       changed();
@@ -405,7 +398,6 @@ function readHosts() {
     return {
       environmentId: EnvironmentId.make(host.id),
       environmentLabel: host.label,
-      // The host answers list changes once it is reachable and has said what it offers.
       supportsListControls: solus.connections.connection(host.id)?.facts.value("capabilities") !== undefined,
       displayUrl: host.routes[0]?.url ?? "",
       isRelayManaged: false,
@@ -517,8 +509,6 @@ function readDirectory() {
   const workspace = getSolusWorkspace();
   const facts = solus.threadList.facts();
   const rows = solus.threads.threads();
-  // A host past its reconnect grace marks its rows Offline. A change of that
-  // set touches rows whose facts did not change, so it projects every row.
   const away = solus.registry.hosts().filter((host) => solus.connections.readiness(host.id).away).map((host) => host.id);
   const awayKey = away.join(",");
   const keys = projected && solus.threadList.changedKeys(projected.facts);
@@ -540,8 +530,6 @@ export function getSolusDirectory() {
   }
   return snapshot;
 }
-/** The current name of the automation that started a session, as its list row
- *  shows it: a run goes by its automation's name on every surface. */
 export function useAutomationName(hostId: string, startedBy: SessionStarter | null | undefined): string | undefined {
   const automationId = startedBy?.kind === "automation" ? startedBy.automationId : undefined;
   return useSyncExternalStore(subscribe, () => automationId === undefined

@@ -35,9 +35,7 @@ import type { IntegrationAppCapture, IntegrationGateway, UpstreamTool } from './
 
 const APP_MIME_TYPE = 'text/html;profile=mcp-app'
 const APP_UNAVAILABLE = 'This app is no longer available.'
-/** The agent waits for its tool result while the app is saved, so a capture waits less than a call. */
 const CAPTURE_TIMEOUT_MS = 15_000
-/** Live documents read for live app cards: a call of the same tool soon after reads none again. */
 const LIVE_DOCUMENTS_KEPT = 16
 const LIVE_DOCUMENT_TTL_MS = 5 * 60_000
 
@@ -50,7 +48,6 @@ const resourceMetadataSchema = z.object({
 })
 const argumentsSchema = z.record(z.string(), z.json())
 
-/** A saved app and the caller's own integration that it runs on. */
 interface OwnedApp {
   app: Extract<McpAppReference, { integrationId: string }>
   integration: Integration
@@ -59,16 +56,7 @@ interface OwnedApp {
 type DistributiveOmit<T, Key extends PropertyKey> = T extends unknown ? Omit<T, Key> : never
 type AppResult = ReadResourceResult | ClaudeMcpApp['resource'] | ClaudeMcpApp['result'] | Awaited<ReturnType<IntegrationGateway['callAppTool']>>
 
-/**
- * MCP Apps (docs/plans/conversation-card-parity.md): captures an app's UI once,
- * as an immutable asset that a session activity names; every client later reads
- * the same app. A host call from the app rechecks the caller's own integration
- * and the tool's current hints. In a Claude session it also obeys Claude's
- * permission rules, because a card's call never passes Claude's own check. An
- * app of a server Claude itself is set up with runs through a Claude process.
- */
 export class IntegrationApps {
-  /** The newest last; a key names the integration, the person, and the app's resource. */
   private readonly liveDocuments = new Map<string, { document: Promise<McpAppLiveDocument | null>; readAt: number }>()
 
   constructor(
@@ -101,17 +89,10 @@ export class IntegrationApps {
     await this.save(sessionId, actor, snapshot, reference)
   }
 
-  /**
-   * The app of a tool call that has not ended, so its card can show while the
-   * call runs (docs/plans/mcp-first-class.md §14.1). Only the person whose
-   * integration the call runs on gets it: the session's own person, with
-   * their own integration. Null when the tool declares no app.
-   */
   async liveRead({ sessionId, toolName }: McpAppLiveRequest, ctx: HandlerCtx): Promise<McpAppLiveDocument | null> {
     const ownerKey = ownerKeyOf(ctx.actor)
     const sessionActor = this.runtime.actorOfSession(sessionId)
     if (!sessionActor || ownerKeyOf(sessionActor) !== ownerKey) return null
-    // A slug has no `__`, but the longest match is right even if one had.
     const integration = this.gateway.store.list(recordScopeOf(ctx.principal), ownerKey)
       .filter((entry) => entry.ownerKey === ownerKey && toolName.startsWith(`${entry.slug}__`))
       .sort((a, b) => b.slug.length - a.slug.length)[0]
@@ -135,14 +116,12 @@ export class IntegrationApps {
       if (this.liveDocuments.size <= LIVE_DOCUMENTS_KEPT) break
       this.liveDocuments.delete(oldest)
     }
-    // A failed read is not kept: the next call reads again.
     document.catch(() => {
       if (this.liveDocuments.get(key)?.document === document) this.liveDocuments.delete(key)
     })
     return document
   }
 
-  /** The app of a tool call that a server of Claude's own answered. */
   async captureClaude(sessionId: string, call: ClaudeMcpApp): Promise<void> {
     const actor = this.runtime.actorOfSession(sessionId)
     if (!actor) return
@@ -161,14 +140,12 @@ export class IntegrationApps {
     await this.runtime.recordActivity({ kind: 'session', id: sessionId }, actor, { kind: 'mcp_app', app: { ...reference, assetId: asset.id } })
   }
 
-  /** The saved app. It needs no connection to the integration. */
   async read(request: McpAppRequest, ctx: HandlerCtx): Promise<McpAppSnapshot> {
     const app = await this.reference(request, ctx)
     let saved: string
     try {
       saved = await readFile(storedAssetPath(app.assetId), 'utf8')
     } catch {
-      // The error names the host path; the client only learns the app is gone.
       throw new Error(APP_UNAVAILABLE)
     }
     return mcpAppSnapshotSchema.parse(JSON.parse(saved))
@@ -197,13 +174,11 @@ export class IntegrationApps {
     return boundedJson(await this.gateway.readResource(app.integrationId, request.uri, ctx.principal))
   }
 
-  /** Keeps the app's latest context for the session's next turns, whichever provider runs them. */
   async updateModelContext(request: McpAppModelContextRequest, ctx: HandlerCtx): Promise<void> {
     const app = await this.reference(request, ctx)
     this.runtime.appModelContexts.set(request.sessionId, request.activityId, app.title, request.text)
   }
 
-  /** The app of one activity of the requested session, in the caller's scope. */
   private async reference(request: McpAppRequest, ctx: HandlerCtx): Promise<McpAppReference> {
     const activity = (await activityFor(recordScopeOf(ctx.principal), { kind: 'session', id: request.sessionId }))
       .find((entry) => entry.id === request.activityId)
@@ -211,14 +186,12 @@ export class IntegrationApps {
     return activity.app
   }
 
-  /** An app runs only on the caller's own integration, never on another person's connection. */
   private async ownedApp(app: Extract<McpAppReference, { integrationId: string }>, ctx: HandlerCtx): Promise<OwnedApp> {
     const integration = this.gateway.store.get(app.integrationId, recordScopeOf(ctx.principal))
     if (!integration || integration.ownerKey !== ownerKeyOf(ctx.actor)) throw new Error('Connect this app with your own MCP account before using it.')
     return { app, integration }
   }
 
-  /** Where Claude answers for this session, and null when the session is not Claude's. */
   private async claudePlace(sessionId: string, ctx: HandlerCtx): Promise<(ClaudeAppPlace & { ownerKey: string }) | null> {
     const record = await getSessionRecord(recordScopeOf(ctx.principal), sessionId)
     if (record?.provider !== 'claude-code') return null
@@ -226,7 +199,6 @@ export class IntegrationApps {
     return { cwd: record.cwd ?? record.projectPath, ownerKey: record.ownerKey, seat: seat ? claudeSeatOf(seat) : undefined }
   }
 
-  /** A server of Claude's own runs on the login of the person it was set up for, so only that person's card reaches it. */
   private async claudeAppPlace(sessionId: string, ctx: HandlerCtx): Promise<ClaudeAppPlace> {
     const place = await this.claudePlace(sessionId, ctx)
     if (!place) throw new Error(APP_UNAVAILABLE)
@@ -234,7 +206,6 @@ export class IntegrationApps {
     return place
   }
 
-  /** The tool as the integration lists it now: turned off, model-only, and write tools are checked on every call. */
   private async describeTool({ app, integration }: OwnedApp, { sessionId, name }: McpAppToolRequest, ctx: HandlerCtx): Promise<McpAppToolInfo> {
     const tool = (await this.gateway.toolsFor(app.integrationId, ownerKeyOf(ctx.actor))).find((entry) => entry.name === name)
     const metadata = mcpAppToolMetadataSchema.safeParse(tool?._meta ?? {})
@@ -256,7 +227,6 @@ function appTitle(integration: Pick<Integration, 'name'>, tool: Pick<UpstreamToo
   return `${integration.name} · ${tool.title ?? tool.name}`.slice(0, 256)
 }
 
-/** The app document of a resource read, with the call's data; null when it is not an MCP App or is too large. */
 function appSnapshot(resource: ReadResourceResult, resourceUri: string, call: { input: unknown; result: unknown }): McpAppSnapshot | null {
   const document = appDocument(resource, resourceUri)
   if (!document) return null
@@ -266,11 +236,9 @@ function appSnapshot(resource: ReadResourceResult, resourceUri: string, call: { 
   return mcpAppSnapshotSchema.parse({ ...document, toolInputJson, toolResultJson })
 }
 
-/** The app's HTML and policy from a resource read; null when it is not an MCP App or is too large. */
 function appDocument(resource: ReadResourceResult, resourceUri: string): Omit<McpAppSnapshot, 'toolInputJson' | 'toolResultJson'> | null {
   const document = resource.contents.find((entry) => entry.uri === resourceUri && entry.mimeType?.replace(/\s/g, '').toLowerCase() === APP_MIME_TYPE)
   if (!document) return null
-  // Base64 is 4/3 of its bytes: refuse a large blob before it is decoded.
   if ('blob' in document && document.blob.length > Math.ceil(MCP_APP_MAX_HTML_BYTES / 3) * 4) return null
   const html = 'text' in document ? document.text : Buffer.from(document.blob, 'base64').toString('utf8')
   if (!html.trim() || Buffer.byteLength(html) > MCP_APP_MAX_HTML_BYTES) return null
@@ -279,7 +247,6 @@ function appDocument(resource: ReadResourceResult, resourceUri: string): Omit<Mc
   return { html, csp: ui?.csp ?? {}, permissions: ui?.permissions, prefersBorder: ui?.prefersBorder }
 }
 
-/** A host result as JSON for the app, refused over the data limit. */
 function boundedJson(result: AppResult): string {
   const json = JSON.stringify(result)
   if (Buffer.byteLength(json) > MCP_APP_MAX_DATA_BYTES) throw new Error('This app result is too large to display.')

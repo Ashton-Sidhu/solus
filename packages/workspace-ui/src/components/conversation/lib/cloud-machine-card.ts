@@ -17,16 +17,8 @@ import { generateMachineName } from '@solus/contracts/machine-name'
 import { defaultSize, sizeSummary } from '../../onboarding/lib/cloud-compute'
 import { managedHostLifecycleLabel } from '../../servers/lib/managed-host'
 
-/**
- * The machine card of a cloud machine tool (plans/035-cloud-machine-tools.md §6).
- * The card shows the facts of the ask, the person opens the fields, and the card
- * answers with the choice. These functions hold its rules; the card holds only
- * markup and handlers.
- */
 
-/** What the person types on the card. Packages are the text of the field. */
 export interface CloudMachineForm {
-  /** Empty when the person did not choose one yet. */
   organizationId: string
   name: string
   sizeId: string | null
@@ -35,7 +27,6 @@ export interface CloudMachineForm {
   setupScript: string
 }
 
-/** One line of the fact list. `isMissing` shows the value in the warning colour. */
 export interface CloudMachineFact {
   label: string
   value: string
@@ -54,7 +45,6 @@ export function cloudMachineCardTitle(ask: CloudMachineAsk): string {
   return 'Join a machine'
 }
 
-/** The control that opens the fields. Join has no facts, so its fields show at once. */
 export function cloudMachineReviewLabel(ask: CloudMachineAsk): string | null {
   if (ask.mode === 'create') return 'Review machine…'
   if (ask.mode === 'edit') return 'Edit setup…'
@@ -67,24 +57,20 @@ export function cloudMachineSubmitLabel(ask: CloudMachineAsk): string {
   return 'Join machine'
 }
 
-/** A change to a running machine restarts it, and its sessions stop. */
 export function restartsMachine(ask: CloudMachineAsk): boolean {
   return ask.mode === 'edit' && ask.host.state === 'ready'
 }
 
-/** The size that the card selects at first: the draft's when the catalog has it, else the catalog's default. */
 export function initialSizeId(catalog: ManagedHostCatalog, draftSize: string | undefined): string | null {
   if (draftSize && catalog.sizes.some((size) => size.id === draftSize)) return draftSize
   return defaultSize(catalog)?.id ?? null
 }
 
-/** The organization that the card selects at first: the draft's when it is in the list, else the only one. */
 function initialOrganizationId(organizations: readonly CloudMachineOrganization[], draftId: string | undefined): string {
   if (draftId && organizations.some((organization) => organization.id === draftId)) return draftId
   return organizations.length === 1 ? organizations[0].id : ''
 }
 
-/** The fields, filled from the agent's draft (create) or the machine's setup now (edit). */
 export function initialCloudMachineForm(ask: CloudMachineAsk): CloudMachineForm {
   if (ask.mode === 'create') {
     return {
@@ -109,7 +95,6 @@ export function initialCloudMachineForm(ask: CloudMachineAsk): CloudMachineForm 
   return { organizationId: initialOrganizationId(ask.organizations, undefined), name: '', sizeId: null, idleTimeoutMinutes: DEFAULT_MANAGED_HOST_IDLE_TIMEOUT_MINUTES, packages: '', setupScript: '' }
 }
 
-/** "None", "1 line", or "12 lines". */
 export function setupScriptSummary(script: string): string {
   const text = script.trim()
   if (!text) return 'None'
@@ -121,7 +106,6 @@ function packagesSummary(packages: readonly string[]): string {
   return packages.length > 0 ? packages.join(', ') : 'None'
 }
 
-/** The fact list of a card. A join card shows its address, and its organization when there is no choice to make. */
 export function cloudMachineFacts(ask: CloudMachineAsk, defaultName?: string): CloudMachineFact[] {
   if (ask.mode === 'create') {
     const organization = ask.organizations.find((entry) => entry.id === initialOrganizationId(ask.organizations, ask.draft.organizationId)) ?? null
@@ -154,11 +138,6 @@ export function cloudMachineFacts(ask: CloudMachineAsk, defaultName?: string): C
   return facts
 }
 
-/**
- * The answers that the card sends for the form, or the first field that stops
- * it. The tool checks the answer again against the ask (`readCloudMachineAnswer`);
- * these checks only let the card show the problem before it sends.
- */
 export function cloudMachineSubmit(ask: CloudMachineAsk, form: CloudMachineForm): CloudMachineSubmit {
   const choice: CloudMachineChoice = {}
   if (ask.mode !== 'edit') {

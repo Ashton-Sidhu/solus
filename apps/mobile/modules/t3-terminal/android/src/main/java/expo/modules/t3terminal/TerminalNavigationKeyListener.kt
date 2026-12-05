@@ -9,11 +9,9 @@ internal class TerminalNavigationKeyListener(
   override fun onKey(view: View?, keyCode: Int, event: KeyEvent): Boolean {
     val sequence = sequenceFor(keyCode, event) ?: return false
     if (event.action == KeyEvent.ACTION_DOWN) send(sequence)
-    // Unconsumed arrow and Tab key events move focus off the terminal input.
     return true
   }
 
-  // Matches iOS: these keys only without modifiers, plus Shift+Tab.
   private fun sequenceFor(keyCode: Int, event: KeyEvent): String? = when {
     keyCode == KeyEvent.KEYCODE_TAB && event.hasModifiers(KeyEvent.META_SHIFT_ON) -> "\u001b[Z"
     !event.hasNoModifiers() -> null

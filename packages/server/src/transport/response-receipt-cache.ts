@@ -3,9 +3,7 @@ export const RESPONSE_RECEIPT_MAX_ENTRIES = 100
 export const RESPONSE_RECEIPT_MAX_BYTES = 16 * 1024 * 1024
 export const RESPONSE_RECEIPT_MAX_ENTRY_BYTES = 4 * 1024 * 1024
 export const RESPONSE_RECEIPT_MAX_IN_FLIGHT = 1_024
-// Desktop, web, and mobile clients can issue independent boot reads at the
-// same time. Keep a high last-resort per-client guard without letting one busy
-// client consume the whole host budget.
+
 export const RESPONSE_RECEIPT_GLOBAL_MAX_IN_FLIGHT = RESPONSE_RECEIPT_MAX_IN_FLIGHT * 4
 export const RESPONSE_RECEIPT_GLOBAL_MAX_BYTES = RESPONSE_RECEIPT_MAX_BYTES
 
@@ -59,15 +57,10 @@ interface Receipt<T> {
   budgetState: 'in-flight' | 'settled' | null
 }
 
-/** Conservative, allocation-light estimate of the graph a settled Promise retains. */
 export function estimateRetainedBytes<Value>(value: Value, ceiling = Number.POSITIVE_INFINITY): number {
   const seen = new WeakSet<object>()
   let bytes = 0
 
-  // This walker measures arbitrary settled RPC payloads — there is no domain
-  // schema at this boundary, and dispatching through zod here (the rule-clean
-  // alternative it replaces) allocated four schemas plus an object clone per
-  // visited node on every settled response.
   // oxlint-disable-next-line anti-slop/no-unknown-parameters
   const visit = (candidate: unknown): void => {
     if (bytes > ceiling || candidate == null) return
@@ -123,11 +116,6 @@ export function estimateRetainedBytes<Value>(value: Value, ceiling = Number.POSI
   return bytes
 }
 
-/**
- * Deduplicates reconnect retries without turning resolved RPC payloads into an
- * unbounded per-client heap. In-flight work is never evicted or re-executed;
- * settled receipts expire on their own timer and obey count + byte budgets.
- */
 export class ResponseReceiptCache<T> {
   private entries = new Map<string, Receipt<T>>()
   private cleanupTimer: ReturnType<typeof setTimeout> | null = null
@@ -199,9 +187,6 @@ export class ResponseReceiptCache<T> {
       this.deleteReceipt(requestId, receipt)
       return
     }
-    // Free expired receipts before asking the shared budget for room — the
-    // estimator measures real payload sizes, so a stale burst must not make
-    // the budget refuse (and drop dedup for) a fresh settle it could hold.
     this.prune()
     if (this.sharedBudget && !this.sharedBudget.tryRetain(retainedBytes)) {
       this.deleteReceipt(requestId, receipt)
@@ -225,9 +210,6 @@ export class ResponseReceiptCache<T> {
   private deleteReceipt(requestId: string, receipt: Receipt<T>): void {
     if (this.entries.get(requestId) !== receipt) return
     this.entries.delete(requestId)
-    // Closing a cache must not release global in-flight admission: deleting a
-    // reconnect receipt does not stop the underlying RPC. Its Promise handler
-    // releases admission when the work actually settles.
     if (receipt.budgetState === 'settled') {
       this.sharedBudget?.releaseRetained(receipt.retainedBytes)
       receipt.budgetState = null

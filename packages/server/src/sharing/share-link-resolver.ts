@@ -6,23 +6,12 @@ import type { OpenedLink, ShareManager } from './share-manager'
 
 export interface ShareLinkResolverDeps {
   shares: Pick<ShareManager, 'openLink'>
-  /** The routes the directory knows for one host; none when the caller keeps no directory. */
   hostRoutes?(hostId: string): Promise<HostRoute[]>
 }
 
-/**
- * The Solus API's answer to a share link (docs/plans/instant-share-open.md): what the
- * secret opens, whom it opens it as, and the host to dial, in one request. The page
- * decides nothing about membership; it boots once, as what this answers.
- */
 export class ShareLinkResolver {
   constructor(private readonly deps: ShareLinkResolverDeps) {}
 
-  /**
-   * `memberIn` names the visitor as a member of the link's organization, from the
-   * access token the page sent; null for a visitor with no token, or one that is not
-   * a member there. Null when the secret opens nothing.
-   */
   async resolve(secret: string, memberIn: (organizationId: string) => Promise<Principal | null>): Promise<ShareLinkTarget | null> {
     const link = await this.deps.shares.openLink(secret)
     if (!link) return null
@@ -37,11 +26,6 @@ export class ShareLinkResolver {
   }
 }
 
-/**
- * A member whose own standing covers everything the link gives opens it as
- * themselves; anyone else as a guest. So a link never gives a member less than a
- * stranger.
- */
 function visitorOf(link: OpenedLink, member: Principal | null): ShareLinkVisitor {
   const standing = member ? link.standingOf(member) : null
   const visitor: ShareLinkVisitor = standing && covers(standing, link.share)

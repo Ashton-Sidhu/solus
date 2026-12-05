@@ -26,8 +26,6 @@ type CodexGoalSession = GoalSession & {
   run: Session['run'] & { provider: 'codex' }
 }
 
-/** Keeps persisted goal state ordered across renderer commands, refreshes, and
- * provider notifications without replacing the owning Session object. */
 export class GoalSync {
   private states = new WeakMap<Session, GoalSyncState>()
 
@@ -46,8 +44,6 @@ export class GoalSync {
         session.goal = goal
       }
     } catch {
-      // Goal support is additive across host/provider versions. A host that
-      // predates it should leave the existing renderer snapshot untouched.
     }
   }
 
@@ -103,9 +99,6 @@ export class GoalSync {
     const session = this.codexSession(sessionId)
     if (!session?.goal || session.goal.status !== 'active') return
 
-    // Stopping the turn must stay responsive even if goal persistence fails.
-    // `set` refreshes the authoritative state on failure; the interrupt itself
-    // remains independent and must not produce an unhandled rejection.
     void this.set(sessionId, { status: 'paused' }).catch(() => {})
   }
 

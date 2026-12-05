@@ -13,17 +13,13 @@ export interface ReviewVisibilitySource {
 }
 
 export interface StartReviewSessionOptions {
-  /** Pull request numbers in queue order. */
   numbers: number[]
   poster: DispositionPoster
-  /** Called when a pull request becomes the current entry, by any command:
-   *  start, a visit, a step, or a disposition that advances the queue. */
   onEnter?: (prNumber: number) => void
   now?: () => number
   visibilitySource?: ReviewVisibilitySource | null
 }
 
-/** Reactive ownership around the pure core: one expiry timer and one visibility listener. */
 export class ReviewSessionStore {
   state = $state<ReviewSessionCoreState | null>(null)
 
@@ -137,7 +133,6 @@ export class ReviewSessionStore {
     this.detach()
   }
 
-  /** Removes host listeners/timers; session exits should call flushAll first. */
   detach(): void {
     if (this.flushTimer !== null) clearTimeout(this.flushTimer)
     this.flushTimer = null
@@ -161,8 +156,6 @@ export class ReviewSessionStore {
     }, delay)
   }
 
-  /** Every command ends here, so this is the one place the current entry can
-   *  change — and so the one place to announce it. */
   private sync(): void {
     const before = this.currentEntry?.prNumber ?? null
     this.copyCoreState()

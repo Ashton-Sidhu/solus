@@ -19,7 +19,6 @@ import okio.ByteString.Companion.toByteString
 private const val SEND_HIGH_WATER_BYTES = 1024L * 1024
 private const val HANDSHAKE_TIMEOUT_MS = 10_000
 
-// Browsers open about six connections per host; this leaves room for several hosts and sockets.
 private const val MAX_CONNECTIONS = 64
 private const val MAX_SOCKS4_STRING = 255
 
@@ -29,10 +28,6 @@ internal enum class TunnelFailure(val cause: String) {
   OUTDATED("outdated");
 
   companion object {
-    /**
-     * The environment marks a dead or blocked port. A server from before the tunnel answers the
-     * route like any other page; anything else, such as a proxy's 502, means it is out of reach.
-     */
     fun classify(status: Int?, portRefused: Boolean): TunnelFailure = when {
       portRefused -> PORT
       status != null && (status in 200..299 || status == 404) -> OUTDATED
@@ -43,7 +38,6 @@ internal enum class TunnelFailure(val cause: String) {
 
 private val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
 
-// The webview names the host as typed, so IP literals can also arrive as domain names.
 private fun isLoopbackName(name: String): Boolean {
   val host = name.lowercase().removeSuffix(".")
   val literal = host.removePrefix("[").removeSuffix("]")
@@ -53,12 +47,6 @@ private fun isLoopbackName(name: String): Boolean {
   return host == "localhost" || host.endsWith(".localhost") || isLoopbackIp
 }
 
-/**
- * A SOCKS listener on 127.0.0.1 that carries each loopback CONNECT over one WebSocket to the
- * environment's /api/preview/tunnel. It never connects anywhere on this device, so a tunnel that
- * fails is a connection error, never one of this device's own servers. SOCKS4 is accepted too,
- * because WebView's `socks://` proxy scheme speaks it.
- */
 internal class SocksListener(private val requestAccess: () -> String?) {
   private val server = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
   private val sockets = java.util.Collections.newSetFromMap(
@@ -66,7 +54,6 @@ internal class SocksListener(private val requestAccess: () -> String?) {
   )
   val port: Int = server.localPort
 
-  /** Why the latest tunnel failed, or null once one opened. The page's error alone can't tell. */
   @Volatile var lastFailure: TunnelFailure? = null
     private set
 
@@ -74,8 +61,6 @@ internal class SocksListener(private val requestAccess: () -> String?) {
     Thread({
       while (!server.isClosed) {
         val socket = runCatching { server.accept() }.getOrNull() ?: break
-        // Registration and close() take the same lock, so a socket accepted while the listener
-        // closes is dropped instead of starting a worker; a page opens a handful at a time.
         val admitted = synchronized(sockets) {
           !server.isClosed && sockets.size < MAX_CONNECTIONS && sockets.add(socket)
         }
@@ -103,7 +88,6 @@ internal class SocksListener(private val requestAccess: () -> String?) {
 
   private fun serve(socket: Socket) {
     try {
-      // A client that stalls mid-handshake is dropped; the tunnel itself has no deadline.
       socket.soTimeout = HANDSHAKE_TIMEOUT_MS
       val input = DataInputStream(socket.getInputStream())
       val output = socket.getOutputStream()
@@ -139,7 +123,7 @@ internal class SocksListener(private val requestAccess: () -> String?) {
     }
   }
 
-  @Suppress("ReturnCount") // One refusal per malformed or forbidden request field.
+  @Suppress("ReturnCount")
   private fun readSocks5(input: DataInputStream, output: OutputStream): Handshake? {
     val methods = ByteArray(input.readUnsignedByte()).also { input.readFully(it) }
     if (!methods.contains(0)) {
@@ -167,7 +151,6 @@ internal class SocksListener(private val requestAccess: () -> String?) {
     val port = input.readUnsignedShort()
     val address = ByteArray(4).also { input.readFully(it) }
     readCString(input)
-    // SOCKS4a: 0.0.0.x means a host name follows the user id.
     val isSocks4a = address.take(3).all { it == 0.toByte() } && address[3] != 0.toByte()
     val loopback = if (isSocks4a) {
       isLoopbackName(readCString(input))
@@ -192,7 +175,7 @@ internal class SocksListener(private val requestAccess: () -> String?) {
 
   private fun socks5Reply(code: Int) = byteArrayOf(5, code.toByte(), 0, 1, 0, 0, 0, 0, 0, 0)
 
-  @Suppress("ReturnCount") // Each failed step answers the client and stops.
+  @Suppress("ReturnCount")
   private fun tunnel(
     socket: Socket,
     input: DataInputStream,
@@ -211,7 +194,6 @@ internal class SocksListener(private val requestAccess: () -> String?) {
     val replied = CompletableFuture<Unit>()
     val closed = CompletableFuture<Unit>()
 
-    // A server can speak first; its bytes must not reach the page before the SOCKS reply.
     fun writeToPage(webSocket: WebSocket, bytes: ByteArray) {
       runCatching {
         replied.get()
@@ -225,8 +207,6 @@ internal class SocksListener(private val requestAccess: () -> String?) {
           opened.complete(true)
         }
 
-        // Writing here blocks OkHttp's reader thread, so a page that stops reading stops the
-        // tunnel from reading too instead of buffering the response in memory.
         override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
           writeToPage(webSocket, bytes.toByteArray())
         }
@@ -259,7 +239,6 @@ internal class SocksListener(private val requestAccess: () -> String?) {
       output.write(handshake.reply(false))
       return
     }
-    // The page may have gone while the tunnel opened; then nothing must keep the tunnel alive.
     val sent = runCatching { output.write(handshake.reply(true)) }
     if (sent.isFailure) {
       replied.completeExceptionally(java.io.IOException("SOCKS client went away"))
@@ -273,7 +252,6 @@ internal class SocksListener(private val requestAccess: () -> String?) {
       .apply { isDaemon = true }
     reader.start()
     closed.get()
-    // Let the page read what has already arrived before the connection ends.
     runCatching {
       output.flush()
       socket.shutdownOutput()
@@ -291,7 +269,6 @@ internal class SocksListener(private val requestAccess: () -> String?) {
       var count = input.read(buffer)
       while (count >= 0) {
         webSocket.send(buffer.toByteString(0, count))
-        // OkHttp queues sends without limit and fails the socket past 16 MiB.
         while (webSocket.queueSize() > SEND_HIGH_WATER_BYTES && !closed.isDone) Thread.sleep(5)
         count = input.read(buffer)
       }

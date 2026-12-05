@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The appearance picker: three tiles, each a miniature of the app painted
-   *  in the mode it stands for. System shows both halves split down the
-   *  middle. The selected tile carries a ring; the label does the rest. */
   import type { ThemeMode } from "@solus/contracts/settings";
   import {
     DARK_PREVIEW,
@@ -18,10 +15,6 @@
   let { value, onSelect }: Props = $props();
 </script>
 
-<!-- A pane is one mode's miniature: sidebar with search and thread rows, a
-     conversation with a user bubble and two reply lines, the composer with its
-     send orb, and the project rail floating at the right. All geometry is in
-     percentages so the frame's height is the only size that matters. -->
 {#snippet pane(colors: ThemePreviewColors, clip?: "left" | "right")}
   <span
     class="absolute inset-0"
@@ -121,9 +114,6 @@
         ? 'border-transparent bg-accent/30 shadow-[inset_0_0_0_1px_var(--ring)]'
         : 'border-border/70 bg-card/60 hover:bg-accent/10'}"
     >
-      <!-- The miniature grows with the column rather than sitting at a fixed
-           height, so three tiles across a 56rem settings column stand about
-           11rem tall and read as the app in small, not as a strip. -->
       <span
         aria-hidden="true"
         class="relative block aspect-[16/10] w-full overflow-hidden rounded-lg border border-border/60"

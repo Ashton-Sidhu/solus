@@ -11,19 +11,13 @@ export interface ConversationFindMatch {
 
 export const CONVERSATION_BREADCRUMB_OFFSET = 58;
 
-/** The text find compares. A phone keyboard types the curly apostrophe. Each
- *  one folds to one UTF-16 unit, so an offset in the fold is one in the text. */
 export const foldConversationFindText = foldHistoryFindText;
 
 export function conversationFindTopInset(hasFloatingBreadcrumb: boolean): number {
-  // The primary transcript is paint-contained below its floating breadcrumb, so
-  // z-index cannot lift the find bar over that sibling stacking layer.
   return 8 + (hasFloatingBreadcrumb ? CONVERSATION_BREADCRUMB_OFFSET : 0);
 }
 
 export function isSearchableConversationMessage(message: Message): boolean {
-  // A notice renders as a transient pill rather than as body text, whichever
-  // role it arrived on — a match inside one is a hit find could never reach.
   if (isAgentNotice(message.content)) return false;
   if (message.role === "user") return true;
   if (message.role !== "assistant") return false;
@@ -36,7 +30,6 @@ export function isSearchableConversationMessage(message: Message): boolean {
   );
 }
 
-/** How many matches a message showed on screen, for the content it had then. */
 export interface VisibleMatchCount {
   content: string;
   count: number;
@@ -52,12 +45,6 @@ function countOccurrences(content: string, needle: string): number {
   return count;
 }
 
-/*
- * The markdown is an estimate of what the reader can find: a link target, the
- * folders a file chip hides, and fence syntax are in the source but not on
- * screen. Once a message has been on screen, its visible count replaces the
- * estimate.
- */
 export function findConversationMatches(
   messages: Message[],
   query: string,
@@ -93,7 +80,6 @@ export function indexOfConversationMatch(
   );
 }
 
-/** The match after (or before) `from`, also when `from` is no longer counted. */
 export function stepConversationMatch(
   matches: ConversationFindMatch[],
   messages: Message[],

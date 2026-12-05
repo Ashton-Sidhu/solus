@@ -25,7 +25,6 @@ export const WORK_ARCHIVE_RECOVERY_SWEEP_MS = 5 * 60_000
 const RETRY_AFTER_ERROR_MS = 10_000
 const MIN_RESCHEDULE_MS = 50
 
-/** Local works use offline Git. The cloud setting chooses new organization records only. */
 export async function startWorkStorage(input: {
   database: () => Db
   cloud: boolean

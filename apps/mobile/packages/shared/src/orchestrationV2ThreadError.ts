@@ -6,7 +6,6 @@ import type {
 import * as DateTime from "effect/DateTime";
 
 type ErrorTurnItem = Extract<OrchestrationV2TurnItem, { type: "error" }>;
-/** Only error items are read, so callers may pass items stripped of other fields. */
 type FailureScanTurnItem =
   | ErrorTurnItem
   | { readonly type: Exclude<OrchestrationV2TurnItem["type"], "error"> };
@@ -71,11 +70,6 @@ export function latestExecutedRun(
   return latest;
 }
 
-/**
- * Work started now would run in the project checkout, not the worktree the thread asked for. A
- * failed or interrupted setup leaves the request standing until a worktree exists or later work
- * has run past it.
- */
 export function orchestrationV2WorktreePending(
   worktreePath: string | null,
   runs: ReadonlyArray<OrchestrationV2Run>,
@@ -91,7 +85,6 @@ export function orchestrationV2WorktreePending(
   );
 }
 
-/** Held queues can execute out of ordinal order; unfinished runs count as latest. */
 export function runRanAfter(
   run: Pick<OrchestrationV2Run, "ordinal" | "completedAt">,
   other: Pick<OrchestrationV2Run, "ordinal" | "completedAt">,
@@ -114,7 +107,6 @@ export function usageLimitBlockedRun(
   return summary.lastErrorClass === "usage_limit" ? executed : null;
 }
 
-/** Retains a limited run's outcome when higher-ordinal runs never started. */
 export function usageLimitRunPresentedAsLatest(
   runs: ReadonlyArray<OrchestrationV2Run>,
   turnItems: ReadonlyArray<FailureScanTurnItem>,
@@ -136,8 +128,7 @@ export function latestUnheldRun(
   return latest;
 }
 
-// Steering a queued message cancels its run before it starts and hands the message to the
-// earlier run, which outlives the cancellation; that earlier run then presents as latest.
+
 function outlivedBeforeStart(
   run: OrchestrationV2Run,
   runs: ReadonlyArray<OrchestrationV2Run>,

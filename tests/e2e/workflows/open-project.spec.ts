@@ -7,9 +7,7 @@ const OPTION = `${DIALOG} [role="option"]`
 const PRIMARY = `${DIALOG} footer button:last-of-type`
 const CHIP = `${DIALOG} header button[aria-label^="Run on"]`
 
-// window.solus can't be mocked from the page, so the flow runs against the real
-// local host. Assertions are on the *flow model* — which step is showing, what
-// the two actions commit to — never on a specific repository or folder name.
+
 async function openFlow(page: import('@playwright/test').Page) {
   await page.evaluate(() =>
     window.dispatchEvent(new CustomEvent('solus:open-project')),
@@ -18,7 +16,6 @@ async function openFlow(page: import('@playwright/test').Page) {
   await page.locator(OPTION).first().waitFor({ state: 'visible', timeout: 5000 })
 }
 
-/** Enters a step by clicking its home row, whatever index the recents push it to. */
 async function chooseAction(page: import('@playwright/test').Page, label: string) {
   await page.locator(OPTION).filter({ hasText: label }).first().click()
 }
@@ -72,8 +69,6 @@ test.describe('Open project flow', () => {
     await page.locator(`${DIALOG} input[aria-label="Repository URL"]`).fill('solus-sh/solus')
 
     await expect(primary).toBeEnabled()
-    // The destination is spelled out in the footer and in the form's own hint —
-    // the clone lands under the machine's projects root unless one is chosen.
     await expect(page.locator(`${DIALOG} footer`)).toContainText('/solus')
     await expect(page.locator(DIALOG)).toContainText('Clones onto')
     await expect(primary).toContainText('Clone')
@@ -90,8 +85,6 @@ test.describe('Open project flow', () => {
 
     await chooseAction(page, 'Open an existing folder')
 
-    // The picker is the only folder UI; the flow steps aside while it owns
-    // navigation and selection.
     await expect(page.locator('#directory-picker[role="dialog"]')).toBeVisible()
     await expect(page.locator(DIALOG)).toBeHidden()
 
@@ -112,14 +105,11 @@ test.describe('Open project flow', () => {
 
     await page.locator(`${DIALOG} button`, { hasText: 'Choose…' }).click()
 
-    // One dialog at a time: the flow steps aside rather than stacking.
     await expect(page.locator('#directory-picker[role="dialog"]')).toBeVisible()
     await expect(page.locator(DIALOG)).toBeHidden()
 
     await page.keyboard.press('Escape')
 
-    // Cancelling a browse returns to the step it was started from, with the URL
-    // that sent it there still in the box.
     await expect(page.locator('#directory-picker[role="dialog"]')).toBeHidden()
     await expect(page.locator(DIALOG)).toBeVisible()
     await expect(page.locator(TITLE)).toHaveText('Clone from a URL')

@@ -1,12 +1,6 @@
 <script lang="ts">
-  /** The machines this host reaches through a forward it holds, over SSH or
-   *  into one of its WSL distros (docs/plans/host-routes.md D7, D9;
-   *  docs/plans/windows.md §13.6), as rows of the host's pairing card: the
-   *  state of each forward, and Remove and Link with account, and the password
-   *  of a forward that waits for one. State lives in `forwardedHostsStore`; the
-   *  host page watches it, because the card shows only once the forwards are read. */
   import { Plus as PlusIcon } from "@lucide/svelte";
-  import { hosts, serversStore, uplinkStore } from "../../contexts";
+  import { hosts, serversStore } from "../../contexts";
   import { Button } from "../ui/button";
   import { Switch } from "../ui/switch";
   import SettingsRow from "../settings/SettingsRow.svelte";
@@ -28,7 +22,6 @@
   const viewerHoldsForward = $derived(serverId === hosts.device?.id);
   const holderRunsWindows = $derived(isWindowsHost(serverId));
 
-  /** The row whose Remove waits on a confirm, and whether it also stops Solus there. Ephemeral. */
   let confirmingRemoveId = $state<string | null>(null);
   let stopRemote = $state(true);
 
@@ -59,7 +52,7 @@
 
   {#each forwarded as host (host.installationId)}
     {@const status = forwardedRowStatus(host)}
-    {@const reachNote = forwardedReachNote(host, viewerHoldsForward, holderName)}
+    {@const reachNote = forwardedReachNote(viewerHoldsForward, holderName)}
     {@const isBusy = store.busyInstallationId === host.installationId}
     {@const actionError = store.errorByInstallation.get(host.installationId)}
     <div class="flex flex-col gap-2 px-4 py-3">
@@ -79,18 +72,6 @@
             {status.text}
           </p>
         </div>
-        <!-- A link runs over SSH too: a forward that waits for its password cannot link yet. -->
-        {#if uplinkStore.canLink && !host.isLinked && host.state !== "needs-auth"}
-          <Button
-            variant="outline"
-            size="sm"
-            class="shrink-0 pointer-coarse:min-h-11"
-            disabled={!!store.busyInstallationId}
-            onclick={() => void store.link(serverId, host.installationId)}
-          >
-            {isBusy && confirmingRemoveId !== host.installationId ? "Linking…" : "Link to my account"}
-          </Button>
-        {/if}
         {#if confirmingRemoveId !== host.installationId}
           <Button
             variant="destructive"
@@ -135,7 +116,6 @@
     </div>
   {/each}
   {#if holderRunsWindows}
-    <!-- The host's own page says why it offers no distro: no WSL, no distro, or WSL did not answer. -->
     <WslDistroRows hostId={serverId} reportsUnavailable />
   {/if}
 {/if}

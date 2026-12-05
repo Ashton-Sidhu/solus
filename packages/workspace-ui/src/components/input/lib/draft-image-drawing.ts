@@ -1,32 +1,18 @@
 export type DrawingTool = 'draw' | 'arrow' | 'text' | 'erase'
 
-/** The font size of a label in CSS pixels. The label input in the preview uses the same size. */
 export const LABEL_SIZE = 15
 
-/**
- * A label is a white note with dark text, readable over any image. These are the note's
- * measures for a font size; the label input uses them too, so the typed label and the drawn one match.
- */
 export function labelBox(size: number) {
   return { paddingX: size * 2 / 3, height: size * 2, radius: size * 0.4 }
 }
 
-/**
- * Where the label input opens over the image, in CSS pixels from its top-left corner:
- * the caret at the click, and the note inside the image, as addLabel puts it.
- */
 export function labelInputPlacement(bounds: DOMRect, clientX: number, clientY: number) {
   const { paddingX, height } = labelBox(LABEL_SIZE)
-  // Near the right edge, keep room to type a short label. The drawn label moves left to fit as well.
   const left = Math.max(0, Math.min(clientX - bounds.left - paddingX, bounds.width - LABEL_SIZE * 8))
   const top = Math.max(0, Math.min(clientY - bounds.top - height / 2, bounds.height - height))
   return { left, top, maxWidth: bounds.width - left }
 }
 
-/**
- * The size of the drawing canvases. They are at least as sharp as the screen shows the image,
- * so marks do not look soft when a small image is shown large. Save scales them to the image's size.
- */
 export function drawingCanvasSize(image: HTMLImageElement, natural: { width: number; height: number }) {
   const factor = Math.max(1, Math.ceil(image.clientWidth * window.devicePixelRatio / natural.width))
   return { width: natural.width * factor, height: natural.height * factor }
@@ -53,11 +39,9 @@ interface Arrow {
 
 interface Label {
   kind: 'label'
-  /** The top-left corner of the note. */
   point: Point
   text: string
   size: number
-  /** The width of the note. */
   width: number
   font: string
 }
@@ -140,7 +124,6 @@ export class DraftImageDrawing {
     this.gesture = null
   }
 
-  /** Puts the label so that its text starts at the point, centered on it vertically, as the input showed it. */
   addLabel(event: Pick<PointerEvent, 'clientX' | 'clientY'>, value: string): void {
     const context = this.canvas.getContext('2d')
     const text = value.trim()

@@ -3,21 +3,15 @@
   import ProjectFavicon from "../ui/ProjectFavicon.svelte";
   import type { SidebarFolder } from "./lib/sidebar-project-folders";
 
-  /** A project folder's header in the sidebar's project view. It is a row of
-   *  the keyboard tree: → and ← open and close it, Enter toggles it. */
   interface Props {
     folder: SidebarFolder;
     onToggle: () => void;
-    /** Starts a session in this project. Absent when this person cannot start
-     *  one there now. */
     onNewSession?: () => void;
     onContextMenu: (event: MouseEvent) => void;
   }
   let { folder, onToggle, onNewSession, onContextMenu }: Props = $props();
 </script>
 
-<!-- Sessions sit below their folder, so a folder takes the gap of a section
-     header and none above the first entry. -->
 <div class="mt-2 first:mt-0">
   <div
     class="group/folder -mx-2 flex h-8 cursor-pointer items-center gap-[0.5625rem] overflow-hidden rounded-lg pr-2 pl-[0.625rem] text-foreground transition-[background] duration-150 hover:bg-[color-mix(in_oklch,var(--foreground)_3.5%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"

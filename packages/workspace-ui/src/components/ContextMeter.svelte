@@ -25,9 +25,7 @@
   const usedFraction = $derived(contextUsedFraction(used, limit));
   const usedPct = $derived(Math.round(usedFraction * 100));
   const remaining = $derived(Math.max(0, limit - used));
-  // Past 80% the session is close to compacting — warn.
   const warn = $derived(usedFraction >= 0.8);
-  // Only a compaction threshold is worth naming; a raw window is just the limit.
   const compactAt = $derived(context?.compactAtTokens ?? null);
 
   const fillColor = $derived(
@@ -57,12 +55,8 @@
     ].filter((row) => row.value > 0),
   );
 
-  // What fills the window, by content. Only Claude reports it; the section is
-  // absent rather than empty on a provider that doesn't.
   const categoryRows = $derived(contextCategoryRows(session, limit));
   const groups = $derived(context?.groups ?? []);
-  // Expanded groups are named, not indexed: a turn can add a group and shift
-  // every index under it, which would silently move the disclosure.
   const expanded = new SvelteSet<string>();
   function toggleGroup(label: string) {
     if (expanded.has(label)) expanded.delete(label);
@@ -70,10 +64,6 @@
   }
 </script>
 
-<!-- Status, not action: a rule that stays monochrome until the window is
-     genuinely tight, then goes red. The inline meter and the popover's own read
-     the same way — one shape, two sizes — so the panel confirms the chip rather
-     than restating it in another form. -->
 {#snippet meter(sizing: string)}
   <span
     class="block overflow-hidden rounded-full bg-[color-mix(in_oklch,var(--solus-text-primary)_12%,transparent)] {sizing}"
@@ -114,9 +104,6 @@
             data-testid="context-meter-trigger"
             class="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md transition-[background-color,scale] hover:bg-(--solus-surface-hover) active:scale-[0.96] focus-visible:outline-none focus-visible:bg-(--solus-accent-light)"
           >
-      <!-- A ring, not a bar, so the input bar spends one icon's width on it.
-           The figure is in the tooltip, the label, and the popover. An
-           unreported window is the bare track. -->
       <svg viewBox="0 0 20 20" class="size-3.5 -rotate-90" aria-hidden="true">
         <circle
           cx="10"
@@ -154,13 +141,6 @@
           </TooltipUI.Root>
         {/snippet}
       </Popover.Trigger>
-      <!-- Same surface as the session action row's progress and changed-files popovers: the
-           popover tokens, a 1rem radius and a hairline border, an icon tile
-           leading the head. The `shadow:` type hint is what evicts
-           Popover.Content's stock `shadow-md` — without it tailwind-merge reads
-           the arbitrary value as a shadow *colour* and both survive.
-           `lg:text-xs` restates the size for the primitive's
-           `lg:text-sm`, which is its own merge group. -->
       <Popover.Content
         side="bottom"
         align="start"
@@ -197,9 +177,6 @@
           >
         </Popover.Header>
 
-        <!-- Both states share this shape — a headline pair, the bar, then one
-             footnote line — so opening the popover before the first turn shows
-             the same meter, just unfilled, instead of a stray paragraph. -->
         <div
           class="border-b border-[color-mix(in_srgb,var(--solus-container-border)_32%,transparent)] px-4 py-3"
         >
@@ -236,10 +213,6 @@
           </div>
         {/if}
 
-        <!-- What fills the window, as the provider accounts for it. The rows
-             above split the same total by *how it was billed*; these split it by
-             *what it is*, which is the half that names an offender you can act
-             on. Scrolls on its own so the meter and headline stay put. -->
         {#if categoryRows.length > 0 || groups.length > 0}
           <div
             class="max-h-64 overflow-y-auto border-t border-[color-mix(in_srgb,var(--solus-container-border)_32%,transparent)] px-4 py-2.5"
@@ -283,9 +256,6 @@
                     >
                   </button>
                   {#if isOpen}
-                    <!-- Indented under its group, and the detail column carries
-                         the source so two tools with the same bare name stay
-                         distinguishable. -->
                     <div class="mb-1 flex flex-col gap-0.5 pl-4">
                       {#each group.items as item (item.name + (item.detail ?? ""))}
                         <div class="flex min-h-5 items-center justify-between gap-3">
@@ -310,8 +280,6 @@
           </div>
         {/if}
 
-        <!-- Spend for the last run. Deliberately below its own heading: these
-             tokens are billed but never occupy the window above. -->
         {#if runRows.length > 0 || (result && result.totalCostUsd > 0)}
           <div
             class="flex flex-col gap-1 border-t border-[color-mix(in_srgb,var(--solus-container-border)_32%,transparent)] px-4 py-2.5"

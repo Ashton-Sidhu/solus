@@ -3,24 +3,11 @@ import { cloudModeScenario } from '../../src/cloud-mode'
 import { accountApi, accountMcpServer, localRpc, ownedRegisteredHost, pullAndRead } from '../../src/cloud-fixtures'
 import { hostClient } from '../../src/cloud-sign-in'
 
-/**
- * Sign-out ends one client grant (docs/adr/0001-standard-authentication.md §2.2 rule 5,
- * §5 stage 4): alice's desktop revokes its refresh token. The account plane refuses
- * that grant at once (refresh, account reads), and the host's delegation made from it
- * is refused at its next refresh — within one access-token life — after which the host
- * forgets it and keeps no credential from it. Her other client's grant (mobile) goes on,
- * and a new connection from it gives the host a new delegation.
- *
- * The other client is `solus-mobile` on purpose: the provider reads any use of a revoked
- * refresh token as a replay and ends every grant of that client id for the person (ADR
- * 0001 §5 "Limits" 1), which this scenario does when it proves the token is dead.
- */
 
 const tokenErrorSchema = z.object({ error: z.string() })
 
 export default cloudModeScenario('sign-out: one client grant ends; its delegation ends; the other client goes on', async (ctx) => {
   const persona = ctx.stack.personas.alice
-  // The host replaces a delegated token in its last minute: the next refresh comes within one access-token life (90 s in the Lab, five minutes deployed).
   const tokenLifeMs = ctx.stack.accessTokenTtlSeconds * 1000
   const { alice: desktop, host, hostId, owner } = await ownedRegisteredHost(ctx)
   const mcp = await accountMcpServer(ctx, desktop)
@@ -50,7 +37,6 @@ export default cloudModeScenario('sign-out: one client grant ends; its delegatio
   ctx.check('an account read with the delegation is refused at once (the grant is checked live)', pull.includes('401'), pull)
 
   ctx.step('the host\'s next delegation refresh is refused, and it forgets the delegation')
-  // Each pull asks for a delegated token; inside the renewal window that is a refresh.
   const revoked = await ctx.until(async () => {
     await localRpc(host, persona, 'agentProfilePull').catch(() => undefined)
     return host.log().find((entry) => entry.msg === 'delegation_revoked' && entry.userId === persona.userId)
@@ -63,7 +49,6 @@ export default cloudModeScenario('sign-out: one client grant ends; its delegatio
   ctx.check('the host now has no way to read her account', noToken.includes('Sign in again'), noToken)
 
   ctx.step('no credential from the ended grant survives on the host')
-  // The host's log starts again at boot: keep the ended grant's id first.
   const endedGrantId = host.log().find((entry) => entry.msg === 'delegation_held' && entry.userId === persona.userId)?.grantId
   const keySeenBefore = mcp.fake.mcpAuthorizations.filter((header) => header === `Bearer ${mcp.key}`).length
   const restarted = await ctx.restartHost(host)

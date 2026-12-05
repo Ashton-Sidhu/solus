@@ -49,7 +49,6 @@ export interface HostUsageInput {
   readonly state: 'loading' | 'ready' | 'error'
   readonly error?: string
   readonly snapshots: readonly AgentUsageLimits[]
-  /** Enabled, available agents reported by this host (`StartInfo.agents`). */
   readonly availableProviders?: readonly AgentId[]
 }
 
@@ -142,12 +141,12 @@ export interface UsageOverview {
   readonly providers: readonly UsageProviderGroup[]
   readonly loadingHosts: readonly string[]
   readonly failedHosts: readonly UsageFailedHost[]
+  readonly unreachableHosts: readonly string[]
   readonly staleHosts: readonly string[]
 }
 
 const PROVIDER_ORDER: readonly string[] = ['claude-code', 'codex', 'antigravity']
 
-/** Providers that show a placeholder in Settings → Usage when a host has no quota snapshot. */
 const UNSUPPORTED_USAGE_PROVIDERS: ReadonlySet<AgentId> = new Set(['antigravity'])
 
 export function usageProviderLabel(provider: AgentId): string {
@@ -179,10 +178,6 @@ const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
 const CLAUDE_DATE_LABEL = /^([A-Za-z]{3})\w* (\d{1,2}),? (?:at )?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s+\(([^)]+)\))?/i
 const CLAUDE_WEEKDAY_LABEL = /^([A-Za-z]{3})\w* at (\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s+\(([^)]+)\))?$/i
 
-/**
- * Claude prints localized reset text with no year. Parse both date forms
- * ("Jul 31 at 1am", "Aug 12, 9:40am (UTC)") and weekday forms ("Monday at 10am (UTC)").
- */
 export function parseUsageResetLabel(label: string, now: number): number | null {
   const dateMatch = label.match(CLAUDE_DATE_LABEL)
   if (dateMatch) return parseDateReset(dateMatch, now)
@@ -247,10 +242,6 @@ function padTwo(value: number): string {
   return String(value).padStart(2, '0')
 }
 
-/**
- * Live countdown duration down to the second, zero-padded on trailing units
- * so tabular numerals hold a steady width as they tick.
- */
 export function formatLiveDuration(ms: number, compact = false): string | null {
   if (ms <= 0) return null
   const totalSeconds = Math.ceil(ms / SECOND)
@@ -358,7 +349,6 @@ export function emailInitials(email: string): string {
   return `${local[0] ?? ''}${domain[0] ?? ''}`.toUpperCase() || '?'
 }
 
-/** Deterministic hue matching T3 Code's account chips across desktop, web, and mobile. */
 export function accountHue(seed: string): number {
   let hash = 0
   for (let i = 0; i < seed.length; i += 1) {
@@ -477,8 +467,6 @@ function buildWindowView(
   let suppressedByWeekly = false
   let refillPercent = usedPercent
 
-  // Weekly-blocks-session suppression (matching T3 Code): when weekly is 100% used,
-  // the session window cannot run even if it still reports remaining quota.
   if (kind === 'session' && options?.spentWeekly && clampPercent(options.spentWeekly.usedPercent) >= 100) {
     const suppressed = suppressSessionByWeekly(usedPercent, resetsAt, options.spentWeekly, options.fetchedAt ?? 0, now)
     usedPercent = suppressed.usedPercent
@@ -554,7 +542,6 @@ function buildAccountWindows(snapshot: AgentUsageLimits, now: number): UsageWind
       fetchedAt: snapshot.fetchedAt,
     }))
   }
-  // Its own id, so it pools apart from the all-models week.
   if (snapshot.fableWeekly) {
     windows.push(buildWindowView('fableWeekly', 'weekly', 'Fable weekly', snapshot.fableWeekly, now, {
       fetchedAt: snapshot.fetchedAt,
@@ -642,7 +629,6 @@ function poolProviderWindows(accounts: readonly UsageAccountEntry[], now: number
     const usedPercent = members.reduce((sum, member) => sum + member.window.usedPercent * member.weight, 0) / totalWeight
     const remainingPercent = clampPercent(100 - usedPercent)
 
-    // Weighted pace across members that report a reset clock.
     const timed = members.flatMap((member) =>
       member.window.paceUsedPercent === null
         ? []
@@ -738,7 +724,6 @@ function mergeUsageAccount(
     fetchedAt: snapshot.fetchedAt,
   }
 
-  // A stale read without windows shows no last known values; its account notice reports it.
   const showsLastKnownValues = stale && status === 'subscription'
   const existing = accountsByKey.get(dedupKey)
   if (!existing) {
@@ -794,22 +779,20 @@ function mergeUnsupportedProvider(
   })
 }
 
-/**
- * Aggregate quota snapshots across all selected hosts:
- * - Deduplicates shared accounts by `(provider, email)` keeping the freshest read.
- * - Applies weekly-blocks-session suppression.
- * - Computes even-pace markers and labels.
- * - Pools multiple subscription accounts per harness with next-refill previews.
- */
 export function buildUsageOverview(hosts: readonly HostUsageInput[], now: number): UsageOverview {
   const loadingHosts: string[] = []
   const failedHosts: UsageFailedHost[] = []
+  const unreachableHosts: string[] = []
   const staleHostSet = new Set<string>()
   const accountsByKey = new Map<string, UsageAccountEntry>()
 
   for (const host of hosts) {
     if (host.state === 'loading') {
       loadingHosts.push(host.label)
+      continue
+    }
+    if (host.state === 'error' && !host.connected) {
+      unreachableHosts.push(host.label)
       continue
     }
     if (host.state === 'error') {
@@ -863,8 +846,18 @@ export function buildUsageOverview(hosts: readonly HostUsageInput[], now: number
     providers,
     loadingHosts,
     failedHosts,
+    unreachableHosts,
     staleHosts: [...staleHostSet],
   }
+}
+
+export function unreachableHostsMessage(labels: readonly string[]): string {
+  const names = labels.length <= 2
+    ? labels.join(' and ')
+    : `${labels.slice(0, -1).join(', ')}, and ${labels[labels.length - 1]}`
+  return labels.length === 1
+    ? `${names} is not connected, so its limits are not shown.`
+    : `${names} are not connected, so their limits are not shown.`
 }
 
 function windowMatchesState(window: UsagePoolWindow, state: UsageStateFilter): boolean {
@@ -937,11 +930,6 @@ export function groupUsageWindowsByModelGroup(
   return [...groups.values()]
 }
 
-/**
- * Compute proportional `[0, 100]` chart domain extents for a pooled multi-account bar
- * so LayerChart draws each account track, quota fill, refill preview, and pace marker
- * on one shared linear x-axis.
- */
 export function buildPooledBarSegments(
   window: UsagePoolWindow,
   displayMode: UsageDisplayMode,

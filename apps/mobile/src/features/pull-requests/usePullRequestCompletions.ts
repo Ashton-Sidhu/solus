@@ -17,17 +17,14 @@ import { useDebouncedValue } from "../../state/queries";
 
 const COMPLETION_SUGGESTION_LIMIT = 6;
 
-/** Completes `@login`, `#123` and GitLab `!123` in a pull request text input. */
 export function usePullRequestCompletions(input: {
   readonly environmentId: string;
   readonly projectId: string;
   readonly value: string;
   readonly onChangeValue: (value: string) => void;
-  /** What the pull request's host completes (its `capabilities`); null where the field takes none. */
   readonly support: PullRequestCompletionSupport | null;
 }) {
   const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
-  // Set only right after an insertion, so the native input keeps its own caret otherwise.
   const [placed, setPlaced] = useState<{ start: number; end: number } | null>(null);
   const trigger =
     input.support === null || selection === null || selection.start !== selection.end
@@ -57,7 +54,6 @@ export function usePullRequestCompletions(input: {
                 },
         }),
   );
-  // Older answers stay useful while the debounced search catches up, narrowed to what is typed now.
   const candidates = pullRequestCompletions(trigger, hosted.data, COMPLETION_SUGGESTION_LIMIT);
 
   return {

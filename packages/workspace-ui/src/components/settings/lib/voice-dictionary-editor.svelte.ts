@@ -2,7 +2,6 @@ import { addVoiceTerms, filterVoiceDictionary, replaceVoiceTerm, type VoiceDicti
 
 export class VoiceDictionaryEditor {
   query = $state('')
-  /** `term` names the row the error belongs to; null is the add field. */
   error = $state<{ term: string | null; message: string } | null>(null)
 
   constructor(private read: () => VoiceDictionary, private write: (entries: VoiceDictionary) => boolean) {}

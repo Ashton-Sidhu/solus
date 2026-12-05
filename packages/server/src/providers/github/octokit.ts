@@ -12,19 +12,14 @@ const log = createLogger('main', 'github-octokit')
 
 export type GraphQLParameters = NonNullable<Parameters<typeof octokitGraphql>[1]>
 
-/** The query form of Octokit's GraphQL client. Solus never uses its
- *  endpoint-options form, so the 401 policy below wraps this one call shape. */
 export type GraphQLClient = <ResponseData>(query: string, parameters?: GraphQLParameters) => Promise<ResponseData>
 
 export interface GitHubClient {
   rest: Octokit
   graphql: GraphQLClient
-  /** What every request from this client is signed with. */
   credential: GithubCredential
 }
 
-/** Thrown when GitHub rejects a credential with 401, so consumers can move to
- *  the next credential or surface "reconnect GitHub". */
 export class GitHubReauthRequiredError extends Error {
   constructor() {
     super('Your GitHub authorization is no longer valid. Reconnect GitHub to continue.')
@@ -57,7 +52,6 @@ function errorMessage<Failure>(error: Failure): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Only response diagnostics, never request headers, variables, or tokens. */
 export function githubFailureFacts<Failure>(error: Failure) {
   const parsed = githubFailureSchema.safeParse(error)
   const headers = parsed.success ? parsed.data.response?.headers ?? parsed.data.headers : undefined
@@ -84,12 +78,7 @@ function graphqlOperation(document: string): string {
   return /\b(?:query|mutation)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(document)?.[1] ?? 'anonymous'
 }
 
-/** True when GitHub rejected this credential rather than the operation itself.
- * REST reports status 403/404. GraphQL returns HTTP 200 and puts FORBIDDEN or
- * repository-hiding NOT_FOUND in its errors array, so both shapes must advance
- * the same credential chain. A rate-limited 403 is not one of them. */
 export function isGithubCredentialAccessFailure<Failure>(error: Failure): boolean {
-  // A spent quota is the account's, not the credential's (rate-limit.ts).
   if (githubRateLimitOf(error)) return false
   return error instanceof GitHubReauthRequiredError
     || credentialAccessFailureSchema.safeParse(error).success
@@ -98,21 +87,17 @@ export function isGithubCredentialAccessFailure<Failure>(error: Failure): boolea
 
 const notFoundSchema = z.object({ status: z.literal(404) })
 
-/** A REST 404: a missing resource, or a repository this credential cannot see. */
 export function isGithubNotFound<Failure>(error: Failure): boolean {
   return notFoundSchema.safeParse(error).success
 }
 
-// One client per credential for the process lifetime: concurrent reads share
-// one instance, and a credential that GitHub rejects is dropped so the next
-// request rebuilds against whatever credential replaces it.
+
 const clientsByCredential = new Map<string, GitHubClient>()
 
 function credentialKey(credential: GithubCredential): string {
   return credential.unixSocket ? `${credential.token}\0${credential.unixSocket}` : credential.token
 }
 
-/** REST + GraphQL clients signed with one credential. */
 export function clientFor(credential: GithubCredential): GitHubClient {
   const key = credentialKey(credential)
   const cached = clientsByCredential.get(key)
@@ -122,17 +107,10 @@ export function clientFor(credential: GithubCredential): GitHubClient {
   return client
 }
 
-/** The client for the account this host is connected as. */
 export async function buildClient(auth: GitHubCredentials): Promise<GitHubClient> {
   return clientFor({ source: 'host', token: await auth.getAccessToken() })
 }
 
-/**
- * A 401 from any call means the credential was revoked or expired. The host's
- * own token is cleared so the connection reads as broken; a delegated or `gh`
- * credential is only forgotten here, because clearing the host's token over
- * someone else's expiry would break the host owner's connection.
- */
 function createClient(credential: GithubCredential): GitHubClient {
   const rejected = (): never => {
     clientsByCredential.delete(credentialKey(credential))
@@ -145,8 +123,6 @@ function createClient(credential: GithubCredential): GitHubClient {
     throw new GitHubReauthRequiredError()
   }
 
-  // Every request of this account shares one quota, one set of remembered
-  // answers, and the process-wide limit on concurrent requests.
   const budget = new RequestBudget(Date.now, credential.unixSocket ? unixSocketFetch(credential.unixSocket) : undefined)
   const rest = new Octokit({ auth: credential.token, userAgent: 'Solus', request: { fetch: budget.fetch } })
   const conditionalReads = new ConditionalReads<Awaited<ReturnType<Octokit['request']>>>()
@@ -163,8 +139,6 @@ function createClient(credential: GithubCredential): GitHubClient {
       return await conditionalReads.read(
         `${endpoint.url}\0${endpoint.headers.accept ?? ''}`,
         (etag) => withRequestSlot(async () => {
-          // The inner hooks are bound to these options and ignore a new
-          // object, so the header goes on the request's own options.
           if (etag) options.headers['if-none-match'] = etag
           return request(options)
         }),

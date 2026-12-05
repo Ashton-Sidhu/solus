@@ -10,13 +10,6 @@ import {
 import { AGENT_IDS, PERMISSION_MODES } from '@solus/contracts/types'
 import { policyText } from './policy-editor'
 
-/**
- * The building blocks of Settings → Policy: the common rules as a choice
- * instead of JSON. A block reads its value from the document and writes it
- * back; the JSON stays the one source, so a block and a hand edit never
- * disagree. Keys with free values (model lists, instructions, launch pins)
- * stay in the JSON.
- */
 export interface PolicyBlockChoice {
   value: string
   label: string
@@ -30,11 +23,8 @@ export interface PolicyBlock {
   description: string
   group: PolicyBlockGroup
   choices: readonly PolicyBlockChoice[]
-  /** The choice the block starts at when it is added. */
   initial: string
-  /** The value in the document; undefined when the document does not set it. */
   read: (document: PolicyDocument) => string | undefined
-  /** The document with this value; undefined removes the rule. */
   write: (document: PolicyDocument, value: string | undefined) => PolicyDocument
 }
 
@@ -47,7 +37,6 @@ const RATE_LIMIT_BEHAVIORS = ['ask', 'queue', 'continue', 'stop'] as const
 const REMOTE_ACCESS_MODES = ['off', 'private', 'any'] as const
 const UPDATE_MODES = ['auto', 'off'] as const
 
-/** `value` as one of `list`, or undefined. */
 function oneOf<T extends string>(list: readonly T[], value: string | undefined): T | undefined {
   return list.find((item) => item === value)
 }
@@ -60,7 +49,6 @@ function onOffFlag(value: string | undefined): boolean | undefined {
   return value === undefined ? undefined : value === 'on'
 }
 
-/** An object with no set key is left out of the document. */
 function unlessEmpty<T extends object>(value: T): T | undefined {
   return Object.values(value).some((child) => child !== undefined) ? value : undefined
 }
@@ -234,16 +222,10 @@ export const POLICY_BLOCKS: readonly PolicyBlock[] = [
   retention('unfiledRecordingRetentionDays', 'Keep unfiled recordings', 'How long the host keeps a recording that is not filed.'),
 ]
 
-/** The blocks a document of `kind` can hold: an organization policy has no host settings. */
 export function policyBlocksFor(kind: PolicyKind): PolicyBlock[] {
   return POLICY_BLOCKS.filter((block) => kind !== 'organization' || block.group !== 'Host settings')
 }
 
-/**
- * The editor's text as a document the blocks can change. Only its shape is
- * checked, so a rule that conflicts with another (a default mode above the
- * highest) can still be changed with a block; the editor shows the conflict.
- */
 export function blockDocument(text: string): PolicyDocument | null {
   try {
     const parsed = policyDocumentFields.safeParse(JSON.parse(text))
@@ -253,7 +235,6 @@ export function blockDocument(text: string): PolicyDocument | null {
   }
 }
 
-/** The text with one block set to `value`, or removed when `value` is undefined. */
 export function applyPolicyBlock(document: PolicyDocument, block: PolicyBlock, value: string | undefined): string {
   return policyText(block.write(document, value))
 }

@@ -12,13 +12,8 @@ import type { MFunctionType } from "gt-i18n/types";
 
 import type { LinkableMachine } from "./linkRequest.ts";
 
-/** Pairings a batch opens at once, so a fleet is not signed in to all at the same moment. */
 const LINK_BATCH_CONCURRENCY = 4;
 
-/**
- * Why a batch cannot link a machine: the client mints each pairing code there
- * with its own session, and sends it only to addresses it already has for it.
- */
 export type LinkBatchBlock =
   | "links_unknown"
   | "linked"
@@ -26,7 +21,6 @@ export type LinkBatchBlock =
   | "no_access"
   | "no_address";
 
-/** Whether the linking environment's own links are known yet. */
 export type LinkListState = "loading" | "failed" | "loaded";
 
 export const linkListState = (query: {
@@ -39,11 +33,6 @@ export interface LinkBatchCandidate {
   readonly blocked: LinkBatchBlock | null;
 }
 
-/**
- * `writable` holds the machines where this client's session may create pairing codes.
- * Until `links` has loaded, no machine's `linked` is known, and linking one that is
- * already linked would replace its working token, so none is offered.
- */
 export const linkBatchCandidates = (
   machines: ReadonlyArray<LinkableMachine>,
   writable: ReadonlySet<EnvironmentId>,
@@ -83,42 +72,27 @@ export const linkBatchBlockLabel = (
   }
 };
 
-/** Why the link back, from the linked machine to the linking one, is not offered. */
 export type LinkBackBlock =
   | "target_links_off"
   | "target_no_access"
   | "source_no_access"
   | "source_no_address";
 
-/**
- * `hidden`: the user would not expect it, so nothing is shown. `blocked`: both machines are
- * the user's own connected environments, so one line says what is in the way.
- */
 export type LinkBackOffer =
   | { readonly kind: "offered" }
   | { readonly kind: "blocked"; readonly reason: LinkBackBlock }
   | { readonly kind: "hidden" };
 
-/**
- * Whether linking `source` to `target` can also link `target` back with no pasted code. The
- * reverse is an ordinary link made on the target: the client creates it there and mints its
- * pairing code on the source, each with its own session, at an address it has for the source.
- */
 export const linkBackOffer = (input: {
-  /** Null for a machine the client has not saved, such as a typed address. */
   readonly target: {
     readonly connected: boolean;
-    /** Linked environments is supported and switched on there. */
     readonly offersLinks: boolean;
-    /** The client's session there may create links: `access:write`. */
     readonly writable: boolean;
-    /** Its own links: null until they are known. */
     readonly links: ReadonlyArray<Pick<PeerLinkSummary, "environmentId" | "status">> | null;
   } | null;
   readonly source: {
     readonly environmentId: EnvironmentId;
     readonly connected: boolean;
-    /** The client's session there may create pairing codes: `access:write`. */
     readonly writable: boolean;
     readonly urls: ReadonlyArray<string>;
   };
@@ -129,7 +103,6 @@ export const linkBackOffer = (input: {
   if (!target.writable) return { kind: "blocked", reason: "target_no_access" };
   if (!source.writable) return { kind: "blocked", reason: "source_no_access" };
   if (source.urls.length === 0) return { kind: "blocked", reason: "source_no_address" };
-  // Unknown or already there: offering it could replace a working token.
   if (
     target.links === null ||
     target.links.some(
@@ -182,7 +155,6 @@ export type LinkAttemptOutcome =
   | { readonly kind: "linked" }
   | { readonly kind: "failed"; readonly failure: LinkBatchFailure; readonly detail: string | null };
 
-/** `back` is set when the link back was asked for: it never changes how the link itself went. */
 export type LinkBatchOutcome =
   | { readonly kind: "linked"; readonly back?: LinkAttemptOutcome }
   | { readonly kind: "failed"; readonly failure: LinkBatchFailure; readonly detail: string | null };
@@ -205,10 +177,6 @@ export const linkBatchFailureLabel = (
   }
 };
 
-/**
- * Only the linking environment's own error passes its message through:
- * anything else may carry the request, and with it the pairing code.
- */
 const linkFailure = (failure: unknown): LinkAttemptOutcome & { readonly kind: "failed" } => {
   if (
     typeof failure === "object" &&
@@ -232,10 +200,6 @@ type MintPairingCode = (
   access: AuthMcpClientAccess,
 ) => Promise<Result.Result<string, unknown>>;
 
-/**
- * One link to `machine`: a one-use code minted there with the client's session, handed to
- * `link` with the addresses the client has for it. The code stays in this call.
- */
 export async function linkWithMintedCode(input: {
   readonly machine: BatchMachine;
   readonly access: AuthMcpClientAccess;
@@ -262,21 +226,11 @@ export async function linkWithMintedCode(input: {
   }
 }
 
-/**
- * Links each machine as a single link is made: a one-use code minted on that
- * machine with the client's session there, then handed to the linking
- * environment with the addresses the client has for it. A failure stops only
- * its own machine. Codes stay in this call and are never reported.
- */
 export async function runLinkBatch(input: {
   readonly machines: ReadonlyArray<BatchMachine>;
   readonly access: AuthMcpClientAccess;
   readonly mint: MintPairingCode;
   readonly link: (input: PeerLinkCreateInput) => Promise<Result.Result<unknown, unknown>>;
-  /**
-   * Also links each of `targets` back to `source` once its own link is made. `link` creates
-   * the link on that machine. A failure here is reported beside the link it follows.
-   */
   readonly back?: {
     readonly source: BatchMachine;
     readonly targets: ReadonlySet<EnvironmentId>;
@@ -285,7 +239,6 @@ export async function runLinkBatch(input: {
       input: PeerLinkCreateInput,
     ) => Promise<Result.Result<unknown, unknown>>;
   };
-  /** Called once, at the end: listing probes every linked machine, so `link` must not refresh. */
   readonly refreshLinks: () => void;
   readonly onOutcome?: (environmentId: EnvironmentId, outcome: LinkBatchOutcome) => void;
 }): Promise<ReadonlyMap<EnvironmentId, LinkBatchOutcome>> {
@@ -317,7 +270,6 @@ export async function runLinkBatch(input: {
   return outcomes;
 }
 
-/** How a batch went, and the machines a retry would run again. */
 export const linkBatchSummary = (outcomes: ReadonlyMap<EnvironmentId, LinkBatchOutcome>) => {
   const failed = [...outcomes].flatMap(([environmentId, outcome]) =>
     outcome.kind === "failed" ? [environmentId] : [],

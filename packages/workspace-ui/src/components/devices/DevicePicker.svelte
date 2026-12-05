@@ -8,11 +8,6 @@
   import * as TooltipUI from "../ui/tooltip";
   import { pickerDevices, unavailablePlatforms } from "./lib/device-pane";
 
-  /**
-   * Installed simulators and emulators, grouped by device host. One already
-   * open in this session goes to its tab. Device identities come from the
-   * host; viewport presets do not apply here.
-   */
 
   interface Props {
     serverId: string;
@@ -20,18 +15,13 @@
     sessionId: string;
     opening: string | null;
     onOpen: (device: DeviceSummary) => void;
-    /** Goes to the tab of a device that is already open in this session. */
     onSelect: (devicePreviewId: string) => void;
-    /** Opens Device setup, where a missing platform is fixed. */
     onSetup: () => void;
-    /** Set when a device is already open behind this: leaving has to be possible. */
     onCancel?: (() => void) | undefined;
   }
 
   let { serverId, deviceState, sessionId, opening, onOpen, onSelect, onSetup, onCancel }: Props = $props();
 
-  // The host snapshot lists only devices found so far; a restarted host has
-  // found none. Discover before saying there are none.
   let discovering = $state(true);
   let discoveryError = $state<string | null>(null);
   function discover() {
@@ -173,7 +163,6 @@
           {/each}
         </div>
       {:else if discovering}
-        <!-- A scan in flight is not an empty result. -->
         <ul class="flex flex-col gap-3 py-2" aria-label="Looking for simulators and emulators">
           {#each [0, 90, 180] as delay (delay)}
             <li class="flex items-center gap-2" aria-hidden="true">
@@ -188,8 +177,6 @@
         </p>
       {/if}
 
-      <!-- One quiet line: phones take builds from Builds, and a missing
-           platform names its fix in a tooltip and opens Device setup. -->
       {#if connected > 0 || unavailable.length}
         <p class="mt-3 flex flex-wrap items-center gap-x-1.5 text-(--solus-text-tertiary)">
           {#if connected > 0}<span>{connected} connected device{connected === 1 ? "" : "s"}</span>{/if}

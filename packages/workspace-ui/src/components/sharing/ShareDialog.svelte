@@ -22,51 +22,28 @@
   import { userKey, type User } from "@solus/contracts/user";
   import UserAvatar from "../users/UserAvatar.svelte";
 
-  /**
-   * One share dialog for sessions and works (docs/plans/multiplayer-sharing.md
-   * §4.1). A header that names what is shared, with Copy link; a row to add
-   * people from the organization by name, with the role they get; then one
-   * list of who has access: general access first — one choice of who else can
-   * open it, with one role for that choice — then the people invited by name,
-   * each with a role of their own. A modal where there is a keyboard; a sheet raised from the bottom
-   * on a phone.
-   *
-   * The card sets the chrome rung once; every secondary line is `em`-relative to
-   * it, so the whole dialog steps with the display like the settings rows do.
-   */
   const target = $derived(sharesStore.dialog);
-  /** Set while a Local work uploads: Share uploads it first (cloud-sharing.md §3). */
   const publication = $derived(target?.publication ?? null);
   const publishProblem = $derived(
     publication && target ? publishProblemMessage(publication.status, target.resource.kind, publication.organizationName) : null,
   );
   const list = $derived(target ? sharesStore.listFor(target.serverId, target.resource) : undefined);
   const directory = $derived(target ? sharesStore.directory : null);
-  /** Until the first answer, a person the list names cannot be told from a former member. */
   const peopleLoaded = $derived(target ? sharesStore.directoryLoaded : false);
   const identity = $derived(target ? sharesStore.identities.get(target.serverId) : undefined);
   const canShare = $derived(list?.callerRole === "editor" || list?.callerRole === "owner");
   const useSheet = $derived(runtime.isTouchDevice && !runtime.hasKeyboardPointer);
 
   let copied = $state(false);
-  /** The Advanced section starts closed for each resource: the link's settings are there when asked for. */
   let advancedOpen = $state(false);
   let query = $state("");
-  /** The role a person added from the field gets. */
   let inviteRole = $state<ShareRole>("editor");
-  /** The highlighted suggestion: Enter and Invite add it. */
   let activeCandidate = $state(0);
   let inviteInput = $state<HTMLInputElement | null>(null);
   let retryingPeople = $state(false);
-  /** The modal card: the menus portal into it so they paint above its own scrim. */
   let dialogEl = $state<HTMLElement | null>(null);
   const menuPortal = $derived(dialogEl ? { to: dialogEl } : undefined);
 
-  // The dialog opens on "Add people", or on itself when that field is absent,
-  // so Escape reaches its handler at once. The field takes focus when it is
-  // ready (people loaded, no write in flight), not while it is disabled, and
-  // never from another control of the dialog. A phone gets the sheet without
-  // its keyboard.
   function focusAddPeople(element: HTMLInputElement): void {
     if (invite.kind !== "ready" || sharesStore.busy || runtime.shouldSuppressFocus) return;
     const current = document.activeElement;
@@ -79,12 +56,10 @@
   }
 
   $effect(() => {
-    // Runs after the dialog's markup is in the DOM for this target.
     if (target) logShareDialog("share_dialog_shown", target);
   });
 
   $effect(() => {
-    // A new target starts clean.
     void target;
     copied = false;
     query = "";
@@ -95,9 +70,7 @@
 
   const people = $derived(list ? personRows(list, directory, identity?.user ?? null) : []);
   const candidates = $derived(list && canShare ? personCandidates(list, directory, query) : []);
-  /** A member reaches a host with an account token, which needs the host registered (not linked); the Solus API is reached as itself. Assumed until the host answers. */
   const membersReachable = $derived(!target || isSolusApiId(target.serverId) || uplinkStore.statusFor(target.serverId)?.registration.registered !== false);
-  /** Whether the field can add anybody now, and the line that says why when it cannot. */
   const invite = $derived(inviteField({
     canShare: !!list && canShare,
     isSignedIn: accountStore.isSignedIn,
@@ -116,11 +89,8 @@
   const options = $derived(list ? scopeOptions(list, directory, serversStore.activeOrganizationId, ownerLabel(list, directory), { membersReachable }) : []);
   const selectedKey = $derived(list ? scopeKey(scopeOf(list)) : "private");
   const selected = $derived(options.find((option) => option.key === selectedKey) ?? options[0]);
-  /** A custom link's rows, under the general access, while the link is the scope. */
   const customRows = $derived(list?.link?.role === "custom" ? customActionRows(list.link.actions ?? []) : []);
-  /** The clock the expiry line reads; it is set when the dialog opens and when the link changes. */
   const openedAt = $derived.by(() => { void list?.link; return Date.now(); });
-  /** What the Expires menu shows: "In 23 hours", "Never", or "Expired". */
   const linkExpiry = $derived(list?.link ? linkExpiryValue(list.link.expiresAt, openedAt) : "");
 
   async function setLinkAction(leaf: SessionActionLeaf, on: boolean): Promise<void> {
@@ -139,7 +109,6 @@
     requestInputFocus();
   }
 
-  /** The general-access choice, or a role on it: either way the option becomes the scope, with that role. */
   async function chooseScope(option: ScopeOption, role?: ShareRole): Promise<void> {
     if (!target || !list || !canShare || option.unavailable) return;
     copied = false;
@@ -152,7 +121,6 @@
     query = "";
     activeCandidate = 0;
     await sharesStore.setPersonRole(target.serverId, list, userKey(user.id), inviteRole);
-    // The next natural step is another name.
     if (!runtime.shouldSuppressFocus) inviteInput?.focus({ preventScroll: true });
   }
 
@@ -173,7 +141,6 @@
     try {
       await sharesStore.loadDirectory(true);
     } catch {
-      // The line keeps saying the people did not load.
     } finally {
       retryingPeople = false;
     }
@@ -195,18 +162,12 @@
   }
 
   const roleLabel = (role: ShareRole | "owner") => (role === "owner" ? "Owner" : role === "editor" ? "Can edit" : role === "commenter" ? "Can comment" : role === "custom" ? "Custom" : "Can view");
-  // Only a work has comments and review decisions, so only a work offers a commenter.
   const roleChoices = $derived<readonly ShareRole[]>(target?.resource.kind === "work" ? ["viewer", "commenter", "editor"] : ["viewer", "editor"]);
-  // A session's link can also be a custom role: the owner picks what a guest may do (custom-roles.md §4).
-  // It is never an editor: a guest's turns would run on the sharer's login (provider-terms-compliance.md decision 1).
   const linkRoleChoices = $derived<readonly ShareRole[]>(target?.resource.kind === "session" ? ["viewer", "custom"] : roleChoices);
 
   const linkContext = $derived(target ? sharesStore.linkContext(target.serverId, target.resource) : null);
-  /** The link as the host now holds it: always at hand for whoever may share. */
   const link = $derived(list && linkContext ? linkPresentation(list.link, linkContext, canShare, list.resource) : null);
-  /** The app's address, which each person opens with their own sign-in. */
   const memberLink = $derived(target ? sharesStore.memberLinkUrl(target.serverId, target.resource) : null);
-  /** Copy copies the current scope's link; only the access choice changes who can open it. */
   const copyTarget = $derived(list ? linkToCopy(list, link, memberLink) : null);
   const canCopy = $derived(canShare && !sharesStore.busy && !!copyTarget);
 
@@ -221,7 +182,6 @@
     }
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => !!target });
 </script>
 
@@ -241,7 +201,6 @@
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
-        <!-- One width for every role, so choosing another never moves the row. -->
         <Button {...props} variant="ghost" size="sm" class="w-32 shrink-0 justify-end gap-1 px-2 text-workspace-chrome font-normal text-foreground aria-expanded:bg-transparent pointer-coarse:tap-area" data-testid={testId} disabled={sharesStore.busy}>
           {roleLabel(current)}
           <CaretDownIcon />
@@ -264,8 +223,6 @@
 {/snippet}
 
 {#snippet dialogHeader()}
-  <!-- What is shared, and the link beside it. Copy link copies the current
-       scope's link; the URL itself never needs to be read, so it is not shown. -->
   <header class="flex min-h-10 items-center gap-3">
     <h2 id="share-dialog-title" class="min-w-0 flex-1 truncate text-[1.0625em] font-semibold text-foreground" title={heading} data-testid="share-title">{heading}</h2>
     {#if list && canShare && !publication}
@@ -279,8 +236,6 @@
 
 {#snippet dialogBody()}
   {#if publication && target}
-    <!-- Share is the opt-in: the resource is already on its way to the
-         window's organization, and the list below takes its place on receipt. -->
     <section class="flex flex-col gap-2" aria-label="Uploading" data-testid="share-publish" data-state={publication.status.kind}>
       {#if publication.status.kind === "pending"}
         <p class="flex items-center gap-2 py-4 text-muted-foreground" role="status">
@@ -300,13 +255,8 @@
   {:else if !list}
     <p class="py-6 text-center text-muted-foreground" role="status">Loading who can open it…</p>
   {:else}
-    <!-- Add people from the organization by name, with the role they get. The
-         host shares with a member's account, a team, or the organization; an
-         email outside the organization names nobody it knows, so when the field
-         cannot add anybody one line says why in its place. -->
     {#if invite.kind === "ready" || invite.kind === "loading"}
       <div class="flex flex-col gap-1.5">
-        <!-- The suggestions open under the whole row, so a name and its email have room. -->
         <div class="relative flex flex-wrap items-center gap-2">
           <div class="min-w-0 grow basis-56">
             <Input
@@ -374,13 +324,6 @@
       </div>
     {/if}
 
-    <!-- Who has access: the general access first, then the people invited by
-         name, the owner first. General access is one choice, widest last. Each
-         choice holds the ones before it — the organization has every team, the
-         link has everyone — so widening never takes the resource from a group
-         that had it. Each choice explains itself in the menu, not on the
-         dialog. A person named here keeps their own role whatever general
-         access says. -->
     <section class="flex flex-col gap-3" aria-label="Who has access">
       <h3 class="text-muted-foreground">Who has access</h3>
       <ul class="flex flex-col gap-3" data-testid="share-people">
@@ -444,16 +387,13 @@
         {/if}
       </ul>
       {#if link?.kind === "unreachable"}
-        <p class="text-pretty text-[0.875em] text-muted-foreground" data-testid="share-unreachable">Nobody can reach this computer for a link. Link this computer under Connections, or use Tailscale. A link never goes over a plain network address, where anyone on the network could read it.</p>
+        <p class="text-pretty text-[0.875em] text-muted-foreground" data-testid="share-unreachable">Set up Tailscale or an HTTPS address for this computer to share a link.</p>
       {:else if link?.kind === "unavailable"}
         <p class="text-pretty text-[0.875em] text-muted-foreground">This old link cannot be copied. Choose another access, then the link again, to get a new one.</p>
       {/if}
     </section>
 
     {#if list.link && canShare}
-      <!-- The link's own settings stay out of the way until asked for: what a
-           custom link lets a guest do, and how long it lasts. Closed, the row
-           says both in one line. -->
       <section class="border-t-[0.0625rem] border-border pt-2" aria-label="Advanced link settings" data-testid="share-link-settings">
         <button
           type="button"
@@ -479,7 +419,6 @@
                       <span class="text-foreground">{item.row.label}{#if item.isLocked}<span class="ml-1.5 text-[0.875em] text-muted-foreground">Always on</span>{/if}</span>
                       {#if item.row.detail}<span class="text-pretty text-[0.875em] text-muted-foreground">{item.row.detail}</span>{/if}
                       {#if item.row.warning}
-                        <!-- Always there, so turning the switch on only colours it: the rows below never move. -->
                         <span class="flex items-center gap-1.5 text-[0.875em] {item.isOn ? 'text-(--solus-status-permission)' : 'text-muted-foreground'}" data-testid="share-link-warning" data-on={item.isOn ? "true" : "false"}><WarningIcon size={14} class="shrink-0" />{item.row.warning}</span>
                       {/if}
                     </span>
@@ -534,8 +473,6 @@
       onclick={(event) => { if (event.target === event.currentTarget) close(); }}
       onkeydown={(event) => { if (event.key === "Escape") { event.stopPropagation(); close(); } }}
     >
-      <!-- A header that names what is shared, and no footer: Escape or a click
-           outside closes it. -->
       <div
         class="share-dialog-enter flex outline-none max-h-[min(46rem,85svh)] w-[clamp(28rem,50vw,40rem)] max-w-[calc(100vw-3rem)] origin-top flex-col overflow-hidden rounded-3xl border-[0.0625rem] border-(--solus-popover-border) bg-(--solus-popover-bg) text-workspace-chrome shadow-[shadow:var(--solus-popover-shadow),inset_0_0.0625rem_0_rgba(255,255,255,0.14),0_1.75rem_3.125rem_-1.125rem_rgba(0,0,0,0.24),0_4.375rem_8.125rem_-3.125rem_rgba(0,0,0,0.34)] [.dark_&]:shadow-[shadow:var(--solus-popover-shadow),inset_0_0.0625rem_0_rgba(255,255,255,0.06),0_1.75rem_3.125rem_-1.125rem_rgba(0,0,0,0.45),0_4.375rem_8.125rem_-3.125rem_rgba(0,0,0,0.55)]"
         role="dialog"
@@ -557,9 +494,6 @@
 {/if}
 
 <style>
-  /* Keyframes cannot be expressed as Tailwind utilities. `backwards`, not
-     `both`: a retained end transform keeps the panel on its own compositing
-     layer and blurs its text (see index.css msg-in-up note). */
   .share-dialog-enter {
     animation: share-dialog-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }

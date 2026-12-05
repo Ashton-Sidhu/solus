@@ -83,14 +83,9 @@ import { answerSelectMenuExpression, probeSelectMenuExpression, selectMenuProbeS
 
 const log = createLogger('browser', 'browser-registry.ts')
 
-/** How often an unreachable target is re-probed before the pane offers to
- *  reload. Slow enough to be free, fast enough that a restarted dev server
- *  comes back on its own. */
 const LIVENESS_INTERVAL_MS = 3000
 const DEFAULT_MAX_ELEMENTS = 120
 
-/** Only reachable where no headless host is registered — everywhere else an
- *  unhosted page is waiting for a need, not for a pane. */
 const NO_SURFACE: BrowserProblem = {
   kind: 'no-surface',
   message: 'Waiting for a browser pane to render this page.',
@@ -99,24 +94,13 @@ const NO_SURFACE: BrowserProblem = {
 const WAIT_POLL_MS = 200
 const DEFAULT_WAIT_TIMEOUT_MS = 5000
 
-/** How long a click or a typed field waits for its element to show and to be
- *  on top. A page that is still rendering gets this long, as a person's
- *  second look would. */
 const ACTION_WAIT_MS = 2000
 
-/** How long the page's content must stay unchanged after `load` to count as
- *  settled, and the most a navigation waits for that. */
 const SETTLE_QUIET_MS = 500
 const SETTLE_TIMEOUT_MS = 3000
 
-/** How long after an agent's last verb a page still counts as in use. A turn
- *  is verbs with model round trips between them, and `running` is zero for most
- *  of that wall clock (ADR 0024). Host-only: clients read presence, not time. */
 export const AGENT_USE_GRACE_MS = 45_000
 
-/** Open pages one agent session may hold, and the host may hold in all. Each
- *  page is a live surface a client may host, so an agent in a loop must not
- *  open pages without end. Idle pages are not closed for it. */
 export const BROWSER_PAGES_PER_SESSION = 8
 export const BROWSER_PAGES_PER_HOST = 32
 
@@ -125,30 +109,17 @@ interface PageRecord {
   driver: BrowserSurfaceDriver | null
   selectMenu?: { id: string; clientId: string }
   streamDeferredForAuth?: boolean
-  /** Driver work is ordered per page. A headless open, a native handover, and
-   *  a command must not replace or dispose the surface another one is using. */
   driverQueue: Promise<void>
   closing: boolean
   livenessTimer: NodeJS.Timeout | null
-  /** When the current load began, so the time it took is a logged fact rather
-   *  than something the next "it feels slow" has to reconstruct from RPC
-   *  timestamps. Null between loads. */
   loadStartedAt: number | null
-  /** The agent session that opened the page, for its page limit. */
   openedBySessionId?: string
 }
 
-/**
- * The frame watcher a recording holds. Reserved, so it keeps the stream running
- * with no client watching, and a client leaving never stops it. It is never a
- * client, so frames are not published to it.
- */
 export const RECORDER_WATCHER_ID = 'solus:recorder'
 
-/** How the registry reaches the recorder of one page. */
 export interface BrowserRecordingSink {
   frame(jpeg: Uint8Array): void
-  /** The page is closing. The recorder stops and saves on its own. */
   pageClosing(): void
 }
 
@@ -158,51 +129,18 @@ export interface BrowserEventSink {
   surfaceRequested(browserPageId: string, sessionId: string | undefined): void
 }
 
-/**
- * The server-authoritative browser registry.
- *
- * A page's state lives here, not in whichever client happens to be looking, so
- * an agent addresses the same page the user sees and keeps addressing it after
- * the user closes the pane. What a client owns is the surface: it hands one
- * over with `attachSurface` and takes it back with `detachSurface`, and the
- * page survives both.
- *
- * Which backend renders a page is decided here, not asked for. A desktop pane
- * showing the page hosts it natively; otherwise the headless host renders it on
- * demand, so an agent can drive a page nobody is looking at. Migration between
- * the two reloads at the same URL — the design's own admission that in-page
- * state does not cross — which is why a page is only hosted headless once
- * something actually needs it.
- */
 export class BrowserRegistry {
   private records = new Map<string, PageRecord>()
-  /** Which clients are watching each page's stream. Empty or absent means the
-   *  page produces no frames — the "hidden panes stream nothing" rule lives
-   *  here, at the source, not in a filter on the wire. */
   private frameWatchers = new Map<string, Map<string, number>>()
-  /** The device pixels each watching client's pane can show. A page streams at
-   *  the largest of them, so a phone watching alone is sent a phone's pixels. */
   private frameCaps = new Map<string, Map<string, BrowserFrameCaps>>()
-  /** A second subscriber that arrives during a slow first open waits for the
-   *  same startup result instead of returning before a stream exists. */
   private streamStarts = new Map<string, Promise<void>>()
-  /** The per-page frame counter, so a client can drop a frame that decoded
-   *  slower than its successor. */
   private frameSeq = new Map<string, number>()
-  /** A joining viewer needs a picture even when the guest has stopped repainting. */
   private latestFrames = new Map<string, { header: BrowserFrameHeader; data: Uint8Array }>()
-  /** One pending announcement per page that an agent has stopped using it.
-   *  Held so a close, a shutdown, or a fresh verb cancels the old one rather
-   *  than letting a stale timer clear a use that started since. */
   private agentUseTimers = new Map<string, NodeJS.Timeout>()
-  /** The recording of each page that has one. */
   private recorders = new Map<string, BrowserRecordingSink>()
 
   constructor(
     private readonly events: BrowserEventSink,
-    /** Absent on a host that cannot stream (or in a test that does not exercise
-     *  it): frame subscription then fails loudly rather than silently doing
-     *  nothing, the same way a drive op against no surface does. */
     private readonly frames: BrowserFrameChannel | null = null,
     private readonly checkouts?: CheckoutService,
   ) {}
@@ -221,20 +159,9 @@ export class BrowserRegistry {
     return browserPageForCheckout(page, cwd ? this.checkouts?.get(cwd) : undefined)
   }
 
-  /**
-   * Open a page for one person: the page uses their jar for its whole life
-   * (docs/plans/member-isolation.md §6). `ownerKey` null is the host's own work,
-   * which gets an unsaved jar.
-   */
   open(request: BrowserOpenRequest, ownerKey: string | null, requestingSessionId?: string): BrowserPage {
-    // A page opens at the size of the pane. A preset is only ever chosen
-    // deliberately — by the caller here, or by the user later — and once chosen
-    // it stays until somebody chooses again.
     const preset = request.presetId ? presetById(request.presetId) : undefined
     if (request.presetId && !preset) throw new Error(`Unknown device preset: ${request.presetId}`)
-    // Fixed once, here: both hosts mint the partition from it. Which profile a
-    // caller *meant* is the profile store's question, answered before this point
-    // — the registry owns pages, not the durable list of identities.
     const profileId = request.profileId ?? BROWSER_DEFAULT_PROFILE_ID
     if (!isBrowserProfileId(profileId)) throw new Error(`Not a browser profile id: ${profileId}`)
     this.assertPageRoom(requestingSessionId)
@@ -257,9 +184,6 @@ export class BrowserRegistry {
       automaticLabel: request.label == null,
       createdAt: Date.now(),
     }
-    // A page nothing is rendering is only a *problem* where nothing can render
-    // it. Where the headless host exists, an unhosted page is merely waiting for
-    // someone to need it.
     if (!browserHeadlessHost()) page.problem = { ...NO_SURFACE }
     this.records.set(page.browserPageId, {
       page,
@@ -285,9 +209,6 @@ export class BrowserRegistry {
     return page
   }
 
-  /** The record is set in the same synchronous step as this check, so two
-   *  opens at once cannot both take the last place. A closing page still holds
-   *  its place until its surface is gone. */
   private assertPageRoom(sessionId: string | undefined): void {
     if (this.records.size >= BROWSER_PAGES_PER_HOST) {
       throw new Error(`This host has ${BROWSER_PAGES_PER_HOST} browser pages open, the most it allows. Close a page with browser_close, then open again.`)
@@ -300,21 +221,11 @@ export class BrowserRegistry {
     }
   }
 
-  /**
-   * Close a page, unless an agent is working in it.
-   *
-   * The guard lives here because only the host can answer at the moment of the
-   * close: a client's copy of `agentUse` is at least one event old (ADR 0024).
-   * `force` is the answer to the question the refusal asked.
-   */
   async close(browserPageId: string, options: { force?: boolean } = {}): Promise<BrowserCloseResult> {
     const record = this.records.get(browserPageId)
-    // Already gone, or already going, is closed as far as the caller is concerned.
     if (!record || record.closing) return { closed: true }
     const use = record.page.agentUse
     if (use && !options.force && this.isInAgentUse(use)) {
-      // Copied: the caller holds this across a round trip while the live one
-      // keeps moving as the agent works.
       return { closed: false, reason: 'agent-use', agentUse: { ...use } }
     }
     record.closing = true
@@ -334,27 +245,14 @@ export class BrowserRegistry {
     this.records.delete(browserPageId)
     this.events.pageClosed(browserPageId)
     log.info('browser_page_closed', { browserPageId, forced: options.force === true })
-    // A popup page with no opener has nothing to send its answer to.
     for (const popup of this.records.values()) {
       if (popup.page.openerPageId === browserPageId) void this.close(popup.page.browserPageId, { force: true })
     }
     return { closed: true }
   }
 
-  /**
-   * Bracket one agent verb against a page.
-   *
-   * Returns the release rather than taking a callback, so every caller releases
-   * in a `finally`: a verb that threw or timed out must not leave the page
-   * unclosable. Releasing twice releases one hold.
-   *
-   * Clients only render whether `agentUse` is present, so the page is published
-   * when use begins and when it lapses — not on every verb boundary, which for a
-   * busy turn would be two broadcasts per click.
-   */
   beginAgentUse(browserPageId: string, verb: string, sessionId?: string): () => void {
     const record = this.records.get(browserPageId)
-    // A page already going away cannot be held open; the verb will fail on its own.
     if (!record || record.closing) return () => {}
     const use = this.touchAgentUse(record, verb, sessionId)
     use.running += 1
@@ -363,7 +261,6 @@ export class BrowserRegistry {
     return () => {
       if (released) return
       released = true
-      // The page may have been force-closed under the verb. Nothing to release.
       const current = this.records.get(browserPageId)
       const active = current?.page.agentUse
       if (!current || !active) return
@@ -373,9 +270,6 @@ export class BrowserRegistry {
     }
   }
 
-  /** Record that an agent touched a page without holding it — `browser_open`.
-   *  A page created two seconds ago is one to ask about; it decays like any
-   *  other use. */
   noteAgentUse(browserPageId: string, verb: string, sessionId?: string): void {
     const record = this.records.get(browserPageId)
     if (!record || record.closing) return
@@ -398,8 +292,6 @@ export class BrowserRegistry {
     return use.running > 0 || Date.now() - use.at < AGENT_USE_GRACE_MS
   }
 
-  /** Publish the moment the grace window lapses, so a pane does not keep
-   *  warning about an agent that finished minutes ago. */
   private scheduleAgentUseExpiry(record: PageRecord): void {
     const { browserPageId } = record.page
     this.stopAgentUseExpiry(browserPageId)
@@ -422,11 +314,6 @@ export class BrowserRegistry {
     this.agentUseTimers.delete(browserPageId)
   }
 
-  /**
-   * Adopt a client's mounted `<webview>`. Desktop-local only: the server runs in
-   * Electron main there and reaches the guest's `webContents` directly, so the
-   * "bridge" is a function call rather than a broker.
-   */
   async attachSurface(browserPageId: string, webContentsId: number): Promise<void> {
     const record = this.require(browserPageId)
     const host = browserWebviewHost()
@@ -442,18 +329,9 @@ export class BrowserRegistry {
         record.page.hostKind = record.driver.kind
         delete record.page.problem
         await this.applyEmulation(record)
-        // A page a remote client was already streaming keeps streaming through the
-        // migration onto the guest the desktop user now watches — one source, so
-        // the phone and the pane cannot show different states.
         await this.startStreamingOnCurrentDriver(record)
-        // Only now does the guest go anywhere. It was mounted blank precisely so
-        // that attach and emulation could happen first, and the real page could
-        // lay out once at the size the user chose instead of at the window's.
         this.startInitialLoad(record)
       } catch (error) {
-        // A surface the host cannot emulate is worse than no surface: the pane
-        // would show a live guest at the window's own metrics while the page
-        // still claims to be a phone. Refuse it, and say so where it is visible.
         await record.driver?.dispose().catch(() => {})
         record.driver = null
         record.page.hostKind = 'none'
@@ -469,15 +347,6 @@ export class BrowserRegistry {
     })
   }
 
-  /**
-   * Take a surface back.
-   *
-   * A guest whose render process died still has to say so — the pane offers a
-   * reload, and "waiting for a pane" in front of a dead guest would tell the
-   * user to do the one thing that cannot help. A pane that simply closed leaves
-   * no problem at all where the headless host exists: the page is unhosted, not
-   * broken, and the next agent verb re-hosts it.
-   */
   async detachSurface(browserPageId: string, reason: BrowserDetachReason = 'released'): Promise<void> {
     const record = this.records.get(browserPageId)
     if (!record || record.closing) return
@@ -504,25 +373,16 @@ export class BrowserRegistry {
         log.warn('browser_surface_crashed', { browserPageId })
         return
       }
-      // The desktop pane closed, but a remote client may still be watching. Re-host
-      // headless and keep its stream alive rather than going dark until the next
-      // drive op. A crashed guest is not resumed — the user reloads that one.
       this.resumeStreamingIfWatched(record)
     })
   }
 
-  /** The client owns what its guest is actually showing; the registry owns
-   *  publishing it, so every other client and every agent sees the same page. */
   reportSurface(browserPageId: string, report: BrowserSurfaceReport): void {
     const record = this.records.get(browserPageId)
     if (!record) return
     const { page } = record
-    // The scaffolding a guest is mounted at is never the page's address. A
-    // client that reports it anyway would put `about:blank` in the toolbar of a
-    // page that is about to be somewhere else.
     if (report.url === BROWSER_BLANK_URL) return
     if (report.url && report.url !== page.url) this.invalidateSelectMenu(record)
-    // A navigation takes the recording overlay with the old document.
     if (page.recording && report.loadState === 'ready' && page.loadState !== 'ready') {
       this.showRecordingOverlay(record, true)
     }
@@ -545,9 +405,6 @@ export class BrowserRegistry {
         kind: 'target-unreachable',
         message: report.failure ?? 'The dev server is not answering on this port.',
       }
-      // A load that failed is still a load, and the one an operator most wants
-      // to find. Recording only the successes would make the trace a survey of
-      // the pages that worked.
       if (record.loadStartedAt) {
         emitBrowserLoad({
           page,
@@ -564,7 +421,6 @@ export class BrowserRegistry {
     }
     this.publish(record)
     if (report.loadState === 'ready' && record.streamDeferredForAuth && !page.basicAuthChallenge) {
-      // Chromium needs a committed document before it can start this stream.
       void this.queueDriver(record, async () => {
         if (record.streamDeferredForAuth) await this.startStreamingOnCurrentDriver(record)
       }).catch(() => {})
@@ -585,21 +441,15 @@ export class BrowserRegistry {
   async setViewport(browserPageId: string, request: BrowserViewportRequest): Promise<void> {
     const record = this.require(browserPageId)
     const next = resolveViewport(request)
-    // A pane being dragged in fill mode sends a request per frame it settles on.
-    // Re-emulating an identical viewport would reload layout for nothing, and
-    // every mounted client would re-render the page row behind it.
     if (sameViewport(record.page.viewport, next)) return
     record.page.viewport = next
     this.publish(record)
     if (record.driver) {
       await this.queueDriver(record, async () => this.applyEmulation(record))
-      // The stream's caps are derived from the viewport, so a resize has to
-      // restart it or a watcher keeps receiving frames at the old size.
       await this.startStreaming(record)
     }
   }
 
-  /** Zoom the page as a browser zooms: it lays out at its viewport divided by the zoom. */
   async setZoom(browserPageId: string, zoomFactor: number): Promise<void> {
     if (!isBrowserZoomLevel(zoomFactor)) throw new Error(`${zoomFactor} is not a browser zoom level.`)
     const record = this.require(browserPageId)
@@ -617,15 +467,6 @@ export class BrowserRegistry {
     if (record.driver) await this.queueDriver(record, async () => this.applyEmulation(record))
   }
 
-  /**
-   * Everything an agent needs to judge a page: its structure, its screenshot,
-   * and what it has been saying.
-   *
-   * Each stage is timed and logged because a snapshot is the one verb where a
-   * stall is invisible from outside — the tool simply never answers, and the
-   * agent has nothing to react to. `browser_snapshot_stage` makes the next stall
-   * name itself instead of costing a round of log archaeology.
-   */
   async snapshot(browserPageId: string, options: BrowserSnapshotOptions = {}): Promise<BrowserSnapshot> {
     const record = this.require(browserPageId)
     const stage = stageTimer(browserPageId)
@@ -634,8 +475,6 @@ export class BrowserRegistry {
     return this.withDriver(record, async (driver) => {
       stage('hosted', record.page.hostKind)
       if (record.page.basicAuthChallenge) throw new Error('The page is waiting for Browser sign-in.')
-      // A document replaced during the capture leaves nothing to compare, so
-      // the snapshot is read again, once, from the new document.
       let snapshot = await this.readSnapshot(record, driver, options, stage)
       if (snapshot.changedDuringCapture === 'navigation') snapshot = await this.readSnapshot(record, driver, options, stage)
       const capture: BrowserCaptureSpanInput = {
@@ -651,12 +490,6 @@ export class BrowserRegistry {
     })
   }
 
-  /**
-   * One snapshot: the structure, the timings, the picture, and then whether
-   * the page changed while they were read. The structure read starts a watch on
-   * the page's content, and the read after the screenshot ends it, so a picture
-   * that may not match its elements says so instead of passing as the truth.
-   */
   private async readSnapshot(
     record: PageRecord,
     driver: BrowserSurfaceDriver,
@@ -681,9 +514,6 @@ export class BrowserRegistry {
     }
     if (structure.loading) snapshot.loading = true
     if (structure.visibleText) snapshot.visibleText = structure.visibleText
-    // Read before the screenshot: the capture wakes a throttled guest and can
-    // take seconds, and a page that painted something in the meantime would make
-    // the timings describe a moment after the one being described.
     if (options.vitals !== false) {
       const vitals = parseJson(vitalsSchema, await driver.evaluate(webVitalsExpression()))
       if (vitals && Object.keys(vitals).length > 0) snapshot.vitals = vitals
@@ -696,7 +526,6 @@ export class BrowserRegistry {
     if (structure.watching) {
       const changes = await driver.evaluate(snapshotChangesExpression())
         .then((raw) => parseJson(changesSchema, raw))
-        // A document torn down mid-read throws rather than answering.
         .catch(() => null)
       if (!changes) snapshot.changedDuringCapture = 'navigation'
       else if (changes.changes > 0 || changes.url !== structure.url) snapshot.changedDuringCapture = 'content'
@@ -705,29 +534,15 @@ export class BrowserRegistry {
     return snapshot
   }
 
-  /**
-   * Wait for a page to load and stop changing, up to a bound, and say what it
-   * shows. A navigation returns at `load`, and an app is rarely ready then.
-   */
   async settle(browserPageId: string): Promise<BrowserSettleResult> {
     const record = this.require(browserPageId)
     return this.withDriver(record, async (driver) => {
       const read = async () => parseJson(settleSchema, await driver.evaluate(settleExpression(SETTLE_QUIET_MS, SETTLE_TIMEOUT_MS)))
-      // A redirect replaces the document under the first read; the second
-      // reads the page the redirect reached.
       const settled = await read().catch(() => null) ?? await read().catch(() => null)
       return settled ?? { settled: false, waitedMs: 0, loading: true, url: record.page.url, title: record.page.title, visibleText: '' }
     })
   }
 
-  /**
-   * The picture alone, with the page facts that describe it.
-   *
-   * Evidence is not a snapshot: nobody reading a screenshot on a pull request
-   * wants the accessibility tree, and extracting it would make a capture pay for
-   * a DOM walk it never uses. Hosting rules are the snapshot's, so capturing a
-   * page no pane is showing still works.
-   */
   async capture(browserPageId: string): Promise<{ screenshot: string; page: BrowserPage }> {
     const record = this.require(browserPageId)
     return this.withDriver(record, async (driver) => ({
@@ -736,16 +551,6 @@ export class BrowserRegistry {
     }))
   }
 
-  /**
-   * Hand the page's guest to Chromium's own DevTools.
-   *
-   * The inspector is the browser's, not a reimplementation: elements, styles,
-   * network and the console, on the exact guest the pane is showing, with the
-   * device emulation already applied. The cost is the CDP session — Chromium
-   * allows one debugger per target — so the page is undrivable until the window
-   * closes, which is why `devToolsOpen` is page state every surface can see
-   * rather than a fact known only to the pane that opened it.
-   */
   async openDevTools(browserPageId: string): Promise<void> {
     const record = this.require(browserPageId)
     await this.withDriver(record, async (driver) => {
@@ -753,8 +558,6 @@ export class BrowserRegistry {
       await driver.openDevTools(() => {
         record.page.devToolsOpen = false
         this.publish(record)
-        // The overrides went away with the session. The page's own state is the
-        // only copy that survived, so it is what the guest is restored from.
         void this.queueDriver(record, async () => {
           await this.applyEmulation(record)
           await this.startStreamingOnCurrentDriver(record)
@@ -772,14 +575,6 @@ export class BrowserRegistry {
     })
   }
 
-  /**
-   * Arm an annotation tool on a page, or disarm it.
-   *
-   * The overlay is injected into the guest rather than drawn by the client, so
-   * one implementation serves the desktop `<webview>` a user draws on directly
-   * and the streamed canvas a phone forwards taps from — and any capture taken
-   * while the marks are up contains them.
-   */
   async setAnnotationTool(browserPageId: string, tool: BrowserAnnotationTool | null): Promise<BrowserAnnotationState> {
     const record = this.require(browserPageId)
     return this.withDriver(record, async (driver) => {
@@ -791,8 +586,6 @@ export class BrowserRegistry {
     })
   }
 
-  /** What the user has marked. Re-arms the tool on the way in: the guest may
-   *  have reloaded since the last read, which takes the overlay with it. */
   async annotationState(browserPageId: string): Promise<BrowserAnnotationState> {
     const record = this.require(browserPageId)
     return this.withDriver(record, async (driver) => this.readAnnotations(
@@ -873,8 +666,6 @@ export class BrowserRegistry {
     let offered = false
     try {
       const raw = await driver.evaluate(probeSelectMenuExpression(menu.id, x, y))
-      // Navigation, detach and unsubscribe can invalidate the press while the
-      // guest runs its event handlers. Never publish that old offer.
       if (record.selectMenu !== menu || record.closing) return { ok: false }
       if (raw === 'null') {
         await driver.clickAt(x, y)
@@ -891,7 +682,6 @@ export class BrowserRegistry {
     }
   }
 
-  /** Give host files to the file input that an element names. */
   async setInputFiles(browserPageId: string, ref: string, paths: string[]): Promise<void> {
     const record = this.require(browserPageId)
     await this.withDriver(record, (driver) => driver.setFileInputFiles(fileInputExpression(ref), paths))
@@ -899,44 +689,27 @@ export class BrowserRegistry {
 
   async answerBasicAuth(browserPageId: string, answer: BrowserBasicAuthAnswer): Promise<boolean> {
     const record = this.records.get(browserPageId)
-    // A reply can only reach the existing guest. Never queue it behind navigation.
     if (!record || record.closing) return false
     return await record.driver?.answerBasicAuth?.(answer) ?? false
   }
 
-  /** Answer the page's open dialog, or else the next one it opens. Returns
-   *  the dialog answered now, or null when the answer waits. */
   async answerDialog(browserPageId: string, answer: BrowserDialogAnswer): Promise<BrowserDialog | null> {
     const record = this.require(browserPageId)
-    // Not in the driver lane: the action that opened the dialog can hold the
-    // lane while it waits for this answer.
     const driver = record.driver ?? await this.withDriver(record, async (opened) => opened)
     return driver.answerDialog(answer)
   }
 
-  /** The dialog that waits for an answer on this page, if any. */
   openDialog(browserPageId: string): BrowserDialog | null {
     return this.records.get(browserPageId)?.driver?.dialogs().open ?? null
   }
 
-  /**
-   * Give the page's open file chooser the files a client uploaded for this
-   * page, or cancel it with null. Only files in the page's own upload folder
-   * may go: a client names an upload, never any file on the host.
-   */
   async answerFileChooser(browserPageId: string, hostPaths: string[] | null): Promise<void> {
     const record = this.require(browserPageId)
     const paths = hostPaths?.map((path) => browserUploadPath(browserPageId, path)) ?? null
-    // Not in the driver lane, as a dialog: the click that opened the chooser can hold it.
     const answered = await record.driver?.answerFileChooser(paths)
     if (!answered) throw new Error('This page is not asking for files now.')
   }
 
-  /**
-   * Make a page for a popup window that a page opened. The popup keeps the
-   * guest Chromium made for it, because only that guest has `window.opener`
-   * (docs/plans/browser-popups.md).
-   */
   private openPopup(opener: PageRecord, popup: BrowserPopup): void {
     try {
       this.assertPageRoom(undefined)
@@ -948,7 +721,6 @@ export class BrowserRegistry {
     const { page: openerPage } = opener
     const page: BrowserPage = {
       browserPageId: `browser_${randomUUID()}`,
-      // The opener's target keeps the project, so the popup uses the same jar.
       target: openerPage.target,
       url: '',
       title: '',
@@ -987,7 +759,6 @@ export class BrowserRegistry {
     log.info('browser_popup_opened', { browserPageId: page.browserPageId, openerPageId: openerPage.browserPageId })
   }
 
-  /** Hear what this guest asks of a person, and put it on the page. */
   private watchGuest(record: PageRecord, driver: BrowserSurfaceDriver): void {
     const current = () => record.driver === driver && !record.closing
     const events: BrowserGuestEvents = {
@@ -1042,9 +813,6 @@ export class BrowserRegistry {
   ): Promise<BrowserInteractResult> {
     if (op.kind === 'evaluate') return runGuarded(driver, op.expression)
 
-    // Coordinate-addressed input from a streamed surface: the client already
-    // mapped a pointer to a CSS-viewport coordinate, so these go straight to the
-    // guest without resolving a selector first.
     if (op.kind === 'clickAt') return this.clickStreamed(record, driver, op, clientId)
     if (op.kind === 'scrollAt') {
       await driver.scrollAt(op.x, op.y, op.deltaY)
@@ -1098,33 +866,22 @@ export class BrowserRegistry {
     return this.clickOrType(driver, op)
   }
 
-  /** A click on an element, or a click that focuses a field and then types. */
   private async clickOrType(
     driver: BrowserSurfaceDriver,
     op: Extract<BrowserInteractOp, { kind: 'click' | 'type' }>,
   ): Promise<BrowserInteractResult> {
     const point = await this.actionablePoint(driver, op.ref)
     if (!point) return { ok: false, message: notFound(op.ref) }
-    // Still covered after the wait: the click goes where a person's would, and
-    // the result says where that was.
     const result: BrowserInteractResult = point.coveredBy
       ? { ok: true, message: `${op.ref} was covered by ${point.coveredBy}, so the click landed on ${point.coveredBy}.` }
       : { ok: true }
 
-    // Type: clear first when asked, then click to focus so the guest sees a real
-    // caret placement rather than a programmatic value assignment.
     if (op.kind === 'type' && op.clear) await driver.evaluate(clearFieldExpression(op.ref))
     await driver.clickAt(point.x, point.y)
     if (op.kind === 'type') await driver.insertText(op.text)
     return result
   }
 
-  /**
-   * The point a click on `ref` uses, once the element exists and is on top,
-   * or after `ACTION_WAIT_MS` whatever covers it then. Waiting here is what a
-   * page that is still rendering needs, and an agent would otherwise have to
-   * remember to wait before every click.
-   */
   private async actionablePoint(driver: BrowserSurfaceDriver, ref: string): Promise<z.output<typeof pointSchema>> {
     const deadline = Date.now() + ACTION_WAIT_MS
     for (;;) {
@@ -1134,14 +891,6 @@ export class BrowserRegistry {
     }
   }
 
-  /**
-   * Drag one element onto another.
-   *
-   * An HTML drag (`draggable`) gets its drag events from the page script,
-   * because mouse events from CDP do not start one. Any other drag is a held
-   * mouse moved in steps, which pointer-based drag libraries need to pass
-   * their activation distance.
-   */
   private async drag(driver: BrowserSurfaceDriver, ref: string, toRef: string): Promise<BrowserInteractResult> {
     const from = parseJson(pointSchema, await driver.evaluate(visiblePointExpression(ref, true)))
     if (!from) return { ok: false, message: notFound(ref) }
@@ -1166,20 +915,6 @@ export class BrowserRegistry {
     return { ok: true }
   }
 
-  /**
-   * Send a freshly attached guest to the page's address.
-   *
-   * The client mounts every native guest blank, so this is what actually loads
-   * the page — after CDP is attached and the emulation is applied, which is the
-   * whole point of the ordering: the page lays out once, at the size the user
-   * chose, instead of laying out at the window's size and reflowing when the
-   * metrics override lands mid-load.
-   *
-   * Deliberately not awaited. `loadURL` resolves only when the page has finished
-   * loading, and the client is waiting on the attach RPC — blocking it for the
-   * length of a page load would delay the pane learning it has a surface at all.
-   * The load reports itself through `reportSurface` like any other navigation.
-   */
   private startInitialLoad(record: PageRecord): void {
     const { page } = record
     if (page.target.kind !== 'url' || !page.url) return
@@ -1190,8 +925,6 @@ export class BrowserRegistry {
     this.publish(record)
     log.info('browser_page_load', { browserPageId: page.browserPageId, stage: 'navigating', url: browserUrlForLog(page.url) })
     void driver.navigate({ kind: 'goto', url: page.url }).catch((error) => {
-      // A load that fails still commits an error page, and the guest reports
-      // that failure itself; this only records the reason it never started.
       log.warn('browser_initial_load_failed', {
         browserPageId: page.browserPageId,
         message: error instanceof Error ? error.message : String(error),
@@ -1199,15 +932,6 @@ export class BrowserRegistry {
     })
   }
 
-  /**
-   * Start streaming a page to one client.
-   *
-   * The first watcher is what starts the guest painting frames; later watchers
-   * join a stream already running. Streaming a page hosts it if nothing else
-   * has — a phone watching a page no desktop pane is showing is exactly the case
-   * the headless host exists for — so this walks the same `ensureDriver` path a
-   * drive op does, and fails the same way where nothing can host.
-   */
   async subscribeFrames(browserPageId: string, clientId: string, caps?: BrowserFrameCaps): Promise<void> {
     const record = this.require(browserPageId)
     if (!this.frames) throw new Error('This host cannot stream browser frames.')
@@ -1220,7 +944,6 @@ export class BrowserRegistry {
     const before = wasEmpty ? null : this.viewerOptions(record)
     watchers.set(clientId, (watchers.get(clientId) ?? 0) + 1)
     this.storeFrameCaps(browserPageId, clientId, caps)
-    // A viewer joining a running stream may need more pixels than it carries.
     if (before && !sameScreencastOptions(before, this.viewerOptions(record))) {
       await this.restartViewerStream(record)
     }
@@ -1239,10 +962,6 @@ export class BrowserRegistry {
       if (latest) this.frames.publish([clientId], latest.header, latest.data)
       return
     }
-    // The first watcher is what starts the guest. If it cannot be hosted — no
-    // headless engine on this host — drop the watcher again so a retry is a
-    // fresh first subscribe rather than a no-op against a page that never
-    // started, and let the caller see why.
     try {
       await startup
     } catch (error) {
@@ -1251,14 +970,10 @@ export class BrowserRegistry {
     }
   }
 
-  /** One client stops watching. The last one leaving stops the guest painting,
-   *  so a page returns to costing nothing the moment no pane shows it. */
   unsubscribeFrames(browserPageId: string, clientId: string): Promise<void> {
     return this.dropWatcher(browserPageId, clientId)
   }
 
-  /** A watching client's pane changed size. The stream restarts only when the
-   *  largest pane does, because a restart is a fresh keyframe on every viewer. */
   async setFrameCaps(browserPageId: string, clientId: string, caps: BrowserFrameCaps): Promise<void> {
     const record = this.require(browserPageId)
     if (!this.frameWatchers.get(browserPageId)?.has(clientId)) return
@@ -1269,8 +984,6 @@ export class BrowserRegistry {
     }
   }
 
-  /** Caps cross the wire from a client, so they are checked here: a malformed
-   *  or absent value means the page's own pixels. */
   private storeFrameCaps(browserPageId: string, clientId: string, caps: BrowserFrameCaps | undefined): void {
     let byClient = this.frameCaps.get(browserPageId)
     if (!byClient) {
@@ -1282,8 +995,6 @@ export class BrowserRegistry {
     else byClient.delete(clientId)
   }
 
-  /** The caps the page streams at for its viewers right now. A viewer that
-   *  named no caps gets the page's own pixels, so everyone is served. */
   private viewerOptions(record: PageRecord): BrowserScreencastOptions {
     const { browserPageId } = record.page
     const clientIds = [...(this.frameWatchers.get(browserPageId)?.keys() ?? [])]
@@ -1297,18 +1008,12 @@ export class BrowserRegistry {
     return screencastOptionsFor(record.page.viewport, viewer)
   }
 
-  /** A recording keeps its own caps, and a page with no guest has no stream. */
   private async restartViewerStream(record: PageRecord): Promise<void> {
     if (!record.driver || this.recorders.has(record.page.browserPageId)) return
     await this.startStreaming(record)
   }
 
-  /** A client's connection expired. It cannot unsubscribe for itself, so the
-   *  transport drops it from every page — otherwise a disconnected phone would
-   *  keep a guest painting frames into the void. */
   async dropClient(clientId: string): Promise<void> {
-    // Deleting the current key during a Map key iteration is safe, and
-    // `dropWatcher` only ever deletes the key it was handed.
     await Promise.all([...this.frameWatchers.keys()].map((browserPageId) =>
       this.dropWatcher(browserPageId, clientId, true)))
   }
@@ -1327,7 +1032,6 @@ export class BrowserRegistry {
     if (record?.selectMenu?.clientId === clientId) this.invalidateSelectMenu(record)
     this.frameCaps.get(browserPageId)?.delete(clientId)
     if (watchers.size > 0) {
-      // The largest pane leaving lets the stream shrink to the ones still open.
       if (record && before && !sameScreencastOptions(before, this.viewerOptions(record))) {
         await this.restartViewerStream(record)
       }
@@ -1344,14 +1048,6 @@ export class BrowserRegistry {
     }
   }
 
-  /**
-   * Point the current driver's stream at this page's watchers.
-   *
-   * Called for the first watcher, and again whenever the thing being streamed
-   * changes underneath them: a viewport resize (new caps), or a host migration
-   * (new guest). `startScreencast` replaces caps and listener rather than
-   * stacking, so calling it repeatedly is a restart, not a leak.
-   */
   private async startStreaming(record: PageRecord): Promise<void> {
     await this.withDriver(record, async (driver) => {
       await this.startStreamingOnCurrentDriver(record, driver)
@@ -1364,8 +1060,6 @@ export class BrowserRegistry {
   ): Promise<void> {
     if (!driver || record.closing) return
     const { browserPageId } = record.page
-    // The pane can hide while a slow headless guest is opening. Do not start an
-    // unwatched screencast after that open finishes.
     if (!this.frameWatchers.get(browserPageId)?.size) return
     if (record.page.basicAuthChallenge) {
       record.streamDeferredForAuth = true
@@ -1377,8 +1071,6 @@ export class BrowserRegistry {
       : this.viewerOptions(record)
     this.latestFrames.delete(browserPageId)
     await driver.startScreencast(options, (frame) => {
-      // Read per frame, not captured: a recording that starts or stops while
-      // the stream runs must not need a second stream.
       this.recorders.get(browserPageId)?.frame(frame)
       const watchers = this.frameWatchers.get(browserPageId)
       if (!this.frames || !watchers) return
@@ -1392,12 +1084,6 @@ export class BrowserRegistry {
     })
   }
 
-  /**
-   * Record this page: hold the reserved watcher, stream at recording caps, and
-   * show input in the guest. The page state says so, so every client and agent
-   * sees the recording and can stop it. A host migration keeps the recording,
-   * because the stream restarts on the new driver with the same watchers.
-   */
   async attachRecorder(
     browserPageId: string,
     recording: BrowserRecordingState,
@@ -1422,14 +1108,11 @@ export class BrowserRegistry {
     this.showRecordingOverlay(record, true)
   }
 
-  /** Stop feeding the recorder. The stream goes back to viewer caps, or stops
-   *  when no client is watching. */
   async detachRecorder(browserPageId: string): Promise<void> {
     if (!this.recorders.delete(browserPageId)) return
     const record = this.records.get(browserPageId)
     if (!record) return
     record.page.recording = null
-    // A closing page is about to be announced as closed; nothing to show.
     if (record.closing) return
     this.publish(record)
     this.showRecordingOverlay(record, false)
@@ -1437,7 +1120,6 @@ export class BrowserRegistry {
     this.resumeStreamingIfWatched(record)
   }
 
-  /** Best effort: an overlay that failed to appear must not fail a recording. */
   private showRecordingOverlay(record: PageRecord, enabled: boolean): void {
     void this.queueDriver(record, async () => {
       await record.driver?.evaluate(recordingOverlayExpression(enabled))
@@ -1449,9 +1131,6 @@ export class BrowserRegistry {
     })
   }
 
-  /** Restart the stream after the guest or its size changed, but only if someone
-   *  is watching. A page with no watchers must not be hosted just because it was
-   *  resized. */
   private resumeStreamingIfWatched(record: PageRecord): void {
     if (!this.frameWatchers.get(record.page.browserPageId)?.size) return
     void this.startStreaming(record).catch((error) => {
@@ -1462,7 +1141,6 @@ export class BrowserRegistry {
     })
   }
 
-  /** The cookie jar one page's guest runs in: its owner's profile in its project. */
   partitionOf(page: BrowserPage): string {
     return browserProfilePartition(
       page.target.kind === 'url' ? page.target.projectRoot : undefined,
@@ -1471,28 +1149,16 @@ export class BrowserRegistry {
     )
   }
 
-  /**
-   * Refuse a person who is not the page's owner. A page acts with its owner's
-   * cookies, so driving it, reading it through the guest, or handing it a
-   * surface is the owner's alone; other people watch its frames
-   * (docs/plans/member-isolation.md §6). The host's own page (owner null) is
-   * driven only by the host's own work.
-   */
   assertDrivableBy(browserPageId: string, personKey: string | null): void {
     const page = this.records.get(browserPageId)?.page
-    // An unknown page is the verb's own error to report.
     if (!page || page.ownerKey === personKey) return
     throw new Error('This browser page is signed in as another person. You can watch it, but only they can use it.')
   }
 
-  /** The open pages signed in to one jar. What a profile deletion has to name
-   *  before it takes a live login away. */
   pagesOnPartition(partition: string): BrowserPage[] {
     return this.list().filter((page) => this.partitionOf(page) === partition)
   }
 
-  /** Forget a profile, then reload every page using it so the pane shows the
-   *  logged-out state instead of a stale rendering of the old session. */
   async clearProfile(partition: string): Promise<void> {
     const host = browserProfileHost()
     if (!host) throw new Error('This host holds no browser profiles.')
@@ -1532,12 +1198,7 @@ export class BrowserRegistry {
     return parsed ?? null
   }
 
-  /** What a guest must be emulating to be showing this page. One definition, so
-   *  a guest handed to a pane and a guest opened headless cannot differ. */
   private emulationFor(page: BrowserPage): BrowserEmulation {
-    // A sized viewport names no device, so the guest keeps the host browser's
-    // own user agent: claiming to be an iPhone at 900px wide would make every
-    // agent-sniffing page lie about what the user is looking at.
     const presetId = page.viewport.presetId
     const preset = presetId ? presetById(presetId) : undefined
     const emulation: BrowserEmulation = {
@@ -1559,8 +1220,6 @@ export class BrowserRegistry {
     return record
   }
 
-  /** Add one operation to the page's driver lane. A rejected operation does not
-   *  poison later cleanup or recovery work. */
   private queueDriver<T>(record: PageRecord, operation: () => Promise<T>): Promise<T> {
     const result = record.driverQueue.catch(() => {}).then(operation)
     record.driverQueue = result.then(() => {}, () => {})
@@ -1574,15 +1233,6 @@ export class BrowserRegistry {
     return this.queueDriver(record, async () => operation(await this.ensureDriver(record)))
   }
 
-  /**
-   * The driver a drive op should use, opening a headless guest if the page has
-   * none.
-   *
-   * This is the whole point of the headless host: an agent in a worktree, an
-   * automation, or a phone drives a page without a desktop pane anywhere. Where
-   * no headless host is registered the op still fails loudly rather than
-   * succeeding against nothing.
-   */
   private async ensureDriver(record: PageRecord): Promise<BrowserSurfaceDriver> {
     if (record.driver) return record.driver
     const host = browserHeadlessHost()
@@ -1608,21 +1258,13 @@ export class BrowserRegistry {
 
     let driver: BrowserSurfaceDriver
     try {
-      // The emulation travels with the open rather than following it: only the
-      // host can apply it before the guest navigates, which is what keeps the
-      // page from laying out twice and lets the rings cover its own load.
       driver = await host.open({
         url: page.url,
-        // The page's own profile inside the project, not the worktree's: a
-        // headless page uses the same login the user obtained in a pane.
         partition: this.partitionOf(page),
         emulation: this.emulationFor(page),
         report: (report) => { this.reportSurface(page.browserPageId, report) },
       })
     } catch (error) {
-      // A guest that could not be prepared — most often one that refused the
-      // emulation — would render at the window's own metrics while the page
-      // still claims to be a phone. Worse than no guest at all.
       page.hostKind = 'none'
       page.problem = {
         kind: 'load-failed',
@@ -1636,8 +1278,6 @@ export class BrowserRegistry {
     record.driver = driver
     page.hostKind = driver.kind
     this.watchGuest(record, driver)
-    // A page that was merely unhosted, or whose last guest died, is neither now.
-    // A target that is not answering still is, and its problem stays.
     if (page.problem?.kind === 'no-surface' || page.problem?.kind === 'surface-crashed') {
       delete page.problem
     }
@@ -1646,11 +1286,6 @@ export class BrowserRegistry {
     return driver
   }
 
-  /**
-   * While the target is unreachable, watch the port rather than the process —
-   * nothing here owns the dev server, so its return is the only signal
-   * available. When it answers, the page reloads itself.
-   */
   private startLiveness(record: PageRecord): void {
     if (record.livenessTimer || record.page.target.kind !== 'url') return
     record.livenessTimer = setInterval(() => {
@@ -1682,13 +1317,6 @@ export class BrowserRegistry {
   }
 }
 
-/**
- * Log each stage of a snapshot as it finishes, with the time it took.
- *
- * A snapshot that stalls produces no error and no event — the tool call simply
- * never answers. The last stage logged is then the only evidence of where it
- * stopped, which is what turns "it hangs" into a one-line diagnosis.
- */
 function stageTimer(browserPageId: string): (name: string, detail: string) => void {
   let last = Date.now()
   return (name, detail) => {
@@ -1698,15 +1326,6 @@ function stageTimer(browserPageId: string): (name: string, detail: string) => vo
   }
 }
 
-/**
- * The caps a page streams at.
- *
- * The page's device pixels, cut down to what the largest viewer's pane can
- * show: a phone watching a desktop page, or a 1x screen watching a 2x page, is
- * not sent pixels it would only scale away. Chromium keeps the aspect ratio
- * inside both caps and never scales a frame up. The dimension ceiling keeps
- * even a large desktop viewport from streaming an oversized frame.
- */
 export function screencastOptionsFor(
   viewport: BrowserViewport,
   viewer: BrowserFrameCaps | null,
@@ -1729,18 +1348,9 @@ function sameScreencastOptions(a: BrowserScreencastOptions, b: BrowserScreencast
   return a.maxWidth === b.maxWidth && a.maxHeight === b.maxHeight && a.quality === b.quality
 }
 
-/** The longest side a recording frame may have, in device pixels. */
 const RECORDING_MAX_DIMENSION = 1920
 const RECORDING_FRAME_QUALITY = 80
 
-/**
- * The caps a page streams at while it is recording.
- *
- * Device pixels, unlike the viewer caps: a recording is an asset someone reads
- * later on a pull request, so a phone preset records at its real sharpness.
- * The longest side stays within 1920 px, which keeps the encoder and the file
- * size in bounds.
- */
 export function recordingScreencastOptions(viewport: BrowserViewport): BrowserScreencastOptions {
   const width = viewport.width * viewport.deviceScaleFactor
   const height = viewport.height * viewport.deviceScaleFactor
@@ -1774,22 +1384,14 @@ function labelFor(request: BrowserOpenRequest): string {
   }
 }
 
-/**
- * Everything a guest returns is I/O: the page can be anything, including a page
- * that redefined `JSON.stringify`. Each shape is parsed before the registry
- * treats it as a value.
- */
 const pointSchema = z.object({ x: z.number(), y: z.number(), coveredBy: z.string().optional() }).nullable()
 
-/** Why a drive verb found nothing, with the way out: refs belong to the page
- *  as the last snapshot saw it. */
 function notFound(ref: string): string {
   return `No visible element matches ${ref}. The page may have re-rendered: take a new browser_snapshot and use its refs.`
 }
 
 const selectOutcomeSchema = z.union([z.object({ error: z.string() }), z.object({ selected: z.array(z.string()) })])
 
-/** Mouse moves between the press and the release of a pointer drag. */
 const DRAG_STEPS = 10
 
 const guardedSchema = z.discriminatedUnion('ok', [
@@ -1822,8 +1424,6 @@ const settleSchema = z.object({
 
 export type BrowserSettleResult = z.output<typeof settleSchema>
 
-/** Every member optional and non-negative: a metric that has not happened is
- *  absent, and a negative timing is a page that lied about its own clock. */
 const vitalsSchema = z.object({
   ttfbMs: z.number().nonnegative().optional(),
   fcpMs: z.number().nonnegative().optional(),
@@ -1837,8 +1437,6 @@ const pointsSchema = z.array(z.object({ x: z.number(), y: z.number() }))
 
 const annotationSchema = z.object({
   id: z.string(),
-  // From the contract, never restated: a tool this does not know makes the whole
-  // array fail to parse, so every mark on the page disappears because of one.
   tool: z.enum(BROWSER_MARK_TOOLS),
   rect: z.object({ x: z.number(), y: z.number(), width: z.number(), height: z.number() }),
   path: pointsSchema.optional(),
@@ -1851,7 +1449,6 @@ const annotationSchema = z.object({
 })
 
 const annotationStateSchema = z.object({
-  // One malformed mark must not discard the rest of what the user pointed at.
   annotations: z.array(annotationSchema).catch([]).default([]),
 })
 
@@ -1861,8 +1458,6 @@ const structureSchema = z.object({
   loading: z.boolean().optional(),
   visibleText: z.string().optional(),
   watching: z.boolean().optional(),
-  // One malformed entry must not cost the whole snapshot; the rest still
-  // describes the view.
   elements: z.array(elementSchema).catch([]).default([]),
 })
 
@@ -1877,8 +1472,6 @@ function parseJson<Schema extends z.ZodType>(schema: Schema, raw: string): z.out
   return parsed.success ? parsed.data : null
 }
 
-/** Tell the caller when its action opened a dialog: what the page asked, and
- *  the answer it got. */
 function withDialogNote(
   result: BrowserInteractResult,
   dialogs: BrowserDialogState,
@@ -1891,7 +1484,6 @@ function withDialogNote(
   return { ...result, message: result.message ? `${result.message} ${note}` : note }
 }
 
-/** An action that failed while a dialog waits most likely waited on it. */
 function withOpenDialog(error: unknown, dialogs: BrowserDialogState): unknown {
   const { open } = dialogs
   if (!open) return error
@@ -1920,12 +1512,10 @@ async function reachable(url: string): Promise<boolean> {
   }
 }
 
-/** The bucket a page's file-chooser uploads go to, apart from every conversation's. */
 export function browserUploadBucket(browserPageId: string): string {
   return `browser-${browserPageId}`
 }
 
-/** A client's upload for this page, as a real path inside the page's upload folder. */
 function browserUploadPath(browserPageId: string, hostPath: string): string {
   const folder = join(attachmentsRoot(), uploadFolderName(browserUploadBucket(browserPageId)))
   if (!existsSync(hostPath)) throw new Error('An uploaded file is missing. Upload it again.')
@@ -1935,14 +1525,12 @@ function browserUploadPath(browserPageId: string, hostPath: string): string {
   return real
 }
 
-/** A guest that is gone asks nothing more. */
 function forgetGuestRequests(page: BrowserPage): void {
   delete page.basicAuthChallenge
   delete page.dialog
   delete page.fileChooser
 }
 
-/** The asset store names files by type; a name with no usable extension is plain bytes. */
 function assetExtension(fileName: string): string {
   const extension = extname(fileName).slice(1).toLowerCase()
   return /^[a-z0-9][a-z0-9+_-]{0,15}$/.test(extension) ? extension : 'bin'
@@ -1954,8 +1542,6 @@ function delay(ms: number): Promise<void> {
 
 let registry: BrowserRegistry | null = null
 
-/** One registry per host process. Agent verbs and RPC handlers address the same
- *  pages, which is the entire point of the state being server-owned. */
 export function initBrowserRegistry(
   events: BrowserEventSink,
   frames: BrowserFrameChannel | null = null,

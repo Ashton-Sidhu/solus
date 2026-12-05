@@ -1,4 +1,3 @@
-// Scan skills without opening an ACP session and starting its MCP servers.
 
 import type { ServerProviderSkill } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
@@ -133,7 +132,6 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
   if (input.budget.exhausted) return skills;
   const rootDirectory = yield* orUndefined(fileSystem.realPath(input.directory), input.budget);
   if (!rootDirectory) return skills;
-  // Symlinked roots may share a tree; do not charge its scan budget twice.
   if (input.scannedRoots.has(rootDirectory)) return skills;
   input.scannedRoots.add(rootDirectory);
   const visitedDirectories = new Set<string>();
@@ -151,7 +149,6 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
       return;
     }
     visitedDirectories.add(resolvedDirectory);
-    // Outside-root symlinks expose only their own SKILL.md; never traverse the target tree.
     const insideRoot =
       resolvedDirectory === rootDirectory ||
       resolvedDirectory.startsWith(`${rootDirectory}${path.sep}`);
@@ -197,9 +194,7 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
       return;
     }
     for (const entry of [...entries].sort()) {
-      // Installed dependencies can exhaust the shared budget and hide unrelated skills.
       if (entry === "node_modules") continue;
-      // Files spend no directory budget, so a separate cap keeps a huge file tree bounded.
       if (input.budget.remainingStats === 0) {
         input.budget.exhausted = true;
         return;
@@ -207,8 +202,6 @@ const discoverSkillsInRoot = Effect.fn("discoverCursorSkillsInRoot")(function* (
       input.budget.remainingStats -= 1;
       const child = path.join(directory, entry);
       const info = yield* orUndefined(fileSystem.stat(child), input.budget);
-      // Only directories can hold skills, so only they spend the budget: a skill
-      // shipping many ordinary files must not hide its siblings.
       if (info?.type !== "Directory") continue;
       if (depth >= MAX_SKILL_DEPTH) continue;
       if (input.budget.remainingEntries === 0) {
@@ -242,7 +235,6 @@ const inspectCursorSkills = Effect.fn("inspectCursorSkills")(function* (
   const roots = [
     ...(cwd ? rootsBelow(cwd, "project") : []),
     ...rootsBelow(userHome, "user"),
-    // Cursor syncs its built-in skills here; same-named user and project skills win.
     { directory: path.join(userHome, ".cursor", "skills-cursor"), scope: "system" as const },
   ];
 
@@ -293,7 +285,6 @@ export const probeCursorSkills = Effect.fn("probeCursorSkills")(function* (
   return inspection.skills;
 });
 
-/** Cursor invokes Agent Skills with `/name`; T3 composers insert `$name`. */
 export function hasCursorSkillMention(prompt: string): boolean {
   return HAS_SKILL_MENTION_PATTERN.test(prompt);
 }
@@ -307,12 +298,10 @@ export function rewriteCursorSkillMentions(
   );
 }
 
-/** Names invoked as `/name`, the form Cursor uses and `rewriteCursorSkillMentions` produces. */
 export function cursorSlashSkillNames(prompt: string): ReadonlySet<string> {
   return new Set(Array.from(prompt.matchAll(SLASH_SKILL_PATTERN), (match) => match[1] ?? ""));
 }
 
-/** Cursor hides `disable-model-invocation` skills from the model, so the prompt carries them. */
 export function appendCursorInvokedSkills(
   prompt: string,
   skills: ReadonlyArray<{ readonly name: string; readonly contents: string }>,

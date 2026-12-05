@@ -1,7 +1,5 @@
-// Adapted from T3 Code apps/mobile/src/features/browser/preview-stream.browser.ts (MIT, see UPSTREAM.md).
-// Runs inside the viewer WebView. Frames come in from the app as base64 JPEG;
-// input goes out as Solus's streamed-surface ops (clickAt, scrollAt,
-// insertText, press), which the app sends to the host.
+
+
 import type {
   PreviewStreamConfiguration,
   PreviewStreamInput,
@@ -23,12 +21,9 @@ const RESIZE_DEBOUNCE_MS = 150;
 const TAP_SLOP_PX = 8;
 const WHEEL_LINE_PX = 16;
 const MAX_PIXEL_RATIO = 2;
-// Reuse nearby probe answers: slow replies arrive too late after touch-end to raise the iOS keyboard.
 const PROBE_REUSE_PX = 24;
 const PROBE_REUSE_MS = 10_000;
-// A sentinel makes backspace fire input; Gboard keydown supplies only keyCode 229.
 const SENTINEL = "​";
-/** Keys a streamed page takes as a press; printable text arrives through `input`. */
 const NAMED_KEYS = new Set([
   "Enter",
   "Tab",
@@ -65,12 +60,10 @@ export function frame(seq: number, base64: string) {
   activeViewer?.frame(seq, base64);
 }
 
-/** The page's CSS viewport, which input coordinates are expressed in. */
 export function viewport(width: number, height: number) {
   activeViewer?.viewport(width, height);
 }
 
-/** False while the page cannot be driven, such as while its DevTools are open. */
 export function enabled(value: boolean) {
   activeViewer?.enabled(value);
 }
@@ -162,12 +155,10 @@ export function start(configuration: PreviewStreamConfiguration) {
       }
       sendPictureInPictureFrame();
     };
-    // A frame that cannot decode is dropped; the next one replaces it.
     image.onerror = () => post({ type: "painted", seq });
     image.src = `data:image/jpeg;base64,${base64}`;
   };
 
-  // The layout viewport, which the keyboard does not shrink: "Fit to screen" must not take a keyboard-sized page.
   const measure = () => {
     resizeTimer = null;
     const next = { width: Math.round(window.innerWidth), height: Math.round(window.innerHeight) };
@@ -186,7 +177,6 @@ export function start(configuration: PreviewStreamConfiguration) {
   });
   observer.observe(container);
 
-  // iOS keeps its layout viewport under the keyboard; resize to the visual viewport.
   const visualViewport = window.visualViewport;
   const followVisualViewport = () => {
     if (!visualViewport) return;
@@ -198,7 +188,6 @@ export function start(configuration: PreviewStreamConfiguration) {
     visualViewport?.addEventListener("scroll", followVisualViewport);
   }
 
-  // The frame is letterboxed inside the canvas box; map a point back to the page's CSS viewport.
   const pagePoint = (clientX: number, clientY: number, clamp: boolean) => {
     if (!mayDrive || !pageViewport || canvas.width === 0 || canvas.height === 0) return null;
     const rect = canvas.getBoundingClientRect();
@@ -225,7 +214,6 @@ export function start(configuration: PreviewStreamConfiguration) {
     pendingWheel = null;
     if (wheel && wheel.deltaY !== 0) send(wheel);
   };
-  // Solus scrolls a streamed page vertically only; a frame's worth of deltas crosses as one op.
   const queueWheel = (point: { x: number; y: number }, deltaY: number) => {
     pendingWheel = {
       kind: "scrollAt",
@@ -275,7 +263,6 @@ export function start(configuration: PreviewStreamConfiguration) {
       return;
     }
     touch.panning = true;
-    // A mouse drag is not a scroll; only a finger pans the page.
     if (event.pointerType === "touch") {
       const point = pagePoint(event.clientX, event.clientY, true);
       if (point) queueWheel(point, (touch.last.clientY - event.clientY) * point.scale);
@@ -296,7 +283,6 @@ export function start(configuration: PreviewStreamConfiguration) {
     const point = pagePoint(event.clientX, event.clientY, false);
     if (!point) return;
     if (event.pointerType === "touch") {
-      // Focusing inside the tap's user activation is what lets iOS raise the keyboard.
       if (answered?.editable === true) input.focus({ preventScroll: true });
       else if (answered?.editable === false) input.blur();
       if (answered) answered.end = answered.editable === null ? "late" : "acted";
@@ -327,17 +313,14 @@ export function start(configuration: PreviewStreamConfiguration) {
       event.key === "Unidentified"
     )
       return;
-    // The app's own chords, and paste (which the app reads from the clipboard), stay with the app.
     if (event.metaKey || event.ctrlKey || event.altKey) return;
     if (!NAMED_KEYS.has(event.key)) return;
     send({ kind: "press", key: event.key });
-    // Some Android keyboards edit the textarea even when keydown is prevented.
     keySent = event.key === "Backspace" || event.key === "Delete";
     event.preventDefault();
   };
   const resetInput = () => {
     input.value = SENTINEL;
-    // iOS WebKit focuses a field whose selection is set, which would raise the keyboard unasked.
     if (document.activeElement === input) input.setSelectionRange(SENTINEL.length, SENTINEL.length);
   };
   const onInput = (event: Event) => {
@@ -372,13 +355,11 @@ export function start(configuration: PreviewStreamConfiguration) {
     input.addEventListener("input", onInput);
     input.addEventListener("compositionend", onCompositionEnd);
     input.addEventListener("focus", resetInput);
-    // Copying the input would put its sentinel on this device's clipboard.
     input.addEventListener("copy", preventDefault);
     input.addEventListener("cut", preventDefault);
     resetInput();
   }
 
-  // WebKit reports no support on a video that has not loaded yet; check the prototype.
   const videoPrototype: PresentationVideo = HTMLVideoElement.prototype;
   const pictureInPictureSupported =
     interactive &&
@@ -386,7 +367,6 @@ export function start(configuration: PreviewStreamConfiguration) {
     "CanvasCaptureMediaStreamTrack" in window &&
     ((document.pictureInPictureEnabled === true && "requestPictureInPicture" in videoPrototype) ||
       "webkitSetPresentationMode" in videoPrototype);
-  // WebKit revokes activation after return; start picture in picture before awaiting. Prepare paused video before the tap.
   let video: PresentationVideo | null = null;
   let track: CanvasCaptureMediaStreamTrack | null = null;
   const pictureInPictureActive = () =>
@@ -402,7 +382,6 @@ export function start(configuration: PreviewStreamConfiguration) {
     if (detail) message.detail = detail;
     post(message);
   };
-  // Called after each paint. A frame drawn before the player attached is lost, so retry.
   const sendPictureInPictureFrame = () => {
     if (video && (video.readyState === HTMLMediaElement.HAVE_NOTHING || pictureInPictureActive())) {
       track?.requestFrame();
@@ -414,7 +393,6 @@ export function start(configuration: PreviewStreamConfiguration) {
     const element: PresentationVideo = document.createElement("video");
     element.muted = true;
     element.playsInline = true;
-    // Under the canvas at full size: WebKit pauses muted video it considers off screen.
     element.srcObject = stream;
     for (const name of [
       "enterpictureinpicture",
@@ -443,7 +421,6 @@ export function start(configuration: PreviewStreamConfiguration) {
       reportPictureInPicture("The page has not shown yet. Try again in a moment.");
       return;
     }
-    // The page may have changed since the video's last frame. WebKit captures only on a draw.
     track?.requestFrame();
     canvas.getContext("2d")?.drawImage(canvas, 0, 0);
     const fail = (error: Error) => {
@@ -496,7 +473,6 @@ export function start(configuration: PreviewStreamConfiguration) {
       probe = null;
       if (current.end === "panned") return;
       if (current.end === "acted" && current.editable === editable) return;
-      // Late answers can raise Android's keyboard; iOS needs another tap.
       if (editable) input.focus({ preventScroll: true });
       else input.blur();
     },

@@ -33,10 +33,6 @@ export function LocalPreviewRouteScreen({ route }: LocalPreviewRouteScreenProps)
   );
 }
 
-/**
- * Another environment's localhost page rendered by this device's own webview, full screen or, with
- * `onMaximize`, in the inspector pane.
- */
 export function LocalPreviewScreen(props: {
   readonly environmentId: EnvironmentId;
   readonly url: string;
@@ -59,7 +55,6 @@ export function LocalPreviewScreen(props: {
   const [outdated, setOutdated] = useState(false);
   const [debug, setDebug] = useState<string | undefined>(undefined);
   const [unsupported, setUnsupported] = useState<string | null>(null);
-  // After a failed load the webview reports no URL, so the address stays on the one asked for.
   const current = (!failed && page?.url) || requested;
 
   const open = (value: string) => {
@@ -82,7 +77,6 @@ export function LocalPreviewScreen(props: {
   const pageColor = failed || unsupported !== null ? null : page?.pageColor || null;
 
   return (
-    // Full screen spans the Duo's rail, so it insets its own sides; the pane is inset already.
     <SafeAreaView
       edges={onMaximize ? [] : ["left", "right"]}
       style={{ flex: 1, backgroundColor: pageColor ?? themeVariables["--color-sheet-solid"] }}
@@ -120,10 +114,8 @@ export function LocalPreviewScreen(props: {
               onAccess={(available) => setDisconnected(!available)}
               onLoadError={(failure) => {
                 if (failure.unsupported) return setUnsupported(failure.description);
-                // A link to another port fails with that port's address, not the one typed earlier.
                 if (failure.url) setRequested(failure.url);
                 setDebug(failure.debug);
-                // Without a cause, a refused tunnel request reported through onAccess stands in.
                 if (failure.cause) setDisconnected(failure.cause === "environment");
                 setOutdated(failure.cause === "outdated");
                 setFailed(true);
@@ -145,7 +137,6 @@ export function LocalPreviewScreen(props: {
                 </View>
               </View>
             ) : failed ? (
-              // Opaque, so the webview's own error page never shows through the sheet color.
               <View
                 className="absolute inset-0 items-center justify-center"
                 style={{ backgroundColor: themeVariables["--color-sheet-solid"] }}
@@ -214,7 +205,6 @@ function hostOf(value: string): string {
   }
 }
 
-// A route URL that is not a web address opens the preview empty, ready for one to be typed.
 function forDevice(url: string): string {
   return localPreviewUrlForDevice(url) ?? "";
 }

@@ -47,7 +47,6 @@ export const voiceGrantAtom = Atom.make((get) => {
 let choiceRevision = 0;
 
 type CloudDestination = Extract<VoiceTranscriptionDestination, { kind: "cloud" }>;
-/** OpenRouter has no default model, so a cloud choice without one is no choice at all. */
 function cloudVoiceDestination(
   environmentId: EnvironmentId,
   provider: CloudSpeechProvider,
@@ -64,7 +63,6 @@ export function chooseVoiceDestination(
   model?: CloudSpeechModelId,
 ) {
   choiceRevision++;
-  // A failed change must not leave the old destination armed in this session.
   appAtomRegistry.set(choice, null);
   const destination: VoiceTranscriptionDestination | null =
     environmentId === null
@@ -113,7 +111,6 @@ const voiceConnections = (capability: "voiceTranscription" | "cloudVoiceTranscri
 export const voiceConnectionAtom = voiceConnections("voiceTranscription");
 export const cloudVoiceConnectionAtom = voiceConnections("cloudVoiceTranscription");
 
-// React Native's XMLHttpRequest fetch follows redirects. Expo's native transport honors redirect: "error".
 export function runSpeech<A, E>(
   effect: Effect.Effect<A, E, HttpClient.HttpClient>,
   signal?: AbortSignal,
@@ -240,12 +237,10 @@ export const cloudVoiceModelsAtom = Atom.family((id: EnvironmentId | null) =>
 export const voiceSpeechModelsAtom = Atom.family((id: EnvironmentId) =>
   speechAtom(id, (prepared) => getEnvironmentSpeechModels(prepared)),
 );
-// Fetched once for the model sheet; download progress polls the lighter list above.
 export const voiceSpeechBenchmarksAtom = Atom.family((id: EnvironmentId) =>
   speechAtom(id, (prepared) => getEnvironmentSpeechModels(prepared, true)),
 );
 
-// null selects on-device; a grant with no usable transcriber must never fall back.
 export const voiceRouteAtom = Atom.make((get) => {
   const grant = get(voiceGrantAtom);
   if (!grant) return null;

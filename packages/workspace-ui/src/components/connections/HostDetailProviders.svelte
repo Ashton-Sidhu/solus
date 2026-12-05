@@ -1,5 +1,4 @@
 <script lang="ts">
-  /** The coding CLIs a session on this host can run through. */
   import { Button } from "../ui/button";
   import { Switch } from "../ui/switch";
   import SettingsSection from "../settings/SettingsSection.svelte";

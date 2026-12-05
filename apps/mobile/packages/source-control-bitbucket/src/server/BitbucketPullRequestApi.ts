@@ -118,13 +118,11 @@ function isRepositoryPermissionUnavailableError(
   );
 }
 
-/** Requests above this size return an empty page without an error. */
 const MAX_PAGE_SIZE = 50;
 const MAX_LIST_PAGES = 10;
 const CONVERSATION_PAGE_SIZE = 50;
 const CONVERSATION_PAGES = 10;
 const DIFF_MAX_BYTES = 8 * 1024 * 1024;
-/** Must expire before the caller's version cache so refreshes reach Bitbucket. */
 const REVISION_PATCH_TTL = Duration.seconds(5);
 const REVISION_PATCH_CAPACITY = 16;
 const encodeRevisionKey = Schema.encodeSync(
@@ -146,7 +144,6 @@ export class BitbucketPullRequestApi extends Context.Service<
       readonly limit: number;
       readonly query?: string | undefined;
       readonly cursor?: ProviderListCursor | undefined;
-      /** Matched against the login a row shows, which is the nickname or else the display name. */
       readonly author?: string | undefined;
       readonly draft?: boolean | undefined;
     }) => Effect.Effect<BitbucketPullRequestBatch, BitbucketPullRequestApiError>;
@@ -174,7 +171,6 @@ export class BitbucketPullRequestApi extends Context.Service<
       readonly number: number;
     }) => Effect.Effect<BitbucketDiffStat, BitbucketPullRequestApiError>;
 
-    /** Truncated patches cannot identify absent paths as deleted. */
     readonly getFileRevisions: (input: {
       readonly repository: string;
       readonly number: number;
@@ -320,15 +316,10 @@ function authorFilter(login: string): string {
   return `(author.nickname = "${literal}" OR author.display_name = "${literal}")`;
 }
 
-/**
- * The backslash is escaped first, or escaping the quote would only produce a literal
- * backslash followed by a live quote.
- */
 function filterLiteral(value: string): string {
   return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
 }
 
-// Bitbucket keeps microseconds; include the cursor's whole millisecond before excluding seen IDs.
 function updatedBeforeFilter(updatedBefore: string): string {
   return Option.match(DateTime.make(updatedBefore), {
     onNone: () => `updated_on <= ${updatedBefore}`,
@@ -361,7 +352,6 @@ function bitbucketReviewPosition(
   }
 }
 
-/** @public */
 export const make = Effect.gen(function* () {
   const bitbucket = yield* BitbucketApi.BitbucketApi;
 
@@ -427,7 +417,6 @@ export const make = Effect.gen(function* () {
       }),
     );
 
-  /** Replies and parents can span pages; assemble threads after pagination. */
   const commentsPage = (input: {
     readonly url: string;
     readonly page: number;
@@ -463,7 +452,6 @@ export const make = Effect.gen(function* () {
       body: string,
     ) => Result.Result<{ readonly items: ReadonlyArray<A>; readonly next: string | null }, unknown>;
     readonly items: ReadonlyArray<A>;
-    /** Each commit page is oldest-first. */
     readonly prepend: boolean;
   }): Effect.Effect<ReadonlyArray<A>, BitbucketPullRequestApiError> =>
     readPage({ operation: input.operation, url: input.url, decode: input.decode }).pipe(
@@ -519,7 +507,6 @@ export const make = Effect.gen(function* () {
             ),
         );
 
-  // Cache revisions, not large patch bodies that need reparsing.
   const revisionPatches = yield* Cache.makeWith(
     (key: string) => {
       const [repository, number] = JSON.parse(key) as [string, number];
@@ -556,7 +543,6 @@ export const make = Effect.gen(function* () {
     listPullRequests: Effect.fn("BitbucketPullRequestApi.listPullRequests")(function (input) {
       return withRepository(input.repository, (path) => {
         const search = input.query?.trim() ?? "";
-        // Exclude already-sent IDs in the boundary millisecond before applying the page limit.
         const predicates = [
           ...(search.length === 0 ? [] : [searchFilter(search)]),
           ...(input.author === undefined ? [] : [authorFilter(input.author)]),
@@ -565,7 +551,6 @@ export const make = Effect.gen(function* () {
           ...(input.cursor?.seenAt ?? []).map((number) => `id != ${number}`),
         ];
         return listPage({
-          // Listings omit reviewers needed by `viewerReviewRequested`.
           url: `${path}/pullrequests?${stateParams(input.state)
             .map((state) => `state=${state}`)
             .join("&")}&pagelen=${MAX_PAGE_SIZE}&sort=-updated_on&fields=%2Bvalues.reviewers${
@@ -582,14 +567,12 @@ export const make = Effect.gen(function* () {
       return withRepository(input.repository, (path) =>
         readPage({
           operation: "getPullRequest",
-          // Settlement needs `closed_on`, omitted by default.
           url: `${path}/pullrequests/${input.number}?fields=%2Bclosed_on`,
           decode: decodePullRequestJson,
         }),
       );
     }),
 
-    // Permission endpoints may return 403/404/410 (CHANGE-2770); let writes enforce access.
     getRepositoryPermission: Effect.fn("BitbucketPullRequestApi.getRepositoryPermission")(
       function (input) {
         return withRepository(input.repository, (_path, workspace, slug) =>
@@ -615,7 +598,6 @@ export const make = Effect.gen(function* () {
       ).pipe(
         Effect.map((diff) => {
           const revisions = new Map(diff.revisions);
-          // A truncated patch cannot identify absent paths as deleted.
           if (!diff.truncated) {
             for (const path of input.paths) {
               if (!revisions.has(path)) revisions.set(path, "");
@@ -702,7 +684,6 @@ export const make = Effect.gen(function* () {
               const requested = new Set(pullRequest.reviewerIds);
               const author = pullRequest.author?.login;
               return {
-                // Bitbucket forbids requesting a review from the PR author.
                 candidates: members.items.flatMap((candidate) =>
                   candidate.login === author
                     ? []
@@ -725,7 +706,6 @@ export const make = Effect.gen(function* () {
           decode: decodePullRequestJson,
         }).pipe(
           Effect.flatMap((current) => {
-            // Bitbucket replaces the entire reviewer list.
             const uuids = new Set(current.reviewerIds);
             for (const reviewer of input.reviewers) {
               if (input.requested) uuids.add(reviewer.id);
@@ -745,7 +725,6 @@ export const make = Effect.gen(function* () {
     runAction: Effect.fn("BitbucketPullRequestApi.runAction")(function (input) {
       return withRepository(input.repository, (path) => {
         const pullRequest = `${path}/pullrequests/${input.number}`;
-        // Both reply with the pull request; a merge that runs long replies with a task instead.
         const reply = Effect.map((response: { readonly body: string }) => {
           const decoded = decodePullRequestJson(response.body);
           return Result.isSuccess(decoded) ? decoded.success : undefined;
@@ -765,7 +744,6 @@ export const make = Effect.gen(function* () {
 
     updateChangeRequest: Effect.fn("BitbucketPullRequestApi.updateChangeRequest")(function (input) {
       return withRepository(input.repository, (path) =>
-        // Partial PUTs preserve concurrent edits to unchanged fields.
         bitbucket
           .request({
             method: "PUT",
@@ -809,7 +787,6 @@ export const make = Effect.gen(function* () {
       return withRepository(input.repository, (path) =>
         Effect.gen(function* () {
           const pullRequest = `${path}/pullrequests/${input.number}`;
-          // A partially failed review must not leave an approval.
           yield* Effect.forEach(
             input.comments,
             (comment) =>

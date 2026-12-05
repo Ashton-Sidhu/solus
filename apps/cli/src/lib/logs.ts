@@ -1,6 +1,3 @@
-/**
- * `solus logs` with Node only, so it works where there is no `tail` (Windows).
- */
 import { closeSync, openSync, readSync, statSync, unwatchFile, watchFile, type Stats } from 'node:fs'
 
 const CHUNK_BYTES = 64 * 1024
@@ -21,13 +18,10 @@ function readRange(file: string, start: number, end: number): Buffer {
   }
 }
 
-/** The last `count` lines and the byte offset where the file ends. It reads
- *  back from the end, so a large log costs only the bytes it shows. */
 export function readLastLines(file: string, count: number) {
   const end = statSync(file).size
   let start = end
   let tail = Buffer.alloc(0)
-  // One more newline than lines is enough: a trailing newline ends the last line.
   while (start > 0 && tail.filter((byte) => byte === 0x0a).length <= count) {
     const from = Math.max(0, start - CHUNK_BYTES)
     tail = Buffer.concat([readRange(file, from, start), tail])
@@ -41,8 +35,6 @@ export function readLastLines(file: string, count: number) {
   return { text: tail.subarray(index + 1), end }
 }
 
-/** Writes each block appended after `from`. When the file becomes shorter
- *  (it was replaced or started again), it reads from the start. Returns stop. */
 export function followFile(file: string, from: number, write: (chunk: Buffer) => void, intervalMs = 500): () => void {
   let position = from
   const listener = (current: Stats) => {

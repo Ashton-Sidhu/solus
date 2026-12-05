@@ -71,8 +71,6 @@
     type PrFixFeedback,
   } from "./lib/pr-input-drafts";
 
-  // Activity is provider-backed and available before checkout. Guide generation
-  // and source actions prepare the PR worktree through shared domain state.
   let {
     pr,
     paneId,
@@ -97,13 +95,10 @@
     onScreenshot,
   }: Pick<PaneSurfaceProps, "onAttachFile" | "onScreenshot"> & {
     pr: PrReviewTarget | null;
-    /** Present when the review is mounted in the workspace pane router. */
     paneId?: PaneId;
     api: HostApi;
     serverId: string;
-    /** PR identity, known from the click; `pr` once the worktree exists. */
     target: PrActivityTarget;
-    /** Project context for provider reads and lazy checkout preparation. */
     targetCtx?: IpcContext | null;
     chatTabId?: string | null;
     onToggleMaximize?: () => void;
@@ -111,19 +106,12 @@
     activeTab?: ContentTab;
     onActiveTabChange?: (tab: ContentTab) => void;
     headless?: boolean;
-    /** Mounted as the detail panel of the pull requests page rather than as a
-     *  route of its own. The list is still on screen beside it, so the way back
-     *  and the way sideways are the page's, and the diff stays inside the panel
-     *  instead of claiming the pane the list is sitting in. */
     embedded?: boolean;
-    /** Embedded only: the panel is covering the list rather than sitting beside it. */
     fullScreen?: boolean;
     onToggleFullScreen?: () => void;
-    /** How Esc and the close control get out. Defaults to leaving the review route. */
     onExit?: () => void;
     onUnresolvedCountChange?: (count: number) => void;
     onRefreshTarget?: () => Promise<void>;
-    /** Show a layer of this pull request's stack; defaults to its review route. */
     onOpenPullRequest?: (number: number) => void;
   } = $props();
 
@@ -133,32 +121,15 @@
   const agentContext = getAgentContext();
 
   let preparingComposer = $state(false);
-  // Sibling pull requests live in the *project*, not in this PR's worktree, so
-  // stepping to one must resolve against the project scope the review was
-  // opened from — `targetCtx` — rather than the checkout it is showing.
   const projectCtx = () => targetCtx ?? session.ctx;
-  // DiffPanel still needs a tab id for its reusable session-oriented plumbing,
-  // but this embedded PR diff is owned by the review worktree. Keep the id
-  // stable for the lifetime of the review so starting related work cannot reset the
-  // diff state, refresh turn snapshots, or subscribe it to a new transcript.
   const reviewTabId = untrack(() => chatTabId ?? session.activeTabId);
   const getApi = () => api;
   let surfaceError = $state<PrSurfaceError | null>(null);
-  // Read from the store rather than mirrored here: the Activity tab writes every
-  // lifecycle change through `applyDetail`, so the chrome around it follows
-  // without a callback threading the value back up.
-  // The project as one string. `projectCtx()` is a new object on every
-  // session event, so the reads below key on this and not on the context.
   const projectScope = $derived(projectScopeOf(projectCtx().session));
   const reviewDetail = $derived(
     pullRequests.projects.at(serverId, projectScope)?.prFor(target.number) ?? null,
   );
 
-  // The worktree open and the provider detail read fail through separate RPCs.
-  // Probe the detail through the shared cache so every landing tab, including
-  // Diff, can show the host-specific connection action when checkout cannot
-  // start because this host has no GitHub credential. Read again only when
-  // the pull request, the host, or the project changes.
   $effect(() => {
     const number = target.number;
     const host = serverId;
@@ -166,14 +137,10 @@
     void projectScope;
     untrack(() => {
       surfaceError = null;
-      // The read lands in the store's index, which `reviewDetail` above reads —
-      // this only has to notice the failure.
       void pullRequests.projects
         .get(hostApi, host, projectCtx())
         .get(number)
         .loadDetail()
-        // GitHub's viewed marks have no change event, so an opening reads them
-        // when the last read is not recent.
         .then((detail) => {
           if (detail.capabilities.viewedFiles) void detail.viewedFiles.load();
           if (!headless && detail.state === "open" && !activityFeedRef) {
@@ -186,10 +153,6 @@
     });
   });
 
-  // Everything about *this pull request's review* — threads, drafts, interdiff,
-  // diff base — belongs to the PR, not to this component: the popped-out diff is
-  // a second pane over the same review, and two `ReviewDrafts` over one
-  // review-state file would silently diverge. See pr-review.store.
   const review = $derived(
     prReviewState(
       serverId,
@@ -221,13 +184,9 @@
     ),
   );
 
-  // Provider reads stay on the project context. Source-dependent reads switch
-  // to the checkout only after the action that needs it prepares one.
   const prCtx = () => review.ctx;
   const checkout = $derived(review.checkout);
 
-  // The resolved worktree arrives after the surface mounts; hand it to the state
-  // so everything gated on the checkout unblocks at once.
   $effect(() => {
     review.setTarget(pr);
     if (pr) untrack(() => review.loadDiff());
@@ -245,7 +204,6 @@
   const visibleGuideStatus = $derived(guideEvent?.status === "ready" && guideLoader.stale ? "outdated" : guideEvent?.status);
   $effect(() => {
     const revision = pr;
-    // Provider detail refreshes can reveal a push before the route is reopened.
     void reviewDetail?.headSha;
     void reviewDetail?.baseSha;
     const host = serverId;
@@ -259,8 +217,6 @@
     void untrack(() => guide.syncSaved(event));
   });
   const generateGuide = () => void guide.generate();
-  // The guide's state for the ⋯ menu: this pane's own run while it has one,
-  // else the store's answer from an earlier one.
   const guideStatus = $derived(
     visibleGuideStatus ??
       pullRequests.guides.statusFor(serverId, prCtx(), target.number),
@@ -269,18 +225,12 @@
     ? `${reviewDetail.changedFiles} files changed`
     : undefined);
 
-  // The active content tab lives in the PR store so chrome outside this
-  // component can react to it (see PrReviewSession.tab).
   type ContentTab = "activity" | "map" | "guide" | "lens" | "diff";
-  // The host target enables Activity and Diff together. A cached guide can also
-  // load then; only generation and other source actions need checkout.
   const sub = $derived(
     pr ? (activeTab ?? pullRequests.view.tab) : "activity",
   );
 
 
-  // The Map tab reads the same effective patch as the Diff tab, so a
-  // since-review checkpoint narrows both views together.
   const mapPatch = $derived(
     isSinceReviewMode ? (interdiff?.patch ?? "") : (review.diffPatch ?? ""),
   );
@@ -288,13 +238,8 @@
 
   const loadRepoFilesForMap = repoFileLoader(getApi, prCtx);
 
-  // Threads, the interdiff and the draft comments all live on the shared review
-  // state — the popped-out diff is another pane over this same review.
   const reviewThreads = $derived(review.threads);
 
-  // `@` in every composer under this pane names a GitHub account, as on
-  // GitHub. The people come from the pull request's store; the first `@`
-  // reads the reviewers only when no surface has read them yet.
   const mentionAccounts = $derived(
     reviewDetail
       ? prMentionAccounts({
@@ -317,8 +262,6 @@
   function loadThreads(force = false) {
     review.loadThreads(force);
   }
-  // Provider-backed, so this runs during the pending phase too — the threads are
-  // part of the Activity timeline, not of the worktree.
   $effect(() => {
     void target.number;
     untrack(() => loadThreads());
@@ -341,12 +284,7 @@
   const interdiff = $derived(review.interdiff);
   const isSinceReviewMode = $derived(review.isSinceReviewMode);
 
-  // ── Commit scope ──
-  // While set, the Diff tab shows one commit's changes instead of the PR diff.
   const commitScope = $derived(review.commitScope);
-  // PR sync keeps this pull request and its check runs fresh while the pane
-  // is open. When it reports a new revision of the pull request, the threads
-  // and the activity are read again.
   $effect(() => {
     const number = target.number;
     if (!projectScope) return;
@@ -378,7 +316,6 @@
   const saveDiffComment = (c: GuideDiffCommentSave) => reviewDrafts.save(c);
   const removeDraft = (id: string) => reviewDrafts.remove(id);
 
-  // The lens reads the same revision the guide does (docs/plans/review-lenses.md).
   const lensSubjectKey = $derived(prLensSubjectKey(serverId, pr));
   const lensSubject = $derived.by((): LensSubject | null => {
     if (!lensSubjectKey) return null;
@@ -398,8 +335,6 @@
   let pageComposerRef: ReturnType<typeof PageComposer> | null = $state(null);
   let commentOpen = $state(false);
   let agentOpen = $state(false);
-  // Comment from a view other than Activity goes to Activity first; the
-  // composer opens once its feed has mounted and shows.
   let commentRequested = $state(false);
   let refreshingPr = $state(false);
   let submitEvent = $state<DraftReview["event"]>("COMMENT");
@@ -408,8 +343,6 @@
     if (refreshingPr) return;
     refreshingPr = true;
     try {
-      // The host shares its answers between clients, so clearing this client's
-      // caches is not enough — tell it to forget before anything below re-reads.
       await pullRequests.projects.get(api, serverId, projectCtx()).refreshHost();
       if (activityFeedRef) {
         await activityFeedRef.refresh();
@@ -434,10 +367,6 @@
     }
   }
 
-  // A submitted review creates threads and flips the viewer's review state —
-  // reload so the result is visible without a manual refresh. The feed's
-  // refresh() covers reviewers and threads. If Activity has not mounted,
-  // refresh the records the header uses directly.
   function onReviewSubmitted() {
     loadInterdiff(true);
     if (activityFeedRef) activityFeedRef.refresh();
@@ -463,16 +392,7 @@
     },
   );
 
-  // Keep each visited tab mounted (DiffState / scroll / derived chains survive
-  // toggles) and hide the inactive ones via display:none, per the Svelte perf rule.
-  // Mount whichever tab we open on (Activity by default) so it renders without a
-  // blank frame; the others mount lazily on first visit.
   let mountedGuide = $state(untrack(() => sub === "guide"));
-  // Popped-out mode redirects the Diff tab to Activity + pane (effect below);
-  // mounting the inline panel there would keep a full hidden duplicate of the
-  // popped-out diff (a second CodeView and parsed patch) alive for the tab's life.
-  // The action capsule and Activity use the same readiness. It also loads when the
-  // pull request opens directly on Diff, Guide, Map, or Lens.
   const indexedPullRequest = $derived(
     pullRequests.projects.get(getApi(), serverId, prCtx()).get(target.number),
   );
@@ -489,9 +409,6 @@
         })
       : null,
   );
-  // The workflow runs that wait for approval feed the status and the rail's
-  // Checks. Read them again for each head: a push brings new runs that wait
-  // again.
   $effect(() => {
     const target = indexedPullRequest;
     if (!target || !readsPendingWorkflowRuns(target)) return;
@@ -522,26 +439,17 @@
     else if (sub === "map") mountedMap = true;
   });
 
-  // The diff is a pane, not a tab. Reading a change is a two-handed job — the
-  // conversation on one side, the code on the other — so Diff pops out beside
-  // the review rather than replacing what you were reading. Review Mode
-  // (headless) has no pane to pop into, and the embedded panel is already the
-  // companion of the list; both keep the diff inline.
   const inlineDiff = $derived(headless || embedded);
   const diffPoppedOut = $derived(
     !inlineDiff && session.router.params("prDiff")?.number === target.number,
   );
 
-  /** Put the left column on Activity — the conversation that belongs beside an
-   *  open diff. */
   function showActivityColumn() {
     if (activeTab === undefined) pullRequests.view.tab = "activity";
     onActiveTabChange?.("activity");
     mountedActivity = true;
   }
 
-  // A row whose verb was "Review" lands on the diff: honour that by popping it
-  // out, with Activity behind it.
   $effect(() => {
     if (inlineDiff || pullRequests.view.tab !== "diff" || !pr) return;
     untrack(() => {
@@ -555,10 +463,6 @@
       if (diffPoppedOut) {
         session.prReview.closePrDiff();
       } else {
-        // Reading a diff is a two-handed job: the change on the right, the
-        // conversation about it on the left. Landing on the guide's empty state
-        // beside a diff is the one pairing that says nothing, so opening the
-        // change brings Activity with it.
         showActivityColumn();
         session.prReview.openPrDiff(target.number, prCtx());
       }
@@ -570,8 +474,6 @@
     requestInputFocus();
   }
 
-  /** Comment writes to the conversation on Activity, so from another view it
-   *  goes there first and opens the composer once the feed shows. */
   function openCommentComposer() {
     pageComposerRef?.foldComposer();
     if (sub === "activity" && activityFeedRef) {
@@ -582,8 +484,6 @@
     select("activity");
   }
 
-  // The feed mounts on its first visit, so a Comment that brought the reader
-  // here waits for it.
   $effect(() => {
     if (!commentRequested || sub !== "activity" || !activityFeedRef) return;
     commentRequested = false;
@@ -591,8 +491,6 @@
   });
 
 
-  // File chips in the Guide / threads in Activity open the change beside the
-  // review and scroll it to the file, so the explanation stays on screen.
   let diffPanelRef: DiffPanel | null = $state(null);
 
   function jumpToDiff(
@@ -601,11 +499,7 @@
     side: "old" | "new" = "new",
   ) {
     if (!inlineDiff) {
-      // A jump from the guide keeps the guide: you asked to see one file while
-      // reading the narrative, not to leave it.
       session.prReview.openPrDiff(target.number, prCtx());
-      // Usually asked for in the same tick the pane is opened, so the request is
-      // parked on the shared state and consumed once the pane mounts.
       if (path) review.requestJump(path, line, side);
       requestInputFocus();
       return;
@@ -614,7 +508,6 @@
     onActiveTabChange?.("diff");
     mountedDiff = true;
     if (path) {
-      // First visit mounts the panel on this tick; navigate once it exists.
       void tick().then(() =>
         diffPanelRef?.navigateTo(path, line ?? undefined, side),
       );
@@ -622,8 +515,6 @@
     requestInputFocus();
   }
 
-  // A commit chip in Activity opens the change scoped to that commit — the
-  // same surface as a file jump, narrowed to one commit's patch.
   function openCommitDiff(commit: PrCommit) {
     review.viewCommit(commit);
     if (!inlineDiff) {
@@ -644,10 +535,6 @@
 
   type PrComposerIntent = "checkout" | "question" | "fix";
 
-  // Checkout progress belongs to the PR surface that started it. One live toast
-  // names each observable phase, then becomes the terminal ready/error result.
-  // Only a prepared worktree is routed into the composer, so a failure leaves
-  // the PR and its initiating action in place for a retry.
   async function openPreparedComposer(
     prompt: string | undefined,
     task: "new" | "none",
@@ -666,8 +553,6 @@
       session.prReview.openPrReviewDraft(sourceContext, {
         prompt,
         serverId,
-        // A surface beside the review, so the PR stays on screen while the
-        // prompt is written.
         target: "companion",
         task,
       });
@@ -694,9 +579,6 @@
     requestInputFocus();
   }
 
-  /** The docked composer's session opens at once and waits on the PR checkout
-   *  behind a setup card in its own conversation; the prompt goes when the
-   *  worktree is ready. */
   function sendAfterCheckout(tabId: string, text: string) {
     void session.prReview.sendAfterPrCheckout(tabId, text, {
       number: target.number,
@@ -727,8 +609,6 @@
     await openFixDraft(buildPrCommentsFixPrompt(target, feedback));
   }
 
-  // Activity counts the conversation comments as well as the threads; until it
-  // has mounted, the threads are what this pane knows.
   let activityFeedbackCount = $state<number | null>(null);
   const feedbackCount = $derived(activityFeedbackCount ?? review.unresolvedCount);
   let draftingCommentFixes = $state(false);
@@ -743,8 +623,6 @@
     }
   }
 
-  // The store shows each host write at once on the pull request every surface
-  // reads, and takes it back if the host refuses.
   async function updateLifecycle(action: PrStateAction): Promise<void> {
     if (!reviewDetail) return;
     await indexedPullRequest.updateLifecycle(action, reviewDetail.headSha);
@@ -789,9 +667,6 @@
       : null,
   );
 
-  // The pull request names its own host page. It arrives with the detail read
-  // above, which does not wait on checkout — so this is null only for the frame
-  // before that lands, never for the length of a worktree fetch.
   const prUrl = $derived(reviewDetail?.url ?? null);
 
   function openPr() {
@@ -808,8 +683,6 @@
     { enabled: () => !headless && !!prUrl },
   );
 
-  // Esc is the only way out. It skips while a comment/text field is focused
-  // (it owns its own keys) or the review popover is up (it owns Esc).
   function onWindowKeydown(e: KeyboardEvent) {
     if (headless || e.defaultPrevented || showSubmit) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -818,15 +691,11 @@
     const key = e.key.toLowerCase();
     if (key === "escape") {
       e.preventDefault();
-      // Full screen is a state you back out of before you leave the review —
-      // unless it is the only state this surface has room for.
       if (embedded && fullScreen && onToggleFullScreen) onToggleFullScreen();
       else exit();
     }
   }
 
-  // The chip agrees with the list's own grouping rather than inventing a second
-  // vocabulary — a row filed under "Awaiting your review" says so here too.
   const statusKey = $derived.by(() => {
     const item = summary;
     if (!item) return "open";
@@ -862,8 +731,6 @@
   />
 {/snippet}
 
-<!-- The review's own controls, in the band's one pill between the number
-     and ⋯ (PrOverflowMenu). -->
 {#snippet reviewActions()}
   {@render reviewButton()}
   <PrStackMenu pullRequest={reviewDetail} {serverId} {projectCtx} onOpen={onOpenPullRequest} />
@@ -892,8 +759,6 @@
   {/if}
 {/snippet}
 
-<!-- The overflow both header shapes hand their occasional commands to: the
-     branch name leads it, the tab's own commands sit under the rule. -->
 {#snippet overflowMenu()}
   <PrOverflowMenu
     detail={reviewDetail}
@@ -953,17 +818,11 @@
         <GithubConnectionRequired {serverId} />
       </div>
     {/if}
-    <!-- Activity reads through the project, not the resolved revision, so it
-         mounts at once and fills in as its own reads land. The tabs below
-         need the revision and wait for `pr`. -->
-    <!-- A cached guide can load without checkout. Generation prepares one. -->
     {#if mountedGuide && pr}
       <div
         class="absolute inset-0 flex flex-col"
         class:hidden={sub !== "guide"}
       >
-        <!-- Match the guide's reading gutters so the repository link starts
-             on the same edge as the text. -->
         {#if !headless && !embedded}
           <div
             class="mx-auto w-full max-w-[92rem] pt-[clamp(20px,1.8cqi,32px)] pr-8 pl-14 2xl:max-w-[104rem]"
@@ -1020,8 +879,6 @@
     {#if mountedMap && pr}
       <div class="absolute inset-0 flex flex-col" class:hidden={sub !== "map"}>
         {#if !headless && !embedded}
-          <!-- Same measure and gutters as the Guide masthead so the chrome row
-               doesn't shift when switching tabs. -->
           <div
             class="mx-auto w-full max-w-[92rem] pt-[clamp(20px,1.8cqi,32px)] pr-8 pl-14 2xl:max-w-[104rem]"
           >
@@ -1036,10 +893,6 @@
               {review.diffError}
             </div>
           {:else}
-            <!-- Same root fallback as the Diff tab's projectPath: the PR
-                 checkout when one exists, else the open project's checkout —
-                 an approximation of the PR head's tree, but the repo shape is
-                 what the overview needs. -->
             <DiffHeatMap
               files={mapFiles}
               onOpenFile={(path) => jumpToDiff(path)}
@@ -1100,8 +953,6 @@
         {/key}
       </div>
     {/if}
-    <!-- The agent composer opens from the action capsule, and its panel takes
-         the capsule's place at the foot, as the comment panel does. -->
     {#if pr && !headless}
       <PageComposer
         bind:this={pageComposerRef}
@@ -1119,9 +970,6 @@
         label="Work with this pull request"
       />
     {/if}
-    <!-- Comment, the pull request's move, and the agent, in one capsule at
-         the foot of every view. Review Mode keeps its rail's move and its
-         comment orb, so it has no capsule. -->
     {#if !headless}
       <PrActionCapsule
         number={target.number}

@@ -15,18 +15,8 @@
   import { MenuLinearKey } from "./lib/menu-linear-key.svelte";
   import TaskSourcePicker from "./TaskSourcePicker.svelte";
 
-  /**
-   * Opens the menu that adds a task source (docs/tasks.md). Two looks. On the
-   * strip of sources it is the quiet last chip. On the first-source setup it is
-   * one card for each provider, and the menu opens on that provider's
-   * choices. The menu stays open after an add, so a person adds several. Every
-   * card looks the same; one whose provider is not connected opens the dialog
-   * Settings uses to connect it, and then its menu. The menu's footer opens
-   * the same dialogs on both looks.
-   */
   interface Props {
     look: "strip" | "providers";
-    /** Called after a source is added, so the page reads its tasks again. */
     onChanged?: () => void;
   }
   let { look, onChanged }: Props = $props();
@@ -39,7 +29,6 @@
   ];
 
   let open = $state(false);
-  /** The provider button that opened the menu, and whose choices it shows. */
   let provider = $state<SourceProvider | null>(null);
   let providerButton = $state<HTMLElement | null>(null);
 
@@ -49,12 +38,8 @@
     open = true;
   }
 
-  // ── Connecting a provider from its card ──
   const serverId = $derived(taskHostId());
   const options = $derived(issueSourcesStore.options);
-  // The connections as Settings reads them: quick, so a card opens the
-  // connect dialog before the providers have listed any choice. The choices answer only
-  // while a connection has not.
   let connecting = $state<SourceProvider | null>(null);
   const surface = getSurfaceContext();
   const linearKey = $derived(serverId && (look === "providers" || connecting === "linear") ? new MenuLinearKey(serverId) : null);
@@ -68,8 +53,6 @@
     untrack(() => void key.connection.load());
     return stop;
   });
-  /** Whether the provider cannot list a choice until it is connected. GitHub
-   *  connects through its menu, which says how. */
   function needsConnecting(shown: SourceProvider): boolean {
     if (shown === "jira") {
       if (serverId && atlassianStore.statusLoaded(serverId)) {
@@ -90,13 +73,11 @@
     else openFor(shown, button);
   }
 
-  // The menu's footer closes the menu and opens the dialog in its place.
   function connectFromMenu(shown: SourceProvider) {
     open = false;
     connecting = shown;
   }
 
-  // Connected: the choices are read again, and the menu opens on them.
   async function connected(shown: SourceProvider) {
     connecting = null;
     if (shown === "jira" && serverId) void atlassianStore.refreshStatus(serverId);
@@ -106,21 +87,17 @@
     else open = true;
   }
 
-  // A GitHub device sign-in polls until it ends, so closing the dialog stops it.
   function closeGitHub(host: string) {
     connecting = null;
     if (connectionsStore.providerConnecting) void connectionsStore.cancelProviderConnect(host, surface.ctx);
   }
 
-  // A browser sign-in in flight holds a loopback port on the host, so closing
-  // the dialog releases it, as Settings does.
   function closeJira(host: string) {
     connecting = null;
     if (atlassianStore.awaitingBrowser(host)) void atlassianStore.cancelBrowserWait(host);
     atlassianStore.clearFailure(host);
   }
 
-  // Linear takes a personal key, saved where Settings › Integrations saves it.
   let linearDraft = $state("");
   async function saveLinearKey(event: SubmitEvent) {
     event.preventDefault();
@@ -131,8 +108,6 @@
 </script>
 
 {#if look === "providers"}
-  <!-- The menu anchors to the card that opened it, so these are plain buttons
-       rather than one trigger. The cards are the setup's own cards. -->
   <div class="grid grid-cols-1 gap-2 @min-[40rem]/pane:grid-cols-3" role="group" aria-label="Add an issue source">
     {#each PROVIDERS as shown (shown.id)}
       <button
@@ -209,8 +184,6 @@
   {#if look === "strip"}
     <Popover.Trigger>
       {#snippet child({ props })}
-        <!-- The last chip of the strip, in the chips' own geometry. The label
-             goes first in a narrow pane; the plus and the title carry it. -->
         <button
           {...props}
           type="button"

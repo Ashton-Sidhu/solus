@@ -9,7 +9,6 @@
   import { Button } from "../ui/button";
   import * as Popover from "../ui/popover";
 
-  // One notice for each strained host (docs/host-load-warnings.md).
   const notices = $derived(hostLoadNoticesStore.notices);
   let openHostId = $state<string | null>(null);
 

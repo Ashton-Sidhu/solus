@@ -17,18 +17,14 @@ private final class FilePreviewController: QLPreviewController {
     onAppear?()
   }
 
-  // Quick Look's own didDismiss callback can lag well behind the screen being tappable again,
-  // so a tap on the thumbnail in that gap would land while JS still thinks the viewer is open.
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
     if isBeingDismissed { onDismiss?() }
   }
 }
 
-/// A load faster than this zooms straight from the thumbnail without a spinner.
 private let spinnerDelayNanoseconds: UInt64 = 250_000_000
 
-/// Quick Look for PDFs and documents; images open in T3NativeImageViewer.
 final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
   QLPreviewControllerDelegate, UIAdaptivePresentationControllerDelegate {
   let identifier: String
@@ -56,7 +52,6 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
     super.init()
   }
 
-  /// Downloads the file before presenting so Quick Look can refuse a format the caller should share instead.
   func present(url: URL, title: String, from presenter: UIViewController) {
     spinnerDelay = Task { @MainActor [self] in
       try? await Task.sleep(nanoseconds: spinnerDelayNanoseconds)
@@ -82,8 +77,6 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
     }
     switch result {
     case .success(let file):
-      // Quick Look knows which formats it renders; refuse before presenting so the caller
-      // can fall back instead of showing an "unsupported format" page.
       guard QLPreviewController.canPreview(file as NSURL) else {
         Self.remove(file)
         openError = NSError(
@@ -120,7 +113,6 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
     preview.presentationController?.delegate = self
   }
 
-  /// Shows over the tapped thumbnail that a slow open is on its way.
   private func showSpinner() {
     guard !finished, controller == nil, spinner == nil,
       let source = sources?.view(for: sourceIdentifier),
@@ -153,14 +145,11 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
     dismissRequested = true
     guard !finished else { return }
     guard let controller else { finish(); return }
-    // Drain Close from viewDidAppear after opening or cancelling an interactive dismissal.
-    // Starting a second modal transition while UIKit is settling the first can strand it.
     guard !controller.isBeingPresented, !controller.isBeingDismissed else { return }
     controller.dismiss(animated: !UIAccessibility.isReduceMotionEnabled) { [self] in finish() }
   }
 
   private func resumePendingDismissal() {
-    // Appearance callbacks run before UIKit has cleared the current transition.
     DispatchQueue.main.async { [weak self] in
       if self?.dismissRequested == true { self?.dismiss() }
     }
@@ -199,7 +188,6 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
     file = nil
     item = nil
     DispatchQueue.main.async { [completion, openError] in completion(openError) }
-    // After queueing the completion, so a new presentation JS starts on seeing this lands behind it.
     onFinish()
   }
 
@@ -207,13 +195,12 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
     try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
   }
 
-  /// Writes the bytes behind a file, data or http(s) URL to `destination`, returning the MIME type it declares.
   nonisolated private static func copyOriginal(_ url: URL, to destination: URL) async throws -> String? {
     if url.isFileURL {
       try FileManager.default.copyItem(at: url, to: destination)
       return nil
     }
-    if url.scheme == "data" {
+    if url.scheme?.lowercased() == "data" {
       try Data(contentsOf: url).write(to: destination, options: .atomic)
       return url.absoluteString.lowercased().hasPrefix("data:image/svg+xml") ? "image/svg+xml" : nil
     }
@@ -226,7 +213,6 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
     return response.mimeType
   }
 
-  /// Copy original bytes so preview and sharing do not mutate a draft or workspace file.
   nonisolated static func prepareFile(url: URL, title: String) async throws -> URL {
     try Task.checkCancellation()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent("t3-preview-\(UUID().uuidString)")
@@ -235,7 +221,6 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
       let download = directory.appendingPathComponent("original")
       let mimeType = try await copyOriginal(url, to: download)
       try Task.checkCancellation()
-      // Detect images and PDFs by content; preserve other extensions so Quick Look can decide support.
       let filename = URL(fileURLWithPath: title).lastPathComponent as NSString
       let originalExtension = filename.pathExtension
       var type: UTType?
@@ -246,7 +231,6 @@ final class T3NativeFilePresentation: NSObject, QLPreviewControllerDataSource,
       } else if CGPDFDocument(download as CFURL) != nil {
         type = .pdf
       } else if originalExtension.lowercased() == "svg" || mimeType == "image/svg+xml" {
-        // ImageIO cannot read SVG, and served images such as QR codes often have no extension.
         type = .svg
       }
       let fileExtension: String

@@ -1,27 +1,4 @@
 <script lang="ts">
-  /**
-   * One installed MCP server on the MCP page: its state in a few words and the
-   * one action that changes it, with its account, OAuth client, and tools one step
-   * down, and Rename and Remove in its menu. Connect opens the connect dialog.
-   * Each tool's switch saves at once, so a tool can be turned off after the sign-in too.
-   * A command (docs/plans/mcp-first-class.md §7.7) shows its line and its
-   * process state instead of an address, its process actions, its values in
-   * place of an account, and Edit for its line, folder, and names. Only a
-   * person with `host.admin` edits or starts one; the row says why to others.
-   * A server on the host's loopback says Not running when nothing listens on
-   * its port (§9.3), in a neutral color, and lists its tools when it runs again.
-   * Its menu turns all its tools off or on, and, for a server that came from
-   * another tool's config file, opens that file or deletes the entry there
-   * (§8.8). A server with every tool off says Off. Where it is available and
-   * on (docs/plans/project-mcp-servers.md) is "Where it runs" in its menu
-   * (`McpServerPlacesMenu`), and in a scope, the switch of that place beside
-   * the menu (`McpServerScope`).
-   * Until a server is connected, its details are the add dialog's timeline
-   * (docs/plans/mcp-add-server.md): the server, its sign-in, then its tools.
-   * The Atlassian CLI server (docs/plans/atlassian-cli-server.md) has the
-   * steps of its setup in place of the sign-in, and, connected, its account,
-   * site, sign-in method, CLI version, and the switch for Rovo commands.
-   */
   import { ChevronDown, ChevronRight, CircleAlert, CircleCheck, CirclePause, CircleX, Ellipsis, LoaderCircle, Pencil, Search, SquareTerminal, ToggleLeft, ToggleRight, Trash2 } from "@lucide/svelte";
   import { availabilityLabel, type McpPlaceChoice, type McpScope } from "@solus/client-core/mcp-scope";
   import { tick, untrack, type Snippet } from "svelte";
@@ -68,18 +45,13 @@
     onToggle: () => void;
     onRemoved: () => void;
     onConnect: () => void;
-    /** The entry of another tool's config file this server came from, when the host found one. */
     found: FoundServer | null;
     canOpenFiles: boolean;
     isChangingFile: boolean;
     onOpenFile: (place: FoundPlace) => void;
-    /** The error's words, or null when the file changed. */
     onFileChange: (server: FoundServer, place: FoundPlace, change: IntegrationFoundChange) => Promise<string | null>;
-    /** The project or codebase of the page's scope, or null for all projects. */
     scope: McpScope | null;
-    /** The projects and codebases of the host, each with the server's switch there. */
     choices: McpPlaceChoice[];
-    /** A more specific server of the same name replaces it in the scope. */
     isReplacedHere: boolean;
   }
 
@@ -93,7 +65,6 @@
   let isConfirmingRemove = $state(false);
   let menuTriggerEl = $state<HTMLElement | null>(null);
   let removeButtonEl = $state<HTMLElement | null>(null);
-  /** The open editor of a command's line, folder, and names. */
   let commandEditor = $state<McpCommandForm | null>(null);
 
   const hostState = $derived(mcpStore.integrations.states.get(serverId));
@@ -104,44 +75,31 @@
   const toolsListable = $derived(labels.canListTools(connection));
   const isBusy = $derived(!!hostState?.saving);
   const isOffline = $derived(!!hostState?.isDisconnected);
-  /** The person closed the row while a sign-in ran: their close wins over the sign-in that opened it. */
   let isClosedByPerson = $state(false);
-  // A running sign-in shows in the body, so the row opens by itself while it runs.
   const isOpen = $derived(mcpRowIsOpen({ isExpanded, isSignInRunning: !!flow && flow.kind !== "failed", isClosedByPerson }));
   const showConnect = $derived(status.canConnect && !isOpen && hostState?.connectionsStatus === "loaded");
   const offersOAuthClientSetup = $derived(integration.auth.kind === "oauth");
   const disabledTools = $derived(new Set(integration.disabledTools));
   const toolList = $derived(hostState?.tools.get(integration.id));
-  /** Every tool is off, as far as the listed tools show: agents get nothing from it. */
   const isOff = $derived(!!toolList?.length && toolList.every((tool) => disabledTools.has(tool.name)));
   const toolsOnCount = $derived(toolList?.filter((tool) => !disabledTools.has(tool.name)).length ?? 0);
-  /** A short list needs no search; a long one (Lovable lists 49) does. */
   const offersToolSearch = $derived((toolList?.length ?? 0) > 8);
   let toolQuery = $state("");
-  /** The tool search shows as an icon until the person opens it. */
   let isSearchingTools = $state(false);
   let toolSearchEl = $state<HTMLInputElement | null>(null);
   let toolSearchButtonEl = $state<HTMLElement | null>(null);
-  /** The tools whose title, name, or description holds every word of the search. */
   const shownTools = $derived(toolQuery.trim() && toolList
     ? toolList.filter((tool) => matchesSearch(`${tool.title ?? ""} ${tool.name} ${tool.description ?? ""}`, toolQuery))
     : toolList);
   const cliSkips = $derived(hostState?.facts.get(integration.id)?.cliSkips ?? []);
   const isNotRunning = $derived(!!hostState?.processes.isNotRunning(integration));
-  // An integration is personal: only its owner changes it (docs/plans/access-model.md §2.7).
   const canEdit = $derived(hosts.get(serverId)?.me.may("edit", { kind: "integration", id: integration.id, role: integration.role }) ?? true);
   const isCommand = $derived(integration.kind === "stdio");
-  /** The server runs Atlassian's CLI: its connection is a setup in steps. */
   const isCli = $derived(isCliIntegration(integration));
-  /** The setup in a few words while it is in progress, such as "Installing". */
   const cliStatus = $derived(isCli && !toolsListable ? cliSetupStatusText(mcpStore.cliSetups.states.get(serverId)?.setup ?? null) : null);
-  /** A command or a `headers` server: the person's values stand in for a sign-in (docs/plans/mcp-add-server.md). */
   const takesValues = $derived(labels.valueNames.length > 0);
-  // A command runs as code on the host: only `host.admin` changes or starts it (§7.2).
   const mayRunCommands = $derived(hosts.get(serverId)?.me.may("host.admin") ?? true);
   const processStatus = $derived(hostState?.processes.statusOf(integration, connection, mayRunCommands) ?? null);
-  /** The row's short state: a command's process, or that a loopback server does not run, else the sign-in. */
-  // A running command shows its icon alone: the word adds nothing to the green check.
   const rowStatus = $derived<{ text: string; tone: "ready" | "muted" | "attention" | "error"; isIconOnly?: boolean }>(isOff
     ? { text: "Off", tone: "muted" }
     : cliStatus ? cliStatus
@@ -151,7 +109,6 @@
       ? { text: NOT_RUNNING_LABEL, tone: "muted" }
       : { text: status.text, tone: status.tone });
   const subtitle = $derived(integration.launch ? commandLineText(integration.launch) : isCli ? "Atlassian CLI" : urlHost(integration.url));
-  /** Not connected yet: the details are the add dialog's timeline, with the sign-in step open. */
   const showsSetupSteps = $derived(!isCommand && integration.auth.kind !== "none" && !toolsListable);
   const setupSteps = $derived([
     { key: "server", title: "Server", hint: [subtitle, signInWords(integration.auth)].filter(Boolean).join(" · "), state: "done" as const },
@@ -159,7 +116,6 @@
     { key: "tools", title: "Choose tools", hint: takesValues ? "Enter the values to see its tools." : "Connect to see its tools.", state: "next" as const },
   ]);
 
-  /** The chevron and the tile: close also closes a row that a running sign-in opened. */
   function toggleOpen() {
     if (isOpen) {
       isClosedByPerson = true;
@@ -178,7 +134,6 @@
     void mcpStore.integrations.update(serverId, { id: integration.id, disabledTools: [...next] });
   }
 
-  /** Turns every listed tool off, or all of them on. A tool the server adds later is on. */
   async function setAllTools(isOn: boolean) {
     if (!canEdit) return;
     if (isOn) {
@@ -202,7 +157,6 @@
     toolSearchButtonEl?.focus();
   }
 
-  /** A delete from another tool's file asks first, once the menu has closed. */
   function startFileDelete(action: FoundFileAction) {
     fileError = "";
     fileDelete = action;
@@ -216,7 +170,6 @@
     else isConfirmingFileDelete = false;
   }
 
-  // The row says where the setup of the CLI stands, open or not.
   $effect(() => {
     if (!isCli) return;
     const hostId = serverId;
@@ -224,7 +177,6 @@
     return untrack(() => mcpStore.cliSetups.watch(hostId, id));
   });
 
-  // Tools load once the row is open and the host can list them; never for a server the person has not connected, or one that does not run.
   $effect(() => {
     if (isOpen && toolsListable && !isNotRunning && !hostState?.tools.has(integration.id) && !hostState?.toolErrors.has(integration.id)) {
       void mcpStore.integrations.loadTools(serverId, integration.id);
@@ -243,7 +195,6 @@
     if (await mcpStore.integrations.update(serverId, { id: integration.id, name })) isRenaming = false;
   }
 
-  /** A command or a `headers` server without values asks for them in place: there is no sign-in page. */
   function enterValues() {
     if (!isOpen) onToggle();
     void mcpStore.integrations.connect(serverId, integration.id);
@@ -258,7 +209,6 @@
     if (commandEditor && await commandEditor.save()) commandEditor = null;
   }
 
-  /** The confirm opens beside the menu button once the menu has closed and handed focus back. */
   function startRemove() {
     isRenaming = false;
     mcpStore.integrations.clearWriteError(serverId);
@@ -274,8 +224,6 @@
 </script>
 
 {#snippet field(label: string, content: Snippet)}
-  <!-- One row of the card, as a Settings row reads: its label in a column of its
-       own once there is room, its content and actions beside it. -->
   <div class="flex min-w-0 flex-col gap-2 py-3.5 @min-[40rem]/pane:grid @min-[40rem]/pane:grid-cols-[9rem_minmax(0,1fr)] @min-[40rem]/pane:items-start @min-[40rem]/pane:gap-6">
     <p class="text-workspace-chrome leading-7 font-medium text-foreground">{label}</p>
     <div class="flex min-w-0 flex-col @min-[40rem]/pane:min-h-7 @min-[40rem]/pane:justify-center">{@render content()}</div>
@@ -337,8 +285,6 @@
   {/if}
 {/snippet}
 
-<!-- A tile in the Installed grid, drawn as a catalog entry is. Open, it spans
-     the grid as a card, and the tiles after it flow on below. -->
 <li class="min-w-0 {isOpen ? 'col-span-full my-2 rounded-xl border border-border bg-white px-4 pt-1 pb-2 shadow-[0_1px_2px_rgb(0_0_0/0.04),0_4px_12px_-6px_rgb(0_0_0/0.08)] dark:bg-card dark:shadow-none' : '-mx-3 rounded-xl px-3 py-3 transition-colors duration-100 hover:bg-muted/50'}"
   data-testid="integration-row" data-integration-id={integration.id}>
   <div class="flex min-w-0 items-center gap-3 {isOpen ? 'py-2' : ''}">
@@ -353,7 +299,6 @@
       <span class="flex min-w-0 flex-1 flex-col">
         <span class="flex min-w-0 items-center gap-2">
           <span class="truncate text-workspace-chrome leading-5 font-medium text-foreground">{integration.name}</span>
-          <!-- The state sits beside the name, so it reads with the server it names. -->
           <span title={rowStatus.isIconOnly ? rowStatus.text : undefined} class="flex max-w-[50%] shrink-0 items-center gap-1.5 overflow-hidden text-chrome-dense leading-5 {rowStatus.tone === 'error' ? 'text-(--solus-status-error)' : rowStatus.tone === 'attention' ? 'text-(--solus-status-permission)' : 'text-muted-foreground'}">
             {#if rowStatus.tone === "ready"}<CircleCheck size={14} class="shrink-0 text-(--solus-status-complete)" aria-hidden="true" />
             {:else if rowStatus.tone === "error"}<CircleX size={14} class="shrink-0" aria-hidden="true" />
@@ -362,7 +307,6 @@
             <span class={rowStatus.isIconOnly ? "sr-only" : "truncate"}>{rowStatus.text}</span>
           </span>
         </span>
-        <!-- Open, a command's line shows in full below, so the header shows its name and state alone. -->
         {#if !(isCommand && isOpen)}
           <span class="truncate text-chrome-dense leading-5 text-muted-foreground {isCommand ? 'font-mono' : ''}">{subtitle}</span>
         {/if}
@@ -435,7 +379,6 @@
         text={fileDelete ? `${foundDeleteQuestion(found.name, fileDelete.place)} It stays in Solus.` : ""} action="Delete" busyAction="Deleting…"
         isBusy={isChangingFile} error={fileError} onConfirm={confirmFileDelete} />
     {/if}
-    <!-- The tile opens the details too; the chevron shows that it does. -->
     <Button variant="ghost" size="icon-sm" class="shrink-0 text-muted-foreground pointer-coarse:tap-area" onclick={toggleOpen}
       aria-label="{isOpen ? 'Hide' : 'Show'} the details of {integration.name}" aria-expanded={isOpen}>
       <ChevronDown size={16} class="transition-transform duration-150 motion-reduce:transition-none {isOpen ? 'rotate-180' : ''}" />
@@ -443,8 +386,6 @@
   </div>
 
   {#if isOpen}
-    <!-- Inset to the name above it once there is room, so the details read as the
-         server's. A hairline sits under the header and between rows, as in a RowCard. -->
     <div class="flex flex-col border-t border-border/70 @min-[30rem]/pane:ml-11.5 [&>*+*]:relative [&>*+*]:before:absolute [&>*+*]:before:inset-x-0 [&>*+*]:before:top-0 [&>*+*]:before:h-px [&>*+*]:before:bg-border/70">
       {#if isRenaming}
         <form class="flex flex-wrap items-center gap-2 py-3.5" onsubmit={(event) => { event.preventDefault(); void saveRename(); }}>
@@ -466,7 +407,6 @@
         </div>
       {/if}
       {#if showsSetupSteps}
-        <!-- Not connected yet: the add dialog's timeline, with the sign-in step open. -->
         <div class="py-3.5 text-workspace-chrome">
           {#if isCli}
           <AtlassianCliSetupRail {serverId} integrationId={integration.id} {hostLabel} {isOffline} before={setupSteps.slice(0, 1)} after={setupSteps.slice(2)} />
@@ -492,9 +432,6 @@
           {/if}
         </div>
       {:else}
-      <!-- The tools come first and take the card's full width: they are what a
-           connected server is for. The list is in a bordered box of its own, so a
-           long list scrolls inside a visible edge. The sign-in rows follow. -->
       <div class="flex min-w-0 flex-col gap-3 pt-4 pb-5">
         <div class="flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p class="mr-auto flex items-baseline gap-2 text-base font-semibold tracking-[-0.01em] text-foreground">
@@ -503,10 +440,8 @@
               <span class="text-chrome-dense font-normal text-muted-foreground tabular-nums">{toolsOnCount} of {toolList.length} on</span>
             {/if}
           </p>
-          <!-- Turn all off and on are in the server's menu. -->
           {#if offersToolSearch && toolsListable && !isNotRunning}
             {#if isSearchingTools || toolQuery}
-              <!-- Escape clears a search first, then closes the field; a closed field lets Escape close what holds the page. -->
               <SearchField bind:value={toolQuery} bind:ref={toolSearchEl} placeholder="Search tools" class="max-w-64 basis-48 text-workspace-chrome"
                 onkeydown={(event) => {
                   if (event.key !== "Escape") return;
@@ -551,7 +486,6 @@
           <summary class="-ml-1 flex min-h-7 w-fit cursor-pointer list-none items-center gap-2 rounded-md px-1 font-medium text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
             Instructions for the agent<ChevronRight size={16} class="shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
           </summary>
-          <!-- The server's own words, quoted in a quiet well that scrolls when they run long. -->
           <p class="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-muted/60 px-3.5 py-3 text-chrome-dense leading-relaxed text-(--solus-text-secondary)" data-testid="integration-instructions">{hostState.facts.get(integration.id)?.instructions}</p>
         </details>
       {/if}

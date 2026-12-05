@@ -6,8 +6,6 @@ import type { PersistedTabs } from './tab-persistence'
 import type { WorkspaceContext } from './workspace.context.svelte'
 import { checkoutGit, runDirectoryName, runHost } from './run-location'
 
-/** Seed the selected conversation during component setup, before its first
- * render. No metadata requests, live watch, or secondary store loads belong here. */
 export function materializeStartupTranscript(ctx: WorkspaceContext, snapshot: PersistedTabs): void {
   const tabId = ctx.activeTabId
   const saved = snapshot.tabs.find((tab) => tab.tabId === tabId)

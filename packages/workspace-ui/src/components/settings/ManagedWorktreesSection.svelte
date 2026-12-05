@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The worktrees and task folders that Solus made on this host, grouped by
-   *  project or codebase, with a project filter and a status filter. The host
-   *  reads them when the page opens; their sizes arrive after the list. */
   import { untrack } from "svelte";
   import { AlertDialog } from "bits-ui";
   import { CircleDashed as CircleDashedIcon, Folder as FolderIcon, FolderGit2 as WorktreeIcon, LoaderCircle, RefreshCw, Trash2 } from "@lucide/svelte";
@@ -9,14 +6,17 @@
   import { diskFreeText, formatResourceBytes } from "@solus/client-core/host-resource-watch";
   import { worktreeStatusText } from "@solus/client-core/managed-worktrees";
   import { managedWorktreeState, type ManagedWorktree } from "@solus/contracts/git-types";
-  import { getWorkspaceContext } from "../../contexts";
+  import { getWorkspaceContext, hosts } from "../../contexts";
+  import { hostSettingsStore } from "../../contexts/app/host-settings.store.svelte";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import { Button } from "../ui/button";
   import { RowCard } from "../ui/row-card";
+  import { Switch } from "../ui/switch";
   import { ListBulkBar, ListFilterGroup, ListFilterMenu, ListSelection } from "../ui/list-page";
   import ManagedWorktreeRow from "./ManagedWorktreeRow.svelte";
   import ManagedWorktreesSkeleton from "./ManagedWorktreesSkeleton.svelte";
   import SettingsSection from "./SettingsSection.svelte";
+  import SettingsRow from "./SettingsRow.svelte";
   import { managedWorktreesForHost, type WorktreeRemovalFailure } from "./managed-worktrees.store.svelte";
   import {
     deleteSummaryText,
@@ -39,6 +39,8 @@
 
   const workspace = getWorkspaceContext();
   const store = $derived(managedWorktreesForHost(serverId));
+  const hostSettings = $derived(hostSettingsStore.states.get(serverId));
+  const mayAdminister = $derived(hosts.get(serverId).me.may("host.admin"));
   let groupFilter = $state("all");
   let statusFilter = $state<WorktreeStatusFilter>("all");
   const selection = new ListSelection();
@@ -47,7 +49,6 @@
   let removalStatus = $state("");
 
   const groupOptions = $derived(worktreeGroupOptions(store.worktrees));
-  // A group whose last worktree was deleted is no choice: show all again.
   const activeGroupKey = $derived(groupOptions.some((option) => option.key === groupFilter) ? groupFilter : "all");
   const groups = $derived(worktreeGroups(store.worktrees, activeGroupKey, statusFilter));
   const shownWorktrees = $derived(groups.flatMap((view) => view.shown));
@@ -126,7 +127,28 @@
     </Button>
   {/snippet}
 
-  <!-- While the bar floats over the pane, the list gets room to scroll out from under it. -->
+  {#if hostSettings?.worktreeCleanupEnabled !== undefined}
+    <SettingsRow
+      label="Automatic worktree cleanup"
+      description={hostSettings.worktreeCleanupUnavailable
+        ? "Available on personal hosts that are not shared."
+        : "Remove clean, merged or unchanged worktrees. Keep their branches."}
+      bodyVisible={!!hostSettings.error}
+    >
+      {#snippet control()}
+        <Switch
+          checked={hostSettings.worktreeCleanupEnabled}
+          disabled={!mayAdminister || hostSettings.saving || hostSettings.worktreeCleanupUnavailable}
+          onCheckedChange={(enabled) => void hostSettingsStore.setWorktreeCleanupEnabled(serverId, enabled)}
+          aria-label="Automatic worktree cleanup"
+        />
+      {/snippet}
+      {#snippet body()}
+        <p class="text-xs text-destructive" role="alert">{hostSettings.error}</p>
+      {/snippet}
+    </SettingsRow>
+  {/if}
+
   <div class="flex flex-col gap-5 {showBulkBar ? 'pb-16' : ''}" role="presentation" onkeydown={onListKeydown}>
     {#if store.loaded && store.worktrees.length > 0}
       <div class="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-2">
@@ -212,8 +234,6 @@
       <AlertDialog.Root open={confirmation !== null} onOpenChange={(open) => {
         confirmation = open ? $state.snapshot(selectedWorktrees) : null;
       }}>
-        <!-- The bar floats over the bottom of the settings pane, as on Tasks, in
-             the Tasks list's type size. -->
         <div class="contents text-chrome-dense">
           <ListBulkBar {selection}>
             <AlertDialog.Trigger>

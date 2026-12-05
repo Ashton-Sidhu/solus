@@ -3,12 +3,9 @@ import { SESSION_BUNDLE_CONTENT_TYPE, SESSION_BUNDLE_ROUTE_PREFIX } from '../../
 import type { RemoteHosts, ReachRequest } from '../orchestration/remote-hosts'
 import { SessionSyncError, type SessionSourceRequest, type SourceBundle } from './session-sync'
 
-/** A dropped stream continues from its last byte this many times. */
 const STREAM_RESUMES = 3
-/** A stream that sends no byte for this long is dropped, and continues if it can. */
 const STREAM_IDLE_MS = 30_000
 
-/** A host as a source: its copy comes as one HTTP stream. */
 export async function fetchSessionBundle(
   hosts: RemoteHosts,
   reach: ReachRequest,
@@ -39,10 +36,6 @@ export async function fetchSessionBundle(
 
 interface StreamedTransfer { transferId: string; secret: string; size: number }
 
-/**
- * Downloads the file of a transfer from `GET /session-bundles/<transferId>`. After a
- * dropped stream, it asks for the bytes after the last one it wrote.
- */
 async function streamBundle(httpUrl: string, transfer: StreamedTransfer, file: FileHandle, signal: AbortSignal): Promise<void> {
   const url = `${httpUrl.replace(/\/+$/, '')}${SESSION_BUNDLE_ROUTE_PREFIX}${encodeURIComponent(transfer.transferId)}`
   let written = 0
@@ -73,7 +66,6 @@ async function streamBundle(httpUrl: string, transfer: StreamedTransfer, file: F
   }
 }
 
-/** The body of one request for the bytes from `written` to the end, after its answer is checked. */
 async function openStream(url: string, transfer: StreamedTransfer, written: number, signal: AbortSignal): Promise<ReadableStream<Uint8Array>> {
   const headers = new Headers({ authorization: `Bearer ${transfer.secret}` })
   if (written > 0) headers.set('range', `bytes=${written}-`)
@@ -87,5 +79,4 @@ async function openStream(url: string, transfer: StreamedTransfer, written: numb
   return response.body
 }
 
-/** A stream that continuing cannot correct. */
 class BundleStreamRefused extends Error {}

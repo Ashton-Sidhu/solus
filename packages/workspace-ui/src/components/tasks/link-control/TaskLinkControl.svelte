@@ -16,26 +16,12 @@
     taskLinkPickerRows,
   } from "./lib/task-link-control";
 
-  /**
-   * The Link control a conversation card carries in its rail: which task this
-   * document, plan, automation, or artifact belongs to, one click to file it
-   * under the conversation's own task, and the way back out.
-   *
-   * The edges come from the tasks store (`linkedTasksByTarget`), never from
-   * the host directly, so every card showing the same target agrees and a
-   * host broadcast refreshes them all at once.
-   */
   interface Props {
     target: IssueLinkTarget;
-    /** The link-time snapshot title the host stores beside the edge. */
     title: string;
     url?: string | null;
-    /** Where the conversation lives — the host that owns its tasks. */
     serverId?: string;
-    /** The task the conversation itself belongs to: the one-click target. */
     conversationTaskId?: string | null;
-    /** Draw nothing while no task links the target and the conversation has
-     *  no task of its own: the control appears only when it has a task to name. */
     onlyWithTask?: boolean;
   }
 
@@ -55,7 +41,6 @@
     ),
   );
 
-  // Ask once per target; the store answers every later read.
   $effect(() => {
     const key = `${target.kind}:${target.targetScope}:${target.targetKey}`;
     void key;
@@ -64,7 +49,6 @@
 
   let open = $state(false);
   let query = $state("");
-  /** The row whose link/unlink is in flight; only that row shows progress. */
   let busyTaskId = $state<string | null>(null);
   let triggerEl = $state<HTMLButtonElement | null>(null);
 
@@ -88,8 +72,6 @@
     if (busyTaskId) return;
     busyTaskId = taskId;
     const task = store.get(taskId);
-    // Show the intended state before the host round trip. The task method
-    // confirms the same edge afterwards; a failed write restores this snapshot.
     if (isLinked) store.noteUnlinked(target, taskId);
     else store.noteLinked(target, task);
     try {
@@ -205,8 +187,6 @@
               {linkVerb(controlState)}
             </button>
           {:else}
-            <!-- A one-click verb or a single link beside it: the picker is the
-                 caret, for another task than the obvious one. -->
             <button
               {...mergeProps(props, { onclick: stopTriggerClick })}
               bind:this={triggerEl}
@@ -232,8 +212,6 @@
         onCloseAutoFocus={handleCloseAutoFocus}
         class="menu-surface z-[10002] w-[min(20rem,calc(100vw-2rem))] gap-0 rounded-2xl bg-(--solus-menu-bg) p-0 text-workspace-chrome shadow-[shadow:var(--solus-menu-shadow)] ring-0 lg:text-workspace-chrome [&_.menu-row]:text-workspace-chrome [&_[data-slot=command-input]]:text-workspace-chrome"
       >
-        <!-- The rows filter themselves (`matchesSearch`): the command's own
-             filter moves row DOM nodes behind the keyed list. -->
         <Command.Root shouldFilter={false}>
           <MenuSearch bind:value={query} placeholder="Link to issues" />
           <Command.List class="max-h-[288px] overflow-y-auto p-1.5">
@@ -276,8 +254,6 @@
 {/if}
 
 <style>
-  /* The same ghost verb the card rails use, so the control reads as part of
-     the rail rather than a widget dropped into it. */
   .task-link-control__action {
     border: none;
     background: transparent;

@@ -3,7 +3,6 @@ import { useMemo, useState } from "react";
 import { collectComposerModelTokens } from "../lib/composerContext";
 import type { SelectableMarkdownModel } from "./SelectableMarkdownText.types";
 
-/** Render-phase state, like the editors' inline tokens, so an abandoned render leaves no chip behind. */
 export function useComposerModelTokens(
   value: string,
   models: ReadonlyArray<SelectableMarkdownModel>,

@@ -3,12 +3,12 @@ import { writeFile } from 'fs/promises'
 import { resolve } from 'path'
 import type { SessionRuntime } from '../../execution/session-runtime'
 import type { IpcContext, GitCheckoutBranchResult } from '@solus/contracts/types'
-import { DIFF_STATS_BATCH_LIMIT } from '@solus/contracts/git-types'
+import { fetchBranchRefs, readBranchPage } from '../../git/branch-page'
+import { DIFF_STATS_BATCH_LIMIT, gitBranchPageInputSchema } from '@solus/contracts/git-types'
 import { cachedExistingPR, discardChanges, syncWithOrigin, listBranches, listBranchRefs, listProjectWorktrees, getWorkingBranch, getDefaultBranch, buildCommitMessagePrompt, COMMIT_MESSAGE_SYSTEM_PROMPT } from '../../git/worktree-manager'
 import { runGitAction } from '../../git/git-action-manager'
 import { checkoutBranch } from '../../git/checkout-branch'
 import { runAsync } from '../../git/exec'
-import { GitUnavailableError } from '../../git/git-availability'
 import { computeGitIdentity, computeGitState, resolveRepoRef, resolveRepoRoot } from '../../git/git-helpers'
 import { getDiff, getDiffFileContents, getDiffStats, listTurnSnapshots } from '../../git/session-snapshots'
 import { TextGenerator } from '../../execution/agents/text-generator'
@@ -54,11 +54,6 @@ export interface WorktreeDeps {
   prSync: Pick<PrSync, 'apply'>
 }
 
-/**
- * A context that names only its session — Insights opening a turn's change —
- * gets the session's checkout from its lineage. Snapshots are stored under the
- * session id, so every turn of the session is reachable, whatever its provider.
- */
 function withSessionCheckout(ctx: IpcContext): IpcContext {
   if (ctx.session.workingDirectory || !ctx.session.sessionId) return ctx
   const active = resolveSessionLineageById(ctx.session.sessionId)?.active
@@ -78,17 +73,10 @@ async function resolveGitCheckout(ctx: IpcContext) {
   return gitContext
 }
 
-/** The session's checkout. It needs no git spawn: only a client's `gitContext`
- *  names a worktree, and a branch read from the folder would not. Diff requests
- *  come once per file. */
 export function workTreeForCtx(ctx: IpcContext): string | null {
   return ctx.session.gitContext?.worktreePath || ctx.session.workingDirectory || null
 }
 
-/** The repo root behind the session's *active checkout* — its worktree when it
- *  has one. Deliberately not `repoRootOrNull`, which starts from the project
- *  scope: a session working in a worktree must diff that worktree, not the
- *  project it branched from. */
 async function checkoutRepoRoot(ctx: IpcContext): Promise<string | null> {
   const workTree = workTreeForCtx(ctx)
   if (!workTree || workTree === '~') return null
@@ -103,14 +91,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
   })
   const textGenerator = new TextGenerator(sessionRuntime)
 
-  /**
-   * The checkout a diff request reads: the session's own, or the one of the
-   * repository the request names (docs/plans/codebases.md §8). A request names
-   * a repository by the working directory of the session, by its repository
-   * root, or by the `path` or `repositoryPath` of a `git` session folder. Any
-   * other path is refused: the session id alone must not open a diff of an
-   * arbitrary folder.
-   */
   const diffCheckoutOf = async (ctx: IpcContext, repositoryPath: string | undefined, actor: Actor): Promise<{ workTree: string; repoRoot: string } | null> => {
     const own = workTreeForCtx(ctx)
     let workTree = own
@@ -130,12 +110,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     return repoRoot ? { workTree, repoRoot } : null
   }
 
-  /**
-   * True when `cwd` is a session folder of the session and not its working
-   * directory. A Git action there leaves the session bound to its working
-   * directory: the folder's own `git_context` and `git_status` events carry
-   * the change (docs/plans/codebases.md §8).
-   */
   const isSessionFolder = async (sessionId: string, cwd: string | undefined, actor: Actor): Promise<boolean> => {
     if (!sessionId || !cwd || cwd === '~') return false
     const path = resolve(resolveHomePath(cwd))
@@ -177,7 +151,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     return listProjectWorktrees(dir)
   })
 
-  /** The host as one caller sees it: their sessions, and the task folders and codebases in their scope. */
   const managedWorktreeHost = (handlerCtx: HandlerCtx): ManagedWorktreeHost => ({
     boundDirectories: () => sessionRuntime.sessionCheckouts.sessionCheckoutPaths.entries(),
     isSessionBusy: (sessionId) => sessionRuntime.statuses.isSessionBusy(sessionId),
@@ -195,7 +168,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     codebaseName: async (codebaseId) => (await codebasesFor(handlerCtx.actor).get(codebaseId))?.name ?? null,
   })
 
-  /** Only a folder in the caller's projects folder: a task folder by its repository, a worktree by its project. */
   const assertManagedFolderInScope = (method: 'managedWorktreeRemove' | 'managedWorktreeSizes', folder: string, handlerCtx: HandlerCtx): void => {
     assertPathInScope(method, handlerCtx.principal, folder)
     const taskFolder = findTaskFolderContaining(folder)
@@ -205,10 +177,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     }
   }
 
-  // Every repository that the person sees on this host: each project, and each
-  // Git member of a codebase here. A container root is never a project, so the
-  // repositories inside it come only from its codebase. Task folders come
-  // from the host's own record of them.
   server.register('managedWorktreesList', async (_args, handlerCtx) => {
     const installationId = getInstallationId()
     const codebases = await codebasesFor(handlerCtx.actor).list()
@@ -262,7 +230,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     const ctx = withSessionCheckout(args[0])
     const requests = args[1]
     if (requests.length > DIFF_STATS_BATCH_LIMIT) throw new Error(`diffStatsBatch answers at most ${DIFF_STATS_BATCH_LIMIT} requests`)
-    // One resolve for each repository the batch names; most batches name one.
     const checkouts = new Map<string | undefined, ReturnType<typeof diffCheckoutOf>>()
     const checkoutFor = (repositoryPath: string | undefined) => {
       let checkout = checkouts.get(repositoryPath)
@@ -291,7 +258,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     const gitContext = await resolveGitCheckout(ctx)
     if (!gitContext) throw new Error('No active git branch for this session.')
     const cwd = gitContext.worktreePath || ctx.session.workingDirectory
-    // The caller's own writing preferences (plans/018 §3.3), on their own provider seat.
     const preferences = actingPreferences(ctx.session.organizationId)
     const policy = await resolveSourceControlWritingPolicy(cwd, sourceControlWritingFor(preferences))
     const writerBackend = await writingBackendFor(
@@ -325,24 +291,19 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
         ? async (input) => {
           const pullRequest = await githubHost.provider.review.createPullRequest(githubHost.repo, {
             ...input,
-            // The checkout's delegated credential leads, followed by the host
-            // OAuth token and then the gh credential.
             credentialCwd: cwd,
           })
           prIndex.invalidate(githubHost.repo)
-          // Open lists of the repository show it now, not at their next read.
           await deps.prSync.apply(githubHost, pullRequest)
           return pullRequest
         }
         : undefined,
       publish: (event) => {
-        // With no caller to answer, the session's watchers see the progress, not every member (plan 004 item 5).
         deps.events.publish(handlerCtx.clientId ?? sessionRuntime.watchers.clientsWatching(ctx.session.sessionId), 'git.actionProgressed', event)
       },
     })
     if (result.branch.status === 'created') {
       if (await isSessionFolder(ctx.session.sessionId, cwd, handlerCtx.actor)) {
-        // The session stays in its working directory. The read tells each session that has the folder.
         await sessionRuntime.checkouts.refresh(cwd)
       } else {
         const nextGitContext = { ...gitContext, branch: result.branch.name }
@@ -356,8 +317,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     const pullRequest = result.pullRequest
     const sessionId = ctx.session.agentSessionId ? ctx.session.sessionId : null
     if (sessionId && pullRequest.status === 'created' && pullRequest.url) {
-      // Solus opened this pull request from the session, so the session owns
-      // the link; its task, when it has one, reads it from there.
       const by = attributionOf(handlerCtx.actor, { sessionId, provider: ctx.session.provider ?? undefined })
       await linkSessionPullRequest(sessionId, { url: pullRequest.url, source: 'created', by })
         .then(() => linkOnHome(sessionId, pullRequest.url!))
@@ -395,8 +354,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
       if (!cwd || cwd === '~') return { success: false, error: 'No active git repository for this tab' }
       let workingDirectory = cwd
       if (options?.create) {
-        // check-ref-format rejects a name git could not create, and one that
-        // reads as an option.
         const valid = !!branch && !branch.startsWith('-') &&
           await runAsync('git', ['check-ref-format', '--branch', branch], cwd).then(() => true, () => false)
         if (!valid) return { success: false, error: `Not a valid branch name: ${branch}` }
@@ -409,11 +366,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
       }
       const gitContext = (await sessionRuntime.checkouts.refresh(workingDirectory)).checkout
       if (!gitContext) return { success: false, error: 'Checkout succeeded but branch status could not be resolved' }
-      // A branch found in another worktree leaves the session where it is: the
-      // caller moves its own run there. Binding the session to that worktree
-      // would move a started conversation the caller did not choose. A checkout
-      // in a session folder also leaves the session in its working directory:
-      // the refresh above told each session that has the folder.
       if (workingDirectory === cwd && !await isSessionFolder(ctx.session.sessionId, cwd, handlerCtx.actor)) {
         sessionRuntime.sessionCheckouts.setSessionGitEnvironment(ctx.session.sessionId, cwd, gitContext)
       }
@@ -428,13 +380,14 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     const cwd = ctx.session.workingDirectory
     if (!cwd || cwd === '~') return []
     assertPathInScope('worktreeBranches', handlerCtx.principal, cwd)
-    if (!options?.skipFetch) {
-      await runAsync('git', ['fetch', '--all', '--prune'], cwd).catch((err) => {
-        if (err instanceof GitUnavailableError) return
-        log.warn('branch_fetch_before_list_failed', { error: err instanceof Error ? err.message : String(err) })
-      })
-    }
+    if (!options?.skipFetch) await fetchBranchRefs(cwd)
     return listBranchRefs(cwd, { remoteOnly: options?.remoteOnly })
+  })
+
+  server.register('gitBranchPage', ([input], { principal }) => {
+    const page = gitBranchPageInputSchema.parse(input)
+    assertPathInScope('gitBranchPage', principal, page.cwd)
+    return readBranchPage(page)
   })
 
   server.register('worktreeRestore', async (args) => {
@@ -445,11 +398,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
     return state.checkout
   })
 
-  // Create a fresh worktree for a live session so it can "continue" there. The
-  // next turn forks the conversation into the worktree (`WorktreeMover`). Eager
-  // creation (vs. the lazy worktree path) gives the branch name up front for
-  // the UI and the git panel. Stop cancels the setup; moves of one session run
-  // one after another.
   server.register('continueInWorktree', async (args, handlerCtx) => {
     const [ctx, namePrompt] = args
     log.info('rpc_continue_in_worktree', { sessionId: ctx.session.sessionId })
@@ -480,10 +428,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
       const prUrl = !options?.includeDetails && state?.branch ? cachedExistingPR(state.branch, cwd) : undefined
       return state && prUrl ? { ...state, prUrl } : state
     }
-    // Refs ride along with the status scan so a full environment refresh is
-    // one round trip. They are the refs on disk: a fetch from a large remote
-    // can take a minute, and status must not wait for it. The branch picker
-    // fetches behind its list (`worktreeBranches`).
     const [state, worktrees, branches] = await Promise.all([
       computeGitState(cwd, options),
       Promise.resolve().then(() => listProjectWorktrees(cwd)),
@@ -499,7 +443,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
 
   server.register('gitRegisterEnvironment', async (args, handlerCtx) => {
     const [ctx, cwd, gitContext] = args
-    // A session folder is not the checkout of the session: it is watched by its own path.
     if (await isSessionFolder(ctx.session.sessionId, gitContext?.worktreePath ?? cwd, handlerCtx.actor)) return
     sessionRuntime.sessionCheckouts.setSessionGitEnvironment(ctx.session.sessionId, cwd, gitContext)
   })
@@ -517,11 +460,6 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
   })
 }
 
-/**
- * An organization session's home is its Solus API (docs/plans/session-archive.md):
- * the link Solus made on this machine is written there too, as the person the run
- * acts for. Any other session's home is this machine, which holds it already.
- */
 async function linkOnHome(sessionId: string, url: string): Promise<void> {
   const home = await workspaceToolContext(sessionId).catch(() => null)
   const identity = pullRequestIdentityOf(url)

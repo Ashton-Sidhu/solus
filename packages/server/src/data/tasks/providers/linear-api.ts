@@ -57,7 +57,6 @@ export const linearIssueSchema = z.object({
 export const LINEAR_ISSUE_FIELDS = `id identifier title description url createdAt updatedAt priority dueDate
  state { id name type } team { id key } assignee { id name email avatarUrl } creator { id name email avatarUrl } labels(first: 100) { nodes { id name } }`
 
-/** Fixed endpoint: credentials never follow a URL supplied by a client. */
 export async function linearRequest<Schema extends z.ZodType>(
   query: string,
   variables: LinearVariables,

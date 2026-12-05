@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * "Get started" on the new-tab home, for a Solus Cloud account only
-   * (docs/plans/cloud-onboarding.md §3.7): the onboarding questions the person
-   * skipped, as live facts. A row reopens onboarding at the step that answers
-   * it, and goes away once its fact is true, wherever it was made true. With
-   * nothing open, or at any origin that is not Solus Cloud, it renders nothing.
-   */
   import {
     Bot as AgentsIcon,
     ChevronRight as ChevronIcon,

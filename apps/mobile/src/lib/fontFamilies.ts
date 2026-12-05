@@ -12,8 +12,7 @@ export interface MobileFontFamilies {
 const SYSTEM_FAMILY = Platform.OS === "ios" ? "System" : "sans-serif";
 const SYSTEM_MONO_FAMILY = Platform.OS === "ios" ? "ui-monospace" : "monospace";
 
-// A system family has one name for every weight, so text picks its weight with fontWeight;
-// MesloLGS NF does too (app.config.ts maps its weights). Keep bundled names aligned with app.config.ts.
+
 export const MOBILE_FONT_FAMILIES: Readonly<Record<MobileFontId, MobileFontFamilies>> = {
   system: { regular: SYSTEM_FAMILY, medium: SYSTEM_FAMILY, bold: SYSTEM_FAMILY },
   "dm-sans": { regular: "DMSans-Regular", medium: "DMSans-Medium", bold: "DMSans-Bold" },

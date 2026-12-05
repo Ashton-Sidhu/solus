@@ -2,19 +2,12 @@
 import Icon from "@iconify/svelte";
     import type { ListSourceId } from "./list-page";
 
-  /** The provider a row lives in, as its brand logo. A native Solus record is a
-   *  quiet neutral dot rather than a badge — most rows are local, so a filled
-   *  mark on every one would just be noise; the upstream providers earn the
-   *  colour because they're the exception worth spotting in a scan. */
   interface Props {
     source: ListSourceId;
     title?: string;
   }
   let { source, title }: Props = $props();
 
-  // Each brand keeps its own colour where it has one. GitHub's mark is
-  // monochrome by design, so it borrows the text colour and holds in both
-  // themes instead of being pinned to one background.
   const TINT = {
     github: "var(--foreground)",
     linear: "#5E6AD2",

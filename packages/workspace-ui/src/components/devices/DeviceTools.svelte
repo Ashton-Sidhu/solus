@@ -12,12 +12,6 @@
   import { Switch } from "../ui/switch";
   import { toggleLabel, orientationLabel, colorFilterLabel, textSizeLabel } from "./lib/device-tools";
 
-  /**
-   * Device settings and app actions (plan 016, P10–P13). Values shown are what
-   * the device reported back; a control is pending while its action runs and
-   * never shows a value the device did not confirm. Only actions the platform
-   * supports are offered.
-   */
 
   interface Props {
     platform: DevicePlatform;

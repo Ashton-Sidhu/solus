@@ -41,7 +41,6 @@ import type { LensDraft } from './review-lens-tool'
 
 const log = createLogger('review', 'lens-jobs.ts')
 
-/** Same point as the guide's: past this, the agent scopes the diff itself. */
 const MAX_INLINE_DIFF_CHARS = 60_000
 
 type EmitLens = (event: ReviewLensChangedEvent) => void
@@ -71,8 +70,6 @@ export interface ReviewLensJobDependencies {
 }
 
 async function locate(ctx: IpcContext, target: ReviewTarget): Promise<LocatedLens | null> {
-  // A PR lens belongs to the remote repository, like the PR guide, so every
-  // checkout of that repository reads the same one.
   if (target.kind === 'pr') return { address: { repoRoot: prGuideRepository(target), key: prGuideKey(target) }, target }
   const review = await resolveReviewContext(reviewCheckout(ctx), reviewedSessionId(ctx))
   if (!review) return null
@@ -84,8 +81,6 @@ async function locate(ctx: IpcContext, target: ReviewTarget): Promise<LocatedLen
   return { address: { repoRoot: review.repoRoot, key: base.guideKey }, target: base.target }
 }
 
-/** The exact change a lens run reads. A PR is read from its host-managed
- * checkout at the requested revision, as the PR guide is. */
 async function resolveChange(ctx: IpcContext, requested: ReviewTarget): Promise<ResolvedLensChange> {
   let runCtx = ctx
   let target = requested
@@ -136,8 +131,6 @@ async function postComment(target: PrGuideTarget, body: string): Promise<{ id: s
 
 async function deleteComment(target: PrGuideTarget, commentId: string): Promise<void> {
   const { provider, pullRequest } = pullRequestFor(target)
-  // Someone may have deleted it on the code host already. Retract must still
-  // succeed, or the lens comment could never be deleted.
   const comments = await pullRequest.comments()
   if (comments.some((comment) => comment.id === commentId)) {
     await provider.review.deleteIssueComment(target, commentId)
@@ -167,15 +160,8 @@ function addressId(address: ReviewLensAddress): string {
   return `${address.repoRoot}::${address.key}`
 }
 
-/**
- * One host-owned lens job per target (docs/plans/review-lenses.md). A new
- * request cancels the running one. A run replaces the lens only when it
- * succeeds. Every read-modify-write of one record runs in order, so a comment
- * added during a run is not lost when the run commits.
- */
 export class ReviewLensJobs {
   private readonly running = new Map<string, RunningLens>()
-  /** The last job per target, kept after it ends so a reopened tab sees why. */
   private readonly jobs = new Map<string, ReviewLensJob>()
   private readonly revisions = new Map<string, number>()
   private readonly queues = new Map<string, Promise<unknown>>()
@@ -190,8 +176,6 @@ export class ReviewLensJobs {
     return located ? this.snapshot(ctx, located) : null
   }
 
-  /** The saved-lens revision of each pull request, 0 when it has none. A PR
-   * lens address needs no checkout, so the PR list can ask for a whole page. */
   savedPrRevisions(ctx: IpcContext, targets: PrGuideTarget[]): Promise<number[]> {
     return Promise.all(targets.map(async (target) => {
       const located = await this.deps.locate(ctx, target)
@@ -199,7 +183,6 @@ export class ReviewLensJobs {
     }))
   }
 
-  /** `seatFor` is the requester's own provider login, which the run uses. */
   generate(ctx: IpcContext, request: ReviewLensGenerateRequest, emit: EmitLens, seatFor?: SeatResolver): Promise<ReviewLensSnapshot | null> {
     if (!request.source.prompt.trim()) throw new Error('Write a lens prompt first.')
     return this.start(ctx, request.target, 'generate', emit, seatFor, async () => ({
@@ -284,7 +267,6 @@ export class ReviewLensJobs {
     return { comments: record.current.comments, revision: record.updatedAt }
   }
 
-  // ─── internals ───
 
   private async requireLocated(ctx: IpcContext, target: ReviewTarget): Promise<LocatedLens> {
     const located = await this.deps.locate(ctx, target)
@@ -320,7 +302,6 @@ export class ReviewLensJobs {
     emit({ ...address, target, job, revision: this.revisions.get(id) ?? 0, lensName })
   }
 
-  /** Run `task` after every earlier write to the same record. */
   private serialize<T>(id: string, task: () => Promise<T>): Promise<T> {
     const previous = this.queues.get(id) ?? Promise.resolve()
     const next = previous.catch(() => undefined).then(task)
@@ -360,8 +341,6 @@ export class ReviewLensJobs {
     if (!located) return null
     const { address } = located
     const id = addressId(address)
-    // Fail fast on a plan that cannot run (an edit with no lens) before the
-    // running job for this target is cancelled.
     await plan(await this.deps.read(address))
 
     this.running.get(id)?.controller.abort()
@@ -395,8 +374,6 @@ export class ReviewLensJobs {
       const { change } = resolved
       if (change.patch === null) throw new Error("Couldn't compute the diff for this change.")
       if (!change.patch) throw new Error('There are no changes to review yet.')
-      // Plan again against the record as it is now: the lens being edited is
-      // the one the user sees when the run starts, not when it was queued.
       const runPlan = await plan(await this.deps.read(address))
       step('analyzing')
       const agent = runPlan.options.agent ?? 'claude-code'

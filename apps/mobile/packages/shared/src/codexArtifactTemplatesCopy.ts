@@ -16,7 +16,6 @@ const PRESENTATION_LABEL_BY_KIND = {
   slack: msg("Slack template"),
 } satisfies Record<CodexArtifactTemplateKind, string>;
 
-/** @public */
 export function codexArtifactTemplatePresentationLabel(
   kind: CodexArtifactTemplateKind,
   resolve: MFunctionType = mFallback,

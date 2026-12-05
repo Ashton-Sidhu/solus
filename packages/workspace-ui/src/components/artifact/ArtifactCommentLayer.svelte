@@ -22,21 +22,10 @@
     type PinTone,
   } from "./lib/artifact-comments";
 
-  /**
-   * The comment surface over an artifact's render (docs/plans/multiplayer-comments.md
-   * §4): the pins, the composer where a new pin was dropped, the one open
-   * thread's card, and the list of every thread. The layer lets pointer events
-   * through to the render until the pin tool is armed; then it takes the next
-   * click as a pin. The shell owns every piece of overlay state, so its Escape
-   * binding can close whatever is up.
-   */
   interface Props {
     comments: PlanComment[];
-    /** A viewer on the share list: threads to read, no composer. */
     readOnly: boolean;
-    /** The pin tool is armed: the next click on the render drops a pin. */
     armed: boolean;
-    /** A pin dropped and not yet written. */
     draftPin: CommentPin | null;
     openThreadId: string | null;
     listOpen: boolean;
@@ -47,9 +36,7 @@
     onReply: (commentId: string, text: string) => void;
     onResolve: (commentId: string, resolved: boolean) => void;
     onRead: (commentId: string) => void;
-    /** Hands the open threads to an agent; null where the reader cannot. */
     onSendToAgent: (() => void) | null;
-    /** A send is opening its chat. */
     sending: boolean;
   }
 
@@ -87,8 +74,6 @@
   const cardWidth = $derived(cardWidthFor(box));
   const draftLabel = $derived(nextPinLabel(comments));
 
-  // Measured, not guessed: the card is as tall as its conversation, and the
-  // clamp needs the real number to keep the reply box on screen.
   let cardHeight = $state(180);
   let composerHeight = $state(132);
   const cardPlacement = $derived(openThread ? placeCommentCard(openThread, cardHeight, box) : null);
@@ -121,14 +106,11 @@
     editingThreadId = null;
   }
 
-  /** The number a thread's pin shows, or none for a note on the whole render. */
   function pinNumber(comment: PlanComment): number | null {
     const index = pinnedThreads(comments).indexOf(comment);
     return index === -1 ? null : index + 1;
   }
 
-  /** A pin wears its author's colour, so the dots on a render are the same
-   *  faces as the stack in the band; an agent's is the accent, a settled one sage. */
   function pinColor(comment: PlanComment, tone: PinTone): string {
     if (tone === "resolved") return "var(--solus-art-3)";
     if (tone === "agent" || comment.author?.kind !== "user") return "var(--solus-accent)";
@@ -148,8 +130,6 @@
   onclick={handleLayerClick}
 >
   {#each pins as pin (pin.comment.id)}
-    <!-- The dot rides its fraction of the render, so it lands on the same spot
-         at every pane width the render reflows to. -->
     <button
       type="button"
       data-artifact-pin
@@ -166,8 +146,6 @@
   {/each}
 
   {#if draftPin && composerPlacement}
-    <!-- Starts the thread where it will live: the composer takes the card's
-         place exactly, so posting swaps one floating card for another. -->
     <div
       data-artifact-card
       class="pointer-events-auto absolute z-[8] flex flex-col gap-1.5 drop-shadow-[0_1rem_2.375rem_rgba(60,40,25,0.42)]"
@@ -203,9 +181,6 @@
       transition:fade|global={{ duration: reduceMotion ? 0 : 120 }}
       data-testid="artifact-thread-card"
     >
-      <!-- The dot beside the card is its anchor, so the card carries no margin
-           rail and no caption. A render cannot be clicked to dismiss it — the
-           frame keeps the click — so the card carries its own close. -->
       <CommentThreadCard
         comment={openThread}
         focused
@@ -233,8 +208,6 @@
   {/if}
 
   {#if listOpen}
-    <!-- Every thread on the render, pinned or not: an agent's whole-render note
-         has no dot to click, and this is where it is found. -->
     <div
       data-artifact-card
       class="pointer-events-auto absolute top-3 right-3 z-[9] flex max-h-[calc(100%-1.5rem)] w-[min(20rem,calc(100%-1.5rem))] flex-col overflow-hidden rounded-xl border border-(--solus-container-border) bg-(--solus-popover-bg) shadow-[var(--solus-popover-shadow)]"

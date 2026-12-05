@@ -39,24 +39,13 @@ export interface PendingSecretCardProps {
   /** The host of the session: its vault gives the items of the picker. */
   readonly hostId: string;
   readonly responding: boolean;
-  /** False for a reader who may only view the session: an editor answers. */
   readonly mayDrive: boolean;
-  /** One answer per secret, null for each declined one. */
   readonly onSubmit: (values: (SecretAnswerValue | null)[]) => Promise<void>;
 }
 
 const NO_ITEMS: readonly VaultItem[] = [];
 const TYPED = "typed";
 
-/**
- * The private card of `request_secret` (docs/plans/webhooks.md §3.6): one field
- * per secret; the user saves or declines each one. A `file` secret is saved where
- * the agent's commands can read it, and the card says so. The values live only in this
- * card's state. They never go to the composer's draft or the transcript, and
- * they go to the host once. Keyed by the request, so the next card starts empty.
- * For the machine owner the card also offers the host's vault
- * (docs/plans/password-vault.md §6): pick an item, or save a typed value as one.
- */
 export function PendingSecretCard(props: PendingSecretCardProps) {
   const prompts = secretRequestPrompts(props.request);
   // Only a card that may use the vault reads it.

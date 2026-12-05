@@ -5,7 +5,6 @@ import { m, type MessageResolver } from "../../i18n/messages";
 
 import type { SettingsPageTarget } from "./components/settings-page-targets";
 
-/** What each page holds besides its row's label, so search finds a setting by its own name. */
 const SETTINGS_SEARCH_TERMS = {
   SettingsAgentProfile: ["skills", "MCP servers", "Atlassian", "model instructions"],
   SettingsSolusAccount: [
@@ -229,10 +228,6 @@ export interface SettingsSearchSection<Row extends SettingsSearchRow> {
   readonly rows: readonly Row[];
 }
 
-/**
- * Keeps the rows whose label, section, or page contents match `query`, in list order, and drops
- * sections left empty. Matching is the command palette's, so both searches agree.
- */
 export function filterSettingsSections<
   Row extends SettingsSearchRow,
   Section extends SettingsSearchSection<Row>,

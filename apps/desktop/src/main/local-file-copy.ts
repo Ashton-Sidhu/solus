@@ -16,7 +16,6 @@ const OPEN_EXTENSIONS = new Set([
   '.pdf', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.mp4', '.mov', '.webm',
 ])
 
-/** Leave room for an extension, a safety suffix, and multibyte characters. */
 function stagedFileName(name: string): string {
   // oxlint-disable-next-line no-control-regex -- Control characters cannot safely appear in native filenames.
   const leaf = name.split(/[\\/]/).at(-1)?.replace(/[<>:"|?*\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g, '_').trim().replace(/[. ]+$/, '').replace(/^\./, 'file.') ?? ''
@@ -29,7 +28,6 @@ function stagedFileName(name: string): string {
 
 function hasExecutableHeader(data: Uint8Array): boolean {
   const signature = Buffer.from(data.subarray(0, 4)).toString('hex')
-  // DOS/PE, a shell script, ELF, and thin/fat Mach-O in either byte order.
   return /^(?:4d5a|2321|7f454c46|feedface|cefaedfe|feedfacf|cffaedfe|cafebabe|bebafeca|cafebabf|bfbafeca)/.test(signature)
 }
 
@@ -48,7 +46,6 @@ export async function stageAndShowLocalFileCopy(
   const directory = await mkdtemp(join(tmpdir(), 'solus-local-file-copy-'))
   let kept = false
   try {
-    // Reveal can show a file with an executable extension under an inert name.
     const path = join(directory, canOpen ? filename : `${filename}.txt`)
     await writeFile(path, bytes, { flag: 'wx', mode: 0o600 })
     if (action === 'open') {

@@ -105,7 +105,6 @@ import type { AppRunnableLookup, AppWorkflowRunFace } from './app-workflows'
 const log = createLogger('apps', 'apps.ts')
 
 const APP_UNAVAILABLE = 'This app is not available.'
-/** How long after a call the host says the app's summary again: a list shows its calls of 24 hours. */
 const SUMMARY_AFTER_CALL_MS = 10_000
 const DAY_MS = 24 * 60 * 60_000
 
@@ -120,53 +119,42 @@ const workflowStartSchema = z.object({ workflow: z.string(), input: z.json(), ke
 const workflowRunSchema = z.object({ runId: z.string() })
 const workflowListSchema = z.object({ workflow: z.string().nullable(), limit: z.number().nullable() })
 
-/** Who asks. The host's own work (a schedule, a webhook, a workflow) has the system principal and acts as the app's owner. */
 export interface AppAuthority {
   principal: Principal
   actor: Actor
 }
 
-/** What a part of the host does when an app's active version changes, or the app goes: its schedules, its webhooks, its signals, and its runs. */
 export interface AppLifecyclePart {
   activated(app: AppRecord, descriptor: AppDescriptor): Promise<void>
   removed(app: AppRecord): Promise<void>
 }
 
-/** What the runtime of a deployment asks its Solus for, in place of a connection of its own (§5.2). */
 export interface AppRemoteTools {
   call(request: AppServiceTool): Promise<StoredValue>
 }
 
-/** The person of a call of the app's UI and what they may do: the owner, while an app has no other user. */
 export function uiIdentityOf(authority: AppAuthority): AppUiIdentity {
   const { user } = authority.actor
   return user ? { user: { id: userKey(user.id), name: user.displayName }, role: 'owner' } : { role: 'owner' }
 }
 
-/** What `Apps` asks of the model calls part. On a host it is `AppModelCalls`; in a deployment, the Solus of the deployment answers (§5.2). */
 export type AppModelCallsPart = Pick<AppModelCalls, 'hostRequest' | 'uiCall'>
 
-/** What an operation's `ctx.workflows` reaches: the workflows part owns the runs. */
 export interface AppWorkflowControls {
   startRun(app: AppRecord, version: AppVersionRecord, workflow: string, input: StoredValue, key: string | null, startedBy: AppCaller): Promise<AppWorkflowRunFace>
   getRun(app: AppRecord, runId: string): Promise<AppWorkflowRunFace | null>
   listRunFaces(app: AppRecord, options: { workflow: string | null; limit: number | null }): Promise<AppWorkflowRunFace[]>
   terminateRun(app: AppRecord, runId: string): Promise<AppWorkflowRunFace>
-  /** Starts the open runs of an app again. */
   resume(appId: string): Promise<void>
 }
 
-/** Where the signals of a call that succeeded go: the signals part owns the occurrences. */
 export interface AppSignalSink {
   emitted(app: AppRecord, descriptor: AppDescriptor, signals: readonly AppArrivedSignal[], source: AppSignalSource): Promise<void>
 }
 
 export interface AppSaveInput {
-  /** The app project folder. */
   project: string
-  /** The app the revision is for, by id or slug; absent for a new app, or for a project that names its app. */
   app?: string
-  /** The name of a new app, when `app.ts` does not say it in a way the host can read before a build. */
   name?: string
   message?: string
   createdBy: Attribution
@@ -176,73 +164,58 @@ export interface AppSaveResult {
   app: AppSummary
   revision: string
   created: boolean
-  /** The paths the revision before this one had and this one does not. */
   removed: string[]
 }
 
 export interface AppDeployInput {
-  /** The app, by id or slug. */
   app: string
-  /** The revision to build; the newest when absent. */
   revision?: string
   createdBy: Attribution
-  /** The session whose agent deploys, so its conversation can open the app. */
   sessionId?: string | null
 }
 
 export interface AppDeployResult {
   app: AppSummary
   version: number
-  /** False when the build or the start failed: the version before it still runs. */
   active: boolean
   error: string | null
-  /** The end of the build's text, when the build is why the version failed. */
   buildLog: string | null
   permissionsNotice: string | null
-  /** The declared secrets that have no value yet. */
   secretsMissing: string[]
 }
 
 export interface AppsDeps {
   gateway: Pick<IntegrationGateway, 'callAppTool' | 'toolsFor' | 'connectionStatus'>
   integrations: Pick<IntegrationStore, 'getBySlug'>
-  /** The built-in connections an app names as roles. `hostConnections` on a host. */
   connections: AppConnections
   storage: AppStorage
   runners: AppRunners
   repositories: AppRepositories
   builder: AppBuilder
   files: AppFiles
-  /** Runs an integration call as a person, for a caller with no person of its own. `withUserScope` on a host. */
   runAs?: <T>(personKey: string | null, run: () => T) => T
-  /** In the runtime of a deployment: each integration tool is a call to Solus. */
   remoteTools?: AppRemoteTools
 }
 
-/** The files of one version that a host reads more than once. */
 interface LoadedBuild {
   version: number
   backend: string | null
   migrations: AppMigration[]
   ui: string | null | undefined
-  /** The menu-bar page; undefined until a read asks for it. */
   menuBar: string | null | undefined
 }
 
-/** Why a preview does not answer a call that reaches past the project. */
 function previewRefusal(name: string, target: AppCallTarget | null): string {
   if (!target) return `A preview cannot call ${name}.`
   return target.kind === 'models' ? 'A preview does not call a model.' : `A preview cannot call ${name}.`
 }
 
-/** The name `app.ts` gives the app, read from its text: a save makes the app's record before any build. */
 function declaredName(source: readonly { path: string; bytes: Buffer }[]): string | null {
   const entry = source.find((file) => file.path === 'app.ts' || file.path === 'app.js')
   const match = entry ? /defineApp\s*\(\s*\{[\s\S]*?\bname\s*:\s*(['"`])((?:(?!\1)[^\\\n])+)\1/.exec(entry.bytes.toString('utf8')) : null
   return match?.[2]?.trim() || null
 }
 
-/** What the owner typed, as the record keeps it: null when it is empty or the manifest's own text, so the app follows its manifest again. */
 function ownerText(text: string | null, manifest: string): string | null {
   const trimmed = text?.trim() ?? ''
   return trimmed === '' || trimmed === manifest ? null : trimmed
@@ -252,12 +225,6 @@ function short(commit: string | null): string {
   return commit ? commit.slice(0, 7) : 'none'
 }
 
-/**
- * Apps (docs/plans/apps.md §10): the one owner of an app's revisions, its
- * versions, and every call of its operations. Its UI, an agent, a schedule, a
- * webhook, and a workflow all enter through `callOperation`. An app is its
- * host owner's in this release, so every entry checks that first.
- */
 export class Apps {
   private readonly builds = new Map<string, LoadedBuild>()
   private readonly lifecycle: AppLifecyclePart[] = []
@@ -265,34 +232,28 @@ export class Apps {
   private signals: AppSignalSink | null = null
   private modelCalls: AppModelCallsPart | null = null
   private readonly integrationCalls: AppIntegrationCalls
-  /** The apps whose summary the host says again soon, because they were called. */
   private readonly summaryTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
   constructor(private readonly deps: AppsDeps) {
     this.integrationCalls = new AppIntegrationCalls(deps)
   }
 
-  /** Installed once at boot: the schedules, the webhooks, the signals, and the runs of an app follow its active version. */
   addLifecyclePart(part: AppLifecyclePart): void {
     this.lifecycle.push(part)
   }
 
-  /** Installed once at boot: the workflows part answers `ctx.workflows`. */
   useWorkflows(workflows: AppWorkflowControls): void {
     this.workflows = workflows
   }
 
-  /** Installed once at boot: the signals part keeps what a call emitted. */
   useSignals(signals: AppSignalSink): void {
     this.signals = signals
   }
 
-  /** Installed once at boot: the model calls part answers `ctx.models` and `@models` (docs/plans/app-models.md). */
   useModelCalls(modelCalls: AppModelCallsPart): void {
     this.modelCalls = modelCalls
   }
 
-  // ─── Reads ───
 
   async list(authority: AppAuthority): Promise<AppSummary[]> {
     if (!mayUseApps(authority.principal)) return []
@@ -309,11 +270,6 @@ export class Apps {
     return this.state(await this.app(authority, idOrSlug), authority)
   }
 
-  /**
-   * One page of the UI of the active version; null when the version has no
-   * such page. The main page names the size of the menu-bar page, so the
-   * desktop knows to show its popover without a second read.
-   */
   async ui(authority: AppAuthority, idOrSlug: string, page: AppUiPage = 'main'): Promise<AppUi | null> {
     const app = await this.app(authority, idOrSlug)
     const version = await this.activeVersion(app)
@@ -327,7 +283,6 @@ export class Apps {
     return { version: version.number, html, menuBarPage: build.menuBar === null ? null : appMenuBarPageSize(build.menuBar) }
   }
 
-  /** The icon of the active version; null when it has none. The build checked it, so a client shows it as it is. */
   async icon(authority: AppAuthority, idOrSlug: string): Promise<AppIcon | null> {
     const app = await this.app(authority, idOrSlug)
     const version = await this.activeVersion(app)
@@ -355,7 +310,6 @@ export class Apps {
     }))
   }
 
-  /** The app's revisions, the newest first, each with the versions built from it. */
   async revisions(authority: AppAuthority, idOrSlug: string): Promise<AppRevisionView[]> {
     const app = await this.app(authority, idOrSlug)
     const versions = await listVersions(app.id)
@@ -374,7 +328,6 @@ export class Apps {
     return { version: number, base: before?.number ?? null, patch, truncated }
   }
 
-  /** The source change of one revision: against the revision before it, or against `against` when a rollback compares two revisions. */
   async revisionDiff(authority: AppAuthority, idOrSlug: string, commit: string, against?: string): Promise<AppRevisionDiff> {
     const app = await this.app(authority, idOrSlug)
     for (const revision of against ? [commit, against] : [commit]) {
@@ -385,7 +338,6 @@ export class Apps {
     return { commit, base, patch, truncated }
   }
 
-  /** Where a step of a workflow is in the source of a version (the active one when `number` is absent); null when the source has no such step. */
   async stepSource(authority: AppAuthority, idOrSlug: string, request: { workflow: string; step: string; version?: number }): Promise<AppStepSource | null> {
     const app = await this.app(authority, idOrSlug)
     const version = request.version === undefined ? await this.requireActiveVersion(app) : await loadVersion(app.id, request.version)
@@ -433,11 +385,6 @@ export class Apps {
     return this.deps.files.list(app.id)
   }
 
-  /**
-   * Writes the source of a revision into a folder, so a session can change
-   * the app: the newest revision, a named one, or the revision of a version.
-   * The folder then names the app and that revision (decision 7).
-   */
   async checkout(authority: AppAuthority, idOrSlug: string, folder: string, from: { version?: number; revision?: string } = {}): Promise<{ app: AppRecord; revision: string; files: number }> {
     const app = await this.app(authority, idOrSlug)
     let revision: string | null = from.revision ?? app.latestRevision
@@ -452,7 +399,6 @@ export class Apps {
     return { app, revision, files }
   }
 
-  /** The running apps whose operations are tools for agents, each with what its active version declares. */
   async running(authority: AppAuthority): Promise<{ app: AppRecord; descriptor: AppDescriptor }[]> {
     if (!mayUseApps(authority.principal)) return []
     const running: { app: AppRecord; descriptor: AppDescriptor }[] = []
@@ -463,17 +409,14 @@ export class Apps {
     return running
   }
 
-  /** The record of an app the authority may use; for the parts of the host that hold an app's state. */
   async record(authority: AppAuthority, idOrSlug: string): Promise<AppRecord> {
     return this.app(authority, idOrSlug)
   }
 
-  /** The record of an app by its id, for the host's own work: a schedule that is due names no person. */
   async hostRecord(appId: string): Promise<AppRecord | null> {
     return loadApp(ANY_ORGANIZATION, appId)
   }
 
-  /** The app with what its runner runs, for the host's own work: a pinned version when given, or the active version. */
   async runnable(appId: string, versionNumber: number | null = null): Promise<AppRunnableLookup> {
     const app = await loadApp(ANY_ORGANIZATION, appId)
     if (!app || app.stopped) return { kind: 'waiting' }
@@ -488,14 +431,7 @@ export class Apps {
     return version?.hasBackend ? { kind: 'ready', target: { app, version, run: await this.run(app, version) } } : { kind: 'waiting' }
   }
 
-  // ─── Save, deploy, and versions ───
 
-  /**
-   * Commits an app project's source as a new revision (decision 6). A save
-   * changes nothing that runs. A project names the app and the revision it
-   * came from (`.solus/app.json`); when the app has a newer revision now, the
-   * save is refused (decision 7).
-   */
   async save(authority: AppAuthority, input: AppSaveInput): Promise<AppSaveResult> {
     assertMayUse(authority.principal)
     const source = await readProjectSource(input.project)
@@ -506,7 +442,6 @@ export class Apps {
     const now = Date.now()
     const app = existing ?? await this.create(authority, input.name?.trim() || declaredName(source) || basename(input.project), input, now)
     const saved = await this.deps.repositories.saveRevision(app.repository, { source, message: input.message?.trim() || (existing ? 'Change the app' : 'First revision'), at: now, expected }).catch(async (error) => {
-      // A new app whose first revision was not written is no app: its record and its repository go.
       if (!existing) {
         await deleteApp(app.id)
         await this.deps.repositories.remove(app.repository)
@@ -522,12 +457,6 @@ export class Apps {
     return { app: summary, revision: saved.commit, created: existing === null, removed: saved.removed }
   }
 
-  /**
-   * The app a save is for, and the revision the project came from. A project
-   * that names no app, and that no `app` names, makes a new one. A project of
-   * an app that exists must be a checkout of it: a folder from anywhere else
-   * would replace the app's source.
-   */
   private async saveTarget(authority: AppAuthority, input: AppSaveInput): Promise<{ existing: AppRecord | null; expected: string | null }> {
     const origin = await readProjectOrigin(input.project)
     const named = input.app ?? origin?.app
@@ -547,12 +476,6 @@ export class Apps {
     return { existing, expected: origin.revision }
   }
 
-  /**
-   * Builds one revision on the host and makes the version active (decisions
-   * 4 and 9). A version whose build fails, whose migrations are refused, or
-   * whose backend does not start is recorded as failed, and the version
-   * before it stays active.
-   */
   async deploy(authority: AppAuthority, input: AppDeployInput): Promise<AppDeployResult> {
     const app = await this.app(authority, input.app)
     const revision = input.revision ?? app.latestRevision
@@ -590,7 +513,6 @@ export class Apps {
     this.builds.set(app.id, { version: number, backend: build.backend, migrations: build.migrations, ui: build.ui, menuBar: build.menuBar })
     const error = await this.makeActive(app, version, input.createdBy)
     if (error) {
-      // The failed version's files must not answer for the version that still runs.
       this.builds.delete(app.id)
       return failed(error, null, null)
     }
@@ -609,7 +531,6 @@ export class Apps {
     }
   }
 
-  /** Makes an earlier version active (decision 8). It does not rewind the app's data. */
   async activate(authority: AppAuthority, idOrSlug: string, number: number): Promise<AppState> {
     const app = await this.app(authority, idOrSlug)
     const version = await loadVersion(app.id, number)
@@ -632,24 +553,16 @@ export class Apps {
   async start(authority: AppAuthority, idOrSlug: string): Promise<AppState> {
     const app = await this.app(authority, idOrSlug)
     await saveApp({ ...app, stopped: false, updatedAt: Date.now() })
-    // The runs that waited while the app was stopped start again.
     await this.workflows?.resume(app.id)
     return this.changed(app.id, authority)
   }
 
-  /** Turns the app's operations as tools for agents off or on. A run that started before keeps the tools it has. */
   async setAgentAccess(authority: AppAuthority, idOrSlug: string, enabled: boolean): Promise<AppState> {
     const app = await this.app(authority, idOrSlug)
     await saveApp({ ...app, agentAccess: enabled, updatedAt: Date.now() })
     return this.changed(app.id, authority)
   }
 
-  /**
-   * What agents may do with one operation: ask first, run, or off. Null goes
-   * back to the app's default. The choice is kept by name, so a deploy keeps
-   * it, and an operation that the active version does not have can still be
-   * reset. A run that started before keeps the tools it has.
-   */
   async setOperationAgentSetting(authority: AppAuthority, idOrSlug: string, operation: string, setting: AppOperationAgentSetting | null): Promise<AppState> {
     const app = await this.app(authority, idOrSlug)
     const operationAgentSettings = { ...app.operationAgentSettings }
@@ -663,11 +576,6 @@ export class Apps {
     return this.changed(app.id, authority)
   }
 
-  /**
-   * What the owner calls the app and the colour of its tile. A field left out
-   * stays; null clears it, so the app shows its manifest's name or description
-   * again, or a colour from its id. A deploy never changes these.
-   */
   async update(authority: AppAuthority, idOrSlug: string, patch: AppUpdate): Promise<AppState> {
     const app = await this.app(authority, idOrSlug)
     const customName = patch.name === undefined ? app.customName : ownerText(patch.name, app.name)
@@ -677,7 +585,6 @@ export class Apps {
     return this.changed(app.id, authority)
   }
 
-  /** Deletes the app with everything it kept on this host (§4.3). */
   async delete(authority: AppAuthority, idOrSlug: string): Promise<boolean> {
     const app = await this.app(authority, idOrSlug)
     this.deps.runners.stop(app.id, 'This app was deleted.')
@@ -698,11 +605,6 @@ export class Apps {
     return deleted
   }
 
-  /**
-   * Sets one secret the active version declares to a typed value or a vault
-   * item and field, or clears it. The runner starts again with the new values
-   * on its next call.
-   */
   async secretSet(authority: AppAuthority, idOrSlug: string, name: string, value: string | null, item?: { id: string; field: string }): Promise<AppState> {
     const app = await this.app(authority, idOrSlug)
     const declared = (await this.activeVersion(app))?.descriptor.secrets.some((secret) => secret.name === name)
@@ -719,11 +621,6 @@ export class Apps {
     return this.changed(app.id, authority)
   }
 
-  /**
-   * Sets one config value of a field the active version declares, or gives it
-   * its default again with `null`. The runner starts again with the new values
-   * on its next call, and every open UI reads the config and its queries again.
-   */
   async configSet(authority: AppAuthority, idOrSlug: string, name: string, value: AppConfigValue | null): Promise<AppState> {
     const app = await this.app(authority, idOrSlug)
     const field = (await this.activeVersion(app))?.descriptor.config.find((declared) => declared.name === name)
@@ -736,9 +633,7 @@ export class Apps {
     return this.changed(app.id, authority)
   }
 
-  // ─── Calls ───
 
-  /** One call of the app's UI (§5): an operation, its storage, its files, or an integration tool. Answers `{ value }` as JSON text. */
   async call(authority: AppAuthority, idOrSlug: string, name: string, argumentsJson: string, identity: AppUiIdentity = uiIdentityOf(authority)): Promise<string> {
     const app = await this.app(authority, idOrSlug)
     const target = parseAppCallName(name)
@@ -756,21 +651,11 @@ export class Apps {
     return JSON.stringify({ value })
   }
 
-  /**
-   * One call of an operation for a caller that is not the UI: an agent, a
-   * schedule, a webhook, or a workflow's step. The host's own work has no
-   * authority of its own and acts as the app's owner.
-   */
   async callOperation(appId: string, operation: string, input: StoredValue, caller: AppCaller, authority: AppAuthority | null, version?: AppVersionRecord): Promise<StoredValue> {
     const app = authority ? await this.app(authority, appId) : await this.reload(appId)
     return this.runOperation(app, operation, input, caller, authority, version)
   }
 
-  /**
-   * What an app's code asks the host for, outside a step's receipts: an
-   * integration tool, an app file's record, or a workflow control. A call
-   * with no authority (a schedule, a webhook, a workflow) acts as the owner.
-   */
   async hostRequest(app: AppRecord, version: AppVersionRecord, method: string, input: StoredValue, caller: AppCaller, authority: AppAuthority | null = null): Promise<StoredValue> {
     switch (method) {
       case 'tool': {
@@ -807,26 +692,14 @@ export class Apps {
     }
   }
 
-  /** Gives the signals of a workflow step that succeeded to their signal actions. */
   async signalsEmitted(app: AppRecord, descriptor: AppDescriptor, signals: readonly AppArrivedSignal[], runId: string): Promise<void> {
     await this.signals?.emitted(app, descriptor, signals, { callId: null, runId })
   }
 
-  /** A run finished, ran again, or was dismissed: what needs the owner can differ, so every client reads the summary again. */
   runsChanged(appId: string): void {
-    // The app can be gone by now.
     void this.announce(appId).catch(() => {})
   }
 
-  /**
-   * What answers an app UI's calls while an agent previews a project (§7.2);
-   * the frame's network hosts are the project's own. A preview changes
-   * nothing: storage and files are in memory, an operation runs against a new
-   * database with the project's migrations, no secret, and the default of
-   * each config field. Read-only calls to declared integrations run with the
-   * preview caller's authority; mutating integration calls, workflows, app
-   * file writes, and model calls are refused.
-   */
   async previewHost(authority: AppAuthority, build: AppBuild, scratch: { appFolder: string; filesDir: string }): Promise<{ host: AppPreviewHost; dispose(): void }> {
     assertMayUse(authority.principal)
     const previewId = `preview-${randomUUID()}`
@@ -860,10 +733,8 @@ export class Apps {
         if (target.operation === 'keys') return [...written.keys()]
         return target.operation === 'get' ? written.get(storageKeySchema.parse(input).key) ?? null : null
       }
-      // A first open has no app file, and a preview takes none.
       if (target?.kind === 'files') return target.operation === 'list' ? [] : refuse('keep an app file')
       if (target?.kind === 'client') return null
-      // A preview runs with each field's default.
       if (target?.kind === 'config') return resolveAppConfig(build.descriptor.config, {})
       if (target?.kind === 'operation') {
         if (!run) throw new Error('This app has no backend.')
@@ -875,9 +746,7 @@ export class Apps {
     return { host: { network: build.descriptor.permissions.network, call }, dispose: () => this.deps.runners.stop(previewId) }
   }
 
-  // ─── Inside ───
 
-  /** The app in the authority's scope: another scope's id does not resolve, and only the host's owner uses an app. */
   private async app(authority: AppAuthority, idOrSlug: string): Promise<AppRecord> {
     assertMayUse(authority.principal)
     const app = await loadApp(recordScopeOf(authority.principal), idOrSlug)
@@ -886,7 +755,6 @@ export class Apps {
   }
 
   private async reload(appId: string): Promise<AppRecord> {
-    // The host reads its own record by id, whatever organization it is in.
     const app = await loadApp(ANY_ORGANIZATION, appId)
     if (!app) throw new Error(APP_UNAVAILABLE)
     return app
@@ -912,11 +780,9 @@ export class Apps {
     return version
   }
 
-  /** A new app from its first save: an id, a slug nothing else on the host has, and a repository. */
   private async create(authority: AppAuthority, name: string, input: AppSaveInput, now: number): Promise<AppRecord> {
     const id = randomUUID()
     const organizationId = organizationForNew(authority.principal)
-    // The host's own work (an automation's run) saves for the host's user.
     const ownerKey = ownerKeyOf(authority.actor) ?? hostUserKey()
     const record: AppRecord = {
       id, organizationId, ownerKey,
@@ -929,7 +795,6 @@ export class Apps {
     return record
   }
 
-  /** A slug that no app on the host has and that is not one of the owner's integrations or a built-in connection: each is `tools.<slug>`. */
   private async freeSlug(wanted: string, scope: RecordScope, ownerKey: string): Promise<string> {
     const taken = async (slug: string) => isConnectionProvider(slug) || await slugIsTaken(slug) || this.deps.integrations.getBySlug(slug, scope, ownerKey) !== null
     if (!(await taken(wanted))) return wanted
@@ -940,7 +805,6 @@ export class Apps {
     throw new Error(`This host has too many apps named ${wanted}.`)
   }
 
-  /** Starts a version and makes it the active one. Answers why it did not start, or null. */
   private async makeActive(app: AppRecord, version: AppVersionRecord, by: Attribution): Promise<string | null> {
     try {
       if (version.hasBackend) await this.deps.runners.start(await this.run(app, version))
@@ -957,12 +821,6 @@ export class Apps {
     return null
   }
 
-  /**
-   * What a deployment gets of the app (docs/plans/app-deploy.md §5): the
-   * build that this Solus made of the active version (decision 6), the config
-   * the app runs with here, and the values of the secrets it declares.
-   */
-  /** The active version for a publish, or `versionNumber`: a secret change pushes the version that is published, not a newer one (docs/plans/password-vault.md §8.2). */
   async published(authority: AppAuthority, idOrSlug: string, versionNumber?: number): Promise<{ app: AppRecord; push: AppVersionPush; secrets: AppSecretValues }> {
     const app = await this.app(authority, idOrSlug)
     const version = versionNumber === undefined ? await this.requireActiveVersion(app) : await loadVersion(app.id, versionNumber)
@@ -999,7 +857,6 @@ export class Apps {
     return build
   }
 
-  /** What the app's runner runs for a version. Its signature changes with the version, the secrets, and the config. */
   private async run(app: AppRecord, version: AppVersionRecord, loadedBuild?: LoadedBuild): Promise<AppRun> {
     const build = loadedBuild ?? await this.build(app, version)
     if (build.backend === null) throw new Error('This app has no backend.')
@@ -1022,7 +879,6 @@ export class Apps {
     }
   }
 
-  /** Runs one operation for one caller and writes the call log (§5). */
   private async runOperation(app: AppRecord, operation: string, input: StoredValue, caller: AppCaller, authority: AppAuthority | null, pinnedVersion?: AppVersionRecord): Promise<StoredValue> {
     if (app.stopped) throw new Error('This app is stopped. Start it on its Manage page.')
     const version = pinnedVersion ?? await this.requireActiveVersion(app)
@@ -1045,13 +901,11 @@ export class Apps {
     } catch (error) {
       await recording.failed(error instanceof Error ? error : new Error(String(error)))
       this.summarySoon(app.id)
-      // A mutation that failed may have written before it failed.
       if (error instanceof AppOperationError && error.changed) emitAppDataChanged(app.id)
       throw error
     }
   }
 
-  /** The config the app runs with: the owner's values that the declaration takes, and the defaults. Empty with no active version. */
   private async configOf(appId: string, descriptor: AppDescriptor | null): Promise<{ [name: string]: AppConfigValue }> {
     return descriptor ? resolveAppConfig(descriptor.config, await this.deps.storage.config(appId)) : {}
   }
@@ -1074,7 +928,6 @@ export class Apps {
     }
   }
 
-  /** The state after a change, announced to every client. */
   private async changed(appId: string, authority: AppAuthority): Promise<AppState> {
     const app = await this.reload(appId)
     const state = await this.state(app, authority)
@@ -1082,23 +935,16 @@ export class Apps {
     return state
   }
 
-  /**
-   * A call changes what a list says of an app: its last call and its calls of
-   * 24 hours. A busy app is called many times, so the host says the summary
-   * again once, some seconds after the first call that it has not said.
-   */
   private summarySoon(appId: string): void {
     if (this.summaryTimers.has(appId)) return
     const timer = setTimeout(() => {
       this.summaryTimers.delete(appId)
-      // The app can be gone by now.
       void this.announce(appId).catch(() => {})
     }, SUMMARY_AFTER_CALL_MS)
     timer.unref?.()
     this.summaryTimers.set(appId, timer)
   }
 
-  /** Says the app's summary to every client, and answers it. */
   private async announce(appId: string): Promise<AppSummary> {
     const summary = await appSummaryOf(await this.reload(appId))
     emitAppsChanged({ kind: 'saved', app: summary })
@@ -1129,7 +975,6 @@ function operationKinds(descriptor: AppDescriptor): AppRun['operations'] {
   return descriptor.operations.map(({ name, kind }) => ({ name, kind }))
 }
 
-/** Only the host's owner uses an app in this release (decision 12); the host's own work acts for them. */
 export function mayUseApps(principal: Principal): boolean {
   return principal.kind === 'system' || isHostOwner(principal)
 }

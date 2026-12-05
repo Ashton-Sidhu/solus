@@ -1,4 +1,3 @@
-/** Used by solus-cloud's isolated OAuth browser proof. Synthetic accounts and an isolated mock host only. */
 import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,14 +6,12 @@ import { z } from 'zod'
 import { bootLabHost } from '../packages/lab/src/host'
 import { SOLUS_CLIENT_IDS } from '@solus/contracts/auth/clients'
 import type { RpcMethod } from '@solus/contracts/rpc'
-import { LINK_CODE_ENV, hostAudience, hostRegistrationSchema } from '@solus/contracts/uplink'
+import { hostAudience, hostRegistrationSchema } from '@solus/contracts/uplink'
 
 interface ProofOptions {
   origin: string
-  /** The person's website session as a `cookie` header; it approves the desktop's sign-in. */
   sessionCookie: string
-  /** A personal link code of the person's account (`<ticket>@<control plane host>`); the host enrolls with it at boot. */
-  linkCode: string
+  ticket: string
   entry: string
 }
 
@@ -26,11 +23,6 @@ const statusSchema = z.object({ connected: z.boolean() })
 
 const DESKTOP_REDIRECT = 'http://127.0.0.1:53123/callback'
 
-/**
- * The person's access token for one host, as the desktop gets it
- * (docs/adr/0001-standard-authentication.md §2.2 rule 1): authorization code + PKCE
- * approved by the website session, then a refresh that names the host's resource.
- */
 async function personAccessToken(options: ProofOptions, hostId: string): Promise<string> {
   const token = async (form: Record<string, string>) => {
     const response = await fetch(`${options.origin}/api/auth/oauth2/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form) })
@@ -53,18 +45,15 @@ async function personAccessToken(options: ProofOptions, hostId: string): Promise
 }
 
 export async function accountIntegrationHostProof(options: ProofOptions) {
-  // Booted with a link code in its environment, as a machine that enrolls at boot is
-  // (plans/034-one-cloud-machine-kind.md §3): the host makes its own key and enrolls at
-  // the real control plane with the ticket before it listens, so it can trade the
-  // person's token for a delegation. The ticket is a personal one: Alice's own host.
-  const host = await bootLabHost({ flavor: 'personal', unregistered: true, entry: options.entry, environment: { [LINK_CODE_ENV]: options.linkCode } })
+  const host = await bootLabHost({
+    flavor: 'personal', unregistered: true, entry: options.entry,
+    accountRegistration: { ticket: options.ticket, directoryUrl: options.origin },
+  })
   let socket: DialedHostSocket | null = null
   try {
-    // The control plane named the host when it enrolled.
     const { hostId } = registrationRecordSchema.parse(JSON.parse(readFileSync(join(host.dataDir, 'host-registration.json'), 'utf8'))).registration
-    // The person's access token is the socket's one credential (plan §3 rule 4).
     const accessToken = await personAccessToken(options, hostId)
-    const dialed = await dialHostSocket(host.tunnelUrl, { credential: { kind: 'access-token', token: accessToken }, clientInstanceId: `account-proof-${crypto.randomUUID()}` })
+    const dialed = await dialHostSocket(host.localUrl, { credential: { kind: 'access-token', token: accessToken }, clientInstanceId: `account-proof-${crypto.randomUUID()}` })
     if (!dialed.ok) throw new Error(`The host refused the socket: ${dialed.code ?? dialed.message}`)
     const client = dialed.socket
     socket = client

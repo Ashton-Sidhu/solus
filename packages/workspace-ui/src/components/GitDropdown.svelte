@@ -30,43 +30,23 @@
   interface Props {
     open: boolean;
     triggerEl: HTMLElement | null;
-    /** The branch the trigger names — it leads the list as "where you are". */
     displayBranch: string;
-    /** Which row carries the check. Picking a branch means different things per
-     *  call site (the base a worktree cuts from, the environment you move to),
-     *  so the marked row is told rather than inferred. */
     selectedBranch: string | null;
     workingDirectory: string;
-    /** A pending dispatch offers target-host worktrees first, then origin
-     *  branches that still need a worktree on that host. */
     run?: RunConfig;
     initialView?: View;
-    /** The composer opens upward; the project panel opens below its row. */
     side?: "top" | "bottom" | "left";
-    /** Match a full row anchor in the project panel. */
     matchTriggerWidth?: boolean;
-    /** `create` asks for a new branch named by the search. */
     onSelectBranch: (branch: string, options?: { create?: boolean }) => void;
     onSelectWorktree: (worktree: WorktreeEntry) => void;
     onSelectNewWorktree?: (baseBranch?: string) => void;
-    /** Whether the next session branches its own worktree. Set with
-     *  `onSelectStartIn` where this menu also chooses the checkout type
-     *  for a session that has not started. */
     startsNewWorktree?: boolean;
-    /** Why a new worktree is not possible here, or null when it is. */
     worktreeBlockedNote?: string | null;
-    /** Start in the current checkout (`false`) or in a new worktree (`true`). */
     onSelectStartIn?: (worktree: boolean) => void;
-    /** The repositories of the run's codebase that a new worktree covers
-     *  (docs/plans/codebases.md §7). Null for a run with no codebase. */
     worktreeRepositories?: WorktreeRepositoryChoice | null;
     onChooseWorktreeRepositories?: (paths: string[]) => void;
-    /** Set when the working folder is a folder of a codebase with no
-     *  repository: it has no branch list, and the person names the base
-     *  branch of its new worktree. */
     plainFolder?: { baseBranch: string | null } | null;
     onChooseBaseBranch?: (branch: string) => void;
-    /** Return focus to the surface that owns this menu once it closes. */
     onDismiss?: () => void;
   }
   let {
@@ -97,7 +77,6 @@
 
   let view = $state<View>("branches");
   let query = $state("");
-  // Ages read against the moment the list opened, so they hold still while open.
   let openedAt = $state(Date.now());
 
   const projectRoot = $derived(
@@ -108,13 +87,9 @@
   const repoCtx = $derived<IpcContext | null>(
     projectRoot ? session.ctxForDirectory(projectRoot) : null,
   );
-  // The host that holds the folder holds this repository; a path alone names
-  // no machine.
   const gitServerId = $derived(checkoutPlace(run)?.serverId ?? session.fallbackServerId);
   const gitRefs = $derived(environmentStore.refsFor(gitServerId, projectRoot));
   const pendingDispatch = $derived(pendingClone(run));
-  // A dispatch works on an origin branch (the default branch unless one is
-  // picked), in a new worktree there, or in an existing one.
   const dispatchNewWorktree = $derived(
     pendingDispatch?.start.kind === "new-worktree" && !pendingDispatch.start.baseBranch,
   );
@@ -133,8 +108,6 @@
   const dispatchBranchesLoading = $derived(
     pendingDispatch ? environmentStore.dispatchBranchesLoadingFor(run) : false,
   );
-  // A scan with nothing cached yet must not read as "this repo has one branch";
-  // once refs have arrived the list refreshes in place instead.
   const refsLoading = $derived(
     !pendingDispatch && environmentStore.refsLoadingFor(gitServerId, projectRoot),
   );
@@ -152,21 +125,15 @@
     ...worktreeBranches,
     ...gitRefs.branches.map((ref) => ref.name).filter((branch) => !worktreeBranches.includes(branch)),
   ]);
-  // The branch you are on leads the list; the default branch follows, then
-  // every other checkout and branch, most recently active first.
   const listedBranches = $derived(pickerBranches(gitRefs.branches, new Set([displayBranch])));
-  // Mounting every branch of a large repository stalls the menu, so only the
-  // first matches mount; the rest stay one search away.
   const shownBranches = $derived(branchesMatching(listedBranches, query, BRANCH_ROWS_SHOWN));
   const hasMoreBranches = $derived(
     shownBranches.length === BRANCH_ROWS_SHOWN && listedBranches.length > BRANCH_ROWS_SHOWN,
   );
-  // Only a switch in place can create a branch here; a dispatch picks from origin.
   const newBranch = $derived(pendingDispatch ? null : newBranchFromSearch(query, branches));
 
 
   function handleOpenAutoFocus() {
-    // A folder with no repository has no branches and no worktrees to read.
     if (plainFolder) return;
     if (pendingDispatch) {
       void environmentStore.refreshDispatchWorktrees(
@@ -201,16 +168,11 @@
     onSelectNewWorktree?.();
   }
 
-  // A new worktree of a folder with no repository needs a base branch, so the
-  // menu stays open on its field. The repositories of a codebase have a
-  // default set: the menu closes, and opening it again changes them.
   function selectStartIn(worktree: boolean) {
     if (!(worktree && plainFolder)) open = false;
     onSelectStartIn?.(worktree);
   }
 
-  // The current branch is where a session starts by default; picking it
-  // also leaves a new-worktree start.
   function selectCurrentBranch() {
     open = false;
     if (startsNewWorktree) onSelectStartIn?.(false);
@@ -232,8 +194,6 @@
   }
 </script>
 
-<!-- A branch name truncates at its end: a kept tail beside the age column
-     read as a second column. The full name is in the title. -->
 {#snippet branchItem(branch: string, isCurrent = false)}
   {@const ref = branchRefByName.get(branch)}
   {@const isWorktree = worktreeBranches.includes(branch)}
@@ -255,9 +215,6 @@
   </Command.Item>
 {/snippet}
 
-<!-- The checkout type of a session that has not started: its current checkout,
-     or its own worktree cut from the base branch. A dispatch chooses the same
-     two in its worktree list, against its target host's checkout. -->
 {#snippet startIn()}
   {@const showsThisCheckout = matchesSearch("Start in this checkout", query)}
   {@const showsNewWorktree = matchesSearch("Start in a new worktree", query)}
@@ -310,14 +267,6 @@
 
 {#if displayBranch}
   <Popover.Root bind:open>
-    <!-- rounded-2xl, the background and the shadow restate `menu-surface` so
-         tailwind-merge drops Popover.Content's stock rounded-lg + bg-popover +
-         shadow-md, which are emitted after the utility and would otherwise win
-         the cascade — bg-popover is what made this panel a different colour from
-         the DropdownMenu-based ones. `lg:text-workspace-chrome` is the same move for the
-         primitive's `lg:text-sm`: a different breakpoint is a different
-         merge group, so the bare responsive rung never touches it. The nested
-         selectors keep the command rows and search field on that same rung. -->
     <Popover.Content
       onOpenAutoFocus={handleOpenAutoFocus}
       data-solus-ui
@@ -330,9 +279,6 @@
       onInteractOutside={(event) => { if (triggerEl?.contains(event.target as Node)) event.preventDefault() }}
       class={`menu-surface z-[10002] ${matchTriggerWidth ? "w-(--bits-popover-anchor-width)" : "w-[min(19.75rem,calc(100vw-2rem))]"} gap-0 rounded-2xl bg-(--solus-menu-bg) p-0 text-workspace-chrome lg:text-workspace-chrome shadow-[shadow:var(--solus-menu-shadow)] ring-0 [&_.menu-row]:text-workspace-chrome [&_[data-slot=command-input]]:text-workspace-chrome`}
     >
-      <!-- Each list filters its own rows (`matchesSearch`). The command's own
-           filter sorts rows by moving their DOM nodes, which detaches them from
-           the keyed lists: rows from an earlier search stayed on screen. -->
       {#if view === "worktrees"}
         <Command.Root shouldFilter={false}>
           <MenuSearch bind:value={query} placeholder="Search worktrees" />
@@ -414,7 +360,6 @@
           </Command.List>
         </Command.Root>
         {#if plainFolder && startsNewWorktree && onChooseBaseBranch}
-          <!-- Only a plain working folder shows this field, so it is not part of the first screen. -->
           {#await import("./input/PlainFolderBaseBranch.svelte") then { default: PlainFolderBaseBranch }}
             <PlainFolderBaseBranch baseBranch={plainFolder.baseBranch} onChoose={onChooseBaseBranch} />
           {/await}

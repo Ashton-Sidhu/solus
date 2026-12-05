@@ -2,7 +2,6 @@ export interface DiffExcerptLine {
   readonly change: "context" | "add" | "delete";
   readonly oldLineNumber: number | null;
   readonly newLineNumber: number | null;
-  /** Where the row sits on each side, including the side it does not consume. */
   readonly oldPosition: number;
   readonly newPosition: number;
   readonly content: string;
@@ -24,14 +23,9 @@ function diffRange(
       : (["newLineNumber", "newPosition"] as const);
   const count = lines.filter((line) => line[numberKey] !== null).length;
   const position = lines[0]?.[positionKey] ?? 1;
-  // A side with no lines names the line before the change, as unified diffs do.
   return { start: count === 0 ? position - 1 : position, count };
 }
 
-/**
- * Formats selected diff rows as a unified diff. A selection can span hunks whose gap is not
- * loaded, so each run of consecutive lines gets its own header to keep the line numbers.
- */
 export function formatDiffExcerpt(lines: ReadonlyArray<DiffExcerptLine>): string {
   const runs: DiffExcerptLine[][] = [];
   let previous: DiffExcerptLine | undefined;

@@ -4,10 +4,6 @@ import { delimiter, dirname, join } from 'node:path'
 import type { DevicePlatform, DevicePlatformAvailability } from '@solus/contracts/device-types'
 import type { DeviceCommandRunner } from './device-process'
 
-/**
- * Read-only toolchain checks. Nothing here installs, boots or starts a process
- * beyond short inspection commands.
- */
 
 export interface ProbeDeps {
   env: NodeJS.ProcessEnv
@@ -40,7 +36,6 @@ export function findAndroidSdk(deps: Pick<ProbeDeps, 'env' | 'hostPlatform' | 'e
       try {
         candidates.push(dirname(dirname(realpath(join(dir, exe('adb'))))))
       } catch {
-        // Not on this PATH entry.
       }
     }
   }
@@ -55,7 +50,6 @@ export function findAndroidSdk(deps: Pick<ProbeDeps, 'env' | 'hostPlatform' | 'e
   return { root: null, adb: false, emulator: false, avdmanager: false }
 }
 
-/** The environment helpers run with: the SDK's tools first on PATH. */
 export function deviceHostEnvironment(env: NodeJS.ProcessEnv, sdkRoot: string | null): NodeJS.ProcessEnv {
   if (!sdkRoot) return env
   return {
@@ -65,7 +59,6 @@ export function deviceHostEnvironment(env: NodeJS.ProcessEnv, sdkRoot: string | 
   }
 }
 
-/** `simctl list runtimes --json`: only availability and platform are read. */
 const simctlRuntimesSchema = z.object({
   runtimes: z.array(z.object({
     platform: z.string().optional().catch(undefined),
@@ -73,11 +66,6 @@ const simctlRuntimesSchema = z.object({
   })),
 })
 
-/**
- * Why iOS is unavailable, or null. Probes Xcode itself rather than reading a
- * missing `simctl` as missing Xcode: Command Line Tools selected while a full
- * Xcode is installed is a different fix (`xcode-select -s`).
- */
 export async function iosUnavailableReason(deps: ProbeDeps): Promise<string | null> {
   if (deps.hostPlatform !== 'darwin') return 'iOS Simulators need macOS with Xcode.'
   const exists = deps.exists ?? existsSync
@@ -100,7 +88,6 @@ export async function iosUnavailableReason(deps: ProbeDeps): Promise<string | nu
     const available = !parsed.success || parsed.data.runtimes.some((runtime) => runtime.isAvailable !== false && (runtime.platform ?? 'iOS') === 'iOS')
     if (!available) return 'No iOS simulator runtime is installed. Install one in Xcode → Settings → Components.'
   } catch {
-    // An unreadable list does not prove the runtime is missing.
   }
   return null
 }

@@ -1,10 +1,3 @@
-/**
- * Decoders for Azure DevOps work items as `az boards` and the `wit` REST area answer them. Azure
- * keeps everything under `fields`, keyed by reference name, and a project may add fields of its
- * own, so only the ones every work item type carries are read.
- *
- * @module source-control-azure-devops/server/azureDevOpsIssueJson
- */
 import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -20,10 +13,8 @@ import type {
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import type { TrackerIssueSummary } from "@t3tools/source-control-core/server/IssueTracker";
 
-/** Lowercased names of the states a project treats as finished, read by `closedStateNames`. */
 export type ClosedStates = ReadonlySet<string>;
 
-/** The finished states of Azure's stock processes, for a project whose types report none. */
 const STOCK_CLOSED_STATES: ClosedStates = new Set([
   "closed",
   "done",
@@ -34,7 +25,6 @@ const STOCK_CLOSED_STATES: ClosedStates = new Set([
 
 const FINISHED_CATEGORIES: ReadonlySet<string> = new Set(["Resolved", "Completed", "Removed"]);
 
-/** The stock Basic, Agile and Scrum states, for a work item whose type reports none. */
 const STOCK_STATES: ReadonlyArray<IssueState> = [
   { category: "open", name: "New" },
   { category: "open", name: "To Do" },
@@ -51,10 +41,6 @@ type WorkItemTypes = ReadonlyArray<{
   readonly states?: ReadonlyArray<{ readonly name: string; readonly category: string }> | undefined;
 }>;
 
-/**
- * A project's finished states, from its work item types' state categories. Custom processes
- * name their own columns, so the category, not the name, says whether one is finished.
- */
 export function closedStateNames(types: WorkItemTypes): ClosedStates {
   const names = types.flatMap((type) =>
     (type.states ?? []).flatMap((state) =>
@@ -70,7 +56,6 @@ const Identity = Schema.Struct({
   imageUrl: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
-/** WIQL answers an identity as an object; a project rule can leave a plain "Name <email>" string. */
 const IdentityValue = Schema.NullOr(Schema.Union([Identity, Schema.String]));
 
 const Fields = Schema.Struct({
@@ -112,10 +97,6 @@ function trimmed(value: string | null | undefined): string | null {
   return text.length > 0 ? text : null;
 }
 
-/**
- * The organization link `az` returns addresses the REST resource, which is not a page anybody can
- * open. The one a reader wants is the board's own item, which Azure spells this way.
- */
 function browserUrl(
   apiUrl: string | null | undefined,
   id: number,
@@ -127,7 +108,6 @@ function browserUrl(
   );
   if (match === null) return null;
   const [, origin, host, organization] = match;
-  // A legacy organization is its hostname, so whatever the path starts with is a project.
   const base = host!.toLowerCase().endsWith(".visualstudio.com")
     ? origin
     : organization === undefined
@@ -153,7 +133,6 @@ function toIssueState(name: string | null | undefined, closed: ClosedStates): Is
   return { category: closed.has(state.toLowerCase()) ? "closed" : "open", name: state };
 }
 
-/** Azure keeps tags as one `; `-separated string, with no colour anywhere. */
 function toLabels(tags: string | null | undefined): ReadonlyArray<IssueLabel> {
   return [...new Set((tags ?? "").split(";").flatMap((tag) => trimmed(tag) ?? []))].map((name) => ({
     name,
@@ -161,7 +140,6 @@ function toLabels(tags: string | null | undefined): ReadonlyArray<IssueLabel> {
   }));
 }
 
-/** The field a work item keeps its text in, which is the one an edit of its body writes. */
 export type BodyField = "System.Description" | "Microsoft.VSTS.TCM.ReproSteps";
 
 export interface AzureDevOpsWorkItem extends TrackerIssueSummary {
@@ -172,7 +150,6 @@ export interface AzureDevOpsWorkItem extends TrackerIssueSummary {
   readonly relations: ReadonlyArray<typeof Relation.Type>;
 }
 
-/** A Bug has Repro Steps where other types have a Description, and in Agile and CMMI no Description. */
 function bodyFieldOf(fields: typeof Fields.Type): BodyField {
   const bug = trimmed(fields["System.WorkItemType"])?.toLowerCase() === "bug";
   return trimmed(fields["System.Description"]) === null &&
@@ -181,7 +158,6 @@ function bodyFieldOf(fields: typeof Fields.Type): BodyField {
     : "System.Description";
 }
 
-/** Null for a row this cannot place: no title, no dates, or no project to build a link from. */
 function toWorkItem(raw: typeof WorkItem.Type, closed: ClosedStates): AzureDevOpsWorkItem | null {
   const fields = raw.fields ?? {};
   const title = trimmed(fields["System.Title"]);
@@ -215,11 +191,6 @@ function toWorkItem(raw: typeof WorkItem.Type, closed: ClosedStates): AzureDevOp
   };
 }
 
-/**
- * The states a work item can be in: its own type's, in the order Azure lists them, which differ
- * per type and per process. The item's current state is always among them, even when the type
- * could not be read and the stock list stands in.
- */
 export function workItemStates(
   types: WorkItemTypes,
   item: Pick<AzureDevOpsWorkItem, "workItemType" | "state">,
@@ -235,7 +206,6 @@ export function workItemStates(
   return states.some((state) => state.name === item.state.name) ? states : [...states, item.state];
 }
 
-/** The `{ count, value }` page `wit/workitemsbatch` answers; a row this cannot place is skipped. */
 export function decodeWorkItemsJson(
   raw: string,
   closed: ClosedStates,
@@ -249,7 +219,6 @@ export function decodeWorkItemsJson(
   );
 }
 
-/** Null where az answered with a work item this cannot place, which the caller reports as such. */
 export function decodeWorkItemJson(
   raw: string,
   closed: ClosedStates,
@@ -257,7 +226,6 @@ export function decodeWorkItemJson(
   return Result.map(decodeWorkItem(raw), (item) => toWorkItem(item, closed));
 }
 
-/** Azure names comment reactions after its own icons; the six it has map onto the contract's. */
 const CONTENT_BY_REACTION: Readonly<Record<string, IssueReactionContent>> = {
   like: "thumbs-up",
   dislike: "thumbs-down",
@@ -307,7 +275,6 @@ function toReactions(raw: (typeof Comment.Type)["reactions"]): ReadonlyArray<Iss
           {
             content,
             count: reaction.count,
-            // Azure counts reactions and says whether the reader is among them, but names nobody.
             actors: [],
             viewerHasReacted: reaction.isCurrentUserEngaged ?? false,
           },
@@ -363,11 +330,6 @@ function identityLogin(value: unknown): string | null {
   return Exit.isSuccess(decoded) ? (toActor(decoded.value)?.login ?? null) : null;
 }
 
-/**
- * The timeline, read out of each revision's field changes, with how many updates the page held.
- * `revisedDate` is when a revision was superseded, `9999-01-01` on the newest, so an event is
- * dated by the revision's changed date where Azure states one.
- */
 export function decodeUpdatesJson(
   raw: string,
   closed: ClosedStates,
@@ -433,7 +395,6 @@ export function decodeUpdatesJson(
   }));
 }
 
-/** A relation that links a pull request, as Azure spells it: `vstfs:///Git/PullRequestId/{project}/{repo}/{id}`. */
 export function pullRequestNumberOf(relation: typeof Relation.Type): number | null {
   if (relation.rel !== "ArtifactLink") return null;
   const match = /^vstfs:\/\/\/Git\/PullRequestId\/(.+)$/.exec(relation.url);

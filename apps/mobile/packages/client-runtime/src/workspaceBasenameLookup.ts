@@ -45,7 +45,6 @@ export function pickWorkspaceBasenameMatch(
   return foldedMatches.length === 1 ? (foldedMatches[0]?.path ?? null) : null;
 }
 
-// Repository-relative paths can repeat the project's suffix in subfolder projects.
 function stripRepeatedWorkspacePrefix(relativePath: string, cwd: string): string | null {
   if (isAbsolutePath(relativePath)) return null;
   const pathSegments = relativePath.split(/[\\/]+/);
@@ -62,10 +61,6 @@ function stripRepeatedWorkspacePrefix(relativePath: string, cwd: string): string
   return null;
 }
 
-/**
- * The project search query that may find a chat file link's real file, or null when the link
- * names its file exactly. Agents often cite paths relative to a package (`cloud/http.ts`).
- */
 export function workspaceLinkLookupQuery(relativePath: string, cwd: string): string | null {
   const trimmed = relativePath.trim();
   if (isAbsolutePath(trimmed) || /^(?:\.{1,2}|~)[\\/]/.test(trimmed) || /[\\/]$/.test(trimmed)) {
@@ -75,7 +70,6 @@ export function workspaceLinkLookupQuery(relativePath: string, cwd: string): str
   return stripRepeatedWorkspacePrefix(trimmed, cwd) ?? trimmed;
 }
 
-/** The one file a chat link names: its basename, its path past a repeated prefix, or its suffix. */
 export function pickWorkspaceLinkMatch(
   relativePath: string,
   cwd: string,
@@ -118,11 +112,6 @@ function pickStrippedWorkspaceMatch(
   return files.find((entry) => key(entry.path) === key(strippedPath))?.path ?? null;
 }
 
-/**
- * The absolute path of the one file a chat link names across project roots, or null when
- * no root has it or roots name different files. Agents cite paths relative to their repo.
- * Nested project roots list the same file more than once, which still names one file.
- */
 export function pickProjectLinkMatch(
   relativePath: string,
   searches: ReadonlyArray<{
@@ -138,7 +127,6 @@ export function pickProjectLinkMatch(
   const matches = new Map<string, string>();
   let rootHits = 0;
   const addMatch = (path: string) => {
-    // Windows paths that differ only by case stay distinct: a directory can be case-sensitive.
     const key = isWindowsAbsolutePath(path) ? path.replaceAll("/", "\\") : path;
     if (!matches.has(key)) matches.set(key, path);
   };
@@ -155,7 +143,6 @@ export function pickProjectLinkMatch(
     }
   }
   if (isBasename && rootHits > 1) {
-    // A root's pick, or a root left ambiguous by case, can hide another file elsewhere.
     for (const { root, entries } of searches) {
       for (const entry of entries) {
         if (isFoldedMatch(entry)) addMatch(resolveWorkspaceFilePath(entry.path, root));
@@ -167,10 +154,6 @@ export function pickProjectLinkMatch(
 
 const AGENT_DIRECTORY_SEARCH_LIMIT = 4;
 
-/**
- * The file a bare name cites in the latest folder the agent worked in that has one of that name.
- * Folders are searched one at a time: the latest usually has it, and each search walks a tree.
- */
 export async function findAgentDirectoryMatch(
   relativePath: string,
   directories: ReadonlyArray<string>,
@@ -187,12 +170,10 @@ export async function findAgentDirectoryMatch(
   return null;
 }
 
-// A quoted string or a comment is one token, so `cd` inside either is not read as a command.
 const SHELL_TOKEN = /(?<![^\s;&|()])#[^\n]*|"[^"]*"|'[^']*'|[;&|()\n]|[ \t]+|[^\s;&|()"']+/g;
 const SHELL_NAME = /(?:^|\/)(?:ba|z|da)?sh$/;
 const CD_OPTION = /^-[LPe@]*$|^--$/;
 
-/** The operands of the `cd` commands in `script`, in order, through `sh -c "<script>"`. */
 function cdOperands(script: string): Array<string> {
   const operands: Array<string> = [];
   let words: Array<string> = [];
@@ -212,7 +193,6 @@ function cdOperands(script: string): Array<string> {
     wordOpen = false;
   };
   for (const [token] of script.matchAll(SHELL_TOKEN)) {
-    // A here-document's body is data, and where it ends is the shell's to say.
     if (!/^["'#]/.test(token) && token.includes("<<")) break;
     if (/^[;&|()\n]/.test(token)) endCommand();
     else if (/^[ \t]/.test(token) || (!wordOpen && token.startsWith("#"))) wordOpen = false;
@@ -228,9 +208,7 @@ function cdOperands(script: string): Array<string> {
 
 function literalDirectory(operand: string): string | null {
   const path = /^["']/.test(operand) ? operand.slice(1, -1) : operand;
-  // The shell would expand these, and only it knows to what.
   if (!isAbsolutePath(path) || /[$`*?[\]{}"']/.test(path)) return null;
-  // Search roots are local directories; the server stats each one.
   if (isNetworkPath(path)) return null;
   return path.includes("\\") && !isWindowsAbsolutePath(path) ? null : path;
 }
@@ -240,11 +218,6 @@ interface TimelineItemSource {
   readonly sourceItemId: string;
 }
 
-/**
- * The folders the commands above `reply` in a thread's timeline changed into, the latest first.
- * A reply cites paths relative to where the agent worked, which no project has to be rooted at.
- * Rows below the reply, a fork's own commands under an inherited one included, came after it.
- */
 export function agentWorkingDirectories(
   items: ReadonlyArray<
     TimelineItemSource & { readonly item: { readonly type: string; readonly input?: unknown } }

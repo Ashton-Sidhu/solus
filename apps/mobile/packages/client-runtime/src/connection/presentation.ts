@@ -20,28 +20,17 @@ export type EnvironmentConnectionPhase =
 export interface EnvironmentConnectionPresentation {
   readonly phase: EnvironmentConnectionPhase;
   readonly error: string | null;
-  /** `error` as marked text, when the failure carries it. Read both through `connectionErrorText`. */
   readonly i18nError?: MarkedText;
   readonly traceId: string | null;
-  /**
-   * Set while reconnecting because the host has not approved this device yet. `error` then
-   * says where to approve it and shows the code, and is not a failure.
-   */
   readonly awaitingApproval?: true;
 }
 
-/**
- * Provider statuses are pushed every few minutes with fresh `checkedAt` stamps, and every root
- * coordinator reads environment presentations. Leaving them out keeps a presentation stable
- * across those pushes; provider readers subscribe to the server's providers atom instead.
- */
 export type EnvironmentServerConfig = Omit<ServerConfig, "providers">;
 
 export interface EnvironmentPresentation {
   readonly entry: ConnectionCatalogEntry;
   readonly connection: EnvironmentConnectionPresentation;
   readonly serverConfig: EnvironmentServerConfig | null;
-  /** See `SupervisorConnectionState.refusedRouteIds`. */
   readonly refusedRouteIds: ReadonlyArray<string>;
 }
 
@@ -93,7 +82,6 @@ export function presentConnectionState(
   }
 }
 
-/** The connection's error in the active language, or null when it has none. */
 export function connectionErrorText(
   connection: Pick<EnvironmentConnectionPresentation, "error" | "i18nError">,
   resolve: MFunctionType = mFallback,
@@ -147,11 +135,6 @@ export function connectionStatusTitle(
   return connectionStatusText({ ...connection, error: null }, resolve);
 }
 
-/**
- * The T3 Connect address wins whenever it is known: it works for agents anywhere, while the
- * connected route is often a LAN or loopback address. SSH routes ride a local forward that
- * disappears with the client, so they have no stable address.
- */
 export function environmentMcpUrl(input: {
   readonly entry: ConnectionCatalogEntry;
   readonly relayHttpBaseUrl?: string | undefined;

@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  /** One labelled action in a `ListBulkBar`. The caller passes the icon and label. */
   interface Props {
     title?: string;
     onclick: () => void;

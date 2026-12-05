@@ -16,24 +16,9 @@
   } from "@solus/contracts/browser-types";
   import * as Popover from "../ui/popover";
 
-  /**
-   * Size is the pane's most-changed setting, so it is a labelled chip rather
-   * than an icon: the two numbers, how much the stage had to shrink them, and a
-   * caret into the picker.
-   *
-   * The picker answers every way a person asks for a size. The pane itself and
-   * named devices, because a preset covers what we specify against. The exact
-   * rectangle with rotate, because a breakpoint is a number and typing it has to
-   * be as cheap as picking a phone.
-   */
 
   interface Props {
     viewport: BrowserViewport;
-    /**
-     * How much the stage had to shrink the device to fit, 0–1. Stated beside the
-     * numbers because a picture at 62% is a picture the user must not measure
-     * anything against by eye. Zero means the stage has not measured yet.
-     */
     scale: number;
     onViewport: (request: BrowserViewportRequest) => void;
   }
@@ -53,22 +38,14 @@
     viewport.mode === "preset" ? (viewport.presetId ?? "custom") : viewport.mode,
   );
 
-  /** How much the stage had to shrink the device. A picture at 62% is a picture
-   *  nothing may be measured against by eye; at 1:1 there is nothing to warn
-   *  about. */
   const scaleLabel = $derived(
     scale > 0 && scale !== 1 ? `${Math.round(scale * 100)}%` : "",
   );
 
-  /** The glyph reads the width rather than the mode, so a typed 390 and the
-   *  iPhone preset it matches are the same shape on the chip. Two numbers state
-   *  the size; the glyph is what makes the chip legible at a glance. */
   const ChipIcon = $derived(
     viewport.width < 600 ? Smartphone : viewport.width < 1024 ? Tablet : Monitor,
   );
 
-  // Only held while a field has focus. Everywhere else the server's numbers are
-  // the truth, including the ones a fill drag or an agent just changed.
   let draft = $state<{ width: string; height: string } | null>(null);
   const shown = $derived(
     draft ?? { width: String(viewport.width), height: String(viewport.height) },
@@ -79,8 +56,6 @@
       onViewport({ mode: "fill", width: viewport.width, height: viewport.height });
       return;
     }
-    // "Custom" keeps the size and releases it: the numbers stop being a device's
-    // and become the user's, which is what makes them editable from a preset.
     if (value === "custom") {
       onViewport({ mode: "custom", width: viewport.width, height: viewport.height });
       return;
@@ -103,8 +78,6 @@
     draft = { ...shown, [axis]: value };
   }
 
-  /** Rotating a device swaps its orientation; rotating a rectangle swaps the
-   *  numbers. Both read as the same gesture to the user. */
   function rotate() {
     if (viewport.mode === "preset" && viewport.presetId) {
       onViewport({
@@ -152,10 +125,6 @@
     class="max-h-[calc(100vh-8rem)] w-[min(18.5rem,calc(100vw-2rem))] overflow-y-auto p-1.5"
     aria-label="Viewport size"
   >
-    <!-- The rung is declared once here and inherited by the whole sheet, so the
-         picker sizes as one surface. Plain
-         flow, never flex: as flex items the bands compete for height and the
-         preset list is the one that loses. -->
     <div class="text-workspace-chrome">
       <div
         class="px-2 pt-1 pb-1.5 font-medium tracking-widest text-(--solus-text-tertiary) uppercase"
@@ -217,8 +186,6 @@
 
       <div class="my-1.5 h-px bg-[var(--hairline)]"></div>
 
-      <!-- The exact rectangle. Typing here is what releases a preset: the numbers
-           stop being a device's and become the user's. -->
       <div class="flex items-center gap-1.5 px-1 pb-1">
         <div
           class="flex h-7 items-center gap-1 rounded-lg bg-[var(--wash-1)] px-2 shadow-[shadow:0_0_0_0.5px_var(--hairline-strong)]"

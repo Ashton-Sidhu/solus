@@ -24,7 +24,6 @@ const BudgetModel = Schema.Struct({
   name: Schema.String,
   spent: Schema.optionalKey(Schema.Finite),
 });
-// Decode only fields needed by T3, independently of the pinned 2.0 client.
 const ResponseBody = Schema.Struct({
   location: Schema.Struct({ directory: Schema.String }),
   data: Schema.NullOr(
@@ -68,7 +67,6 @@ const resetTime = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 const budgetPercent = (spent: number, limit: number) =>
   limit <= 0 ? 100 : clampPercent((spent / limit) * 100);
 
-/** Undefined alone permits the legacy credential reader; null data is authoritative. */
 export const readServerUsageLimits = Effect.fn("OpenCode2Client.usageLimits")(function* (
   directory: string,
 ) {
@@ -84,7 +82,6 @@ export const readServerUsageLimits = Effect.fn("OpenCode2Client.usageLimits")(fu
         response.headers["content-type"]?.split(";")[0]?.trim() === "text/html")
     )
       return undefined;
-    // OpenCode names the upstream cause, such as an expired Console login, in its error body.
     if (response.status < 200 || response.status >= 300)
       return makeUnavailableUsageLimits({
         checkedAt,
@@ -95,7 +92,6 @@ export const readServerUsageLimits = Effect.fn("OpenCode2Client.usageLimits")(fu
         ),
       });
     const body = yield* HttpClientResponse.schemaBodyJson(ResponseBody)(response);
-    // OpenCode needs no Console workspace, so its absence is not worth a notice.
     if (body.data === null) return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
     const { go, budgets, workspace } = body.data;
     const usageURL = URL.parse(workspace.usageURL);
@@ -103,7 +99,6 @@ export const readServerUsageLimits = Effect.fn("OpenCode2Client.usageLimits")(fu
       usageURL?.protocol === "http:" || usageURL?.protocol === "https:"
         ? { externalUsage: { label: workspace.name?.trim() || workspace.id, url: usageURL.href } }
         : {};
-    // A Zen-only workspace has neither a Go subscription nor spend limits.
     if (!go && budgets.length === 0)
       return {
         ...makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" }),
@@ -173,7 +168,6 @@ export const readServerUsageLimits = Effect.fn("OpenCode2Client.usageLimits")(fu
           id: `budget_${budget.id}`,
           kind: "other",
           label: `Console · ${scope} · ${covered}${budget.per === "model" ? " · Most used model" : ""}`,
-          // Aggregate per-model spend cannot identify the exhausted model.
           ...(budget.per === "model"
             ? { modelIds: [] }
             : budget.coverage === "models"

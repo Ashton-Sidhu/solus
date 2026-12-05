@@ -15,30 +15,13 @@
     links: IssueLink[];
     onOpen: (link: IssueLink) => void;
     onUnlink: (link: IssueLink) => void;
-    /** Pick a doc, plan, automation or PR to link. Null on a client that cannot
-     *  reach a machine's index (the cloud console). */
     onAdd: (() => void) | null;
-    /** True where the section is a tab of its own rather than one band of a
-     *  scrolling column. The strip above already names it and counts it, so the
-     *  section drops its header, spends the width on 32px chips and 52px rows,
-     *  and stops capping the list — the tab *is* the "show all". */
     stacked?: boolean;
-    /** The HTML of a linked `artifact` work once its body is loaded; null
-     *  until then. Read from the works store, never fetched here. */
     artifactHtml?: (link: IssueLink) => string | null;
-    /** Asks the store to load an artifact's body for the preview. */
     onExpandArtifact?: (link: IssueLink) => void;
-    /** False while the page is mounted but hidden: a preview keeps its
-     *  expanded state, but its sandbox is not kept alive off-screen. */
     previewsEnabled?: boolean;
-    /** Files the artifact's still (and HTML, where the ticket takes it) as a
-     *  comment for the ticket. Resolves when the host has filed it. */
     onAttachArtifact?: (link: IssueLink) => Promise<void>;
-    /** What the attach control offers — "Send to GitHub", or "Attach preview"
-     *  when the task has no ticket and the comment stays local. */
     attachLabel?: string;
-    /** Move the task's pinned artifact — the one the page opens with — onto
-     *  this row, or off it. */
     onPin?: (link: IssueLink, pinned: boolean) => void;
   }
 
@@ -56,8 +39,6 @@
     onPin,
   }: Props = $props();
 
-  /** The row whose attach is in flight; the control says so and refuses a
-   *  second click, since a still takes a browser a few seconds to draw. */
   let attachingKey = $state<string | null>(null);
 
   async function attach(row: { key: string; link: IssueLink }) {
@@ -70,16 +51,11 @@
     }
   }
 
-  /** Pull requests have their own section above this one. */
   const links = $derived(linkedTableLinks(allLinks));
 
-  /** Six rows, then "Show all". Expanding does not collapse again — a user who
-   *  asked for the whole list is not asking to hide it a moment later. */
   const CAP = 6;
   let filter = $state<IssueLinkKind | null>(null);
   let expanded = $state(false);
-  /** One artifact renders in place at a time: each preview is a live
-   *  sandbox, and a task page is not a gallery of them. */
   let previewKey = $state<string | null>(null);
 
   const filters = $derived(linkFilters(links));
@@ -87,8 +63,6 @@
     links.filter((link) => filter === null || link.kind === filter).map((link) => linkRow(link)),
   );
   const shown = $derived(expanded ? rows : rows.slice(0, CAP));
-  /** The same rows the table draws, split by the Kind column the phone row has
-   *  no third column for. Uncapped: the tab is already the "show all". */
   const groups = $derived(
     linkGroups(links.filter((link) => filter === null || link.kind === filter)),
   );
@@ -104,10 +78,6 @@
 </script>
 
 {#if stacked}
-  <!-- The tab strip above already says "Linked 8", so the section spends its
-       first band on the filters instead of restating the name, and the Kind
-       column becomes the header over the rows that share it. Adding a link is
-       the page's pinned bottom bar on this tab, not a text button up here. -->
   <div class="flex flex-col gap-4 pt-3.5">
     {#if filters.length > 1}
       <div class="flex flex-wrap gap-[7px]">
@@ -167,9 +137,6 @@
                 {#if row.meta}
                   <span class="shrink-0 text-muted-foreground">{row.meta}</span>
                 {/if}
-                <!-- Unlink is a hover action on the wide table, and there is no
-                     hover here — so it is a real target beside the row's own
-                     chevron rather than a way out that only a mouse has. -->
                 <button
                   type="button"
                   class="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-muted-foreground opacity-60 active:bg-[var(--wash-2)] [-webkit-tap-highlight-color:transparent]"
@@ -393,9 +360,6 @@
         </div>
         {#if row.isArtifact && previewKey === row.key && previewsEnabled}
           {@const html = artifactHtml?.(row.link) ?? null}
-          <!-- The render sits in the table's own column, under its row; the
-               sandbox mounts only while this row is expanded and the page is
-               visible, so a hidden task page holds no live iframe. -->
           <div
             class="border-b-[.5px] border-[color-mix(in_oklch,var(--hairline)_60%,transparent)] px-1 py-2"
             data-testid="task-artifact-preview"

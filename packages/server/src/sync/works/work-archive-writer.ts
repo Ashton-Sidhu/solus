@@ -27,7 +27,6 @@ interface ClaimedWork {
   bodies: WorkArchiveBody[]
 }
 
-/** Durable batches and checked claims make restart and a lost push response safe. */
 export class WorkArchiveWriter {
   constructor(private readonly database: () => Db, private readonly transport: WorkArchiveTransport,
     private readonly now: () => number = Date.now,
@@ -63,7 +62,6 @@ export class WorkArchiveWriter {
       if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error('The archive returned an invalid commit.')
       await this.complete(claimed, commit)
     } catch {
-      // Remote errors may contain request details. Keep only a safe error in domain state.
       await this.database().run(sql`UPDATE ${workStorage} SET claim_id = NULL, claim_until = NULL,
         error = 'Git archive synchronization failed; the durable write will be retried.', due_at = ${this.now() + RETRY_MS}
         WHERE work_id = ${workId} AND claim_id = ${claimed.claimId}`)
@@ -71,7 +69,6 @@ export class WorkArchiveWriter {
     }
   }
 
-  /** Publication requires a fully accepted snapshot, not just a draft receipt. */
   async drain(workId: string): Promise<void> {
     for (let pass = 0; pass < 20; pass++) {
       await this.flush(workId)
@@ -90,7 +87,6 @@ export class WorkArchiveWriter {
       ORDER BY due_at LIMIT 20`))
     let nextDueAt: number | null = null
     let ranAny = false
-    // Bound native Git concurrency: this process runs one batch at a time.
     for (const row of rows) {
       const readyAt = row.claim_until !== null && row.claim_until > row.due_at ? row.claim_until : row.due_at
       if (readyAt > now) {
@@ -98,7 +94,7 @@ export class WorkArchiveWriter {
         continue
       }
       ranAny = true
-      try { await this.flush(row.work_id) } catch { /* Error and retry deadline are durable. */ }
+      try { await this.flush(row.work_id) } catch {  }
     }
     if (!ranAny) return nextDueAt
     return this.nextDueAt()
@@ -121,7 +117,6 @@ export class WorkArchiveWriter {
     const claimId = randomUUID()
     const now = this.now()
     return this.database().transaction(async db => {
-      // Same lock order as Work mutations: work first, then its storage mapping.
       await db.get(sql`SELECT id FROM ${works} WHERE id = ${workId} ${db.engine === 'postgres' ? sql`FOR UPDATE` : sql``}`)
       const claimed = await db.run(sql`UPDATE ${workStorage} SET claim_id = ${claimId}, claim_until = ${now + LEASE_MS}
         WHERE work_id = ${workId} AND provider = ${this.provider}
@@ -135,12 +130,10 @@ export class WorkArchiveWriter {
         const live = z.object({ needs_projection: z.number() }).nullish().parse(await db.get(sql`SELECT needs_projection FROM ${workLiveDocs}
           WHERE work_id = ${workId} AND organization_id = ${mapping.organization_id}`))
         if (live?.needs_projection) {
-          // A live receipt committed after flushLive. Do not archive its generation with an older body.
           await db.run(sql`UPDATE ${workStorage} SET claim_id = NULL, claim_until = NULL, due_at = ${now}
             WHERE work_id = ${workId} AND claim_id = ${claimId}`)
           return null
         }
-        // The work row is locked for a consistent body/metadata/revision snapshot.
         const row = workRowSchema.parse(await db.get(sql`SELECT ${workColumns(db.engine)} FROM ${works}
           WHERE id = ${workId} AND organization_id = ${mapping.organization_id} ${db.engine === 'postgres' ? sql`FOR UPDATE` : sql``}`))
         const { content: _projection, ...work } = workFromRow(row)

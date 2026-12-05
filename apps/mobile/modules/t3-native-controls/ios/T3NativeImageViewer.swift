@@ -2,8 +2,7 @@ import ImageIO
 import Photos
 import UIKit
 
-/// Full-screen image gallery modelled on Messages. It opens at once from the tapped thumbnail's
-/// own pixels and sharpens when the original arrives, so a slow or failed load never holds it back.
+
 final class T3NativeImageViewer: NSObject {
   let identifier: String
   private let completion: (Error?) -> Void
@@ -12,14 +11,11 @@ final class T3NativeImageViewer: NSObject {
   private let sourceIdentifiers: [String]
   private var titles: [String] = []
   private var urls: [URL?] = []
-  /// The original bytes on disk, kept for sharing.
   private var files: [URL?] = []
   private var placeholders: [UIImage?] = []
   private var loads: [Int: Task<Void, Never>] = [:]
   private var decodes: [Int: Task<Void, Never>] = [:]
-  /// The last queued decode; each one waits for it, so one original decodes at a time.
   private var decodeQueue: Task<Void, Never>?
-  /// Pages showing their decoded original; only the current page and its neighbours keep one.
   private var decoded: Set<Int> = []
   private var currentIndex = 0
   private var controller: T3ImageViewerController?
@@ -56,7 +52,6 @@ final class T3NativeImageViewer: NSObject {
     for index in urls.indices { load(index, retry: false) }
   }
 
-  /// Delivers a URL that was still resolving when the gallery opened, or nil when it never will.
   func update(index: Int, url: URL?) {
     guard !finished, urls.indices.contains(index), urls[index] == nil else { return }
     guard let url else {
@@ -73,7 +68,6 @@ final class T3NativeImageViewer: NSObject {
     controller.close()
   }
 
-  /// Ends at once, for a new viewer that must open while this one is still animating away.
   func finishImmediately() {
     guard !finished else { return }
     controller?.presentingViewController?.dismiss(animated: false)
@@ -109,15 +103,12 @@ final class T3NativeImageViewer: NSObject {
     }
   }
 
-  /// Every original downloads up front, but a decoded one costs far more memory than its file,
-  /// so only pages next to the current one decode, and pages further away fall back to their thumbnail.
   private func show(page index: Int) {
     currentIndex = index
     for other in decoded where !isNearCurrent(other) {
       decoded.remove(other)
       controller?.release(at: other, placeholder: placeholders[other])
     }
-    // Queued decodes for pages paged past are skipped before they start.
     for (other, task) in decodes where !isNearCurrent(other) { task.cancel() }
     for near in files.indices where isNearCurrent(near) { decode(near) }
   }
@@ -133,16 +124,13 @@ final class T3NativeImageViewer: NSObject {
       var settled = false
       defer {
         decodes[index] = nil
-        // Paged away and back while this run waited: it was cancelled, so the page asks again.
         if !settled, !finished, isNearCurrent(index), !decoded.contains(index) { decode(index) }
       }
       guard !finished, !Task.isCancelled, isNearCurrent(index), files[index] == file else { return }
-      // ImageIO reads SVG poorly or not at all; the thumbnail is vector, so redraw it at full-screen size.
       let isSVG = file.pathExtension.lowercased() == "svg"
       let image = isSVG ? nil : await Task.detached(priority: .userInitiated) { Self.decode(file) }.value
       guard !finished, !Task.isCancelled, isNearCurrent(index), files[index] == file else { return }
       if isSVG {
-        // The open transition hides the thumbnail, which draws blank until it is back.
         await controller?.untilRevealed()
         guard !finished, !Task.isCancelled, isNearCurrent(index), files[index] == file else { return }
       }
@@ -151,8 +139,6 @@ final class T3NativeImageViewer: NSObject {
         decoded.insert(index)
         controller?.setImage(image, at: index, full: true)
       } else {
-        // A corrupt download or an SVG whose thumbnail is scrolled away; retrying downloads it again.
-        // A file that is not an image must not reach Share.
         if !isSVG {
           Self.remove(file)
           files[index] = nil
@@ -176,7 +162,6 @@ final class T3NativeImageViewer: NSObject {
     files.removeAll()
     controller = nil
     DispatchQueue.main.async { [completion] in completion(nil) }
-    // After queueing the completion, so a new presentation JS starts on seeing this lands behind it.
     onFinish()
   }
 
@@ -184,8 +169,6 @@ final class T3NativeImageViewer: NSObject {
     try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
   }
 
-  /// The decoded image a thumbnail already shows, uncropped, or a snapshot of a view that draws one.
-  /// The largest image view wins, so an overlaid icon is never mistaken for the picture.
   private static func thumbnail(of view: UIView) -> UIImage? {
     var queue = [view]
     var best: (image: UIImage, area: CGFloat)?
@@ -202,7 +185,6 @@ final class T3NativeImageViewer: NSObject {
   private static func render(_ view: UIView) -> UIImage? {
     let screen = view.window?.screen.bounds.size ?? CGSize(width: 1024, height: 1024)
     let fit = min(screen.width / max(view.bounds.width, 1), screen.height / max(view.bounds.height, 1))
-    // The thumbnail was shown again after the open transition, in a frame not yet on screen.
     return snapshot(view, scale: max(1, fit) * (view.window?.screen.scale ?? 2), afterScreenUpdates: true)
   }
 
@@ -216,7 +198,6 @@ final class T3NativeImageViewer: NSObject {
     }
   }
 
-  /// Decodes off the main thread at no more than zooming needs, and keeps GIFs animated.
   nonisolated private static func decode(_ file: URL) -> UIImage? {
     guard let source = CGImageSourceCreateWithURL(file as CFURL, nil) else { return nil }
     let count = CGImageSourceGetCount(source)
@@ -230,7 +211,6 @@ final class T3NativeImageViewer: NSObject {
     var animationOptions = options
     animationOptions[kCGImageSourceThumbnailMaxPixelSize] = 1024
     animationOptions[kCGImageSourceShouldCacheImmediately] = nil
-    // Every frame stays decoded while it plays, so an animation over this budget shows its first frame.
     if count > 1, let first = CGImageSourceCreateThumbnailAtIndex(source, 0, animationOptions as CFDictionary),
       first.bytesPerRow * first.height * count <= animationByteBudget {
       var frames: [(image: UIImage, delay: Double)] = [(UIImage(cgImage: first), frameDuration(source, 0))]
@@ -238,8 +218,6 @@ final class T3NativeImageViewer: NSObject {
         guard let frame = CGImageSourceCreateThumbnailAtIndex(source, index, animationOptions as CFDictionary) else { continue }
         frames.append((UIImage(cgImage: frame), frameDuration(source, index)))
       }
-      // UIKit plays frames evenly, so each frame repeats once per tick of its delay; the repeats share
-      // one bitmap. The tick grows with the animation's length to keep the timeline near 1,000 entries.
       let total = frames.reduce(0) { $0 + $1.delay }
       let tick = max(0.02, total / 1_000)
       let timeline = frames.flatMap { frame in
@@ -259,7 +237,6 @@ final class T3NativeImageViewer: NSObject {
       ?? png?[kCGImagePropertyAPNGUnclampedDelayTime] as? Double
       ?? png?[kCGImagePropertyAPNGDelayTime] as? Double
       ?? 0.1
-    // Browsers treat near-zero delays as 0.1s.
     return delay < 0.011 ? 0.1 : delay
   }
 }
@@ -270,8 +247,7 @@ private extension Array {
   subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }
 
-/// One zoomable page. Its content never exceeds its bounds at the fitted zoom, so a vertical
-/// drag has nothing to scroll and always reaches the dismiss gesture.
+
 private final class T3ImageViewerPage: UIView, UIScrollViewDelegate {
   let scroll = UIScrollView()
   let imageView = UIImageView()
@@ -342,12 +318,10 @@ private final class T3ImageViewerPage: UIView, UIScrollViewDelegate {
     stopLoading()
     failure.isHidden = true
     let ratio = { (size: CGSize) in size.width / max(size.height, 1) }
-    // A sharper copy of the same picture keeps the reader's zoom; a different shape starts over.
     if previous == nil || abs(ratio(previous ?? .zero) - ratio(image.size)) > 0.01 { laidOutSize = .zero }
     setNeedsLayout()
   }
 
-  /// Gives back a far-away page's decoded original, keeping the thumbnail until it returns.
   func release(to placeholder: UIImage?) {
     guard isFull else { return }
     isFull = false
@@ -371,7 +345,6 @@ private final class T3ImageViewerPage: UIView, UIScrollViewDelegate {
     guard !isFull else { return }
     failure.arrangedSubviews.last?.isHidden = !retryable
     failure.isHidden = false
-    // A thumbnail stays visible behind the message, dimmed.
     imageView.alpha = imageView.image == nil ? 1 : 0.35
   }
 
@@ -403,14 +376,12 @@ private final class T3ImageViewerPage: UIView, UIScrollViewDelegate {
     imageView.transform = .identity
     imageView.frame = CGRect(x: 0, y: 0, width: size.width * fit, height: size.height * fit)
     scroll.contentSize = imageView.frame.size
-    // Enough to fill the screen and then some, or to see the original's pixels.
     let fill = max(bounds.width / imageView.frame.width, bounds.height / imageView.frame.height)
     let pixels = 1 / fit / (window?.screen.scale ?? 2)
     scroll.maximumZoomScale = max(3, fill * 1.5, pixels)
     centerImage()
   }
 
-  /// The fitted frame of the image, for the opening transition.
   func fittedFrame(in view: UIView) -> CGRect {
     layoutIfNeeded()
     return imageView.convert(imageView.bounds, to: view)
@@ -439,8 +410,7 @@ private final class T3ImageViewerPage: UIView, UIScrollViewDelegate {
   }
 }
 
-/// System bars, so UIKit places Close, the title, Save and Share: at the top and bottom of an iPhone,
-/// and in the side bar of an unfolded iPhone Duo.
+
 private final class T3ImageViewerNavigation: UINavigationController {
   init(viewer: T3ImageViewerController) {
     super.init(rootViewController: viewer)
@@ -449,7 +419,6 @@ private final class T3ImageViewerNavigation: UINavigationController {
     overrideUserInterfaceStyle = .dark
     view.backgroundColor = .clear
     if #unavailable(iOS 26.0) {
-      // Before iOS 26 bars at the scroll edge are transparent; iOS 26 gives them its edge blur instead.
       let bar = UINavigationBarAppearance()
       bar.configureWithDefaultBackground()
       navigationBar.scrollEdgeAppearance = bar
@@ -558,7 +527,6 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
     navigationItem.leftBarButtonItem = UIBarButtonItem(
       systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.close() })
     if #unavailable(iOS 26.0) {
-      // Before iOS 26 a navigation item has no subtitle, so the count sits under the title by hand.
       titleLabel.font = .preferredFont(forTextStyle: .headline)
       counterLabel.font = .preferredFont(forTextStyle: .caption1)
       counterLabel.textColor = .secondaryLabel
@@ -577,7 +545,6 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
     setContentScrollView(pager, for: .bottom)
   }
 
-  /// Shows or hides the bars through UIKit, which also moves them out of an iPhone Duo's side bar.
   private func setBarsVisible(_ visible: Bool) {
     navigationController?.setNavigationBarHidden(!visible, animated: true)
     navigationController?.setToolbarHidden(!visible, animated: true)
@@ -599,10 +566,8 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
     backdrop.frame = view.bounds
     guard view.bounds.size != laidOutSize else { return }
     laidOutSize = view.bounds.size
-    // Resizing the pager scrolls it; that must not move the reader to another page.
     isLayingOut = true
     defer { isLayingOut = false }
-    // Pages sit a gap apart, like Photos, so the pager is a gap wider than the screen.
     let pageWidth = view.bounds.width + Self.pageGap
     pager.frame = CGRect(x: -Self.pageGap / 2, y: 0, width: pageWidth, height: view.bounds.height)
     for (index, page) in pages.enumerated() {
@@ -632,14 +597,12 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
     updateActions()
   }
 
-  /// Save and Share act on the original, so they wait until the current page shows it.
   private func updateActions() {
     let ready = pages[safe: currentIndex]?.isFull == true
     saveItem.isEnabled = ready
     shareItem.isEnabled = ready
   }
 
-  // MARK: Transitions
 
   private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
 
@@ -670,7 +633,6 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
     return transition
   }
 
-  /// Returns once the open transition has finished and the thumbnails are on screen again.
   func untilRevealed() async {
     guard !revealed else { return }
     await withCheckedContinuation { revealWaiters.append($0) }
@@ -719,7 +681,6 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
     animator.startAnimation()
   }
 
-  /// Closes back into the current page's thumbnail, or away in the drag's direction when it is gone.
   func close(velocity: CGPoint = .zero) {
     closeRequested = true
     guard !transitioning, !closing else { return }
@@ -770,7 +731,6 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
     presentingViewController?.dismiss(animated: false) { [onDismissed] in onDismissed() }
   }
 
-  // MARK: Gestures
 
   func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
     guard gestureRecognizer === dismissPan else { return true }
@@ -790,7 +750,6 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
       dragAnchor = gesture.location(in: page)
       setChromeHidden(true)
     case .changed:
-      // Shrink around the finger, as Photos does, so the touched spot stays under it.
       let progress = min(1, abs(translation.y) / (view.bounds.height / 2))
       let scale = 1 - 0.3 * progress
       let offset = CGPoint(x: dragAnchor.x - page.bounds.midX, y: dragAnchor.y - page.bounds.midY)
@@ -847,12 +806,9 @@ final class T3ImageViewerController: UIViewController, UIScrollViewDelegate, UIG
     pager.setContentOffset(CGPoint(x: CGFloat(index) * pager.bounds.width, y: 0), animated: !reduceMotion)
   }
 
-  // MARK: Share, keyboard and accessibility
 
   private func save() {
     let image = pages[currentIndex].isFull ? pages[currentIndex].image : nil
-    // Original bytes keep the format and metadata; an SVG only has its rendered image. The copy
-    // belongs to this save, since closing the viewer deletes its files before Photos may read them.
     let original = fileForPage(currentIndex).flatMap { file -> URL? in
       guard file.pathExtension.lowercased() != "svg", let source = CGImageSourceCreateWithURL(file as CFURL, nil), CGImageSourceGetCount(source) > 0 else { return nil }
       let copy = FileManager.default.temporaryDirectory.appendingPathComponent("t3-save-\(UUID().uuidString)")

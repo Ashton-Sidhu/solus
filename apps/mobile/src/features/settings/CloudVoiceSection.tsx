@@ -50,7 +50,6 @@ const isApiKey = Schema.is(CloudSpeechApiKey);
 const isModelId = Schema.is(CloudSpeechModelId);
 const MODEL_ROWS = 6;
 
-/** The cloud method row for one environment; opens the provider sheet. */
 export function CloudVoiceChoice({
   environment,
   active,
@@ -95,7 +94,6 @@ function ModelPicker({
 }: {
   models: ReadonlyArray<CloudSpeechModel>;
   value: string;
-  /** The grant's model, flagged when the catalog no longer lists it. */
   current: string | undefined;
   disabled: boolean;
   onChange: (model: CloudSpeechModelId) => void;
@@ -176,7 +174,6 @@ function ModelPicker({
   );
 }
 
-/** A hairline above a row that has no `separated` prop of its own. */
 function Separated({ children }: { children: ReactNode }) {
   return <View className="border-t border-border-subtle">{children}</View>;
 }
@@ -379,7 +376,6 @@ function CloudChoices({ environment, active, onClose }: Props & { onClose: () =>
       const grantChanges = !isActive || modelChanged;
       if (credential !== undefined && keyChanged)
         return void changeKey(provider, credential, model);
-      // Model-only changes never write to the environment.
       if (grantChanges) enable(() => chooseVoiceDestination(id, provider, model));
       onClose();
     };

@@ -10,6 +10,7 @@ import { hostStarterOf } from '@solus/contracts/session-starter'
 import { agentIdSchema, type AgentId, type ExchangeProgress, type IpcContext, type SessionMeta } from '@solus/contracts/types'
 import { loadAnnotations, saveAnnotations, toggleBookmarkAnnotations } from '../../plans/annotations'
 import { listRecentProjects, trackRecentProject } from '../../recent-projects'
+import { addMemberProject } from '../../project-config/projects-manifest'
 import { formContainerCodebases } from '../../execution/sessions/session-codebase-formation'
 import { createLogger, isDebugEnabled } from '../../logger'
 import { recordOtelDuration } from '../../otel'
@@ -45,10 +46,8 @@ import { activityFor, historyWindow, mergeWindowActivity, pageWindow, readActivi
 
 const log = createLogger('main', 'history-handlers')
 
-/** The fields of a page request that decide whether it opens the session. */
 type OpeningRequest = Pick<SessionHistoryPageRequest, 'sessionId' | 'before' | 'throughEntryId' | 'openSession' | 'find'>
 
-/** A host page's rows as a client reads them: prompt images stored as assets, then projected. Adds each step's time to `profile`. */
 function projectHostPage(source: ProviderHistoryPage, profile: { promptImagesMs: number; projectionMs: number }): ProviderHistoryPage & { messages: WireSessionLoadMessage[] } {
   const startedAt = performance.now()
   const stored = storePromptImages(source.messages)
@@ -63,19 +62,11 @@ export interface HistoryDeps {
   sessionRuntime: SessionRuntime
   events: HostEventPublisher
   agentIdFromContext(ctx?: IpcContext): AgentId
-  /** Where an exchange a transcript names stands now, from the orchestrator. */
   exchangeProgress(exchangeId: string): ExchangeProgress | undefined
 }
 
 export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps): void {
   const { sessionRuntime, events, agentIdFromContext, exchangeProgress } = deps
-  // On the workspace service the history is the mirrored copy
-  // (cloud-service-model.md §6): no provider files live there.
-  /**
-   * A session's history as a client may see it: on the workspace service the
-   * rows a runner mirrored, already projected; on a host the provider's
-   * transcript, projected here.
-   */
   async function forkHistory(
     handlerCtx: HandlerCtx, sessionId: string, turnLimit: number, before?: string,
   ): Promise<ProviderHistoryPage | null> {
@@ -104,12 +95,8 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     const messages = pages.reverse().flat()
     return projectSessionHistory(storePromptImages(limit ? messages.slice(-limit) : messages))
   }
-  /** A session's activity for a history read (plans/012 §5), inside the window the read covers. */
   const sessionActivityOf = (handlerCtx: HandlerCtx, sessionId: string, window: ActivityWindow) =>
     activityFor(recordScopeOf(handlerCtx.principal), { kind: 'session', id: sessionId }, { window })
-  /** A host's metadata with its record's organization, which tells a client
-   *  where the session's record lives once this machine is gone
-   *  (docs/plans/workspace-and-machines.md §6). The workspace service has only the record. */
   const withRecord = async (handlerCtx: HandlerCtx, sessionId: string, meta: SessionMeta | null): Promise<SessionMeta | null> => {
     const record = await getSessionRecord(recordScopeOf(handlerCtx.principal), sessionId)
     if (!meta) meta = record ? sessionMetaFromRecord(record) : null
@@ -119,16 +106,12 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     if (!record) return meta
     const execution = await readSessionExecution(record.organizationId, sessionId, '')
     const described: SessionMeta = { ...meta, organizationId: record.organizationId, publication: record.publication, execution: execution ?? undefined }
-    // The provider's metadata does not name who started the session; the record does. A client
-    // nests a session's tab under its starter when the session has no delegation here.
     if (!described.startedBy && record.startedBy) described.startedBy = record.startedBy
     return described
   }
   const sessionInfoOf = async (handlerCtx: HandlerCtx, sessionId: string): Promise<SessionMeta | null> =>
     withRecord(handlerCtx, sessionId, await sessionRuntime.history.getSessionInfo(sessionId))
 
-  // A session and the sessions below it (docs/plans/session-digests.md), read in
-  // the session's own organization, as its artifacts are.
   server.register('sessionTree', async (args, ctx) => {
     const [sessionId, includeRelations] = args
     const scope = await organizationOfSession(sessionId)
@@ -142,8 +125,6 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     const links = relations.filter((_, index) => visible[index])
     const origin = hostStarterOf(root.startedBy)
     if (origin && origin.sessionId !== sessionId && !links.some((link) => link.sessionId === origin.sessionId)) {
-      // The destination already shows these starter facts in its transcript.
-      // Opening that session uses the reader's own connection on its host.
       links.unshift({
         kind: 'parent', sessionId: origin.sessionId, title: origin.hostLabel,
         runnerHostId: null, hostLabel: origin.hostLabel,
@@ -152,11 +133,9 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     return { ...tree, relations: links }
   })
 
-  // The collaboration plane's session records (docs/plans/cloud-service-model.md).
 
   server.register('sessionRecordUpsert', async (args, ctx) => {
     const [record] = args
-    // A runner's report names the runner; it cannot speak for another host. Its new record is its person's.
     const organizationId = organizationForNew(ctx.principal)
     return ctx.principal.kind === 'runner'
       ? upsertSessionRecord(organizationId, { ...record, runnerHostId: ctx.principal.hostId }, { organizationId, ownerKey: ctx.principal.ownerUserId })
@@ -178,8 +157,9 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
   server.register('trackRecentProject', async (args, ctx) => {
     const [path] = args
     try {
+      const { principal } = ctx
+      if (principal?.kind === 'org-member' && projectsVisibleTo(principal, [{ path }]).length === 0) addMemberProject(principal.userId, path)
       await trackRecentProject(path)
-      // A person opened the folder as a project: a container is a codebase from now on (docs/plans/codebases.md decision 14).
       if (path && path !== '~') await formContainerCodebases(path, ctx.actor)
     } catch (err) {
       log.error('track_recent_project_failed', { error: String(err), path })
@@ -194,8 +174,6 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
       const history = await historyOf(handlerCtx, agentId, sessionId, projectPath, limit)
       const messages = mergeWindowActivity(history, await sessionActivityOf(handlerCtx, sessionId, historyWindow(history, !!limit)), !!limit)
       if (isDebugEnabled()) {
-        // Serialize each message once and sum for the total, instead of
-        // stringifying the whole multi-MB transcript a second time.
         let totalBytes = 0
         for (const message of messages) {
           const bytes = serializedBytes(message)
@@ -218,24 +196,15 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     }
   })
 
-  /**
-   * Opening a session describes it, watches it, and reads its page in one
-   * answer. The watch joins first and replays the running turn from its prompt;
-   * the page is read after it and leaves out that same turn. The client applies
-   * the page, then the events, and has every row once
-   * (docs/plans/running-turn-open.md).
-   */
   const openSessionBesidePage = (request: OpeningRequest, mirrored: boolean, handlerCtx: HandlerCtx) => {
     if (!request.openSession || request.before || request.throughEntryId || request.find || mirrored) return null
     const { sessionId } = request
     const description = server.handle('describeSession', [sessionId], handlerCtx)
     const watchedAt = Date.now()
     const watch = server.handle('watchSession', [{ sessionId, attachRuntime: true }], handlerCtx)
-    // A failed page read leaves these unread; `abandon` removes the watch.
     void description.catch(() => {})
     void watch.catch(() => {})
     return {
-      /** The turn the page leaves out, null for none: the one the watch replayed, or one that started after it, which reached the client live. */
       runningTurnStartedAt: async (): Promise<number | null> => {
         const watched = await watch
         if (watched.runningTurnStartedAt !== undefined) return watched.runningTurnStartedAt
@@ -260,8 +229,6 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     const mirrored = isApiMode()
     const opening = openSessionBesidePage(request, mirrored, handlerCtx)
     const finishPage = (page: SessionHistoryPage) => opening ? opening.complete(page) : Promise.resolve(page)
-    // An open's page starts immediately in parallel with `watchSession` and
-    // `describeSession`, awaiting `turnLeftOut` only when trimming the running turn.
     const turnLeftOut = opening ? opening.runningTurnStartedAt() : undefined
     void turnLeftOut?.catch(() => {})
     const readPage = async (): Promise<SessionHistoryPage> => {
@@ -333,7 +300,6 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     try {
       return await readPage()
     } catch (error) {
-      // The client shows the error and opens the session again; until then it must not get this session's events.
       await opening?.abandon()
       throw error
     }
@@ -347,7 +313,6 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
       projectPath: z.string().max(16384).optional(),
       before: z.string().max(16384).optional(),
     }).strict().parse(input)
-    // Provider files live on the execution host; a mirrored record has no child transcript.
     if (isApiMode()) throw new Error('Connect to the session host to read provider child history.')
     const page = await sessionRuntime.history.loadSessionSubagent(request)
     return {
@@ -365,8 +330,6 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     return selectSessionToolInputs(messages, request.keys)
   })
 
-  // Any reader of the session may report: a height is cosmetic, and the frame
-  // corrects it the moment its own render reports.
   server.register('artifactFrameHeightReport', async ([input]) => {
     const report = z.strictObject({
       sessionId: z.string().min(1).max(200),
@@ -436,9 +399,7 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
 
   server.register('generateSessionMetadata', async (args, ctx) => {
     const [promptText, cwd, context] = args
-    // The run uses the caller's own provider login, as their turns do.
     const organizationId = context?.sessionId ? await organizationOfSession(context.sessionId) : LOCAL_ORGANIZATION_ID
-    // The caller's own writing model, from this host's copy of their preferences.
     return generateSessionMetadata(sessionRuntime, promptText, cwd, context, (provider) => sessionRuntime.seatForTurn(ctx.actor, provider), organizationId, actingPreferences(organizationId))
   })
 
@@ -446,7 +407,6 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
     const [sessionId] = args
     return ensureBackgroundSessionTitle(sessionRuntime, events, {
       sessionId,
-      // The preferences the session's run carried; else the caller's, from this host's copy.
       preferences: await sessionExecutionPreferences(sessionId) ?? actingPreferences(await organizationOfSession(sessionId)),
       actor: ctx.actor,
     })
@@ -507,11 +467,9 @@ export function registerHistoryHandlers(server: SolusServer, deps: HistoryDeps):
   server.register('savePlanAnnotations', async (args, ctx) => {
     const [annotations] = args
     try {
-      // The client sends the whole plan; whatever it wrote and the host has not stamped yet is the caller's.
       const by = attributionOf(ctx.actor)
       await saveAnnotations(recordScopeOf(ctx.principal), { ...annotations, comments: stampComments(annotations.comments, by) }, by)
       sessionRuntime.history.invalidatePlanCaches(annotations.sessionId)
-      // Every open copy of the plan, the sender's included, re-reads the threads the host now holds.
       notifyAnnotationsChanged({ kind: 'plan', targetId: `${annotations.sessionId}__${annotations.planToolUseId}` })
       return { ok: true }
     } catch (err) {

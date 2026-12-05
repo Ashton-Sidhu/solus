@@ -52,7 +52,6 @@ const lastPrintedLines = (output: string): string => {
   const lines = NodeUtil.stripVTControlCharacters(output)
     .split("\n")
     .map((line) => line.trimEnd())
-    // A carriage return inside a line redraws it, so only the text after the last one is visible.
     .map((line) => line.slice(line.lastIndexOf("\r") + 1).trim())
     .filter((line) => line.length > 0)
     .slice(-MAX_LOGIN_OUTPUT_LINES)
@@ -148,7 +147,6 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
         );
       if (inspected.status !== "ready")
         return yield* failure("methods", "Prepare this ACP agent before signing in.");
-      // Path overrides can change in place; cache discovery only for registry versions.
       if (inspected.version !== null && knownMethods?.version === inspected.version)
         return knownMethods.methods;
       const resolved = yield* resolve;
@@ -223,7 +221,6 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
           failure("start", "Could not open the provider sign-in terminal.", cause),
         ),
       );
-    // Kept in the callback so output that arrives just before exit is not lost to the reader.
     let printed = "";
     const detachData = process.onData((data) => {
       printed = (printed + data).slice(-4_096);
@@ -333,8 +330,6 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
         if (method.type === "terminal") {
           yield* Scope.close(runtimeScope, Exit.void);
           yield* runTerminal(resolved, method, context).pipe(Effect.scoped);
-          // Terminal login is a separate invocation. Reconnect after it exits so
-          // the ACP process reads the credentials its login command persisted.
           const verifiedRuntime = yield* makeRuntime(resolved.spawn);
           yield* context.verifying;
           yield* verifiedRuntime
@@ -360,8 +355,6 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
                 ),
               );
           }
-          // Legacy env_var methods use the secret-backed environment fields in
-          // provider settings. Never send their ID to authenticate.
           yield* context.verifying;
           yield* runtime
             .start()
@@ -404,7 +397,6 @@ export const makeAcpRegistryAuth = Effect.fn("makeAcpRegistryAuth")(function* (o
   ).pipe(Effect.andThen(options.onChanged(false)));
   return yield* ProviderAuthFlow.make({
     instanceId: options.instanceId,
-    // ACP omits credential scope; assume an agent's instances share credentials in this environment.
     credentialBinding: { owner: "provider", key: `acp:${agentKey}` },
     methods,
     ...(options.settings.authMethodId ? { defaultMethodId: options.settings.authMethodId } : {}),

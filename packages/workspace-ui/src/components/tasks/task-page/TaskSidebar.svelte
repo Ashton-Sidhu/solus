@@ -30,18 +30,14 @@
 
   interface Props {
     task: Issue;
-    /** Why each field editor is disabled (`taskFieldLocks`). */
     locks: TaskFieldLocks;
-    /** The task's column in each source that lists it. */
     placements: TaskPlacementLabel[];
-    /** What the move menu offers (`taskMoveGroups`). */
     moveGroups: TaskMoveGroup[];
     labelCandidates: string[];
     assigneeCandidates: IssueAssigneeCandidate[];
     assigneeCandidatesLoading: boolean;
     assigneeCandidatesError: string | null;
     onMove: (target: IssueMoveTarget) => void;
-    /** Answers false when the provider refused the change. */
     onSave: (patch: IssueUpdatePatch) => Promise<boolean>;
     onOpenExternal: (url: string) => void;
     onOpenAssigneeMenu: () => void;
@@ -63,13 +59,10 @@
   }: Props = $props();
 
   const bars = $derived(priorityBars(task.priority));
-  // Issue labels are names alone; the picker draws them in the accent.
   const taskLabels = $derived(task.labels.map((name) => ({ name })));
   const labelCandidateOptions = $derived(labelCandidates.map((name) => ({ name })));
   const epic = $derived(taskEpicRow(task));
 
-  /** The date input holds what the person chose. When the provider refuses
-   *  the change, the input takes the task's date back. */
   async function saveDueDate(input: HTMLInputElement): Promise<void> {
     const saved = await onSave({ dueDate: input.value || null });
     if (!saved) input.value = task.dueDate ?? "";
@@ -108,8 +101,6 @@
       </TaskStatusMenu>
     </div>
 
-    <!-- The task's column in each source that lists it. The Status menu above
-         moves the task; these rows only say where it is. -->
     {#each placements as placement (placement.sourceKey)}
       <div class={ROW}>
         <span class={ROW_LABEL}>Column</span>
@@ -185,7 +176,6 @@
           <span class="shrink-0 text-muted-foreground opacity-80">{taskRef(task)}</span>
         </button>
       {:else}
-        <!-- A draft is on a board only: it has no page on the provider. -->
         <span class="{VALUE} min-w-0">
           <SourceLogo source={task.providerId} />
           <span class="truncate">{PROVIDER_NAMES[task.providerId]}</span>
@@ -195,9 +185,6 @@
       {/if}
     </div>
 
-    <!-- Read-only: the epic comes with the task from its provider, and Solus
-         never moves a task between epics. Its description is agent context, so
-         the row only names it and opens it on the provider. -->
     {#if epic}
       {@const epicUrl = epic.url}
       <div class={ROW}>

@@ -1,11 +1,4 @@
-// Adapted from T3 Code reviewCommentSelection.ts (MIT, see apps/mobile/UPSTREAM.md).
 
-/**
- * Line feedback and the source it is about, sent inside a user message as a
- * `<review_comment>` block. Mobile review selections store diff-row indexes in
- * `startIndex` and `endIndex`; desktop diff feedback stores file line numbers.
- * Only `rangeLabel` names file lines on every client.
- */
 export interface ReviewInlineComment {
   readonly id: string
   readonly sectionId: string
@@ -28,9 +21,7 @@ export interface ReviewCommentLocation {
   line?: number
 }
 
-// The closing tag must start a line. The serializer always writes it so, and a
-// diff line always starts with a change marker, so a `</review_comment>` inside
-// the reviewed source or the comment prose does not end the block.
+
 const REVIEW_COMMENT_BLOCK_PATTERN = /<review_comment\b([^>]*)>\s*([\s\S]*?)\n<\/review_comment>/g
 const REVIEW_COMMENT_ATTRIBUTE_PATTERN = /([a-zA-Z][a-zA-Z0-9_-]*)="([^"]*)"/g
 const REVIEW_COMMENT_FENCE_PATTERN = /(`{3,})([^\s`]*)[^\n]*\n([\s\S]*?)\n\1/g
@@ -51,7 +42,6 @@ function unescapeAttribute(value: string): string {
     .replace(/&amp;/g, '&')
 }
 
-/** Keep line feedback and its selected source together across every client. */
 export function formatReviewComment(comment: Omit<ReviewInlineComment, 'id'>): string {
   const longestBacktickRun = Math.max(0, ...Array.from(comment.diff.matchAll(/`+/g), (match) => match[0].length))
   const fence = '`'.repeat(Math.max(3, longestBacktickRun + 1))
@@ -74,7 +64,6 @@ export function formatReviewComment(comment: Omit<ReviewInlineComment, 'id'>): s
   ].join('\n')
 }
 
-/** The file and first line a review card opens, read from the range label. */
 export function reviewCommentLocation(
   comment: Pick<ReviewInlineComment, 'filePath' | 'rangeLabel'>,
 ): ReviewCommentLocation {
@@ -102,7 +91,6 @@ function parseReviewInlineComment(
   const sectionId = attributes.get('sectionId')?.trim()
   if (!filePath || !sectionId || startIndex === null || endIndex === null) return null
 
-  // The last fence is the selected source; earlier fences belong to the prose.
   const fence = Array.from(rawBody.matchAll(REVIEW_COMMENT_FENCE_PATTERN)).at(-1)
   return {
     id: `review-comment:${index}:${sectionId}:${filePath}:${startIndex}:${endIndex}`,
@@ -118,7 +106,6 @@ function parseReviewInlineComment(
   }
 }
 
-/** Split a user message into prose and review cards. A malformed block stays prose. */
 export function parseReviewCommentMessageSegments(value: string): ReadonlyArray<ReviewCommentMessageSegment> {
   const segments: ReviewCommentMessageSegment[] = []
   let cursor = 0

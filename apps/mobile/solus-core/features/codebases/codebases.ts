@@ -27,21 +27,6 @@ import type { HostEventMap, HostEventName } from '@solus/contracts/host-events'
 import { hostPathKey } from '@solus/contracts/host-path'
 import { Listeners } from '../../lib/listeners'
 
-/**
- * The codebases of this phone (docs/plans/codebases.md decision 6 and §10).
- * The rules are the rules of the desktop and web store
- * (`contexts/codebases/codebases.store.svelte.ts`): each host keeps the full
- * record of each codebase. This model reads the copies of each connected host,
- * shows the newest copy of each codebase, and sends that copy to each host
- * that has an older one or none. A change by the person goes to each connected
- * host; a host that is away gets it when it is ready again. The members of a
- * codebase are not in the record: each host reads them from its disk when a
- * screen asks.
- *
- * Every copy belongs to one account and one organization (`scope`). A change
- * of the scope forgets every copy, and an answer that was asked for in the
- * earlier scope is dropped.
- */
 
 export type CodebaseHostApi = Pick<HostApi, 'codebaseList' | 'codebaseSave' | 'codebaseMembers' | 'codebaseScanFolder'>
 
@@ -50,45 +35,33 @@ export interface CodebaseHostConnection {
   readonly events: { subscribe<K extends HostEventName>(type: K, listener: (payload: HostEventMap[K]) => void): () => void }
 }
 
-/** One host of this phone that can run work. */
 export interface CodebaseMachine {
-  /** This phone's id for the host. */
   hostId: string
-  /** The id that a root names this host by (decision 2). */
   installationId: string
   label: string
-  /** The connection of the host while this phone can do work on it and may use it. Null while the host is away. */
   connection: CodebaseHostConnection | null
-  /** The server session of the connection. A new one means the host must be read again. */
   generation: number
 }
 
 export interface CodebasesDeps {
   opening?(hostId: string): Promise<Codebase[] | null> | undefined
-  /** The account and the organization that every read and every send belongs to. */
   scope(): string
-  /** Each host of this phone. The workspace service is not one: it keeps no codebases. */
   machines(): CodebaseMachine[]
-  /** A host, a connection, or the account changed. */
   onChange(listener: () => void): () => void
   uuid(): string
   now?(): number
 }
 
-/** `unavailable`: the host answered with an error, for example an older host without codebases. */
 export type CodebaseHostStatus = 'loading' | 'ready' | 'unavailable'
 
 export interface CodebaseHost {
   hostId: string
   installationId: string
   label: string
-  /** This phone can do work on the host now. */
   isReady: boolean
-  /** The read of the host's codebases. Null while the host is away. */
   status: CodebaseHostStatus | null
 }
 
-/** A folder on a host of this phone, before it is a root. */
 export interface CodebaseRootChoice {
   hostId: string
   path: string
@@ -96,27 +69,19 @@ export interface CodebaseRootChoice {
 
 export interface CodebaseRootMembers {
   root: CodebaseRoot
-  /** The folder of the root itself. Null until its host answers. */
   member: CodebaseMember | null
-  /** The repositories found inside the root. */
   found: CodebaseMember[]
-  /** Folders that a `.code-workspace` file in the root lists and that are not roots. Never added by themselves. */
   suggestions: CodebaseFolderSuggestion[]
 }
 
-/** `unknown`: no host of this phone has the installation id that the roots name. */
 export type CodebaseHostPresence = 'ready' | 'away' | 'unknown'
 
-/** The roots of one codebase on one host, with what that host read from its disk. */
 export interface CodebaseHostMembers {
   installationId: string
-  /** This phone's id for the host. Null when this phone does not know the host. */
   hostId: string | null
   label: string | null
   presence: CodebaseHostPresence
-  /** `idle`: the host was not asked. */
   state: 'idle' | 'loading' | 'ready' | 'error'
-  /** The members are the last answer of the host, not a current one. */
   isStale: boolean
   error: string | null
   roots: CodebaseRootMembers[]
@@ -124,13 +89,11 @@ export interface CodebaseHostMembers {
 
 interface MemberRead {
   members: CodebaseMember[]
-  /** By the path key of a root. */
   suggestions: Map<string, CodebaseFolderSuggestion[]>
   state: 'loading' | 'ready' | 'error'
   isStale: boolean
   hasAnswer: boolean
   error: string | null
-  /** The roots on the host when it was asked (`hostRootsKey`). */
   rootsKey: string
 }
 
@@ -139,14 +102,12 @@ interface PendingSend {
   isSettled: boolean
 }
 
-/** The connection that the list of a host was read on, and the watch of its `codebases.changed` event. */
 interface FollowedHost {
   connection: CodebaseHostConnection
   generation: number
   stop: () => void
 }
 
-/** The key of this phone's own copies in the merge. No host has this id. */
 const CLIENT_COPIES = '\u0000client'
 
 const NOT_READ: MemberRead = { members: [], suggestions: new Map(), state: 'loading', isStale: false, hasAnswer: false, error: null, rootsKey: '' }
@@ -162,18 +123,13 @@ function requiredName(name: string): string {
 }
 
 export class Codebases {
-  /** Every change of what the answers below give. */
   readonly changes = new Listeners()
-  /** The newest copy that this phone knows of each codebase, by id. A deleted codebase is here as its tombstone. */
   private readonly newest = new Map<string, Codebase>()
   private readonly hostStatus = new Map<string, CodebaseHostStatus>()
   private readonly memberReads = new Map<string, MemberRead>()
-  /** The last answer of each host, deleted copies included. Kept while a host is away. */
   private readonly copiesByHost = new Map<string, Codebase[]>()
   private readonly listReads = new Map<string, Promise<Codebase[]>>()
-  /** One send for each host and copy, until the host is read again: a host that refuses a copy is not asked in a loop. */
   private readonly sends = new Map<string, PendingSend>()
-  /** The newest read of each host's members. A token is never used again, so an old answer cannot look current. */
   private readonly memberReadTokens = new Map<string, number>()
   private memberReadCount = 0
   private readonly membersWatched = new Map<string, number>()
@@ -181,7 +137,6 @@ export class Codebases {
   private watchCount = 0
   private stopWatching: (() => void) | null = null
   private scope: string
-  /** Rises when the scope changes. An answer of an earlier scope is dropped. */
   private scopeCount = 0
   private changeCount = 0
   private liveList: { at: number; codebases: Codebase[] } | null = null
@@ -190,12 +145,10 @@ export class Codebases {
     this.scope = deps.scope()
   }
 
-  /** A number that rises with each change: a screen reads the answers again when it differs. */
   get revision(): number {
     return this.changeCount
   }
 
-  /** Screens that show codebases hold one shared watch over every host. */
   watch(): () => void {
     if (this.watchCount++ === 0) {
       this.stopWatching = this.deps.onChange(() => this.followHosts())
@@ -210,7 +163,6 @@ export class Codebases {
     }
   }
 
-  /** The hosts of this phone, with the state of the read of their codebases. */
   hosts(): CodebaseHost[] {
     return this.deps.machines().map((machine) => ({
       hostId: machine.hostId,
@@ -221,7 +173,6 @@ export class Codebases {
     }))
   }
 
-  /** The host of this phone that a root names; null when this phone does not know it. */
   hostOf(installationId: string): CodebaseHost | null {
     const hosts = this.hosts()
     return hosts.find((host) => host.installationId === installationId)
@@ -229,7 +180,6 @@ export class Codebases {
       ?? null
   }
 
-  /** The codebases that are not deleted, by name. The same list until a change. */
   codebases(): Codebase[] {
     if (this.liveList?.at !== this.changeCount) {
       this.liveList = { at: this.changeCount, codebases: liveCodebases(this.newest.values()) }
@@ -237,7 +187,6 @@ export class Codebases {
     return this.liveList.codebases
   }
 
-  /** One codebase that is not deleted. */
   codebaseOf(codebaseId: string): Codebase | undefined {
     const codebase = this.newest.get(codebaseId)
     return codebase && isLiveCodebase(codebase) ? codebase : undefined
@@ -247,34 +196,21 @@ export class Codebases {
     return this.newest.get(codebaseId)?.deletedAt != null
   }
 
-  /** The codebases that hold a folder on a host of this phone: the folder is a root, or it is inside a root. */
   codebasesOfFolder(hostId: string, path: string): Codebase[] {
     const installationId = this.installationIdOf(hostId)
     return installationId ? codebasesHolding(this.codebases(), { installationId, path }) : []
   }
 
-  /**
-   * True when a folder on a host of this phone is the container root of a
-   * codebase. Such a folder is a codebase, never a project: no project list
-   * shows it (docs/plans/codebases.md decision 14).
-   */
   isContainerRoot(hostId: string, path: string): boolean {
     return this.containerCodebaseAt(hostId, path) !== undefined
   }
 
-  /** The codebase whose container root is a folder on a host of this phone. A draft in that folder shows its name. */
   containerCodebaseAt(hostId: string, path: string): Codebase | undefined {
     const installationId = this.installationIdOf(hostId)
     if (installationId === null) return undefined
     return this.codebases().find((codebase) => isContainerRoot([codebase], { installationId, path }))
   }
 
-  /**
-   * The roots of one codebase, grouped by host, with the members that each
-   * host read. A host that is away keeps its last answer with `isStale`. A
-   * root on a host that this phone does not know stays in the list with
-   * `presence: 'unknown'`.
-   */
   membersOf(codebaseId: string): CodebaseHostMembers[] {
     const codebase = this.codebaseOf(codebaseId)
     if (!codebase) return []
@@ -305,7 +241,6 @@ export class Codebases {
     })
   }
 
-  /** Read the codebases of one host, deleted ones included, then send each host the copies it does not have. */
   async load(hostId: string, opening?: Promise<Codebase[] | null>): Promise<void> {
     this.followScope()
     const connection = this.connectionOf(hostId)
@@ -315,7 +250,6 @@ export class Codebases {
     this.listReads.set(hostId, read)
     try {
       const copies = await read
-      // A newer read replaces this one, and a host that went away or a new scope has no current answer.
       if (this.listReads.get(hostId) !== read || !this.hostStatus.has(hostId)) return
       this.copiesByHost.set(hostId, copies)
       this.forgetSettledSends(hostId)
@@ -331,11 +265,6 @@ export class Codebases {
     }
   }
 
-  /**
-   * Make a codebase of one container folder, or of two or more folders. Each
-   * root is scanned on its host, and the resolved path is stored. One folder
-   * that is not a container is refused: it is a project.
-   */
   async create(name: string, roots: readonly CodebaseRootChoice[]): Promise<Codebase> {
     const codebaseName = requiredName(name)
     const scannedRoots: CodebaseRoot[] = []
@@ -356,10 +285,6 @@ export class Codebases {
     return this.commit({ ...current, name: codebaseName, updatedAt: nextUpdatedAt(current, this.now()) })
   }
 
-  /**
-   * Choose the colour or the icon of the badge, or clear the choice (`null`),
-   * so it comes from the name again. An absent field keeps its choice.
-   */
   async setBadge(codebaseId: string, change: { color?: CodebaseColor | null; icon?: CodebaseIcon | null }): Promise<Codebase> {
     const current = this.requiredCodebase(codebaseId)
     const badge = withCodebaseBadge(current.badge, change)
@@ -370,16 +295,9 @@ export class Codebases {
     return this.commit(next)
   }
 
-  /**
-   * Add a folder on a host of this phone. The host scans it, and the resolved
-   * path is stored. Throws `CodebaseRootRefused` for a folder that is already a
-   * root, for a folder that is inside a root or holds one, for a folder that
-   * does not exist, and when the codebase is full.
-   */
   async addRoot(codebaseId: string, choice: CodebaseRootChoice): Promise<Codebase> {
     this.requiredCodebase(codebaseId)
     const root = await this.scannedRoot(choice)
-    // Read again: the codebase can change while the host scans.
     const current = this.requiredCodebase(codebaseId)
     const refusal = rootRefusal(current.roots, root)
     if (refusal) throw new CodebaseRootRefused(refusal)
@@ -388,11 +306,6 @@ export class Codebases {
     return saved
   }
 
-  /**
-   * Take a root out of the codebase. No file is deleted. Throws
-   * `CodebaseRootRefused` when the roots that stay are not a codebase (fewer
-   * than two, and no container): the person deletes the codebase.
-   */
   async removeRoot(codebaseId: string, root: Pick<CodebaseRoot, 'installationId' | 'path'>): Promise<Codebase> {
     const current = this.requiredCodebase(codebaseId)
     const roots = current.roots.filter((existing) => !isSameRoot(existing, root))
@@ -404,7 +317,6 @@ export class Codebases {
     return saved
   }
 
-  /** Delete a codebase on each host. The delete is a copy with `deletedAt`, so it moves as a save does. No file is deleted. */
   async delete(codebaseId: string): Promise<void> {
     const current = this.requiredCodebase(codebaseId)
     const deletedAt = nextUpdatedAt(current, this.now())
@@ -415,7 +327,6 @@ export class Codebases {
     this.changed()
   }
 
-  /** A screen shows the members of a codebase: read them now, and again when a host is ready or the roots change. */
   watchMembers(codebaseId: string): () => void {
     this.membersWatched.set(codebaseId, (this.membersWatched.get(codebaseId) ?? 0) + 1)
     void this.refreshMembers(codebaseId)
@@ -426,14 +337,12 @@ export class Codebases {
     }
   }
 
-  /** Read the members of a codebase from the disk of each ready host that a root names. */
   async refreshMembers(codebaseId: string): Promise<void> {
     const codebase = this.codebaseOf(codebaseId)
     if (!codebase) return
     await Promise.all(this.readyHostsOf(codebase).map((host) => this.readMembers(codebase, host)))
   }
 
-  /** The person removed a host from this phone: its copies and its members leave with it. */
   forgetHost(hostId: string): void {
     this.followed.get(hostId)?.stop()
     this.followed.delete(hostId)
@@ -469,11 +378,6 @@ export class Codebases {
     this.changed()
   }
 
-  /**
-   * Follow the hosts of this phone: read a host when it is ready on a new
-   * connection, and keep only the last answer of a host that went away. A new
-   * account or organization starts with nothing.
-   */
   private followHosts(): void {
     this.followScope()
     const machines = this.deps.machines()
@@ -487,7 +391,6 @@ export class Codebases {
         continue
       }
       if (followed?.connection === machine.connection && followed.generation === machine.generation) continue
-      // A new server session: the answers of the earlier one are not current.
       if (followed) this.hostWentAway(machine.hostId)
       const hostId = machine.hostId
       this.followed.set(hostId, {
@@ -501,7 +404,6 @@ export class Codebases {
     }
   }
 
-  /** The account or the organization changed: no copy, no member, and no send of the earlier one stays. */
   private followScope(): void {
     const scope = this.deps.scope()
     if (scope === this.scope) return
@@ -548,12 +450,6 @@ export class Codebases {
     return rootFor(installationId, scan)
   }
 
-  /**
-   * A change by the person: show it now, and send it to each host whose list
-   * was read. A host that is read later gets it from `sync`. When no host
-   * keeps the change, the list shows the earlier copy again and the error goes
-   * to the caller.
-   */
   private async commit(next: Codebase): Promise<Codebase> {
     const readyHostIds = [...this.hostStatus].filter(([, status]) => status === 'ready').map(([hostId]) => hostId)
     if (readyHostIds.length === 0) throw new Error('No host is ready. Connect a host, then try again.')
@@ -576,7 +472,6 @@ export class Codebases {
     return this.newest.get(next.id) ?? next
   }
 
-  /** Merge every copy this phone knows, and send each ready host the copies it does not have. */
   private sync(): void {
     const merged = mergeCodebases(new Map([...this.copiesByHost, [CLIENT_COPIES, [...this.newest.values()]]]))
     let hasNewer = false
@@ -592,7 +487,6 @@ export class Codebases {
     }
   }
 
-  /** Send one copy to one host, one time. The host answers the copy it keeps. */
   private send(hostId: string, copy: Codebase): Promise<void> {
     const key = `${hostId}\n${copy.id}\n${copy.updatedAt}`
     const known = this.sends.get(key)
@@ -603,17 +497,14 @@ export class Codebases {
       promise: Promise.resolve()
         .then(() => this.requiredConnection(hostId).api.codebaseSave(copy))
         .then((kept) => {
-          // The answer of an earlier account or organization is not a copy of this one.
           if (scopeCount !== this.scopeCount) return
           const copies = this.copiesByHost.get(hostId) ?? []
           this.copiesByHost.set(hostId, [...copies.filter((existing) => existing.id !== kept.id), kept])
-          // The host has a newer copy: that copy is the current one, and the other hosts get it.
           if (kept.updatedAt > copy.updatedAt) this.sync()
         })
         .finally(() => { pending.isSettled = true }),
     }
     this.sends.set(key, pending)
-    // Reported one time here: `sync` does not wait for the answer.
     pending.promise.catch((error) => console.error('codebase send failed', hostId, error))
     return pending.promise
   }
@@ -624,7 +515,6 @@ export class Codebases {
     }
   }
 
-  /** A host that went away: its list has no current read, and its members stay as its last answer. */
   private hostWentAway(hostId: string): void {
     this.followed.get(hostId)?.stop()
     this.followed.delete(hostId)
@@ -632,7 +522,6 @@ export class Codebases {
     this.listReads.delete(hostId)
     for (const [key, read] of this.memberReads) {
       if (!key.endsWith(`\n${hostId}`)) continue
-      // An answer that is still on its way is not a current one.
       this.memberReadTokens.delete(key)
       if (read.hasAnswer) this.memberReads.set(key, { ...read, state: 'ready', isStale: true })
       else this.memberReads.delete(key)
@@ -654,7 +543,6 @@ export class Codebases {
     return hosts
   }
 
-  /** The list of a host was read: read the members that a screen shows when the host has no current answer for them. */
   private readWatchedMembers(hostId: string): void {
     for (const codebaseId of this.membersWatched.keys()) {
       const codebase = this.codebaseOf(codebaseId)
@@ -662,7 +550,6 @@ export class Codebases {
     }
   }
 
-  /** Read the members of a codebase again on each ready host whose roots changed or whose answer is not current. */
   private readChangedMembers(codebase: Codebase, onlyHostId?: string): void {
     const namedHostIds = new Set<string>()
     for (const host of this.readyHostsOf(codebase)) {
@@ -674,7 +561,6 @@ export class Codebases {
       if (!isCurrent) void this.readMembers(codebase, host)
     }
     if (onlyHostId) return
-    // A host that the roots no longer name has no members of this codebase.
     let hasDropped = false
     for (const key of this.memberReads.keys()) {
       if (!key.startsWith(`${codebase.id}\n`)) continue
@@ -698,14 +584,12 @@ export class Codebases {
     const isCurrent = () => this.memberReadTokens.get(key) === token
     this.setMemberRead(key, { ...previous, state: 'loading', error: null, rootsKey })
     try {
-      // A host reads its members from the roots of the copy it keeps: a host with no copy, or an older one, gets the copy first.
       const kept = this.copiesByHost.get(host.hostId)?.find((copy) => copy.id === codebase.id)
       if ((kept?.updatedAt ?? -1) < codebase.updatedAt) await this.send(host.hostId, codebase)
       const members = await connection.api.codebaseMembers(codebase.id)
       if (!isCurrent()) return
       const answered: MemberRead = { members, suggestions: previous.suggestions, state: 'ready', isStale: false, hasAnswer: true, error: null, rootsKey }
       this.setMemberRead(key, answered)
-      // The members answer has no suggestions: the scan of each root that exists gives them.
       const suggestions = new Map<string, CodebaseFolderSuggestion[]>()
       for (const member of members) {
         if (member.discovered || member.state === 'missing') continue

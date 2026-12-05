@@ -3,23 +3,12 @@
   import { cn } from "../../lib/tw";
   import { formatMessageTime } from "../../lib/sessionUtils";
 
-  /**
-   * §17 — the transcript's one divider: two hairlines and a pill at a 4% wash.
-   * Everything that interrupts the thread uses it — a stop, an interrupt notice,
-   * a fork, a handoff, a move into a worktree — so there is one shape to learn.
-   *
-   * Retry rides *inside* the pill behind a hairline separator; it never becomes a
-   * second element under the divider, and never a card or a banner.
-   */
   interface Props {
     children: Snippet;
     glyph?: Snippet;
-    /** The emphasised span after the label — a title, a branch, a worktree. */
     title?: Snippet;
-    /** One ghost segment on the right end. Not valid together with `onclick`. */
     action?: Snippet;
     timestamp?: number;
-    /** Callers style the content, never the chassis. */
     glyphClass?: string;
     titleClass?: string;
     onclick?: () => void;
@@ -117,7 +106,6 @@
     line-height: 1.125rem;
   }
 
-  /* The ghost segment brings its own right padding. */
   .divider-pill.has-action {
     padding-right: 0.25rem;
   }
@@ -168,8 +156,6 @@
     background: color-mix(in oklch, var(--foreground) 12%, transparent);
   }
 
-  /* The one ghost control §17 allows on a divider, styled here so every caller's
-     retry is the same segment. */
   :global(.divider-action) {
     display: inline-flex;
     flex-shrink: 0;

@@ -24,7 +24,6 @@ interface RepositoryGitAction {
   readonly cwd: string;
 }
 
-// The tracked repository a thread last ran an action in, so the thread can show its progress.
 const repositoryGitActionAtom = Atom.make<RepositoryGitAction | null>(null).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:repository-git-action"),
@@ -61,7 +60,6 @@ export function showGitActionResult({
   threadRef,
   ...notification
 }: GitActionResultNotification & { readonly threadRef: ScopedThreadRef }): void {
-  // Best effort: devices without a haptics engine reject.
   Haptics.notificationAsync(
     notification.type === "success"
       ? Haptics.NotificationFeedbackType.Success
@@ -118,7 +116,6 @@ function formatElapsedSeconds(
   return resolve(msg("Running for {elapsed}s", { elapsed: String(elapsed) }));
 }
 
-/** Checkout progress and the selected thread's own Git result. */
 export function useGitActionProgress(
   target: VcsActionTarget,
   threadRef: ScopedThreadRef | null,
@@ -143,7 +140,6 @@ export function useGitActionProgress(
   );
   const resolve = useMessages();
 
-  // Only a running action shows elapsed time, so only it subscribes to the second tick.
   const nowMs = useSyncExternalStore(
     actionState.isRunning ? secondTick.subscribe : subscribeNever,
     secondTick.getSnapshot,

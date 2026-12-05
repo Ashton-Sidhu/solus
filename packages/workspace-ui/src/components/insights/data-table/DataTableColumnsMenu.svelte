@@ -5,10 +5,6 @@
   import * as DropdownMenu from '../../ui/dropdown-menu'
   import type { InsightsTableFeatures } from './data-table-features'
 
-  // Which columns a table shows. It is its own control rather than part of the
-  // toolbar because it belongs at the trailing edge of the header band, and a
-  // grain's own controls — a status filter, a grouping toggle — sit between it
-  // and the search field.
 
   let { table }: { table: SvelteTable<InsightsTableFeatures, TData> } = $props()
 </script>

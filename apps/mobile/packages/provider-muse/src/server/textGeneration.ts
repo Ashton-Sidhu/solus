@@ -99,7 +99,6 @@ const isMuseTurnFailure = Schema.is(MuseTurnFailure);
 function museFailureDetail(cause: unknown): string {
   const error =
     isMuseSdkError(cause) && isMuseTurnFailure(cause.cause) ? cause.cause.turnError : undefined;
-  // Muse sends `quota` only for quota exhaustion, which it still labels `modelError`.
   if (error?.quota !== undefined || isMuseUsageLimitFailure(error?.message))
     return "Muse Code usage limit reached. Try again after it resets.";
   if (error?.kind === "authRequired")
@@ -126,7 +125,6 @@ async function generateMuseText(
     resolveCompletion = resolve;
     rejectCompletion = reject;
   });
-  // Notifications may settle the turn before the turn/start acknowledgement arrives.
   void completion.catch(() => {});
   const rejectInteractive = async (method: string, params: Record<string, unknown>) => {
     if (method === "approval/requested") {
@@ -165,7 +163,6 @@ async function generateMuseText(
         const completed = decodeCompleted(notification.params);
         if (completed.sessionId !== sessionId || completed.turnId !== turnId) return;
         if (completed.terminal === "completed") {
-          // A turn may include commentary before its final structured answer.
           const answer = [...messages.values()].findLast((item) => !item.retracted);
           if (answer?.truncated) {
             rejectCompletion(new Error("Muse text generation returned a truncated response."));
@@ -275,7 +272,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
       ),
     );
     const response = yield* Effect.gen(function* () {
-      // Metadata requests already include their context and do not need checkout configuration.
       const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3code-muse-text-" });
       const host = yield* Effect.acquireRelease(
         createMuseSdkHostEffect(
@@ -284,7 +280,6 @@ export const makeMuseTextGeneration = Effect.fn("makeMuseTextGeneration")(functi
             cwd,
             ...(environment ? { environment } : {}),
             readOnly: true,
-            // Muse derives SDK turn events from its session log, including completion.
             sessionLogging: true,
           },
           createHost,

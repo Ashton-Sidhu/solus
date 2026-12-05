@@ -7,7 +7,6 @@ export type HostCredentialReference = [name: string, template: string]
 
 const REFERENCE = /\$\{(?:env:([A-Za-z_][A-Za-z0-9_]*)|([A-Za-z_][A-Za-z0-9_]*)(?::-([^{}]*))?)\}/g
 
-/** A supported template has at least one reference and no other expansion syntax. */
 export function isHostCredentialTemplate(value: string): boolean {
   return value.includes('${') && !value.replace(REFERENCE, '').includes('${')
 }
@@ -37,7 +36,6 @@ export async function resolveHostCredentials(references: HostCredentialReference
   return { values, redact: (text: string) => pattern ? text.replace(pattern, '[redacted]') : text }
 }
 
-/** Filter credential echoes before the SDK publishes server messages or errors. */
 export function protectHostCredentials(transport: Transport, redact?: (text: string) => string): void {
   if (!redact) return
   const redactCredential = redact

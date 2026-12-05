@@ -1,10 +1,4 @@
 <script lang="ts">
-  /** "Approve a sign-in" (plans/035 §0.5): an app's sign-in page waits with a
-   *  check code. The person types that code (or pastes the page's
-   *  `solus://approve-app` link), reads what the app asks for, and approves or
-   *  denies it as themself. A link opens this view with the sign-in shown.
-   *  Settings › Sharing & access shows it from its header action, the palette,
-   *  and a sign-in link. */
   import { onMount, tick } from "svelte";
   import { CircleCheck as ApprovedIcon, CircleX as DeniedIcon, TriangleAlert as WarningIcon } from "@lucide/svelte";
   import { serverConnections } from "@solus/client-core/server-connections";
@@ -19,9 +13,7 @@
   interface Props {
     serverId: string;
     hostName: string;
-    /** The sign-in a link named; null shows the code field. */
     signInRequestId: string | null;
-    /** Opens this view on another host, for a pasted link to a sign-in there. */
     onOtherHost: (serverId: string, requestId: string) => void;
   }
 
@@ -56,7 +48,6 @@
     else codeEl?.focus();
   });
 
-  /** Keeps the keyboard on the view: the code field to type, else the first decision button. */
   async function focusPhase() {
     await tick();
     if (approval.phase.kind === "enter") codeEl?.focus();

@@ -27,7 +27,6 @@ const CONTEXT_LINK = new RegExp(
   "g",
 );
 
-// The digest alone distinguishes producer ids sharing the truncated 48-character slug.
 function fnv1a64(value: string): string {
   let forward = 0x811c9dc5;
   let reverse = 0x9dc5811c;
@@ -86,7 +85,6 @@ export function sanitizeComposerContextLabel(label: string, kind: ComposerContex
   return cleaned.length > 0 ? cleaned : kind;
 }
 
-/** One record per thread, so re-attaching a renamed thread reuses its chip. */
 export function threadContextRecord(ref: ScopedThreadRef, title: string): ThreadContextRecord {
   const label = sanitizeComposerContextLabel(title, "thread");
   return {
@@ -100,11 +98,6 @@ export function threadContextRecord(ref: ScopedThreadRef, title: string): Thread
   };
 }
 
-/**
- * Turns pasted thread links into thread chip references. A record the copy carried names its
- * chip, else the thread's title here, read by key, or the link's own label. `accept` gives the
- * chip's id, or none to keep the link as written. A v1 link names no machine, so it stays a link.
- */
 export function threadLinkContextReferences(
   text: string,
   copied: ReadonlyArray<ComposerContextRecord>,
@@ -163,12 +156,10 @@ const markdownParser = unified().use(remarkParse);
 const FENCE_OPENER = /^(?:`{3,}|~{3,})/;
 const FENCE_CLOSER = /^[ \t>]*(`{3,}|~{3,})[ \t]*$/;
 
-// Parsed rather than matched: a fence ends with its list item or blockquote, and a four-space
-// indent is not one. An unclosed fence still suppresses completion while the user types.
+
 function codeRanges(markdown: string) {
   const ranges: Array<{ start: number; end: number }> = [];
   if (!markdown.includes("`") && !markdown.includes("~~~")) return ranges;
-  // Remark omits the leading BOM from its offsets.
   const sourceOffset = markdown.startsWith("\uFEFF") ? 1 : 0;
   const visit = (node: Nodes) => {
     if (node.type === "code" || node.type === "inlineCode") {
@@ -194,7 +185,6 @@ function codeRanges(markdown: string) {
       ) {
         ranges.push({ start, end });
       } else if (opener !== undefined) {
-        // Include the end offset: the caret sits there while typing in the fence.
         ranges.push({ start, end: end + 1 });
       }
     } else if ("children" in node) {
@@ -205,7 +195,6 @@ function codeRanges(markdown: string) {
   return ranges;
 }
 
-/** Completion stays out of Markdown code, as the web editor's code check does for its rich text. */
 export function isInsideMarkdownCode(markdown: string, cursor: number): boolean {
   return codeRanges(markdown).some(({ start, end }) => start < cursor && cursor < end);
 }
@@ -233,7 +222,6 @@ export function collectComposerContextReferences(
 export const ATTACHMENT_ONLY_BOOTSTRAP_PROMPT =
   "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]";
 
-/** Claude's ultrathink effort sends the prompt as `Ultrathink:\n<prompt>`. */
 export function isAttachmentOnlyBootstrapPrompt(text: string): boolean {
   return text.replace(/^Ultrathink:\s*/i, "") === ATTACHMENT_ONLY_BOOTSTRAP_PROMPT;
 }
@@ -298,7 +286,6 @@ function formatComposerContextProviderMarker(
   return `[${kindDisplayName(kind)}: ${escapeComposerContextPayloadText(cleanLabel)}; ref=${contextId}]`;
 }
 
-// Escape envelope tags so payload text cannot close the envelope and forge records.
 function escapeComposerContextPayloadText(text: string): string {
   return text.replace(
     new RegExp(String.raw`<(?=/?(?:${CONTEXT_ENVELOPE_TAG}|${CONTEXT_ENTRY_TAG})\b)`, "gi"),
@@ -416,7 +403,6 @@ function formatComposerContextProviderPayload(record: KnownComposerContextRecord
           lines.push(`subagent environmentId: ${subagent.environmentId}`);
         }
       }
-      // The opening stays: without it an agent rereads a response it already has, to be sure.
       lines.push(
         `starts: ${citation.text.replace(/\s+/g, " ").trim()}`,
         `Read it in full: t3_thread_read(${JSON.stringify({ threadId: citation.threadId, itemId: record.itemId })})`,
@@ -486,10 +472,6 @@ const ENVELOPE_CLOSE = `</${CONTEXT_ENVELOPE_TAG}>`;
 const PROVIDER_MARKER = /\[([A-Z][^[\]:;\n]*): ([^[\];\n]*); ref=([^[\]\s]+)\]/g;
 const MARKER_ENVELOPE_PREFIX = `\n\n<${CONTEXT_ENVELOPE_TAG} version="1">\n<${CONTEXT_ENTRY_TAG} kind="`;
 
-/**
- * Readable form of a single-reference `projectComposerContextForProvider` output, as question
- * answers store it. Only an envelope right after its own marker is removed; typed XML stays.
- */
 export function composerContextProviderTextForDisplay(text: string): string {
   let result = "";
   let cursor = 0;
@@ -509,8 +491,7 @@ export function composerContextProviderTextForDisplay(text: string): string {
   return result + text.slice(cursor);
 }
 
-// An agent reads threads on its own machine and on those it links to, even when a draft
-// moves between machines.
+
 export function threadContextsOutsideEnvironment(input: {
   text: string;
   records: ReadonlyArray<ComposerContextRecord>;

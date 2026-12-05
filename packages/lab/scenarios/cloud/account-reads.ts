@@ -1,14 +1,6 @@
 import { cloudModeScenario } from '../../src/cloud-mode'
 import { accountMcpServer, ownedRegisteredHost, pullAndRead } from '../../src/cloud-fixtures'
 
-/**
- * Account reads (docs/adr/0001-standard-authentication.md §2.2 rule 7, §3.4
- * `AccountReads`; plans/020 §5): alice keeps a key for an MCP server in her account
- * vault. Her host, which holds only her personal delegation, pulls her profile, adopts
- * the connection from the cloud, and lists the server's tools with the key it read with
- * her delegated token. The server is a local fake that takes only that key, so a tool
- * list proves the key went cloud → AccountReads → host gateway → MCP server.
- */
 export default cloudModeScenario('account reads: a key in the account reaches an MCP server through the host', async (ctx) => {
   ctx.step('alice registers a host and dials it; the host holds her personal delegation')
   const { alice, owner } = await ownedRegisteredHost(ctx)

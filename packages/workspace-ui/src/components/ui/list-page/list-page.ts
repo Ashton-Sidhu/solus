@@ -1,109 +1,52 @@
-/**
- * The shared vocabulary for Solus's two list surfaces — Tasks and Pull requests
- * ("List pages" spec, Part A). Both pages are the same shell over a different
- * dataset, so the row grammar and group grammar are declared once here and
- * each page only maps its own records into these shapes.
- *
- * Nothing in here renders. The components in this folder do; the pages own the
- * mapping from `Task` / `PullRequest` into these specs.
- */
 
 import type { ChevronRight } from '@lucide/svelte'
 import { z } from 'zod'
 import { CheckCircleFillIcon, DotFillIcon, XCircleFillIcon } from '../octicons'
 
-/** One project in a page's project selector (docs/plans/project-model.md §5). */
 export interface ListProjectOption {
-  /** The project key the page scope takes: a repository key, or a local-only
-   *  folder's key. Row identity. */
   key: string
-  /** The path of one checkout of it, shown as the row's title. */
   projectKey: string
-  /** The host of that checkout. */
   serverId: string
   label: string
-  /** False when no connected host holds a checkout and the organization has
-   *  no cloud record of it. The option stays visible but inert. */
   available: boolean
-  /** Why an inert option is inert, when it is not that its host is away. */
   unavailableNote?: string
-  /** Its hosts have said it has no hosted remote: a local-only project
-   *  (docs/plans/project-model.md §1). False while a host has yet to say. */
   localOnly?: boolean
-  /** Its hosts list it and the organization does not: the switcher offers to
-   *  take it off those lists (`ProjectsStore.removeProject`,
-   *  docs/plans/project-model.md §2). */
   removable?: boolean
 }
 
-/** Status tints a chip or a lead statistic may carry. `neutral` is the default
- *  ring-only chip; the rest are the four status semantics from index.css. */
 export type ListTint = 'info' | 'neutral' | 'primary' | 'running' | 'success' | 'warning' | 'failure'
 
 export interface ListPerson {
-  /** Stable identity — drives the avatar tint, so the same person is the same
-   *  colour on every row of both pages. */
   id: string
-  /** 1–2 characters. Use `initialsFor` unless the provider gives better. */
   initials: string
-  /** Full name / login, for the avatar's tooltip. */
   name?: string
-  /** Provider-hosted profile image. Initials remain the load-error fallback. */
   avatarUrl?: string
-  /** Branded fallback when a row has no person avatar to show. */
   fallback?: 'solus'
 }
 
 export interface ListChipSpec {
-  /** Compact state glyph with its label retained for assistive technology. */
   iconOnly?: boolean
   statusIcon?: ListIcon
-  /** Work is in progress: the glyph itself pulses instead of adding a spinner. */
   pulsing?: boolean
   label: string
-  /** A domain label uses the shared pastel pill treatment in this host colour. */
   labelColor?: string
-  /** Omit for the neutral ring-only chip. */
   tint?: ListTint
-  /** Strong semantic colour for high-signal outcomes such as CI passing or failing. */
   emphasis?: 'strong'
-  /** Branch names and other machine strings set their own face. */
   mono?: boolean
-  /** A glyph before the words, so a state reads at a glance before it is read. */
   icon?: ListIcon
 }
 
-/**
- * Slot 4 — a fact the row holds back until it is the row you are on. Zero width
- * at rest, so every other row keeps its full title; it opens on hover, focus or
- * selection and takes its width from the title, which clips if it has to.
- */
 export interface ListRevealSpec {
-  /** What is drawn — already shortened by the page if it needed to be. */
   label: string
-  /** The untruncated value, as the span's native title. */
   title?: string
-  /** A fact that reads before it, middot-separated ("stacked on #41"). */
   lead?: string
 }
 
-/**
- * Slot 5 — the check outcome, stated in words for every state the host has
- * reported: passing, still running, or failing. `none` reserves the slot
- * without drawing in it, so a result landing later does not shift the row.
- * Pages with no notion of checks omit the field and the slot.
- */
 export interface ListChecksSpec {
   state: 'passing' | 'pending' | 'failing' | 'none'
-  /** The chip's words. Empty for `none`. */
   label: string
 }
 
-/**
- * The chip a check state draws as — one glyph and one tint per state, so the
- * wide row's slot 5 and the rail row's chip strip say the same thing the same
- * way. Null for `none`, which draws nothing.
- */
 export function checksChip(checks: ListChecksSpec): ListChipSpec | null {
   switch (checks.state) {
     case 'passing':
@@ -117,94 +60,54 @@ export function checksChip(checks: ListChecksSpec): ListChipSpec | null {
   }
 }
 
-/** Slot 6 — churn. Colour carries the sign, so size and direction read in one pass. */
 export interface ListChurnSpec {
   additions: number
   deletions: number
 }
 
-/** Where a row's record lives — the provider it syncs with, or `local` for a
- *  native Solus record. Drives the provider-logo mark before the id. Mirrors
- *  `IssueProviderId` without importing the task model, so PRs (always GitHub)
- *  can reuse the same slot. */
 export type ListSourceId = 'github' | 'linear' | 'jira' | 'local'
 
-/** Slot 2a — the provider a row belongs to, rendered as its brand logo. */
 export interface ListRowSource {
   id: ListSourceId
-  /** The mark's tooltip ("Linear · syncs status and comments"). */
   title: string
 }
 
-/** Where a row's record lives: its project, where the list spans several, and
- *  the host that holds it, where that is not this machine ("Solus Cloud", a
- *  remote host's name). Null where the fact goes without saying. */
 export interface ListRowPlace {
   project: string | null
   host: string | null
 }
 
-/** One line of the global list — slots 1–8 of the row anatomy, in order. */
 export interface ListRowSpec {
-  /** Stable key for `{#each}` and for selection. */
   key: string
-  /** Slot 2 — `SOL-412` on Tasks, `#418` on PRs. */
   ident: string
-  /** Slot 2a — the provider this row lives in, shown as a small brand logo
-   *  before the id. Omit to hide the slot entirely (e.g. PRs). */
   source?: ListRowSource
-  /** Slot 3 — the only full-strength text in the row. */
   title: string
-  /** Slot 4 — a few chips: the lifecycle state first where the page states it
-   *  per row, then a fact that needs colour (a merge conflict, a running job). */
   chips: ListChipSpec[]
-  /** Slot 5a — where the record lives, drawn as a fixed column so it reads down
-   *  the list instead of trailing each title at a different x. */
   place?: ListRowPlace
-  /** Slot 4 — the hover-revealed fact, in place of a chip that would spend the
-   *  same width on every row of the list. */
   reveal?: ListRevealSpec
-  /** Slot 5 — the check outcome. Omit on pages that have no checks. */
   checks?: ListChecksSpec
-  /** Slot 6 — the page's one sentence of machine state (agent activity / diff size). */
   meta: string
-  /** Slot 6 — churn, drawn as two coloured numbers in place of `meta`. */
   churn?: ListChurnSpec
-  /** Slots 1 and 7 — the lead is the assignee (Tasks) or author (PRs); the rest
-   *  are the remaining participants, capped at 3 with a `+n` tile. */
   people: ListPerson[]
-  /** Slot 8 — relative, never absolute. */
   time: string
-  /** Absolute timestamp for the time slot's tooltip. */
   timeTitle?: string
 }
 
-/** A page whose rows carry facts beyond the shared grammar (the PR row's
- *  repository and labels) names its own row type; the group shape is the same. */
 export interface ListGroupSpec<Row extends ListRowSpec = ListRowSpec> {
   key: string
   label: string
   rows: Row[]
 }
 
-/** A statistic in the title block's summary line. The first one is the lead and
- *  is the only coloured text in the header. */
 export interface ListSummaryStat {
   label: string
   tint?: ListTint
 }
 
-/** Phosphor icon components, as used for the filter-chip glyphs. Typed off a
- *  real icon (the package has no exported props type) — the same pattern
- *  `pr-utils` uses for its status badges. */
 export type ListIcon = typeof ChevronRight
 
-/** One project a cross-project list can be narrowed to. Identity is the page's
- *  own — a task carries a bare path, a pull request a host-qualified key — so
- *  the menu never has to know what a project *is*, only how many rows carry it. */
 export interface ListScopeOption {
   value: string
-  /** The project, as `projectsStore` keys it, for the favicon. */
   projectKey: string
   label: string
   count: number
@@ -215,27 +118,17 @@ export interface ListFilterSpec {
   key: string
   label: string
   icon?: ListIcon
-  /** Shown while the filter is off; hidden once it's on, because the number is
-   *  then the list itself. */
   count?: number
   active: boolean
   toggle: () => void
 }
 
-/**
- * One lifecycle state a list can be filtered to. `value` is the page's own
- * status key — a task's `done`, a PR's `merged` — so the menu never has to know
- * what a status *means*, only how many rows carry it.
- */
 export interface ListStatusOption {
   value: string
   label: string
   count: number
 }
 
-/** Resolve one controlled checkbox change into the ordered status selection.
- *  The checkbox supplies its next state so the menu does not toggle the same
- *  value once locally and once again in the page that owns the filter. */
 export function updateListStatusSelection(
   options: readonly ListStatusOption[],
   selected: readonly string[],
@@ -248,12 +141,6 @@ export function updateListStatusSelection(
   return options.map((option) => option.value).filter((status) => next.has(status))
 }
 
-/**
- * The 32px time slot. Two characters of number and one of unit, so the column
- * stays a column — "12m", "3h", "5d", "2w". Anything older than a year is "1y+"
- * rather than a date, because the slot is a *relative* age; the exact instant
- * belongs in the tooltip (`absoluteTime`).
- */
 export function compactRelativeTime(at: number | string | undefined, now: number): string {
   const numericAt = z.number().safeParse(at)
   const ms = numericAt.success ? numericAt.data : at ? Date.parse(at) : NaN
@@ -271,16 +158,6 @@ export function compactRelativeTime(at: number | string | undefined, now: number
   return '1y+'
 }
 
-/**
- * The refresh control's label. The control and the fact it describes are one
- * chip, so the timestamp *is* the label — there is no separate "last synced"
- * text to fall out of step with the button beside it.
- *
- * A page that does not record when it last loaded gets the bare verb, which is
- * honest: a chip that claimed "synced just now" from a mount time would be a
- * lying label. A page reading a cached copy says so in the same words, because
- * "synced" and "what you are looking at came off disk" are different facts.
- */
 export function syncLabel(
   syncedAt: number | null | undefined,
   now: number,
@@ -292,19 +169,12 @@ export function syncLabel(
   return age === 'now' ? 'synced just now' : `synced ${age} ago`
 }
 
-/**
- * A count in the width of a slot: `806`, `1.2k`. Past a thousand the exact
- * figure is not what the number is being read for, and one enormous PR must not
- * be able to push the churn column wide for every row under it.
- */
 export function compactCount(value: number): string {
   if (value < 1000) return `${value}`
-  // The unit follows the rounded figure: 999,960 reads as 1M, not 1000k.
   const thousands = Math.round(value / 100) / 10
   return thousands < 1000 ? `${thousands}k` : `${Math.round(value / 100_000) / 10}M`
 }
 
-/** The timestamp the time slot's tooltip carries. */
 export function absoluteTime(at: number | string | undefined): string | undefined {
   const numericAt = z.number().safeParse(at)
   const ms = numericAt.success ? numericAt.data : at ? Date.parse(at) : NaN
@@ -314,11 +184,6 @@ export function absoluteTime(at: number | string | undefined): string | undefine
 
 const AVATAR_TINTS = ['--chart-1', '--chart-2', '--chart-3', '--chart-4', '--chart-5'] as const
 
-/**
- * Stable per-person colour. A hash rather than a rotating index so a person
- * keeps their colour as the list is filtered, sorted, and paged — an index
- * would repaint every avatar the moment a row above them dropped out.
- */
 export function avatarTint(personId: string): string {
   let hash = 0
   for (let i = 0; i < personId.length; i++) {
@@ -327,11 +192,6 @@ export function avatarTint(personId: string): string {
   return AVATAR_TINTS[Math.abs(hash) % AVATAR_TINTS.length]
 }
 
-/**
- * Up to two characters for an avatar. Handles the three shapes providers
- * actually return: a display name ("Priya Kapoor" → PK), a login
- * ("ashton-sidhu" → AS), and a single word ("maya" → MA).
- */
 export function initialsFor(nameOrLogin: string): string {
   const words = nameOrLogin
     .split(/[\s_\-.]+/)
@@ -342,16 +202,10 @@ export function initialsFor(nameOrLogin: string): string {
   return (words[0][0] + words[words.length - 1][0]).toUpperCase()
 }
 
-/** Build a `ListPerson` from whatever identity string a provider hands over. */
 export function personFrom(login: string, name?: string, avatarUrl?: string): ListPerson {
   return { id: login, initials: initialsFor(name || login), name: name || login, avatarUrl }
 }
 
-/**
- * Every tint resolves to the same three-part recipe — a fill, a text mix, and
- * whether it rings. Components take one tint and read this, so no component
- * hand-picks a fill and a text colour separately and drifts.
- */
 export interface ListChipSkin {
   background: string
   color: string
@@ -409,7 +263,6 @@ export function chipSkin(
   }
 }
 
-/** The lead statistic's colour — the one coloured word in the page header. */
 export function statTintColor(tint: ListTint | undefined): string | undefined {
   switch (tint) {
     case 'running':
@@ -426,27 +279,19 @@ export function statTintColor(tint: ListTint | undefined): string | undefined {
   }
 }
 
-/** A list's group header, as a virtualiser slot. Each page's row states its
- *  own fixed height beside its row (`PR_LIST_ROW_HEIGHT`, `TASK_LIST_ROW_HEIGHT`). */
 export const LIST_GROUP_HEADER_HEIGHT = 36
 
-/** A segment between the page and the leaf in a sub page's crumb line. */
 export interface SubPageTrailSegment {
   label: string
-  /** Absent for a segment that is a position, not a destination. */
   onOpen?: () => void
 }
 
-/** The sub page band's stepper: walks the list's own order. */
 export interface SubPageStepper {
   onPrevious: (() => void) | null
   onNext: (() => void) | null
-  /** What one step moves over, for the labels: "task", "pull request". */
   itemLabel: string
-  /** 1-based place in the list order and its length, where the list is known. */
   position?: number
   total?: number
-  /** Key hints appended to the titles: "K", "J". */
   previousHint?: string
   nextHint?: string
 }

@@ -6,17 +6,7 @@
   import { statusTextColor } from "./lib/task-page";
   import type { TaskMoveGroup } from "./lib/task-move";
 
-  /**
-   * The task's status, as a move menu, wherever the status is shown.
-   *
-   * The option list is the shared part: for each source that lists the task,
-   * that source's columns, or the three status categories when no source has
-   * columns. The trigger is not shared: the sidebar draws a labelled row and
-   * the masthead draws an inline chip, so the call site passes that in and
-   * this owns the menu.
-   */
   interface Props {
-    /** `taskMoveGroups` of the task. */
     groups: TaskMoveGroup[];
     onSelect: (target: IssueMoveTarget) => void;
     align?: "start" | "end";
@@ -46,7 +36,6 @@
           <DropdownMenu.GroupHeading class="truncate">{group.label}</DropdownMenu.GroupHeading>
         {/if}
         {#each group.options as option (option.id)}
-          <!-- The task is in the current place already: there is no move to send. -->
           <DropdownMenu.Item onSelect={() => { if (!option.current) onSelect(option.target); }}>
             <svg
               width="12"

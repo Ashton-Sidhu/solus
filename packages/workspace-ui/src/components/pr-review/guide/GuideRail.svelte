@@ -11,8 +11,6 @@
     scrollEl: HTMLElement | null;
   } = $props();
 
-  // Distance (px) from the scroll top marking the "current" section: the last
-  // section whose top has crossed this line is active.
   const ACTIVE_LINE = 120;
 
   let activeIndex = $state(0);
@@ -44,8 +42,6 @@
       const node = nodeFor(item.id);
       return node ? el.scrollTop + node.getBoundingClientRect().top - containerTop : Infinity;
     });
-    // Diffs above the selected section replace their placeholders as they enter
-    // view. A smooth scroll keeps its original pixel destination through reflow.
     if (jump) {
       const node = nodeFor(jump.id);
       if (node) {
@@ -83,8 +79,6 @@
     activeIndex = active;
   }
 
-  // Observe scroll + size on the container; scroll only compares cached offsets,
-  // while layout reads are reserved for resize/content-height changes.
   $effect(() => {
     const el = scrollEl;
     if (!el) return;
@@ -107,7 +101,6 @@
     untrack(rebuildSectionTops);
     const ro = new ResizeObserver(scheduleRebuild);
     ro.observe(el);
-    // The overview can wrap or finish rendering after the section sizes settle.
     const overview = el.querySelector(".guide-intro");
     if (overview) ro.observe(overview);
     const sectionResizeObserver = new ResizeObserver(scheduleRebuild);
@@ -138,7 +131,6 @@
     };
   });
 
-  // Recompute when the set of sections changes.
   $effect(() => {
     void items.length;
     untrack(rebuildSectionTops);

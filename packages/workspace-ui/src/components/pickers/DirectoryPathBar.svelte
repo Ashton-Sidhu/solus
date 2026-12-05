@@ -9,7 +9,6 @@
   import type { PathCrumb } from "./lib/browse-path";
 
   interface Props {
-    /** The folder being listed, one crumb for each level. */
     crumbs: PathCrumb[];
     canGoBack: boolean;
     canGoForward: boolean;
@@ -24,16 +23,12 @@
 
   let trailEl: HTMLElement | null = $state(null);
 
-  // The crumb trail can outgrow the field, and what matters is always its tail:
-  // the folder being browsed.
   $effect(() => {
     void crumbs;
     if (trailEl) trailEl.scrollLeft = trailEl.scrollWidth;
   });
 </script>
 
-<!-- Kept out of the tab order, and a press never takes focus: the tree is
-     walked with the keys below from the filter, which never loses focus. -->
 <div class="-ml-1.5 flex shrink-0 items-center gap-0.5">
   <Button
     variant="ghost"
@@ -101,8 +96,6 @@
 </nav>
 
 <style>
-  /* The trail auto-scrolls to its tail on every path change, so a bar under it
-     would only eat into the row's height — it is swiped instead. */
   .crumb-strip {
     scrollbar-width: none;
     touch-action: pan-x;

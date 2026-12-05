@@ -19,25 +19,15 @@
   interface Props {
     editor: Editor | null;
     readOnly?: boolean;
-    /** Opens the link popover on the current selection (owned by the editor). */
     onLink: () => void;
-    /** Provided only when the surface has comments *and* the current selection
-     *  is long enough to anchor one — absent hides the Comment action. */
     onComment?: () => void;
-    /** Provided only when the surface is backed by a work with a chat. */
     onAskSolus?: () => void;
   }
 
   let { editor, readOnly = false, onLink, onComment, onAskSolus }: Props = $props();
 
-  // Roughly the widest the bubble gets — only used to keep it on screen, so an
-  // approximation is fine and avoids measuring before the first paint.
   const BUBBLE_WIDTH = 320;
 
-  // On a phone the bar carries Comment, Suggest and Copy, in that order —
-  // commenting is what people do on a phone and suggesting is what they do at a
-  // desk. Bold/italic/code/link are desk work at 13px glyphs and would spend
-  // four of the six slots a 44px bar has.
   const usesTouchSelection = $derived(runtime.isTouchDevice);
 
   async function copySelection() {
@@ -49,14 +39,8 @@
 
   let rect = $state<DOMRect | null>(null);
   let focused = $state(false);
-  // Bumped on every transaction so the B/I/code pressed states re-read.
   let stateVersion = $state(0);
 
-  // The bubble is chrome for a live selection: it appears with one and leaves
-  // when the editor gives up focus. That single rule also gets the popovers
-  // right for free — the link popover, the comment form and the find bar all
-  // take focus, so the bubble steps aside for each of them without needing to
-  // know any of them exist.
   const open = $derived(!!editor && focused && !!rect);
 
   $effect(() => {
@@ -69,8 +53,6 @@
       rect = selectionRect(ed);
       stateVersion++;
     };
-    // Coalesce to one layout read per frame: a drag-select fires selectionUpdate
-    // per mouse move, and each getBoundingClientRect is a forced reflow.
     const schedule = () => {
       if (pending) return;
       pending = true;
@@ -81,10 +63,6 @@
       schedule();
     };
     const onBlur = () => {
-      // Tiptap can emit blur while Svelte is evaluating a template expression:
-      // dismissing the portalled bubble takes focus out of the editor mid-render.
-      // Defer the write, and re-read the editor instead of forcing `false`, so a
-      // focus that lands in the same frame is not undone by a stale blur.
       requestAnimationFrame(() => {
         focused = ed.isFocused;
       });
@@ -95,8 +73,6 @@
     ed.on("focus", onFocus);
     ed.on("blur", onBlur);
     focused = ed.isFocused;
-    // sync increments stateVersion; keep that read out of this effect's
-    // dependencies or the initial sync schedules the effect again forever.
     untrack(sync);
 
     return () => {
@@ -117,17 +93,11 @@
     action(editor.chain().focus()).run();
   }
 
-  // Every control keeps the caret where it is: without this the mousedown
-  // blurs the editor, the selection collapses, and the command applies to
-  // nothing.
   function keepSelection(e: MouseEvent) {
     e.preventDefault();
   }
 </script>
 
-<!-- `data-selection-bubble` is a behavioural hook, not a test one: a surface
-     with an outside-click dismisser has to count the bubble as inside, because
-     it is where the actions that act on the selection live. -->
 {#if open && rect}
   <div
     use:portal={document.body}
@@ -235,8 +205,6 @@
       <span class="doc-bubble__sep" aria-hidden="true"></span>
     {/if}
 
-    <!-- The two actions unique to this app. Amber is annotation, terracotta is
-         Solus — the same colour language as the marks they produce. -->
     {#if onComment}
       <Button
         variant="ghost"
@@ -270,8 +238,6 @@
 {/if}
 
 <style>
-  /* Touch: 44px tall, opaque, pill — three actions a thumb can hit rather than
-     six 26px glyph buttons a stylus would want. */
   .doc-bubble--touch {
     height: 2.75rem;
     padding: 0 0.25rem;
@@ -293,7 +259,6 @@
     box-shadow: var(--solus-popover-shadow);
     backdrop-filter: blur(1.25rem) saturate(1.1);
     -webkit-backdrop-filter: blur(1.25rem) saturate(1.1);
-    /* Centred on the selection and lifted clear of its top edge. */
     transform: translate(-50%, calc(-100% - 0.375rem));
     white-space: nowrap;
   }
@@ -303,14 +268,10 @@
     margin: 0 0.25rem;
     background: var(--solus-container-border);
   }
-  /* Pressed formatting state. `aria-pressed` alone can't be styled through the
-     Button primitive's variant classes, so the mirror attribute carries it. */
   .doc-bubble :global([data-on]) {
     background: var(--solus-accent-light);
     color: var(--solus-accent);
   }
-  /* Comment is pre-tinted amber — the action already wears the colour of the
-     mark it will leave behind, so the button is the legend for the highlight. */
   .doc-bubble :global(.doc-bubble__comment) {
     background: color-mix(in srgb, var(--solus-art-2) 30%, transparent);
   }

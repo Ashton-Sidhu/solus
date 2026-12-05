@@ -3,8 +3,6 @@ import type { FileHandle } from 'node:fs/promises'
 import { z } from 'zod'
 import { HISTORY_PAGE_BYTES } from '@solus/contracts/session-history'
 
-/** Each read doubles from the first block to the largest. A short page stays
- *  one small read; a page of many megabytes needs a few awaits, not hundreds. */
 export const JSONL_TAIL_FIRST_BLOCK_BYTES = 64 * 1024
 export const JSONL_TAIL_MAX_BLOCK_BYTES = 2 * 1024 * 1024
 
@@ -21,7 +19,6 @@ export interface JsonlTailLine {
   bytes: Buffer
 }
 
-/** Verify that the byte range named by `cursor` still holds the same line on the same inode, returning its raw bytes. */
 export async function verifyJsonlAnchor(
   file: FileHandle,
   cursor: JsonlAnchorCursor,
@@ -46,11 +43,6 @@ export function buildJsonlAnchor(offset: number, inode: string, line: Buffer): J
   }
 }
 
-/**
- * Scan complete lines backwards from byte `startOffset` in growing chunks
- * (64 KiB up to 2 MiB). Calls `onLine` for each non-empty line in reverse file
- * order and stops immediately when `onLine` returns `true`.
- */
 export async function readJsonlTailLines(
   file: FileHandle,
   startOffset: number,
@@ -87,10 +79,6 @@ export async function readJsonlTailLines(
   }
 }
 
-/**
- * Tracks a page's serialized byte budget without calling `JSON.stringify` on
- * every item until the fast upper-bound estimate reaches `HISTORY_PAGE_BYTES`.
- */
 export class LazyPageByteBudget<T> {
   private approxBytes = 0
   private exactBytes = 0

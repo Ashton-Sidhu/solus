@@ -26,9 +26,6 @@ export function createNoHostSolusApi(): LocalApi {
       const override = Object.entries(target).find(([key]) => key === propertyName)?.[1]
       if (override instanceof Function) return override
 
-      // The hostless web shell has no native bridge. Keep unsupported native
-      // methods absent so workspace modules loaded during pairing do not cache
-      // a false capability before the connected host API replaces this proxy.
       if (NATIVE_ONLY_METHODS.has(propertyName)) return undefined
 
       const cached = generated.get(propertyName)
@@ -36,13 +33,10 @@ export function createNoHostSolusApi(): LocalApi {
 
       const method = propertyName.startsWith('on')
         ? () => () => {}
-        // Matches WsTransport's pre-first-connect queue: activation reloads
-        // the page, so pending boot work is discarded without error toasts.
         : () => new Promise<never>(() => {})
       generated.set(propertyName, method)
       return method
     },
   })
-  // SAFETY: The proxy returns a callable fallback for every method that is not in `overrides`.
   return proxy as LocalApi
 }

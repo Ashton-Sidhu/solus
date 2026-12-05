@@ -17,7 +17,6 @@ const page = <T extends z.ZodType>(item: T) => z.strictObject({
 
 export const solusApiScopeSchema = z.enum(['issues:read', 'issues:write', 'works:read', 'works:write', 'sessions:read', 'sessions:write', 'sessions:admit', 'insights:read', 'profile:read', 'integrations:read', 'integrations:write'])
 export type SolusApiScope = z.infer<typeof solusApiScopeSchema>
-/** What a person's client may do, over its socket or with its token over HTTP. */
 export const CLIENT_SOLUS_API_SCOPES: SolusApiScope[] = ['issues:read', 'issues:write', 'works:read', 'works:write', 'sessions:read', 'sessions:write', 'insights:read']
 
 export const workspaceIdSchema = z.string().min(1).max(256).regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/)
@@ -57,21 +56,17 @@ export const workspaceErrorSchema = z.strictObject({
 }).meta({ examples: [{ error: { code: 'STALE_VERSION', message: 'Read the latest version before saving.', requestId: 'req_example' } }] })
 export type WorkspaceError = z.infer<typeof workspaceErrorSchema>
 
-/** The fields every record carries. Home and owner come from verified request context, never from the caller. */
 const record = {
   id: workspaceIdSchema,
   home: workspaceRecordHomeSchema,
   organizationId: workspaceIdSchema.nullable(),
-  /** The owner's person key (docs/plans/access-model.md §1). */
   ownerKey: workspaceIdSchema,
-  /** The caller's resource role on this record (docs/plans/access-model.md §2.7): what a client may offer. */
   role: resourceRoleSchema,
   version: workspaceVersionSchema,
   createdAt: datetime,
   updatedAt: datetime,
 }
 
-// Auth and discovery
 
 export const workspaceCapabilitiesSchema = z.strictObject({
   serviceId: workspaceIdSchema,
@@ -82,10 +77,9 @@ export const workspaceCapabilitiesSchema = z.strictObject({
 }).meta({ description: 'Features supported by this deployment, not permission grants. Insights currently requires organization context. HTTP works without a connected event socket.' })
 export type WorkspaceCapabilities = z.infer<typeof workspaceCapabilitiesSchema>
 
-// Works
 
 const workType = z.enum(['doc', 'slides', 'artifact'])
-const workExample = { id: 'work_example', home: { kind: 'local', hostId: 'host_example' }, organizationId: null, ownerKey: 'local:host_user_example', role: 'owner', version: 'v1-example', createdAt: '2026-09-28T16:00:00Z', updatedAt: '2026-09-28T16:00:00Z', title: 'API notes', type: 'doc', preview: 'Review notes', sessionIds: [], projectId: null, pinned: false, editable: true, cwd: '~', agentProvider: 'codex' }
+const workExample = { id: 'work_example', home: { kind: 'local', hostId: 'host_example' }, organizationId: null, ownerKey: 'local:host_user_example', role: 'owner', version: 'v1-example', createdAt: '2026-09-28T16:00:00Z', updatedAt: '2026-09-28T16:00:00Z', title: 'API notes', type: 'doc', preview: 'Review notes', sessionIds: [], pinned: false, editable: true, cwd: '~', agentProvider: 'codex' }
 
 export const workspaceWorkSummarySchema = z.strictObject({
   ...record,
@@ -93,13 +87,10 @@ export const workspaceWorkSummarySchema = z.strictObject({
   type: workType,
   preview: z.string().max(2000),
   sessionIds: z.array(workspaceIdSchema).max(200),
-  projectId: workspaceIdSchema.nullable(),
   pinned: z.boolean(),
-  /** Older hosts can report false for a work linked to a document provider. */
   editable: z.boolean(),
   cwd: z.string().max(4096),
   agentProvider: agentIdSchema,
-  /** Who else may open it (docs/workspace-page.md). Absent from a host older than the field. */
   share: shareSummarySchema.optional(),
 }).meta({ description: 'Work metadata without the content. Read an individual work for its content.', examples: [workExample] })
 export type WorkspaceWorkSummary = z.infer<typeof workspaceWorkSummarySchema>
@@ -139,13 +130,11 @@ export const workspaceCreateWorkSchema = z.strictObject({
   content: z.string().max(4000000),
   agentProvider: agentIdSchema.optional(),
   projectKey: nullableText(4096).optional(),
-  projectId: workspaceIdSchema.nullable().optional(),
   originSessionId: workspaceIdSchema.nullable().optional(),
 }).meta({ examples: [{ title: 'API notes', type: 'doc', content: '# API notes' }] })
 export type WorkspaceCreateWork = z.infer<typeof workspaceCreateWorkSchema>
 
 export const workspaceRequestWorkReviewSchema = z.strictObject({
-  /** Members of the work's organization, by user id. A member who cannot open the work is given it as a commenter. */
   reviewerIds: z.array(workspaceIdSchema).min(1).max(50),
   message: z.string().max(2000).optional(),
   expectedContentVersion: z.number().int().min(0).meta({ description: 'The `contentVersion` of the body the reviewers are asked about. A request against a later body is refused with STALE_VERSION.' }),
@@ -159,7 +148,6 @@ export const workspaceWorkReviewSchema = z.strictObject({
     reviewerId: z.string().max(256),
     displayName: z.string().max(200),
     decision: z.enum(['approved', 'changes_requested', 'commented']).nullable(),
-    /** The decision applies to an earlier body and does not count in `state`. */
     isStale: z.boolean(),
     isAwaiting: z.boolean(),
   })).max(200),
@@ -180,7 +168,6 @@ export const workspaceWorkSearchResultSchema = z.strictObject({
     title: z.string().max(500),
     type: workType,
     updatedAt: datetime,
-    /** The matching passage, on one line. */
     snippet: z.string().max(2000),
   })).max(20),
 }).meta({ description: 'The works the caller may open whose title or content matches, most relevant first. Access is checked for every hit; no cursor.', examples: [{ items: [{ id: 'work_example', title: 'API notes', type: 'doc', updatedAt: '2026-09-28T16:00:00Z', snippet: 'Review the API contract' }] }] })
@@ -189,16 +176,13 @@ export type WorkspaceWorkSearchResult = z.infer<typeof workspaceWorkSearchResult
 export const workspaceWorkPageSchema = page(workspaceWorkSummarySchema)
 export type WorkspaceWorkPage = z.infer<typeof workspaceWorkPageSchema>
 
-// Stored sessions
 
-/** Whether its pull requests or its task finished a session's work: shared by every person (docs/plans/session-archive.md). */
 export const workspaceSessionStateSchema = z.strictObject({
   autoSettleDisabledAt: z.number().int().optional(),
   settledAt: z.number().int().min(0).nullable(),
   settledBy: z.enum(['person', 'pull-request', 'issue', 'idle']).nullable(),
 }).meta({ description: "Whether the session's pull requests or task finished its work. Every person sees the same state. A person's own settle is in their view." })
 
-/** One person's view of a session: their settle, archive, and snooze. */
 export const workspaceSessionViewSchema = z.strictObject({
   pinOrderKey: z.string().max(256).optional(),
   activeOrderKey: z.string().max(256).optional(),
@@ -210,7 +194,6 @@ export const workspaceSessionViewSchema = z.strictObject({
 }).meta({ description: "The caller's own view of the session. It changes the caller's list, and nobody else's." })
 export type WorkspaceSessionView = z.infer<typeof workspaceSessionViewSchema>
 
-/** One pull request a session works on, with what PR sync last saw. */
 export const workspaceSessionPullRequestSchema = z.strictObject({
   sessionId: workspaceIdSchema,
   repository: z.string().min(1).max(512).meta({ description: '`host/owner/repo`, lower case.' }),
@@ -240,14 +223,23 @@ export const workspaceSessionPullRequestListSchema = z.strictObject({
 })
 export type WorkspaceSessionPullRequestList = z.infer<typeof workspaceSessionPullRequestListSchema>
 
-/** The record a link starts from: a session, or a task named by its task key. The provider owns the task; only its links are stored here. */
+export const workspaceSessionIssueSchema = z.strictObject({
+  issueId: z.string().min(1).max(512).meta({ description: 'The task key.' }),
+  providerId: z.enum(['github', 'jira', 'linear']),
+  reference: z.string().max(512).optional().meta({ description: '`owner/repo#123` or `PROJ-12`.' }),
+  title: z.string().max(1000),
+  url: z.string().max(2048).nullable(),
+  state: z.strictObject({ id: z.string().max(256).optional(), name: z.string().max(256), category: z.enum(['open', 'active', 'done']) }).nullable(),
+  category: z.enum(['open', 'active', 'done']).nullable(),
+  role: z.enum(['working', 'referenced']),
+  source: z.enum(['manual', 'agent', 'system']),
+  linkedAt: z.number().int().min(0),
+}).meta({ description: 'An issue the session is linked to. State is null when the host has no copy of the task.' })
+export type WorkspaceSessionIssue = z.infer<typeof workspaceSessionIssueSchema>
+
 export const workspaceLinkSourceSchema = z.strictObject({ kind: z.enum(['issue', 'session']), id: workspaceIdSchema })
 export type WorkspaceLinkSource = z.infer<typeof workspaceLinkSourceSchema>
 
-/**
- * What a link points at. A task links a work, a plan, a pull request, an automation,
- * or a session; a session links a work, a file, an automation, or a pull request.
- */
 export const workspaceLinkTargetSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('work'), id: workspaceIdSchema }),
   z.strictObject({ kind: z.literal('plan'), sessionId: workspaceIdSchema, planId: z.string().min(1).max(256).meta({ description: 'The tool-use id of the plan in its session.' }) }),
@@ -258,7 +250,6 @@ export const workspaceLinkTargetSchema = z.discriminatedUnion('kind', [
 ])
 export type WorkspaceLinkTarget = z.infer<typeof workspaceLinkTargetSchema>
 
-/** Link two records. The same link again changes nothing. */
 export const workspaceLinkSchema = z.strictObject({
   from: workspaceLinkSourceSchema,
   to: workspaceLinkTargetSchema,
@@ -270,7 +261,6 @@ export type WorkspaceLink = z.infer<typeof workspaceLinkSchema>
 export const workspaceLinkDeleteSchema = workspaceLinkSchema.pick({ from: true, to: true })
 export type WorkspaceLinkDelete = z.infer<typeof workspaceLinkDeleteSchema>
 
-/** The calling session's links, with the last known state for pull requests. */
 export const workspaceSessionLinkListSchema = z.strictObject({
   items: z.array(z.strictObject({
     target: z.discriminatedUnion('kind', [
@@ -280,11 +270,12 @@ export const workspaceSessionLinkListSchema = z.strictObject({
     title: z.string(),
     state: z.string().optional(),
     source: z.string().optional(),
+    reference: z.string().optional(),
+    url: z.string().optional(),
   })),
 })
 export type WorkspaceSessionLinkList = z.infer<typeof workspaceSessionLinkListSchema>
 
-/** A change to a session in the caller's own view (viewer). */
 export const workspaceUpdateSessionSchema = z.strictObject({
   pinOrderKey: z.string().min(1).max(256).optional(),
   activeOrderKey: z.string().min(1).max(256).optional(),
@@ -295,7 +286,6 @@ export const workspaceUpdateSessionSchema = z.strictObject({
   snoozeNote: z.string().max(1000).optional(),
 })
 export type WorkspaceUpdateSession = z.infer<typeof workspaceUpdateSessionSchema>
-/** What a change to a session left: no more than the change touched. */
 export const workspaceSessionChangedSchema = z.strictObject({
   state: workspaceSessionStateSchema.optional().meta({ description: 'The shared state it leaves, when the change made the session active again.' }),
   view: workspaceSessionViewSchema.optional().meta({ description: "The caller's view it leaves, when the change settled, unsettled, archived, returned, or snoozed the session." }),
@@ -306,20 +296,14 @@ export const workspaceSessionSchema = z.strictObject({
   ...record,
   provider: agentIdSchema,
   earlierProviders: agentIdSchema.array().optional(),
-  /** The derived name; `customTitle` is the user's own. */
   title: nullableText(500),
   customTitle: nullableText(500),
-  projectId: workspaceIdSchema.nullable(),
   projectPath: z.string().max(4096),
   projectRemote: nullableText(4096),
   runnerHostId: workspaceIdSchema.nullable(),
-  /** Latest pushed session repository commit. */
   head: z.string().nullable().optional(),
-  /** Turn count at the latest pushed commit. */
   syncedTurn: z.number().int().min(0).optional(),
-  /** Host that ran the latest pushed turn. */
   lastRunHostId: workspaceIdSchema.nullable().optional(),
-  /** Host with an active turn, when known. */
   runningHostId: workspaceIdSchema.nullable().optional(),
   status: z.enum(['idle', 'running', 'interrupted']),
   execution: sessionExecutionSchema.optional(),
@@ -328,46 +312,31 @@ export const workspaceSessionSchema = z.strictObject({
   parentSessionId: workspaceIdSchema.nullable(),
   rootSessionId: workspaceIdSchema.nullable(),
   publication: z.enum(['local', 'published']),
-  /** Transcript bytes as last reported; zero means no stored text. */
   size: z.number().int().min(0),
-  /** The working directory on the runner, which a resume needs. Null until the runner reports it. */
   cwd: nullableText(4096),
-  /** The provider's own name for the session, when it gave one. */
   slug: nullableText(500),
   isWorktree: z.boolean(),
   branch: nullableText(256),
-  /** The git root that groups a repository with its worktrees, on the runner. */
   projectRoot: nullableText(4096),
-  /** How the parent session started this one. Null for a session nobody delegated. */
   delegation: z.strictObject({
     messageId: z.string().max(256),
     depth: z.number().int().min(0),
     createdAt: z.number().int().min(0),
   }).nullable(),
-  /** Where the session runs: a chat or a project. Null for a session made before the host recorded it. */
   place: sessionPlaceSchema.nullable(),
-  /** What started the session: a person, an automation, a webhook, or another session. Null for a session made before the host recorded it. */
   startedBy: sessionStarterSchema.nullable(),
-  /** The codebase the session started with, as its runner names it. Null for a session with no codebase. */
   codebaseId: nullableText(200),
-  /** The folders on the runner that the session works in besides its working directory. */
   attachedFolders: z.array(sessionAttachedFolderSchema).max(512),
-  /** Whether its pull requests or task finished the session's work. Null when nothing settled it. */
   state: workspaceSessionStateSchema.nullable(),
-  /** The caller's own view: their settle, archive, and snooze. Null when they did nothing to it. */
   view: workspaceSessionViewSchema.nullable(),
-  /** Whether the session is in the caller's list (docs/plans/session-archive.md). */
   listed: z.boolean(),
-  /** Who shared another person's session with the caller directly (a person or team share), as a person key. Absent otherwise (docs/plans/shared-with-you.md). */
   sharedBy: workspaceIdSchema.optional(),
-  /** When that share last gave the caller access or a higher role, in ms. */
   grantedAt: z.number().int().min(0).optional(),
-  /** The pull requests the session works on. */
   pullRequests: z.array(workspaceSessionPullRequestSchema).max(500),
   dismissedPullRequests: dismissedPullRequestsSchema.optional(),
-  /** A question that does not block the turn waits for the person: the session needs input whatever its status. Absent when none waits, and on the workspace service. */
+  issues: z.array(workspaceSessionIssueSchema).max(500).optional(),
   hasPendingQuestion: z.literal(true).optional(),
-}).meta({ description: 'Storage and organization do not grant visibility. Explicit sharing or a verified parent relationship may grant access. `updatedAt` is the last activity.', examples: [{ id: 'session_example', home: { kind: 'organization', serviceId: 'api_example', organizationId: 'org_example' }, organizationId: 'org_example', ownerKey: 'user_example', role: 'owner', version: 'v1-example', createdAt: '2026-09-28T16:00:00Z', updatedAt: '2026-09-28T16:00:00Z', provider: 'codex', title: 'Review the API', customTitle: null, projectId: 'project_example', projectPath: 'project-example', projectRemote: null, runnerHostId: 'host_example', status: 'idle', model: null, reasoningEffort: null, parentSessionId: null, rootSessionId: null, publication: 'published', size: 0, cwd: '/home/example/project', slug: null, isWorktree: false, branch: 'main', projectRoot: '/home/example/project', delegation: null, place: 'project', startedBy: { kind: 'person', personKey: 'user_example' }, codebaseId: null, attachedFolders: [], state: null, view: null, listed: true, pullRequests: [] }] })
+}).meta({ description: 'Storage and organization do not grant visibility. Explicit sharing or a verified parent relationship may grant access. `updatedAt` is the last activity.', examples: [{ id: 'session_example', home: { kind: 'organization', serviceId: 'api_example', organizationId: 'org_example' }, organizationId: 'org_example', ownerKey: 'user_example', role: 'owner', version: 'v1-example', createdAt: '2026-09-28T16:00:00Z', updatedAt: '2026-09-28T16:00:00Z', provider: 'codex', title: 'Review the API', customTitle: null, projectPath: 'project-example', projectRemote: null, runnerHostId: 'host_example', status: 'idle', model: null, reasoningEffort: null, parentSessionId: null, rootSessionId: null, publication: 'published', size: 0, cwd: '/home/example/project', slug: null, isWorktree: false, branch: 'main', projectRoot: '/home/example/project', delegation: null, place: 'project', startedBy: { kind: 'person', personKey: 'user_example' }, codebaseId: null, attachedFolders: [], state: null, view: null, listed: true, pullRequests: [] }] })
 export type WorkspaceSession = z.infer<typeof workspaceSessionSchema>
 
 export const workspaceSessionAdmissionRequestSchema = z.strictObject({
@@ -376,7 +345,6 @@ export const workspaceSessionAdmissionRequestSchema = z.strictObject({
     provider: agentIdSchema,
     projectPath: z.string().max(4096),
     cwd: z.string().max(4096).nullable(),
-    /** A chat is its owner's alone until they share it; any other session is the organization's to open. */
     privateToOwner: z.boolean(),
   }).optional().meta({ description: 'The first facts of the session. The API writes the session record with the admission; the host sends later facts in its delivery.' }),
 }).meta({ description: 'The Solus session id of the run the credential was issued for. Any other id is refused.', examples: [{ sessionId: 'session_example' }] })
@@ -391,7 +359,6 @@ export const workspaceSessionAdmissionSchema = z.strictObject({
 }).meta({ description: 'The durable acceptance of a new organization session before its provider starts. The owner is the person whose run authority asked; the execution host reports the session record under this admission. Repeating the request answers the same admission.', examples: [{ sessionId: 'session_example', organizationId: 'org_example', ownerKey: 'user_example', hostId: 'host_example', admittedAt: '2026-09-28T16:00:00Z' }] })
 export type WorkspaceSessionAdmission = z.infer<typeof workspaceSessionAdmissionSchema>
 
-/** True while a machine's first index sweep runs: what it answers is not every session yet. Always false on the workspace service. */
 const indexing = z.boolean().meta({ description: 'True while the host is still reading its sessions into its index for the first time. The answer is then incomplete; ask again later.' })
 
 export const workspaceSessionPageSchema = page(workspaceSessionSchema).extend({ indexing })
@@ -400,12 +367,9 @@ export type WorkspaceSessionPage = z.infer<typeof workspaceSessionPageSchema>
 const workspaceSessionSearchHitSchema = z.strictObject({
   reason: z.strictObject({ field: z.enum(['id', 'title', 'branch', 'pullRequest', 'messages']), text: z.string() }).optional(),
   target: z.strictObject({ sourceSessionId: z.string(), messageId: z.string().nullable(), role: z.string(), timestamp: z.number(), text: z.string().max(256) }).optional(),
-  /** The matching passage on one line, each matched word between the markers of `search-snippet.ts`. */
   snippet: z.string().max(2000),
   timestamp: z.number().int().min(0),
-  /** The matching message's position in this home's transcript store. */
   messageId: z.number().int().min(0),
-  /** Lower is a better match. Comparable only within one answer. */
   rank: z.number(),
 })
 
@@ -414,7 +378,6 @@ export const workspaceSessionSearchResultSchema = z.strictObject({
     session: workspaceSessionSchema,
     additionalMatches: z.array(workspaceSessionSearchHitSchema).max(2),
   })).max(50),
-  /** How many sessions match in all; `items` is the page after the query's `offset`. */
   total: z.number().int().min(0),
   indexing,
 }).meta({ description: 'The sessions the caller may open that match, best match first, one page at a time, with up to three passages each. A session that matched by its name alone has no passage. Access is checked for every hit.' })
@@ -436,7 +399,6 @@ export const workspaceTranscriptPageSchema = page(workspaceTranscriptPartSchema)
   .meta({ description: 'Chronological stored text, ordered by persisted message sequence then content offset. At most 200 parts per page; messages appended later follow on the next page.', examples: [{ items: [{ messageId: 'message_example', role: 'user', timestamp: '2026-09-28T16:00:00Z', content: 'Review the API.', contentOffset: 0, isLastPart: true, toolName: null, parentToolUseId: null }], nextCursor: null }] })
 export type WorkspaceTranscriptPage = z.infer<typeof workspaceTranscriptPageSchema>
 
-// Insights
 
 export const workspaceInsightWindowSchema = z.strictObject({ since: datetime, until: datetime })
   .meta({ description: 'Effective startedAt range, inclusive since and exclusive until. Fixed across pages; at most 31 days.' })
@@ -512,14 +474,12 @@ export const workspaceInsightTreeSchema = z.strictObject({
 }).meta({ description: "Every span and log event of one turn in the organization, with all recorded attributes. Times are epoch milliseconds." })
 export type WorkspaceInsightTree = z.infer<typeof workspaceInsightTreeSchema>
 
-// Activity (plans/012-user-actor-and-activity.md §5)
 
 export const workspaceActivityListSchema = z.strictObject({
   items: z.array(activitySchema).max(200),
 }).meta({ description: 'What happened to records people read: a stop, a decision, a rename, a task change, a mention. Oldest first. Only records the caller may open are answered.', examples: [{ items: [{ id: '01J0000000000000000000000A', subject: { kind: 'work', id: 'work_example' }, at: 1759075200000, by: { kind: 'user', user: { id: { kind: 'account', accountId: 'user_example' }, displayName: 'Alice' } }, kind: 'mentioned', userId: { kind: 'account', accountId: 'user_other' } }] }] })
 export type WorkspaceActivityList = z.infer<typeof workspaceActivityListSchema>
 
-// Notifications (plans/015-notifications-hub.md §3)
 
 export const workspaceNotificationPageSchema = z.strictObject({
   items: z.array(hubNotificationSchema).max(100),

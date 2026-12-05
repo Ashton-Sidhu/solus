@@ -28,14 +28,6 @@
   import HostOperatingSystemIcon from "../../servers/HostOperatingSystemIcon.svelte";
   import { hostIsCloud } from "../../servers/lib/managed-host";
 
-  /**
-   * The choices a reader makes about a query, to the right of the box it is
-   * typed in: what order the hits come in, whether the hosts are asked what
-   * was said or only the names of things, and what the list is narrowed to.
-   * One menu, because a reader who changes one is usually about to change
-   * another, and the header row has room for one control beside the field on
-   * a phone.
-   */
   interface Props {
     sort: PickerSort;
     mode: PickerSearchMode;
@@ -43,7 +35,6 @@
     onSort: (sort: PickerSort) => void;
     onMode: (mode: PickerSearchMode) => void;
     onFilters: (filters: PickerFilters) => void;
-    /** Where the menu portals, so it paints above the picker's scrim. */
     portalTarget: HTMLElement | null;
     open?: boolean;
   }
@@ -52,14 +43,9 @@
   const menuPortalProps = $derived({ to: portalTarget ?? undefined });
   const keywordsOnly = $derived(mode === "keywords");
   const filterCount = $derived(activeFilterCount(filters));
-  /** Tinted while the list is narrowed, as it is while names only are searched. */
   const narrowed = $derived(keywordsOnly || filterCount > 0);
-  // The machines sessions run on. Offered once there is more than one to tell
-  // apart, or while one is chosen, so the filter can always be cleared.
   const hosts = $derived(serversStore.executionServers);
   const offersHosts = $derived(hosts.length > 1 || filters.host !== "any");
-  // A chosen host Solus no longer lists stays an option, so the reader can see
-  // why the list is narrowed.
   const hostOptions = $derived([
     { value: "any", label: "Any host" },
     ...hosts.map((host) => ({ value: host.id, label: host.label })),
@@ -72,11 +58,6 @@
 <DropdownMenu.Root bind:open>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
-      <!-- The sort chip every list page carries: a quiet ringed chip in the
-           chrome rung, muted until hovered or opened. It is a filter, not a
-           place, so it does not borrow the project crumb's weight. Tinted
-           while the search is narrowed to names or by a filter: a list that is
-           not showing everything says so on its face, not only when opened. -->
       <button
         {...props}
         type="button"
@@ -166,9 +147,6 @@
     </DropdownMenu.RadioGroup>
     {#if offersHosts}
       <DropdownMenu.Separator />
-      <!-- A submenu, because the hosts are as many as the person has saved:
-           the list scrolls in its own bounded panel instead of lengthening
-           this one. It portals into the picker's layer, as this menu does. -->
       <BitsConfig defaultPortalTo={portalTarget ?? undefined}>
         <ListFilterGroup
           label="Session host"

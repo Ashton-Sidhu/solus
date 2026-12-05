@@ -6,8 +6,6 @@ import { authorize } from '../../../admission/access-policy'
 import { INTERNAL_PRINCIPAL } from '../../../admission/principal'
 import { workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
 
-/** Agent tool responses share the model context, so keep exploratory listings
- * bounded below the Insights client limit. Aggregate queries are unaffected. */
 export const AGENT_INSIGHTS_ROW_CAP = 500
 
 const queryInsightsFields = {
@@ -24,10 +22,8 @@ const QUERY_INSIGHTS_DESCRIPTION = [
   'Only one SELECT or WITH statement is accepted. Writes, ATTACH, and PRAGMA statements are rejected. Results are JSON with columns, rows, rowCount, and truncated; at most 500 rows are returned.',
 ].join('\n')
 
-// Declared as a plain AgentTool, like every other tool in the toolbox, and its
-// input parsed here. Pinning the generic to this tool's own field shape made it
-// the one member of `solusToolbox` that no group type could hold, so any array
-// or record built from the toolbox failed to typecheck against `AgentTool`.
+
+
 export const queryInsightsAgentTool: AgentTool = {
   name: 'query_insights',
   description: QUERY_INSIGHTS_DESCRIPTION,
@@ -39,8 +35,6 @@ export const queryInsightsAgentTool: AgentTool = {
       return { ok: false, text: 'query_insights requires `sql`: one read-only SELECT or WITH statement.' }
     }
     const { sql } = parsed.data
-    // Arbitrary SQL reads every person's turns, so it takes what `metricsRunSql` takes: a host
-    // administrator's turn, or the host's own work (docs/plans/access-model.md §4 D2).
     const refusal = await authorize(workspaceToolAuthority() ?? INTERNAL_PRINCIPAL, permissionOf('metricsRunSql') ?? HOST_USE, null, { name: 'query_insights' })
     if (refusal) {
       return { ok: false, text: 'query_insights reads every person\'s turns, so only a host administrator\'s turn may use it. Open Insights to see your own turns.' }

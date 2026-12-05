@@ -5,7 +5,6 @@
   import ArtifactRow from "./ArtifactRow.svelte";
   import { LINK_ROWS_INITIAL_COUNT, LINK_ROWS_PAGE_COUNT, shownLinkRowCount } from "./lib/artifact-list";
 
-  /** One link card's rows: the first window, then Show more, as the Agents card pages. */
   interface Props {
     entries: OwnedArtifact[];
     query: string;

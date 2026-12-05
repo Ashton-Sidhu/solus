@@ -1,35 +1,23 @@
 import { routeAnswerText, type HostConnectionCheck } from './host-connection-check'
 import { lastSeenText, type HostReadinessState } from './host-readiness'
 
-/** How the last dial to a host failed, as the transport saw it. */
 export interface DialError {
   message: string
-  /** The host's code on a refusal (`UNAUTHORIZED`); null for a network failure. */
   code: string | null
   at: number
 }
 
-/**
- * Everything a person needs to see why a host is not ready, or to send to
- * support (docs/plans/host-readiness.md). Each client fills it from its own
- * connection layer; the rows and the copied text are the same everywhere.
- */
 export interface HostDiagnostics {
   hostId: string
   label: string
   installationId: string | null
   state: HostReadinessState
-  /** The address the last dial went to. */
   dialedUrl: string | null
-  /** Every address this client knows for the host, in the order it tries them. */
   routes: readonly { kind: string; url: string }[]
-  /** Failed dials since the host was last ready or the last retry. */
   attempt: number
   lastDialError: DialError | null
-  /** The host's Solus version when this client last read it. */
   hostVersion: string | null
   clientVersion: string
-  /** The last connection check, while the host stays not ready; null when none ran. */
   connectionCheck: HostConnectionCheck | null
   isCheckingConnection: boolean
 }
@@ -37,7 +25,6 @@ export interface HostDiagnostics {
 export interface HostDiagnosticRow {
   label: string
   value: string
-  /** An address or an id: set in mono, as the transcript sets code. */
   isCode?: boolean
 }
 
@@ -45,8 +32,6 @@ function clockTime(at: number): string {
   return new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
-/** The details under a host's state. The host and its state are the card's
- *  title, so they are not repeated here; the copied text carries them. */
 export function hostDiagnosticRows(diagnostics: HostDiagnostics, now = Date.now()): HostDiagnosticRow[] {
   const { state } = diagnostics
   const rows: HostDiagnosticRow[] = [

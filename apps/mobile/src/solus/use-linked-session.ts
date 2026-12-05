@@ -50,7 +50,6 @@ export function useLinkedSession(target: LinkedThreadTarget, active: boolean, pa
     solus.cloudSessions.changes.subscribe,
     () => solus.cloudSessions.recordFor(threadId)?.provider,
   );
-  // The organization keeps its sessions on their hosts: Solus Cloud has no record and no copy of this one.
   const keptOnHost = useSyncExternalStore(
     solus.cloudSessions.changes.subscribe,
     () => solus.cloudSessions.isKeptOnHost(threadId),

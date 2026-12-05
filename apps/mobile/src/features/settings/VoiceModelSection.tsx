@@ -167,7 +167,6 @@ function ModelStats(props: { readonly model: EnvironmentSpeechModel; readonly la
           ],
         ] as const)
       : []),
-    // A single-language model's score already names its language.
     ...(model.languages.length > 1
       ? ([
           [
@@ -192,7 +191,6 @@ function ModelStats(props: { readonly model: EnvironmentSpeechModel; readonly la
   return (
     <Text textRole="footnote" className="text-foreground-muted tabular-nums">
       {parts.map(([key, part], index) => (
-        // Plain Text inherits the muted footnote style; AppText would reset it.
         <NativeText key={key}>
           {index > 0 ? " · " : null}
           {part}
@@ -229,7 +227,6 @@ export function VoiceModelRow(props: {
   readonly model: EnvironmentSpeechModel;
   readonly voice: VoiceModels;
   readonly separated: boolean;
-  /** The language whose benchmark score to show, when the model has one. */
   readonly language: string;
 }) {
   const gt = useGT();
@@ -286,7 +283,6 @@ export function VoiceModelRow(props: {
   );
 }
 
-/** The environment's local-model method: chosen by its mark, opens the model list. */
 export function LocalModelChoice(props: {
   readonly environmentId: EnvironmentId;
   readonly label: string;
@@ -343,7 +339,6 @@ export function LocalModelChoice(props: {
       selected={props.selected}
       onPress={() => {
         if (!props.selected) props.onSelect();
-        // Switching to an installed model needs no further step.
         if (props.selected || !active) open();
       }}
     />

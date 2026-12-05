@@ -26,7 +26,6 @@ import { forwardedHostsStore } from "@solus/workspace-ui/components/connections/
 
 import { subscribeAllHosts } from "@solus/client-core/host-events";
 import { localApi } from "@solus/client-core/local-api";
-import { linkComputerStore } from "@solus/workspace-ui/components/onboarding/link-computer.store.svelte";
 import { isSolusApiId } from "@solus/contracts/uplink";
 import { notificationsStore } from "@solus/workspace-ui/contexts/notifications/notifications.store.svelte";
 import { notificationHubStore } from "@solus/workspace-ui/contexts/notifications/notification-hub.store.svelte";
@@ -83,18 +82,9 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     sessionSidebarStore,
   } = core;
 
-  // Materialize tabs synchronously during component init — before first paint —
-  // so the tab strip, titles, drafts, and active tab (with its loading skeleton)
-  // render in the first mounted frame with zero server round trips. The cached
-  // start() payload is applied first so persisted tabs can fall back to the last
-  // known workspace path. The async runtime attach (createTab/bind/transcript)
-  // and fresh start() reconciliation run later from the effect below.
   session.lifecycle.hydrateAgentsFromCache();
   session.bootstrap.materializeTabs();
 
-  // Electron-only: analytics is desktop-side. It starts only once the embedded
-  // host's policy is read: a policy that turns analytics off wins over the
-  // person's consent, and then nothing starts (plans/030 §5.4).
   let analyticsStarted = $state(false);
   $effect(() => {
     const fact = hosts.device?.policy;
@@ -102,7 +92,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     const managedOff = fact.value.hostSetting("analyticsEnabled")?.value === false;
     setAnalyticsBlockedByPolicy(managedOff);
     untrack(() => {
-      // Undecided consent stays off until the person chooses (plans/018 §3.1).
       const consented = settings.clientAnalyticsEnabled === true;
       if (analyticsStarted) {
         setAnalyticsEnabled(consented && !managedOff);
@@ -124,9 +113,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     registerSuperProps({ app_version: appVersion });
   });
 
-  // Persist open-tab snapshot to localStorage so it survives refresh and cold restarts.
-  // Reads only the persisted fields, so it won't re-run on message streaming.
-  // Skipped while bootstrap is in progress so an empty initial state doesn't clobber saved data.
   $effect(() => {
     if (session.lifecycle.hydrating) return;
     const tabs = snapshotPersistedTabs(session);
@@ -141,17 +127,11 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     savePersistedTabsDebounced(snapshot);
   });
 
-  // Drafts persist on their own key: they have no tab to ride, and a prompt the
-  // user already wrote must survive a reload. Reading the whole map is cheap —
-  // there are only ever as many drafts as open panes.
   $effect(() => {
     if (session.lifecycle.hydrating) return;
     savePersistedSessionDraftsDebounced(session.drafts.sessionDraftsSnapshot);
   });
 
-  // Unsent input drafts persist per-keystroke on a debounce. Only reads the active
-  // tab's input — other tabs' drafts are patched into the persisted map individually
-  // as the user visits each tab, rather than re-reading all N tabs every keystroke.
   $effect(() => {
     if (session.lifecycle.hydrating) return;
     const activeId = session.activeTabId;
@@ -160,10 +140,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     patchActiveDraft(activeId, tabText, activeInputText);
   });
 
-  // Flush pending drafts + tab snapshot and release renderer-owned audio before
-  // unload. A renderer reload keeps Electron's shared audio service alive, so
-  // leaving contexts/tracks for Chromium to collect makes mic startup degrade
-  // across repeated reloads.
   $effect(() => {
     const flush = () => {
       flushDrafts();
@@ -173,9 +149,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     };
     const handlePageHide = (event: PageTransitionEvent) => {
       flush();
-      // A persisted page may return from the browser back-forward cache with
-      // the same module singletons; only permanently discarded renderers should
-      // make the recorder unusable.
       if (!event.persisted) dictation.dispose();
     };
     window.addEventListener("pagehide", handlePageHide);
@@ -186,16 +159,11 @@ export function installDesktopRuntime(core: DesktopAppCore) {
   });
 
   setupAgentEvents(session);
-  // Refresh the key the project panel reads: the worktree path when the tab has one.
   session.onTurnSettled = (sessionId, cwd) => {
     const sess = session.sessions.byId[sessionId];
     const tabId = session.tabIdForSession(sessionId);
     const gitCwd = checkoutGit(sess?.run)?.worktreePath ?? cwd;
     if (!gitCwd || !tabId) return;
-    // Tool settles, the Git watcher, and task completion can arrive together.
-    // Keep all of them behind the store's two-second freshness window so the
-    // final snapshot pipeline does not overlap a redundant status scan. A stale
-    // checkout still refreshes immediately.
     void sessionEnvironmentStore.refreshEnvironment(session, {
       sourceId: tabId,
       cwd: gitCwd,
@@ -224,7 +192,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     untrack(() => {
       if (reconnected) {
         refreshTheme(settings.setSystemTheme.bind(settings));
-        // The status above is the active host's, so it is the one whose registrations went stale.
         sessionEnvironmentStore.invalidateRegistrationsForHost(
           serversStore.activeServerId,
         );
@@ -233,9 +200,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     });
   });
 
-  // A notification click (or any other outside-the-renderer request) arrives as
-  // a serialized route, which is the same vocabulary the address bar, the
-  // persisted snapshot, and agent links use.
   onMount(() => {
     const unsubscribe = window.solusNative?.onOpenRoute?.((serialized) => {
       const route = parseRoute(serialized);
@@ -244,23 +208,13 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     return () => unsubscribe?.();
   });
 
-  // An app window whose host this computer does not know (docs/app-shortcuts.md §5).
   onMount(() => {
-    // A `solus://link` that opened the app before this window could take it (one-page-onboarding decision 12).
-    void localApi.takeLinkComputerRequest?.().then((request) => {
-      if (request) linkComputerStore.open(request.request, request.account, request.status);
-    });
     return localApi.onWorkspaceRequest?.((request) => {
-      if (request.kind === "link-computer") {
-        linkComputerStore.open(request.request, request.account, request.status);
-        void localApi.takeLinkComputerRequest?.();
-      } else if (request.kind === "add-host") serversStore.openAddServer(request.address ?? "", "address");
+      if (request.kind === "add-host") serversStore.openAddServer(request.address ?? "", "address");
       else session.openRoute({ name: "settings", params: { tab: "account" } });
     });
   });
 
-  // This computer's records of each app follow its host: a delete from any client clears them, and a deploy
-  // writes an out-of-date launcher again (docs/app-shortcuts.md §3 and §4). Loaded after the first screen.
   onMount(() => {
     let stop: (() => void) | null = null;
     let isMounted = true;
@@ -273,7 +227,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
       stop = new AppDesktopFollower({
         shortcuts: appShortcutsStore,
         answeredApps: async () => (await localApi.appPermissions?.()) ?? [],
-        // A record names its host as a sidebar pin does.
         hostKeyOf: (serverId) => appPinOf(serverId, "", serversStore.hostFor(serverId)).host,
         readyHosts: () => serverConnections.serverIds().filter((serverId) => !isSolusApiId(serverId) && serverConnections.readinessFor(serverId).readiness === "ready"),
         appList: (serverId) => serverConnections.apiFor(serverId).appList(),
@@ -290,7 +243,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     };
   });
 
-  // The notifications hub reads every source once for the page and the badge (plan 015).
   onMount(() => notificationHubStore.start());
 
   onMount(() => {
@@ -319,17 +271,12 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     });
   });
 
-  // These are lifetime subscriptions. Some installers read active-session state
-  // for their first report, but session changes must not reinstall every listener.
   onMount(() =>
     untrack(() => {
       const unsubSessions = session.sessions.subscribe();
       const unsubSessionViews =
         sessionSidebarStore.subscribeSessionViews();
       const unsubProjectDirectory = listenForProjectDirectory();
-      // Live automation state: scheduler fires, run transitions, and agent-tool
-      // saves all land here. Failures get a toast — an unattended run breaking
-      // is otherwise invisible until the user happens to open the page.
       const unsubAutomations = subscribeAllHosts(
         "automation.changed",
         (serverId, event) => {
@@ -344,11 +291,7 @@ export function installDesktopRuntime(core: DesktopAppCore) {
           }
         },
       );
-      // Review requests and decisions reach the reader on every client.
       const unsubWorkReviews = subscribeWorkReviewChanges(session.worksStore, (workId) => session.openWork(workId));
-      // An agent left comment threads on a plan or a work. Re-read that target's
-      // annotations so the rail updates under the reader, rather than making them
-      // close and reopen the document to see the review.
       const unsubAnnotations = subscribeAllHosts(
         "annotations.changed",
         (serverId, change) => {
@@ -361,32 +304,17 @@ export function installDesktopRuntime(core: DesktopAppCore) {
             );
         },
       );
-      // A browser page an agent opened has nowhere to render until a pane shows
-      // it, so the request is answered app-wide rather than by a surface that
-      // may not be mounted. It is shown beside the asking session's conversation only.
       browserStore.onSurfaceRequested = (key, sessionId) => revealBrowserSurface(session, key, sessionId);
-      // The saved action follows the recording's originating chat.
       browserStore.onRecordingSaved = (serverId, result) =>
         deliverRecording(session, serverId, result);
       const unsubBrowser = browserStore.subscribe();
-      // A device an agent opens is revealed beside its own conversation only.
-      // Devices load on first use; their first event loads them (device-feature.ts).
       const unsubDevices = followDeviceRequests(session);
       const unsubGuideStatus = pullRequests.guides.subscribe();
-      // An agent can need an account before any surface that would show its
-      // status has been opened, so the request is heard app-wide, not by the card.
       const unsubConnectRequests = connectRequestStore.listen();
-      // A member's provider seat changes on the host, at a turn's end or in the
-      // browser; the settings row and the connect card both read the store.
       const unsubSeats = seatsStore.listen();
-      // Who else is on each host, and what they are looking at; the rooms arrive
-      // as snapshots and every presence surface reads the one store.
       const unsubPresence = presenceStore.listen();
-      // The tunnel comes up after the host has answered the link; the cloud row follows it.
       const unsubUplink = uplinkStore.listen();
-      // The saved routes of the machines this computer forwards to follow its forwards (host-routes D7).
       const deviceHostId = hosts.device?.id;
-      // A restart clears a forward's password: Sharing & access asks for it again.
       forwardedHostsStore.onNeedsAuth = (serverId, host) => {
         toasts.info(`${host.label} needs its SSH password`, {
           description: "Solus keeps it in memory only, so it asks again after a restart.",
@@ -401,8 +329,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
         });
       };
       const unsubForwarded = deviceHostId ? forwardedHostsStore.watch(deviceHostId) : () => {};
-      // The Atlassian sign-in finishes in a browser and lands on the host, not
-      // on the tab that opened it — so the completion is heard app-wide too.
       const unsubAtlassian = atlassianStore.listenForOAuthCompletion();
       const unsubShown = window.solusNative.onWindowShown(() => {
         const run = session.sessionFor(session.activeTabId)?.run ?? session.defaultRunConfig;
@@ -438,18 +364,9 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     }),
   );
 
-  // Tell the host which session or work the focused pane shows, so teammates
-  // can see where this person is and jump to them.
   $effect(() => presenceStore.reportWorkspaceFocus(session));
-  // And go along with a followed teammate when they move.
   $effect(() => presenceStore.syncFollow(session));
 
-  // Keep main informed of whether the live text selection sits inside the
-  // conversation view, so its native right-click menu can offer "Quote in
-  // reply" only there. Pushed ahead of the click (on selectionchange) so main
-  // already has the answer when the context menu fires — no IPC race. A
-  // right-click on a link needs no selection, so the contextmenu event pushes
-  // the conversation under the pointer before the native menu opens.
   $effect(() => {
     let lastSourceTabId: string | null = null;
     const pushSourceTabId = (sourceTabId: string | null) => {
@@ -463,8 +380,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     const onSelectionChange = () => {
       const sel = window.getSelection();
       let sourceTabId: string | null = null;
-      // Bail before the O(selection) toString() on the common continuous-drag
-      // path where there's no real selection (collapsed caret / no range).
       if (
         sel &&
         !sel.isCollapsed &&
@@ -513,17 +428,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
   );
 
   $effect(() => {
-    // Pre-listener for the voice shortcut: always claims the combo so the OS
-    // never sees it
-    // (exclusive scopes in DocumentShell block the normal dispatcher for global
-    // bindings, which would otherwise let macOS insert the  character).
-    // Handles dictation into the focused registered plain field or prose
-    // editor. Other cases (for example the chat composer) continue through the
-    // normal dispatcher when no exclusive scope is active.
-    //
-    // Runs in the capture phase so it fires before any subtree keydown handler
-    // (e.g. the diff panel's tree/diff widgets) can stopPropagation and swallow
-    // the combo — without this, dictation does nothing while focused in a panel.
     const handleVoiceKey = (e: KeyboardEvent) => {
       const combo =
         settings.keybindings["voice.toggle-recorder"] ??
@@ -531,9 +435,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
       if (e.repeat || !eventMatches(e, combo)) return;
       e.preventDefault();
       if (dictation.toggleFocusedRecorder(document.activeElement)) {
-        // The focused field has handled this reserved shortcut. Do not let the
-        // normal dispatcher invoke the editor-local handler with the same key
-        // event and immediately toggle recording off again.
         e.stopImmediatePropagation();
       }
     };
@@ -541,10 +442,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     return () => document.removeEventListener("keydown", handleVoiceKey, true);
   });
 
-  // Native text fields outside the shared Input/Textarea primitives still get
-  // the same focused-field shortcut behavior. Structured text fields opt out
-  // with `data-dictation="false"`; the shared primitives remain the preferred
-  // path because they also render the full recording controls.
   $effect(() => {
     const handleFocusIn = (event: FocusEvent) => {
       const target = event.target instanceof Element ? event.target : null;
@@ -562,9 +459,6 @@ export function installDesktopRuntime(core: DesktopAppCore) {
     };
   });
 
-  // Direct native fields have no component-owned recording overlay. Mark the
-  // active target so the global stylesheet can show a state without changing
-  // its layout. Shared fields hide this element and show richer controls.
   $effect(() => {
     const target = dictation.mode === "insert" ? dictation.target : null;
     const state = dictation.starting ? "recording" : dictation.state;

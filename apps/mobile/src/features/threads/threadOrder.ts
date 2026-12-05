@@ -91,7 +91,6 @@ export function createThreadMovePlanner(input: {
   readonly reorderableEnvironmentIds: ReadonlySet<EnvironmentId>;
 }) {
   const orderedIds = input.ordered.map(rowId);
-  // Hidden rows keep their stored key: only stored keys can collide with a write.
   const keysById = new Map([
     ...(input.allThreads ?? input.ordered).map(
       (row) => [rowId(row), storedKey(row, input.section)] as const,
@@ -121,7 +120,6 @@ export interface ThreadMoveAvailability {
   readonly canMoveDown: boolean;
 }
 
-/** Compute per section; per-card planner probes make minute ticks quadratic. */
 export function computeThreadMoveAvailability(input: {
   readonly ordered: readonly OrderRow[];
   readonly allThreads?: readonly OrderRow[];
@@ -155,7 +153,6 @@ export function computeThreadMoveAvailability(input: {
   keysById.forEach((key, id) => {
     if (key != null && !indexById.has(id)) reservedKeys.add(key);
   });
-  // Swaps affect at most two positions; precomputed totals allow constant-size availability checks.
   const midpoints = new Map<string, string | null>();
   const fastPathKey = (beforeKey: string | null, afterKey: string | null): string | null => {
     const memoKey = `${beforeKey ?? ""}\u0000${afterKey ?? ""}`;
@@ -248,8 +245,6 @@ export function createPendingThreadOrder(input: {
   };
 }
 
-/** Receipts and shell updates arrive independently. Only our own key writes
- * may pass through the hold; membership and other arrangement changes win. */
 export function reconcilePendingThreadOrder(
   pending: PendingThreadOrder,
   ordered: readonly OrderRow[],

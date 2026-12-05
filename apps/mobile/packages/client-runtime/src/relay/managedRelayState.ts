@@ -17,9 +17,7 @@ import { relayProtectedErrorText } from "./errorPresentation.ts";
 const DEFAULT_STALE_TIME_MS = 15_000;
 const DEFAULT_IDLE_TTL_MS = 5 * 60_000;
 const CLERK_TOKEN_EXPIRY_SKEW_MS = 5_000;
-// Clerk retries a failed token request itself, but waits 3 s before the first
-// retry and longer before each next one. A fresh request usually answers at
-// once, so a slow read is replaced instead of waited out.
+
 const CLERK_TOKEN_READ_TIMEOUT_MS = 4_000;
 const CLERK_TOKEN_READ_ATTEMPTS = 3;
 const isManagedRelayRequestFailedError = Schema.is(ManagedRelay.ManagedRelayRequestFailedError);
@@ -43,7 +41,6 @@ interface ManagedRelaySessionControl {
 export interface ManagedRelaySnapshotState<A> {
   readonly data: A | null;
   readonly error: string | null;
-  /** `error` as marked text, when the failure carries it. */
   readonly i18nError?: MarkedText;
   readonly errorTraceId: string | null;
   readonly isPending: boolean;
@@ -88,8 +85,6 @@ export function createManagedRelaySession(input: ManagedRelaySessionInput): Mana
     if (cachedToken && cachedToken.expiresAtMillis > nowMillis + CLERK_TOKEN_EXPIRY_SKEW_MS) {
       return cachedToken.token;
     }
-    // A read that outlived its timeout is left running, since it still fills
-    // the cache, but later readers start a fresh one instead of joining it.
     if (pendingToken && nowMillis - pendingToken.startedAtMillis < CLERK_TOKEN_READ_TIMEOUT_MS) {
       return await pendingToken.operation;
     }
@@ -170,8 +165,6 @@ export function setManagedRelaySession(
   if (current?.accountId === input.accountId) {
     const control = managedRelaySessionControls.get(current);
     if (control) {
-      // Clerk can replace its token reader during routine same-account refreshes.
-      // Keep the session stable so those refreshes do not invalidate queries or reconnect leases.
       control.updateReadClerkToken(input.readClerkToken);
       return;
     }
@@ -232,7 +225,6 @@ export const deregisterManagedRelayEnvironment = Effect.fn(
   yield* relay.unlinkEnvironment({ clerkToken, environmentId: input.environmentId });
 });
 
-/** Returns the T3 Chat page URL where the signed-in user confirms the link. */
 export const createManagedRelayT3ChatLinkRequest = Effect.fn(
   "clientRuntime.managedRelaySession.createT3ChatLinkRequest",
 )(function* (registry: AtomRegistry.AtomRegistry, input: { readonly accountId: string }) {
@@ -292,8 +284,7 @@ export function readManagedRelaySnapshotState<A>(
   };
 }
 
-// Logged where the listing runs so each failed fetch reports once, however many
-// components read the atom.
+
 const logListingFailure =
   (label: string) =>
   <A, E, R>(self: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>

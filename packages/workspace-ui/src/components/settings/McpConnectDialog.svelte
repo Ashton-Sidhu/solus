@@ -1,24 +1,5 @@
 <script lang="ts">
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
-  /**
-   * The connect dialog of the MCP page (docs/integrations.md): add the server
-   * when it is new, sign in, then choose the tools agents may use, and a last
-   * step that says what is ready. Escape, the close button, and Cancel before
-   * the end take back what the dialog added. It fades and scales in and out,
-   * and each step opens and closes in place; with reduced motion it only swaps.
-   * The steps are one timeline (`StepRail`): the server, its sign-in (Start
-   * and test for a command), and the tools. A done step folds to one line.
-   * Add server opens on one field that takes an address, a command, or the
-   * JSON of a setup page, which fills the rest of the form. For a command
-   * (docs/plans/mcp-first-class.md §7.7) the step ends in Start and test; a
-   * person without `host.admin` gets the reason in place of the form. An
-   * address goes on, after Continue, as a catalog entry does: the check, the
-   * sign-in, and the tools. The sign-in method is chosen only after a refusal.
-   * The one Atlassian entry (docs/plans/atlassian-cli-server.md) starts with
-   * "How to connect". With the Atlassian CLI, the steps of its setup (Install,
-   * Sign in, Choose site) take the place of the sign-in, and the dialog drives
-   * them while it is open.
-   */
   import { onMount, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { Dialog } from "bits-ui";
@@ -61,7 +42,6 @@
     hostLabel: string;
     request: ConnectRequest;
     catalog: McpCatalog;
-    /** The dialog closed; `integrationId` names the server it connected, if it did. */
     onClose: (integrationId: string | null) => void;
   }
 
@@ -69,24 +49,17 @@
 
   const workspace = getWorkspaceContext();
 
-  // The page mounts one dialog per request, so one run serves it for its whole life.
-  // A command runs as code on the host: only `host.admin` adds one (§7.2).
   const mayRunCommands = $derived(hosts.get(serverId)?.me.may("host.admin") ?? true);
   const connect = new McpConnect(untrack(() => serverId), untrack(() => request), untrack(() => catalog), () => mayRunCommands);
   let open = $state(true);
   let pasted = $state("");
-  /** The words that tell a new server apart, while the first step asks for them. */
   let nameLabel = $state("");
   let isClosing = false;
-  /** The server this dialog connected, kept from the moment it closed until its exit animation ends. */
   let connectedOnClose: string | null = null;
-  /** One beat of the dialog's motion; every movement is a multiple of it, and reduced motion makes it zero. */
   const motionMs = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180;
-  /** The height of the dialog's content, so the card grows and shrinks to each step instead of jumping. */
   let bodyHeight = $state(0);
 
   const hostState = $derived(mcpStore.integrations.states.get(serverId));
-  /** The words when the person gives none, the slug they make, and whether one of the person's servers has it: the host would add a suffix. */
   const takenSlugs = $derived((hostState?.integrations ?? []).map((each) => each.slug));
   const defaultLabel = $derived(request.nameBase ? defaultServerLabel(request.nameBase, takenSlugs) : "");
   const nameSlug = $derived(request.nameBase ? serverSlug(request.nameBase, nameLabel.trim() || defaultLabel) : "");
@@ -97,7 +70,6 @@
   const step = $derived(connect.step);
   let contentEl = $state<HTMLElement | null>(null);
 
-  /** The dialog opens on its first field (the URL on a new server), not on the Close button. */
   function focusFirstField(event: Event) {
     const field = contentEl?.querySelector<HTMLElement>("form input:not([disabled])");
     if (!field) return;
@@ -107,13 +79,9 @@
   const tools = $derived(integration ? hostState?.tools.get(integration.id) : undefined);
   const toolError = $derived(integration ? hostState?.toolErrors.get(integration.id) : undefined);
   const enabledTools = $derived(tools?.filter((tool) => !connect.disabledDraft.has(tool.name)) ?? []);
-  /** The server connects through the Atlassian CLI: the person chose it, or the dialog opened for its record. */
   const isCli = $derived(connect.method === "cli" || isCliIntegration(integration));
-  // The entry is "Atlassian" until the person chose the Rovo MCP server, which has the catalog's name.
   const name = $derived(integration?.name ?? (isCli || step === "method" ? ATLASSIAN_CLI_NAME : connect.target.name));
-  /** The address the server's logo is looked up by, for the dialog's header and the name field's server token. */
   const iconAddress = $derived(isCli && !request.icon ? ATLASSIAN_LOGO_ADDRESS : integration?.url ?? connect.target.url);
-  /** The person signs in to the CLI with an API token, not with a code. */
   let usesApiToken = $state(false);
   const cliSetup = $derived.by(() => {
     const setup = integration && isCli ? mcpStore.cliSetups.states.get(serverId)?.setup : null;
@@ -121,13 +89,10 @@
   });
   const commandForm = $derived(connect.command);
   const addForm = $derived(connect.addForm);
-  /** The server is a command: its second step is Start and test. */
   const isCommand = $derived(!!commandForm && connect.sourceKind === "command" && (addForm === "source" || connect.isCommandStarted));
-  /** What the field reads as, shown at its end. */
   const sourceTag = $derived(isCommand ? "command" : connect.sourceKind === "url" ? "url" : null);
   const isOffline = $derived(!!hostState?.isDisconnected);
   const connectionProblem = $derived(connection && connection.status !== "connected" ? connectionStatusText(connection) : null);
-  /** What the sign-in step shows now; a change fades the new content in. */
   const signInView = $derived(addForm ?? (!integration ? "adding" : step === "oauth-client" ? step : flow && flow.kind !== "failed" ? flow.kind : "ready"));
   const title = $derived(request.addsServer ? "Add an MCP server" : `Connect ${name}`);
   const commandPreview = $derived(commandForm?.preview ?? null);
@@ -143,29 +108,22 @@
     signedInText: connection?.status === "connected" ? connectionStatusText(connection).text : "Ready",
   }));
 
-  // A new server in a project scope is available in that project only (docs/plans/project-mcp-servers.md).
   const reach = $derived(request.place && !request.integrationId ? `every agent in ${request.place.name} on ${hostLabel}` : `every agent on ${hostLabel}`);
   const description = $derived(tools ? `Your agents get ${tools.length === 1 ? "1 new tool" : `${tools.length} new tools`} once this is connected.` : `Its tools reach ${reach}.`);
-  /** The names a `headers` server takes values for (docs/plans/mcp-add-server.md); empty for the other kinds. */
   const valueNames = $derived(integration ? new IntegrationSignIn(integration).valueNames : []);
-  /** The server asks for HTTP Basic: a user name and a password in place of a key. */
   const takesUsernameAndPassword = $derived(integration ? new IntegrationSignIn(integration).takesUsernameAndPassword : false);
-  /** The header values typed in the sign-in step, until Save hands them over. */
   const valueDrafts = new SvelteMap<string, string>();
 
   onMount(() => { void connect.start(); });
 
-  // The dialog drives the setup of the CLI while it is open: the sign-in starts when the install is done.
   $effect(() => {
     const id = open && isCliIntegration(integration) ? integration?.id : undefined;
     if (!id) return;
     const hostId = serverId;
     return untrack(() => mcpStore.cliSetups.drive(hostId, id));
   });
-  // The host moves the steps of that setup: the keyboard stays in the step that is open.
   keepFocusIn(() => contentEl, () => (isCli || step === "method" ? `${step}/${cliSetupViewKey(cliSetup, usesApiToken)}` : ""));
 
-  // The tools step reads the server's tool list once the host can list it.
   $effect(() => {
     if (step === "tools" && integration && !tools && !toolError) untrack(() => void mcpStore.integrations.loadTools(serverId, integration.id));
   });
@@ -175,7 +133,6 @@
     settle();
   }
 
-  /** Runs once when the dialog starts to close: ends the sign-in, and takes back an unfinished add. */
   function settle() {
     if (isClosing) return;
     isClosing = true;
@@ -183,7 +140,6 @@
     void connect.dismiss();
   }
 
-  /** "Set up with an agent" (§13.4): a new chat on this host, its prompt ready to send; the server this dialog added stays. */
   function handOff(handoff: SetupHandoff) {
     const prompt = handoff.prompt;
     connect.keepForHandoff();
@@ -200,12 +156,10 @@
     if (!(await mcpStore.integrations.submit(serverId, integration.id, value))) pasted = value;
   }
 
-  /** A user name and a password, encoded by their form, go as the key. */
   async function submitKey(key: string): Promise<boolean> {
     return integration ? mcpStore.integrations.submit(serverId, integration.id, key) : false;
   }
 
-  /** The header values go to the host in this one call; the drafts are cleared. */
   async function submitValues(event: SubmitEvent) {
     event.preventDefault();
     if (!integration) return;
@@ -214,7 +168,6 @@
     await mcpStore.integrations.submitValues(serverId, integration.id, values);
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => open });
 </script>
 
@@ -224,7 +177,6 @@
   </p>
 {/snippet}
 
-<!-- An error of the whole step is a Caution callout; an error of one field stays under that field. -->
 {#snippet errorAlert(message: string)}
   {#snippet body()}<p class="m-0 break-words text-pretty">{message}</p>{/snippet}
   <div role="alert"><MarkdownAlert alertType="caution" content={body} /></div>
@@ -307,14 +259,12 @@
       </Button>
     {/snippet}
     {#if integration.auth.kind === "oauth"}
-      <!-- The form puts Sign in and "Use your own OAuth app" in one row. -->
       <IntegrationOAuthClientForm {serverId} {integration} primaryAction={signInButton} />
     {:else}
       <div>{@render signInButton()}</div>
     {/if}
   {/if}
   {#if request.authHelp && connect.setupHandoff}
-    <!-- The vendor's own page for the client or the key (§13.5). -->
     <p class="text-chrome-dense text-(--solus-text-secondary)">
       <button type="button" class="inline-flex items-center gap-1 rounded text-(--solus-accent) outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
         onclick={() => request.authHelp && mcpStore.integrations.openInBrowser(request.authHelp)}>{name} setup guide<ExternalLink size={12} /></button>
@@ -334,11 +284,9 @@
   <p class="m-0 text-pretty">Filled in from the pasted config.{#if isCommand && commandForm?.hasValues} Each value is a secret, saved for you alone on {hostLabel}.{/if}{#if !isCommand && connect.addressForm.clientId} Its OAuth client ID goes with the add.{/if}</p>
 {/snippet}
 
-<!-- The one field: an address, a command, or a setup page's JSON. A command shows its own fields under it. -->
 {#snippet sourceStep()}
   <form id="mcp-source-form" class="flex flex-col gap-3" onsubmit={(event) => { event.preventDefault(); void connect.continueFromSource(); }}>
     <label for="mcp-source" class="sr-only">URL, command, or config</label>
-    <!-- The same field as every other one in the dialog; pasted JSON arrives on one line and reads the same. -->
     <div class="relative min-w-0">
       <!-- svelte-ignore a11y_autofocus -->
       <Input id="mcp-source" value={connect.source} oninput={(event) => connect.setSource(event.currentTarget.value)}
@@ -381,8 +329,6 @@
 
 {#snippet nameStep()}
   <form id="mcp-name-form" class="flex flex-col gap-2" onsubmit={(event) => { event.preventDefault(); if (!isNameTaken) void connect.confirmName(nameLabel.trim() || defaultLabel); }}>
-    <!-- One field: the server's name is a fixed token at its start, and the person adds the words after it. -->
-    <!-- A label, so a click on the token puts the caret in the field. -->
     <label class="flex h-9 min-w-0 cursor-text items-center gap-2 rounded-lg border bg-(--solus-form-input-bg) pr-3 pl-1.5 shadow-xs/5 transition-[border-color,box-shadow] duration-150 focus-within:ring-2 motion-reduce:transition-none pointer-coarse:h-11 {isNameTaken
       ? 'border-(--solus-status-error) focus-within:ring-[color:color-mix(in_srgb,var(--solus-status-error)_25%,transparent)]'
       : 'border-input focus-within:border-(--solus-accent) focus-within:ring-[color:color-mix(in_srgb,var(--solus-accent)_30%,transparent)]'} {isOffline ? 'opacity-50' : ''}">
@@ -411,7 +357,6 @@
 
 {#snippet toolsStep()}
   {#if !integration}
-    <!-- Not reached: the tools step needs the record. -->
   {:else if toolError}
     {@render errorAlert(toolError)}
     <div>
@@ -458,11 +403,9 @@
   {/if}
 {/snippet}
 
-<!-- The page unmounts the dialog only after its exit animation, so the close is seen. -->
 <Dialog.Root bind:open onOpenChange={(isOpen) => { if (!isOpen) settle(); }} onOpenChangeComplete={(isOpen) => { if (!isOpen) onClose(connectedOnClose); }}>
   <Dialog.Portal>
     <Dialog.Overlay class="fixed inset-0 z-[10001] modal-backdrop duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none" />
-    <!-- Centred with margins, not a translate, so the zoom of the animation does not fight the position. -->
     <Dialog.Content
       bind:ref={contentEl}
       onOpenAutoFocus={focusFirstField}
@@ -475,12 +418,9 @@
         {/snippet}
       </Dialog.Close>
 
-      <!-- The card follows its content's height, so each step change resizes it smoothly.
-           The inner padding keeps focus rings inside the clip. -->
       <div class="-m-1 overflow-hidden transition-[height] duration-300 ease-out motion-reduce:transition-none" style:height={bodyHeight ? `${bodyHeight}px` : undefined}>
       <div class="p-1" bind:clientHeight={bodyHeight}>
       {#if connect.isDone}
-        <!-- A glow grows from the check across the top of the card, once. -->
         <div class="pointer-events-none absolute -inset-x-16 top-0 h-60 bg-[radial-gradient(50%_100%_at_50%_0%,color-mix(in_oklch,var(--solus-status-complete)_24%,transparent),transparent)]"
           in:scale={{ start: 0.2, opacity: 0, duration: motionMs * 4 }} aria-hidden="true"></div>
         <div class="relative flex flex-col">
@@ -548,7 +488,6 @@
                         <AtlassianCliStep {serverId} integrationId={integration.id} step={item.key} bind:usesApiToken {isOffline} ownsCancel={false}
                           onUseRovo={connect.canChangeMethod ? () => void connect.changeMethod() : undefined} />
                       {:else if connect.addError}
-                        <!-- The host did not add the record of the CLI server. -->
                         <div role="alert"><MarkdownAlert alertType="error" content={cliAddFailure} /></div>
                         <div><Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={isOffline} onclick={() => connect.start()}>Try again</Button></div>
                       {:else}

@@ -7,7 +7,6 @@ import type { GitRemote } from './process'
 const credentials = z.object({ oauth_token: z.string().min(1) })
 const created = z.object({ name: z.string(), remote: z.string().url(), token: z.string().min(1) })
 
-/** Only disposable repos owned by this run can be deleted. No tokens enter reports. */
 export class ArtifactsCloud {
   private readonly repos = new Set<string>()
   operations = 0
@@ -33,7 +32,6 @@ export class ArtifactsCloud {
   }
   async create(suffix: string): Promise<GitRemote & { name: string }> {
     const name = `${this.prefix}-${suffix}`
-    // Record before the request: a lost response must not leave an untracked repo.
     this.repos.add(name)
     const response = await this.request('/repos', 'POST', JSON.stringify({ name, default_branch: 'main', description: 'Disposable Solus Artifacts proof; contains synthetic fixtures only' }))
     const result = z.object({ success: z.literal(true), result: created }).parse(await response.json()).result

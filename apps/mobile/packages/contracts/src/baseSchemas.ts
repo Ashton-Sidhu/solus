@@ -4,8 +4,7 @@ import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 
-// Hermes copies the string on every `trim()`, even when nothing changes.
-// Returning the original keeps repeated IDs shared after decode.
+
 const trim = (value: string) => {
   const trimmed = value.trim();
   return trimmed.length === value.length ? value : trimmed;
@@ -20,7 +19,6 @@ export const TrimmedString = Schema.String.pipe(
     }),
   ),
 );
-// `make` and encode see untrimmed values; `isNonEmpty` would accept whitespace that encodes to an invalid empty string.
 const isNonBlank = Schema.makeFilter((value: string) => value.trim().length > 0, {
   expected: "a non-blank string",
   toJsonSchema: () => [{ minLength: 1 }, true],
@@ -28,8 +26,7 @@ const isNonBlank = Schema.makeFilter((value: string) => value.trim().length > 0,
 });
 export const TrimmedNonEmptyString = TrimmedString.check(isNonBlank);
 
-// Git forbids ASCII space and control characters in ref names but allows Unicode whitespace such
-// as U+00A0 and U+3000, which `String.prototype.trim` would strip from a name's edges.
+
 export function trimAsciiWhitespace(value: string): string {
   let start = 0;
   let end = value.length;
@@ -50,7 +47,6 @@ const isNonBlankGitRefName = Schema.makeFilter(
     arbitraryConstraint: { minLength: 1 },
   },
 );
-/** A branch, ref or remote name. Unlike `TrimmedNonEmptyString`, it keeps Unicode whitespace. */
 export const GitRefName = Schema.String.pipe(
   Schema.decodeTo(
     Schema.String,
@@ -80,7 +76,6 @@ export type IsoDateTime = typeof IsoDateTime.Type;
 
 export const ForwardCompatibleOptional = <Value extends Schema.Top>(value: Value) => {
   const decodeValue = Schema.decodeUnknownOption(value as never);
-  // Unreadable values drop the key: an own undefined property is not JSON and fails RPC encoding.
   return Schema.optionalKey(Schema.Unknown).pipe(
     Schema.decodeTo(
       Schema.optionalKey(Schema.UndefinedOr(value)),
@@ -108,7 +103,6 @@ export const ForwardCompatibleNullable = <Value extends Schema.Top>(value: Value
   );
 };
 
-/** Missing or unknown values decode to null; null encodes as absent for older clients requiring a literal. */
 export const OmittedWhenNull = <Value extends Schema.Top>(value: Value) => {
   const decodeValue = Schema.decodeUnknownOption(value as never);
   return Schema.optionalKey(Schema.Unknown).pipe(
@@ -135,9 +129,7 @@ const UnknownArrayElement = Schema.Unknown.pipe(
   }),
 );
 
-/** Prefer {@link ForwardCompatibleUnion} for tagged unions so malformed known members still fail. */
 export const ForwardCompatibleArray = <Element extends Schema.Top>(element: Element) =>
-  // Exit derives its wire codec from the encoded shape, which keeps the union but drops recovery middleware.
   Schema.Array(
     Schema.Union([element, UnknownArrayElement]).pipe(
       Schema.catchEncoding(() => Effect.succeedSome(undefined)),
@@ -149,10 +141,8 @@ export const ForwardCompatibleArray = <Element extends Schema.Top>(element: Elem
           Schema.catchEncoding(() => Effect.succeedSome(undefined)),
         ),
       ).check(
-        // Schema.is/make must reject holes; abort before later array checks.
         Schema.makeFilter(
           (values) => {
-            // Every index, not `every`, which skips the holes of a sparse array.
             for (let index = 0; index < values.length; index++) {
               if (values[index] === undefined) return false;
             }
@@ -178,7 +168,6 @@ export type ForwardCompatibleArray<Element extends Schema.Top> = Schema.Codec<
   Element["EncodingServices"]
 >;
 
-/** Class identity prevents decoded payloads from impersonating unknown members. */
 export class UnknownUnionMember<Tag extends string = string> {
   readonly tag: Tag;
   readonly value: string;
@@ -188,7 +177,6 @@ export class UnknownUnionMember<Tag extends string = string> {
   }
 }
 
-/** Unknown members are decode-only; encoding one fails. */
 export const ForwardCompatibleUnion = <
   const Members extends ReadonlyArray<Schema.Top & { readonly fields: object }>,
   const Tag extends string,
@@ -354,7 +342,6 @@ export type TurnItemId = typeof TurnItemId.Type;
 export const RuntimeRequestId = makeEntityId("RuntimeRequestId");
 export type RuntimeRequestId = typeof RuntimeRequestId.Type;
 export const ScheduledTaskId = makeEntityId("ScheduledTaskId");
-/** A one-use handle to a secret the user entered for an agent; the agent never sees the value. */
 export const SecretRef = makeEntityId("SecretRef");
 export type SecretRef = typeof SecretRef.Type;
 export type ScheduledTaskId = typeof ScheduledTaskId.Type;

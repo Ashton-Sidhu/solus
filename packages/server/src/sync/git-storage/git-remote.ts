@@ -6,10 +6,8 @@ import { GitRepository } from './git-repository'
 export type CheckedPushResult =
   | { status: 'accepted'; head: string }
   | { status: 'refused'; head: string | null }
-  /** `remoteMessage`: the lines of a refused push that the remote wrote, with no line that holds the token. */
   | { status: 'failed'; reason: 'transport' | 'timeout'; remoteMessage?: string }
 
-/** The most text of a refused push that `checkedPush` answers. */
 const REMOTE_MESSAGE_CHARS = 4_096
 
 export interface GitRemoteOptions {
@@ -21,9 +19,7 @@ export interface GitRemoteOptions {
   outputLimitBytes?: number
 }
 
-/** The remote of one bare repository. Session callers must give a long hard timeoutMs and a suitable outputLimitBytes. */
 export class GitRemote {
-  /** The local repository at `gitDir`. Its Git processes have the credential and the time limit of this remote. */
   readonly repository: GitRepository
 
   private constructor(

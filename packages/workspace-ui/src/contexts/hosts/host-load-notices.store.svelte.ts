@@ -12,7 +12,6 @@ import {
 import { serversStore } from '../connections/servers.store.svelte'
 import { hosts } from './hosts.svelte'
 
-/** Dismissals stay on this device (docs/host-load-warnings.md); every window of this origin shares them. */
 const STORAGE_KEY = 'solus.hostLoadDismissals'
 
 export interface HostLoadNoticeEntry extends ShownHostLoad, HostLoadNotice {}
@@ -26,15 +25,8 @@ function loadDismissals(): HostLoadDismissal[] {
   }
 }
 
-/**
- * The machine load notice of each connected host on desktop and web. Only a
- * severe cause earns one: a busy machine is working as intended. A host's load
- * is watched only while its connection is ready, and a drop clears it, so a
- * stale warning never shows.
- */
 class HostLoadNoticesStore {
   #dismissals = $state<HostLoadDismissal[]>(loadDismissals())
-  /** Moves when a timed hide ends, so its notice shows again on time. */
   #now = $state(Date.now())
   #expiryTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -60,7 +52,6 @@ class HostLoadNoticesStore {
     })
   })
 
-  /** Hide the causes this host's notice shows now. The press time, so an hour is a full hour. */
   hide(entry: ShownHostLoad, choice: HostLoadHide): void {
     const now = Date.now()
     this.#dismissals = hideHostLoad(this.#dismissals, [entry], choice, now)

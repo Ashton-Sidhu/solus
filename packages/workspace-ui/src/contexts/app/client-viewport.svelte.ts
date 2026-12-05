@@ -1,6 +1,5 @@
 import { onDestroy } from 'svelte'
 
-/** Geometry shared by the browser and native renderer; neither owns these DOM events. */
 export class ClientViewport {
   workAreaWidth = $state(window.innerWidth)
   workAreaHeight = $state(window.innerHeight)

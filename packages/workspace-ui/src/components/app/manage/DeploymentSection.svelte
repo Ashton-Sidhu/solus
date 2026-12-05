@@ -50,14 +50,6 @@
   import StateIcon from "./StateIcon.svelte";
   import { deploymentMark, subjectDirectoryOf } from "./lib/deployment";
 
-  /**
-   * The deployment of the app (docs/plans/app-deploy.md §9): the published
-   * copy of its active version, in a container of its own. An app that is not
-   * published shows the choices of a first publish. A published one shows how
-   * the copy is, its address and its link, who opens it, where its webhooks
-   * arrive, its log, and the way back: Unpublish. Each change is a publish, and a change that puts a
-   * visitor out or sends a new version asks first.
-   */
   let { serverId, app }: { serverId: string; app: AppSummary } = $props();
 
   $effect(() => {
@@ -67,8 +59,6 @@
   });
   const deployment = $derived(appsStore.deployment.get(serverId, app.id));
 
-  // What the host of the app has for a publish: its places, a Tailscale key, and a sign-in to Solus.
-  // A host that cannot say is taken to have each of them, and says what it lacks at the publish.
   $effect(() => {
     const hostId = serverId;
     untrack(() => void appsStore.loadPublishPlaces(hostId));
@@ -76,19 +66,15 @@
   const places = $derived(appsStore.publishPlacesFor(serverId) ?? UNKNOWN_PUBLISH_PLACES);
   const placeOptions = $derived(deploymentPlaceOptions(places.places));
 
-  // The people and teams that the owner can name.
   $effect(() => {
     untrack(() => void sharesStore.loadDirectory().catch(() => {}));
   });
   const directory = $derived(subjectDirectoryOf(sharesStore.directory));
   const ownerKey = $derived(sharesStore.identities.get(serverId)?.userId ?? null);
-  /** The list of a published app while the owner changes it; null when it is as the copy has it. */
   let subjectsDraft = $state<AppAccessSubject[] | null>(null);
 
-  /** What the person chose for a first publish. */
   let choices = $state<DeploymentChoices>({ ...DEFAULT_DEPLOYMENT_CHOICES });
   let isBusy = $state(false);
-  /** Why the last publish did not work. It stays in the section: the words say what to do. */
   let problem = $state<string | null>(null);
 
   let isLogOpen = $state(false);

@@ -15,18 +15,9 @@
   import { SECRETS_EMPTY } from "./lib/section-empty";
   import { boundItemLabel, missingSecretNames, secretVaultSummary, vaultSecretChoices, type VaultSecretChoice } from "./lib/app-secrets";
 
-  /**
-   * The secrets the active version declares (docs/plans/apps.md §4.4): a head
-   * line, a warning when a secret has no value, and one floating table with a
-   * row for each secret. An empty row is a field to paste the value in; a row
-   * with a value shows only that it has one, and its owner replaces or clears
-   * it. A value is never read back. Clear asks first, in its row. A note under
-   * the table says what a value is and where it lives.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
-    /** Undefined until the host answers with the app's state. */
     secrets: AppSecretState[] | undefined;
   }
   let { serverId, app, secrets }: Props = $props();
@@ -37,11 +28,8 @@
   const vaultChoices = $derived(vaultSecretChoices(vaultStore.items(serverId)));
   onMount(() => void vaultStore.load(serverId));
 
-  /** What the person pasted in each open field, by secret name. */
   const drafts = new SvelteMap<string, string>();
-  /** The slot with a value whose field is open to replace it. */
   let replacingName = $state<string | null>(null);
-  /** The slot that asks before it clears its value. */
   let clearingName = $state<string | null>(null);
   let busyName = $state<string | null>(null);
 
@@ -51,7 +39,6 @@
     replacingName = name;
   }
 
-  /** Closes what the row opened and gives the keyboard back to the row's action. */
   async function closeRow(name: string) {
     drafts.delete(name);
     if (replacingName === name) replacingName = null;
@@ -62,7 +49,6 @@
 
   function handleFieldKeydown(event: KeyboardEvent, name: string) {
     if (event.key !== "Escape") return;
-    // The Manage page must not also take this Escape.
     event.preventDefault();
     event.stopPropagation();
     void closeRow(name);
@@ -111,7 +97,6 @@
       </div>
     {/if}
 
-    <!-- The one floating table of the section. Rules only between rows. -->
     <section class="flex min-w-0 flex-col rounded-2xl bg-background pt-1 pb-1.5 shadow-[shadow:var(--elev-lift)]" aria-labelledby="app-secrets-title">
       <div class="flex h-9 min-w-0 items-center gap-4 px-4 text-[10px] leading-3 font-medium tracking-[0.06em] text-(--solus-text-tertiary) uppercase @max-[44rem]/pane:hidden" aria-hidden="true">
         <span class="w-65 shrink-0">Name</span>
@@ -136,7 +121,6 @@
             <span class="truncate text-xs leading-4 text-(--solus-text-tertiary)" title={secret.description || undefined}>{secret.label}</span>
           </div>
 
-          <!-- The value: a field when the row is open, the question of Clear, or dots for a saved value. -->
           <div class="flex min-w-0 flex-1 basis-56 items-center @max-[44rem]/pane:order-last @max-[44rem]/pane:basis-full">
             {#if isFieldOpen}
               <Input
@@ -244,7 +228,6 @@
       {/each}
     </section>
 
-    <!-- What a value is, who reads it, and where it is declared. -->
     <div class="mt-2 min-w-0 text-[13px]">
       <MarkdownAlert alertType="note">
         {#snippet content()}

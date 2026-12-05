@@ -7,15 +7,8 @@ import type { RepositoryProvider } from '../git-storage/repository-provider'
 import { documentContentHash } from '../../docs/content-hash'
 import { workArchiveManifestSchema, type WorkArchiveOperation, type WorkArchiveBody, type WorkArchiveTransport } from '../../data/works/git-work-storage'
 
-/** What a work archive needs from the place that holds its repository. */
 type WorkRepositoryAccess = Pick<RepositoryProvider, 'remote' | 'readFile' | 'remove'>
 
-/**
- * The archive of one work in its repository: `manifest.json`, each body at
- * `bodies/<content hash>`, and the current body at `content.<extension>`. The
- * Git commands are those of the Git storage layer
- * (docs/adr/0004-shared-git-storage.md).
- */
 export class GitWorkTransport implements WorkArchiveTransport {
   constructor(private readonly access: WorkRepositoryAccess, private readonly signal?: AbortSignal) {}
 
@@ -30,7 +23,6 @@ export class GitWorkTransport implements WorkArchiveTransport {
     try { await this.access.remove(repository) } catch { throw new Error('The work archive could not be deleted; cleanup will retry.') }
   }
 
-  /** The record service has no local copy of an archive: it fetches the head with no blobs, adds one commit, and pushes it. */
   async push(repository: string, operation: WorkArchiveOperation, bodies: readonly WorkArchiveBody[]): Promise<string> {
     const remote = await this.access.remote(repository, 'write')
     const root = await mkdtemp(join(tmpdir(), 'solus-work-archive-'))
@@ -63,7 +55,6 @@ export class GitWorkTransport implements WorkArchiveTransport {
 }
 
 async function writeArchiveCommit(scratch: GitRepository, head: string | null, operation: WorkArchiveOperation, bodies: readonly WorkArchiveBody[]): Promise<string> {
-  // The blob of each body, by content hash.
   const blobs = new Map<string, string>()
   if (head) {
     for (const line of (await scratch.git(['ls-tree', `${head}:bodies`])).trim().split('\n').filter(Boolean)) {
@@ -85,7 +76,6 @@ async function writeArchiveCommit(scratch: GitRepository, head: string | null, o
   const extension = operation.manifest.work.type === 'doc' ? 'md' : operation.manifest.work.type === 'artifact' ? 'html' : 'json'
   return scratch.writeCommit({
     parent: head, message: `Solus work ${operation.manifest.operationId}`, date: operation.capturedAt,
-    // The archive names each body, so the tree has no file that the manifest does not know.
     keepParentFiles: false,
     entries: [
       ...[...blobs].map(([hash, blob]) => ({ path: `bodies/${hash}`, blob })),

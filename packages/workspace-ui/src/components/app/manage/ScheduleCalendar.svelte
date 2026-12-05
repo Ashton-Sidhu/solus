@@ -6,18 +6,9 @@
   import StateIcon from "./StateIcon.svelte";
   import { calendarCellLabel, calendarColumns, calendarLane, calendarTitle, clockTime, laterText, type CalendarView } from "./lib/schedule-calendar";
 
-  /**
-   * The calendar of the app's schedules: the one floating surface of the
-   * section. One lane for each schedule, one column for each day of the week
-   * or each hour of the day. A cell is quiet text: how many runs there were,
-   * or the time of its one run with its mark, the mark of a day the host was
-   * off, one "Paused since" over the paused span, and the next run. No cell
-   * has a fill; hairlines are only between the lanes.
-   */
   interface Props {
     view: CalendarView;
     edges: number[];
-    /** Undefined while the host has not answered for these edges. */
     calendar: AppScheduleCalendar | null | undefined;
     error: string | null;
     schedules: AppScheduleView[];
@@ -52,7 +43,6 @@
     <span class="min-w-0 flex-1"></span>
     <span class="text-[12.5px] leading-4 text-(--solus-text-tertiary) @max-[48rem]/pane:hidden">Runs only while the host is on</span>
     <span class="mx-1 h-3.5 w-px shrink-0 bg-[var(--hairline-strong)] @max-[48rem]/pane:hidden" aria-hidden="true"></span>
-    <!-- The view, as words: the active one in ink, the other quiet. -->
     <div class="flex gap-2" role="radiogroup" aria-label="Calendar view">
       {#each [{ value: "day", label: "Day" }, { value: "week", label: "Week" }] as const as option (option.value)}
         {@const isActive = view === option.value}
@@ -122,7 +112,6 @@
                   {#if view === "week"}<span class="truncate text-[13px] leading-4.5 text-foreground tabular-nums">{clockTime(cell.at)}</span>{/if}
                 {:else if cell.kind === "count"}
                   {#if cell.isShort}
-                    <!-- The host was off for a part of the span: the mark of an offline host, the count quiet. -->
                     <StateIcon state="offline" size={12} />
                     {#if view === "week"}<span class="text-xs leading-4 text-(--solus-text-tertiary) tabular-nums">{cell.runs}</span>{/if}
                   {:else}

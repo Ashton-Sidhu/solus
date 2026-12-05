@@ -1,5 +1,4 @@
-# Benchmark only the native helper. Does not start Solus or read its data.
-# Requires Python 3.11+. Feed 250 ms PCM chunks; --pace simulates capture time.
+
 import argparse, subprocess, struct, json, wave, array, time, platform, hashlib
 from pathlib import Path
 

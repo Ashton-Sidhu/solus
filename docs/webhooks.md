@@ -8,7 +8,7 @@ The host has these addresses. `HostAddresses` (`packages/server/src/transport/ho
 
 | Address | Reach | The host has it when | URL |
 |---|---|---|---|
-| Solus Cloud | Internet | The host is linked to a Solus account and the forwarder serves it | `<Solus Cloud origin>/hooks/<hostId>/<webhookId>?t=<token>` |
+| Solus Cloud | Internet | The organization cloud machine uses the Solus Cloud forwarder | `<Solus Cloud origin>/hooks/<hostId>/<webhookId>?t=<token>` |
 | Tailscale Funnel | Internet | Tailscale Serve is on, with Funnel | `https://<name>.ts.net/hooks/<webhookId>/<token>` |
 | Your own address | Internet | The host setting `publicAddress` is set (**Settings → Sharing & access**) | `<publicAddress>/hooks/<webhookId>/<token>` |
 | Tailscale Serve | Tailnet | Tailscale Serve is on, without Funnel | `https://<name>.ts.net/hooks/<webhookId>/<token>` |

@@ -3,11 +3,6 @@ import type { HostEventMap } from '@solus/contracts/host-events'
 import type { PairApprovals } from '../../admission/pair-approvals'
 import type { SolusServer } from '../server'
 
-/**
- * The owner's side of approval requests (docs/plans/add-machine-card.md). The
- * gate admits both methods for `host.local.reach` only, and the event audience
- * sends `host.pairApprovalsChanged` to those connections only.
- */
 export function registerPairApprovalHandlers(
   server: SolusServer,
   approvals: PairApprovals,

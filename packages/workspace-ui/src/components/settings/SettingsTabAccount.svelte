@@ -1,16 +1,6 @@
 <script lang="ts">
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { accountSearchWords as searchWords } from "./lib/settings-search-data";
-  /**
-   * Settings → Account & sync (plans/018 decision 9): the one place for the
-   * account. Who is signed in, with sign out, and the Solus Cloud address this
-   * device signs in to; one sync status for the two synced documents, the settings and the
-   * agent profile, with the settings' conflicts resolved here and the
-   * profile's on its own tab;
-   * and, last, the two clear actions. Signed in is synced: there is no
-   * switch. Signed out, it names the host that keeps the settings on screen
-   * (ADR 0007). The page needs no host.
-   */
   import AccountConnectionsLink from "./AccountConnectionsLink.svelte";
   import CloudAddressSetting from "./CloudAddressSetting.svelte";
   import { untrack } from "svelte";
@@ -34,14 +24,11 @@
   const isSignedIn = $derived(sync.state !== "signed-out");
   const settingConflicts = $derived(conflictRows(sync.settings.conflicts));
   const profileConflictCount = $derived(sync.profile.conflicts.length);
-  // Only the desktop hosts a server on this computer; a browser has none.
   const localServerId = $derived(serversStore.servers.find((server) => server.local)?.id ?? null);
   const hasComputer = $derived(localServerId !== null);
-  // Signed out, the settings on screen are this host's (docs/plans/personal-settings-source.md).
   const homeHostLabel = $derived(session.settings.personal.homeHostId ? serversStore.hostFor(session.settings.personal.homeHostId)?.label ?? null : null);
   let now = $state(Date.now());
   const statusTone = $derived(accountSyncTone(sync.state));
-  // The badge already says "Synced"; the line under it says when, or what is wrong.
   const statusText = $derived.by(() => {
     const lastSynced = sync.lastSyncedAt ? `Last synced ${relativeTime(sync.lastSyncedAt, now)}` : null;
     if (sync.state === "synced") return lastSynced ?? "Up to date";
@@ -49,7 +36,6 @@
   });
   const hasSyncDetail = $derived(sync.notice !== null || settingConflicts.length > 0 || profileConflictCount > 0);
 
-  // Settings opened: read the account now rather than at the next poll, and try a start that failed again.
   $effect(() => untrack(() => sync.refresh()));
 
   async function clearSettings(discardUnsent: boolean) {
@@ -69,7 +55,6 @@
 
   const isVisible = $derived(!searchQuery || searchWords.some((keyword) => keyword.includes(searchQuery.toLowerCase())));
 
-  // "Last synced" is an age: it moves on the shared minute clock while it shows, not only when a sync lands.
   $effect(() => {
     if (!sync.lastSyncedAt || !isVisible) return;
     return messageTimestampClock.subscribe((value) => { now = value; });

@@ -1,18 +1,8 @@
 import type { PrCommentActivityItem, PrConversationItem, ReviewThread } from '@solus/contracts/providers'
 
-/**
- * How a pull request's inline threads hang from its reviews. The host shows
- * a review once — its verdict and body — with the threads it was submitted
- * with nested under it; a thread left outside a review stands alone. Both
- * timelines (the workspace's and the phone's) read the same grouping, so a
- * thread is never shown twice or lost between them.
- */
 
 export interface ReviewThreadGroups {
-  /** Threads keyed by the id of the review they were submitted with, for
-   *  reviews that are in the conversation. */
   byReview: Map<string, ReviewThread[]>
-  /** Threads with no review in the conversation to hang from. */
   standalone: ReviewThread[]
 }
 
@@ -37,12 +27,6 @@ export function groupThreadsByReview(
   return { byReview, standalone }
 }
 
-/**
- * Whether a review earns a row of its own. A verdict is always an event; a
- * comment-only review is one when it says something or owns a thread. The
- * host creates a bodiless comment-only review for every lone inline comment,
- * and that review is nothing beside the thread itself.
- */
 export function reviewIsEvent(review: PrCommentActivityItem, threads: readonly ReviewThread[]): boolean {
   if (review.kind !== 'review') return true
   if (review.reviewState && review.reviewState !== 'COMMENTED') return true

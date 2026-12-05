@@ -24,7 +24,6 @@ export function resolveDeviceModelId(platform: DevicePlatform, name: string): De
   return null;
 }
 
-/** Each request owns its result. A cancelled or superseded parse must still release its resources. */
 export function createDeviceModelSlot<
   T extends { dispose: () => void },
   Source extends DeviceAssetSource = DeviceModelSource,

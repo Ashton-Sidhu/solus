@@ -16,10 +16,7 @@ pointer. A missing default means the built-in profile.
 
 ## Scope
 
-Only `packages/server/src/db/migrations.ts`,
-`packages/server/src/browser/browser-profiles.ts`,
-`tests/unit/browser-profiles.test.ts`, `tests/unit/data-model-consolidation.test.ts`,
-and `docs/database-schema.md`. Keep cookie cleanup, profile identity, contracts,
+Keep cookie cleanup, profile identity, contracts,
 renderer state, and host transport unchanged. Follow `withTx` in
 `packages/server/src/db/index.ts` and current profile parsing/ownership checks.
 
@@ -46,11 +43,7 @@ renderer state, and host transport unchanged. Follow `withTx` in
 
 ## Commands and done criteria
 
-After steps 2–5 run:
-`bun scripts/test-unit.ts browser-profiles.test.ts data-model-consolidation.test.ts`.
-Expected: all pass; one default per owner/project, old pointer table absent.
-Run `bunx oxlint packages/server/src/browser/browser-profiles.ts tests/unit/browser-profiles.test.ts`.
-Expected: no introduced errors. Run `bun run --cwd packages/server check`; report
+Expected: all pass; one default per owner/project, old pointer table absent. Expected: no introduced errors. Run `bun run --cwd packages/server check`; report
 pre-existing errors separately and accept no new errors in changed paths.
 
 No UI behavior change is intended on desktop, web or mobile. Do not start a

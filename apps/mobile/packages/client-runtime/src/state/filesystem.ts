@@ -45,8 +45,6 @@ export function resolveFilesystemReadAccess(
     return { canReadFiles: false, isPending: false, error: input.sessionError };
   }
   if (input.session === null) {
-    // Wait for the catalog before interpreting a missing presentation as offline.
-    // Once ready, an offline environment cannot finish its session check.
     const isPending =
       !input.isCatalogReady ||
       input.connection?.phase === "connected" ||
@@ -70,7 +68,6 @@ export function resolveFilesystemReadAccess(
 
 export function getFilesystemBrowsePath(query: string, platform = "", enabled = true) {
   const isBrowsing = enabled && isFilesystemBrowseQuery(query, platform);
-  // A bare drive has no separator, so it would otherwise filter its own listing by "D:".
   const browseQuery = /^[a-zA-Z]:$/.test(query) ? `${query}\\` : query;
   const directoryPath = isBrowsing ? getBrowseDirectoryPath(browseQuery) : "";
   const filterQuery =
@@ -92,7 +89,6 @@ export function filterFilesystemBrowseEntries(
   entries: ReadonlyArray<FilesystemBrowseEntry>,
   query: string,
 ) {
-  // macOS Finder stores names decomposed (NFD), while typed text is composed (NFC).
   const normalizedQuery = query.normalize("NFC");
   const lowerQuery = query.toLowerCase();
   const lowerNormalizedQuery = normalizedQuery.toLowerCase();
@@ -104,7 +100,6 @@ export function filterFilesystemBrowseEntries(
       : candidates
           .map((entry) => {
             const options = {
-              // Position penalties stay under 1000 for 255-character names, so tiers never overlap.
               query: lowerNormalizedQuery,
               exactBase: 0,
               prefixBase: 1000,
@@ -147,7 +142,6 @@ export function filterFilesystemBrowseEntries(
   return { visibleEntries, exactEntry };
 }
 
-/** Shell-style Tab: a single match enters the directory, several extend to their common prefix. */
 export function getFilesystemBrowseTabCompletion(
   visibleEntries: ReadonlyArray<FilesystemBrowseEntry>,
   filterQuery: string,
@@ -217,24 +211,19 @@ export function createFilesystemEnvironmentAtoms<R, E>(
     browse: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:filesystem:browse",
       tag: WS_METHODS.filesystemBrowse,
-      // A listing mirrors a directory that can change outside the app, so reopening a picker
-      // lists it again. The short TTL only keeps the old listing on screen while it refreshes.
       idleTtlMs: BROWSE_IDLE_TTL_MS,
       staleTimeMs: 0,
     }),
-    /** Repositories under a folder and in its `.code-workspace` file, read from disk each time. */
     scanFolders: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:workspace:scan-folders",
       tag: WS_METHODS.workspaceScanFolders,
       staleTimeMs: 0,
     }),
-    /** A project's tracked folders with what is on disk now: a repository, plain files, or gone. */
     listFolders: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:workspace:list-folders",
       tag: WS_METHODS.workspaceListFolders,
       staleTimeMs: 0,
     }),
-    /** The task folder a thread's `worktreePath` belongs to, with each repository's worktree. */
     taskFolder: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:workspace:task-folder",
       tag: WS_METHODS.workspaceTaskFolder,

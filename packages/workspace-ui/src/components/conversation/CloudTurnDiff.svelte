@@ -7,12 +7,6 @@
   import { Button } from "../ui/button";
   import { cloudTurnDiffFiles } from "./lib/cloud-turn-diff";
 
-  /**
-   * The changes of one turn of a session's cloud copy, read from Solus Cloud
-   * when the reader opens them (`sessionTurnDiff`). A turn's code stays on the
-   * machines, so a diff too large to send and a turn with no saved diff each
-   * say so in plain words.
-   */
   let { sessionId, turnIndex }: { sessionId: string; turnIndex: number } = $props();
 
   const workspace = getWorkspaceContext();

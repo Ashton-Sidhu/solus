@@ -1,4 +1,3 @@
-// Avoid RN/navigation imports so node checks do not load their untranspiled Flow.
 
 export type NativeTopScrollEdgeEffect = "automatic" | "soft";
 export type NativeHeaderScrollEdgeEffects = {
@@ -16,7 +15,6 @@ function nativeTopScrollEdgeEffect(
     return "automatic";
   }
 
-  // On iOS 27, soft uses a local overlay rather than sampling edge-to-edge app content.
   return "automatic";
 }
 

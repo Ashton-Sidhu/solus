@@ -8,18 +8,12 @@
   interface Props {
     text: string;
     lang?: string;
-    /** Actions the block's own content earns, shown in the head beside Copy:
-     *  an html snippet's Render, a Markdown fence's Preview and Source. */
     actions?: Snippet;
-    /** The content as it reads, shown in place of the code. Copy still
-     *  copies the code. */
     rendered?: Snippet;
-    /** A review card supplies its own file header. */
     showHeader?: boolean;
   }
   let { text, lang, actions, rendered, showHeader = true }: Props = $props();
 
-  // Strip a single trailing newline so the block doesn't render an empty last line.
   let code = $derived(text.replace(/\n$/, ""));
 
   let highlight = $state<CodeHighlighter | null>(null);
@@ -32,17 +26,11 @@
     if (language) {
       void loadCodeHighlighter(language).then((loaded) => {
         if (active && loaded) highlight = loaded;
-      }).catch(() => { /* Plain escaped code remains readable if loading fails. */ });
+      }).catch(() => {  });
     }
     return () => { active = false; };
   });
 
-  // Each completed line keeps its DOM. Async tokenizer loading and source changes
-  // invalidate only this block; theme switches use the token CSS variables.
-  // The first colours wait for paint; a block that streams then stays live.
-  // The wait is for the DOM, not the lexer: colouring 150 blocks in their first
-  // render put the first frame at 602 ms instead of 165 ms, and every block
-  // was coloured no sooner (tests/benchmarks/code-block.ts).
   let hasColours = false;
   $effect(() => {
     const next = highlight;
@@ -72,8 +60,6 @@
     } catch {}
   }
 
-  // Toggle edge-fade overlays as the code scrolls horizontally. Lives as an
-  // action (no $effect) so the listener is scoped to the scroll element.
   function edgeFade(node: HTMLElement) {
     const update = () => {
       node.classList.toggle("fade-l", node.scrollLeft > 1);
@@ -82,9 +68,6 @@
         node.scrollLeft + node.clientWidth < node.scrollWidth - 1,
       );
     };
-    // No read at mount: it forced a layout for each block as a transcript
-    // mounted. The observer's first report comes after the frame's layout and
-    // before it paints, so the fades are right in the first frame.
     node.addEventListener("scroll", update, { passive: true });
     const ro = new ResizeObserver(update);
     ro.observe(node);

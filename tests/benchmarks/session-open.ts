@@ -1,28 +1,3 @@
-/**
- * Cold session open, end to end: sidebar click → transcript painted →
- * transcript settled → artifact frames loaded.
- *
- * Run with: bun tests/benchmarks/session-open.ts [--runs 5] [--trace] [--label baseline]
- *
- * The run uses the built `dist/` (it never builds), a disposable HOME with
- * fixture Claude transcripts (`session-open-fixtures.ts`), a temporary
- * SOLUS_DATA_DIR and dev log, and headless Chromium paired through the pair URL
- * the server prints. "Cold" means the client has not loaded the session: each
- * open starts from a fresh page load. The server and the OS file cache are warm,
- * as they are for a user who opens an older session in a running app.
- *
- * --real a.jsonl,b.jsonl measures copies of real Claude transcripts or Codex
- * rollouts instead of the fixtures (`copyRealSessions`). Their artifacts are the
- * fences in the transcript; a saved work a session names is not copied.
- *
- * --hover-ms 300 rests the pointer on the row before the click, so the open
- * takes the first page the sidebar read while the pointer rested.
- *
- * --cpu-throttle 4 slows the renderer CPU the way a loaded laptop does.
- * --trace records one Chrome trace for each fixture and splits renderer
- * main-thread time by kind (script, style, layout, paint, HTML parse, GC) and
- * script time by bundle chunk.
- */
 import { spawn, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -37,24 +12,17 @@ const RUNS = Number(flag('--runs') ?? 5)
 const LABEL = flag('--label') ?? 'run'
 const TRACE = argv.includes('--trace')
 const KEEP = argv.includes('--keep')
-/** Measure one fixture only, by key. */
 const ONLY = flag('--only')
-/** Open as a client that never showed these renders (another device, the web client): no remembered frame heights. */
 const FORGET_FRAME_HEIGHTS = argv.includes('--forget-frame-heights')
-/** With --trace --keep, also record why each style recalc and layout ran (Chrome invalidation tracking). */
 const INVALIDATIONS = argv.includes('--invalidations')
-/** Rest the pointer on the row this long before the click, as a person does (0: click at once, the worst case). */
 const HOVER_MS = Number(flag('--hover-ms') ?? 0)
-/** Chrome CPU slowdown factor: 4 stands in for a laptop that is busy with agents, builds, and other tabs. */
 const CPU_THROTTLE = Number(flag('--cpu-throttle') ?? 1)
-/** The transcript is settled when nothing in the workspace changed for this long. */
 const QUIET_MS = 800
 const OPEN_TIMEOUT_MS = 20_000
 
 interface Rpc { method: string; start: number; end?: number; bytesIn: number; bytesOut: number; text?: string }
 interface OpenSample {
   fixture: string
-  /** Every time is milliseconds after the pointer went down on the sidebar row. */
   tabShown: number | null
   historyRequested: number | null
   historyReceived: number | null
@@ -62,15 +30,10 @@ interface OpenSample {
   settled: number | null
   artifactsLoaded: number | null
   frames: number
-  /** Elements in the document, and turns the virtualizer mounted, once settled. */
   elements: number
   turnsMounted: number
-  /** A tooltip is open once the open settles, and the clicked row was re-created by the open. */
   tooltipOpen: boolean
   composerFocused: boolean
-  /** User Timing measures the app wrote during the open (`solus.mount.*`, `solus.open.*`), by name: how many, and
-   *  the span from the first start to the last end, in ms after the click. A mount measure ends with its batch, so
-   *  spans tell when each part mounted; summed durations would count the same time again. */
   measures: Record<string, { count: number; start: number; end: number }>
   tooltipText: string
   rowReplaced: boolean
@@ -78,18 +41,14 @@ interface OpenSample {
   longestTask: number
   totalBlocking: number
   historyBytes: number
-  /** The history reply as the socket sends it: deflated (`perMessageDeflate`). */
   historyWireBytes: number
   rpcs: Rpc[]
   serverPageMs: number | null
 }
 
-// ---------------------------------------------------------------------------
-// host
-// ---------------------------------------------------------------------------
 
-// A dev-mode Svelte build mounts far more slowly; its numbers say nothing about
-// what users run. Its runtime keeps the ownership warning that production strips.
+
+
 const clientAssets = join(import.meta.dir, '../../dist/client/assets')
 if (readdirSync(clientAssets).some((file) => file.endsWith('.js') && readFileSync(join(clientAssets, file), 'utf8').includes('ownership_invalid_mutation'))) {
   throw new Error('dist/client is a dev-mode Svelte build. Rebuild with `bun run build` (it sets NODE_ENV=production).')
@@ -99,16 +58,10 @@ const root = mkdtempSync(join(tmpdir(), 'solus-open-bench-'))
 const home = join(root, 'home')
 const data = join(root, 'data')
 const devLog = join(root, 'dev.log')
-/** Real provider transcripts to measure instead of the fixtures, comma separated. */
 const REAL = flag('--real')?.split(',').filter(Boolean)
 const fixtures = (REAL ? copyRealSessions(home, join(root, 'project'), REAL) : writeFixtures(home, join(root, 'project')))
   .filter((fixture) => !ONLY || fixture.key === ONLY)
 
-/**
- * Codex answers no turns for a thread it never loaded in this Codex home, and the
- * person's own home has loaded every thread it ran. Load each copied thread once
- * in a short-lived app-server so the host reads it as the person's host does.
- */
 async function primeCodexThreads(threadIds: readonly string[]): Promise<void> {
   if (!threadIds.length) return
   const child = spawn('codex', ['app-server'], { env: { ...process.env, CODEX_HOME: join(home, '.codex') }, stdio: ['pipe', 'pipe', 'ignore'] })
@@ -168,11 +121,8 @@ async function waitFor<T>(read: () => T | null | undefined, what: string, timeou
   }
 }
 
-// ---------------------------------------------------------------------------
-// in-page probes
-// ---------------------------------------------------------------------------
 
-/** Times every RPC the page sends on the host socket: `{"t":"rpc","id",...}` out, `{"t":"result","id",...}` back. */
+
 function installRpcProbe(): void {
   type Probe = { rpcs: Map<string, { method: string; start: number; end?: number; bytesIn: number; bytesOut: number; text?: string }> }
   const probe: Probe = { rpcs: new Map() }
@@ -182,7 +132,6 @@ function installRpcProbe(): void {
   class ProbedSocket extends Native {
     constructor(url: string | URL, protocols?: string | string[]) {
       super(url, protocols)
-      // A large frame arrives in parts, each marked with U+001E (`TEXT_FRAME_PART_MARK`); the last part has no mark.
       let heldParts = ''
       this.addEventListener('message', (event) => {
         const now = performance.now()
@@ -199,7 +148,6 @@ function installRpcProbe(): void {
         if (!rpc) return
         rpc.end = now
         rpc.bytesIn += size(text)
-        // The history reply is deflated on the wire; its text lets the run measure that.
         if (rpc.method === 'loadSessionPage') rpc.text = text
       })
     }
@@ -216,7 +164,6 @@ function installRpcProbe(): void {
 
 interface PageProbe {
   t0: number
-  /** The composer had the keyboard when the click started; if not, the open unfolds it. */
   composerFocused: boolean
   tabShown: number | null
   contentPainted: number | null
@@ -225,7 +172,6 @@ interface PageProbe {
   longTasks: Array<{ start: number; duration: number }>
 }
 
-/** Arms the open probes, then resolves once the click lands. Runs in the page. */
 function armOpenProbe(title: string): void {
   const probe: PageProbe = { t0: 0, composerFocused: false, tabShown: null, contentPainted: null, lastMutation: 0, frameLoads: [], longTasks: [] }
   Reflect.set(window, '__openProbe', probe)
@@ -242,7 +188,6 @@ function armOpenProbe(title: string): void {
   document.addEventListener('load', (event) => {
     if (event.target instanceof HTMLIFrameElement && event.target.matches('[data-testid="artifact-iframe"]')) probe.frameLoads.push(performance.now())
   }, { capture: true })
-  // A frame callback sees the DOM the next paint shows.
   const frame = (): void => {
     if (probe.t0) {
       const tab = activeTab()
@@ -254,9 +199,7 @@ function armOpenProbe(title: string): void {
   requestAnimationFrame(frame)
 }
 
-// ---------------------------------------------------------------------------
-// trace summary
-// ---------------------------------------------------------------------------
+
 
 interface TraceEvent { name: string; ph: string; ts: number; dur?: number; pid: number; tid: number; args?: { data?: { url?: string; functionName?: string }; name?: string } }
 
@@ -268,7 +211,6 @@ const KIND: Record<string, string> = {
   ParseHTML: 'html-parse', MinorGC: 'gc', MajorGC: 'gc', 'V8.GC_SCAVENGER': 'gc', 'V8.GC_MARK_COMPACTOR': 'gc', BlinkGC: 'gc',
 }
 
-/** Self time per kind on every renderer main thread between `from` and `to` (trace µs). */
 function summarizeTrace(events: TraceEvent[], from: number, to: number): { byKind: Record<string, number>; byChunk: Record<string, number>; byThread: Record<string, number> } {
   const mains = new Set(events.filter((e) => e.ph === 'M' && e.name === 'thread_name' && e.args?.name === 'CrRendererMain').map((e) => `${e.pid}:${e.tid}`))
   const byKind: Record<string, number> = {}
@@ -284,7 +226,6 @@ function summarizeTrace(events: TraceEvent[], from: number, to: number): { byKin
   }
   for (const [key, list] of threads) {
     list.sort((a, b) => a.ts - b.ts || b.dur! - a.dur!)
-    // Self time: an event's duration minus the duration of its direct children.
     const stack: Array<{ event: TraceEvent; child: number }> = []
     const close = (entry: { event: TraceEvent; child: number }): void => {
       const self = entry.event.dur! - entry.child
@@ -315,7 +256,6 @@ async function startTrace(cdp: CDPSession): Promise<void> {
   await cdp.send('Tracing.start', {
     transferMode: 'ReturnAsStream',
     traceConfig: { includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'v8', 'v8.execute', 'blink', 'loading', '__metadata',
-      // What made each style recalc and layout necessary; costly to record, so only on request.
       ...(INVALIDATIONS ? ['disabled-by-default-devtools.timeline.invalidationTracking'] : [])] },
   })
 }
@@ -323,8 +263,7 @@ async function startTrace(cdp: CDPSession): Promise<void> {
 interface ProfileNode { id: number; callFrame: { functionName: string; url: string; lineNumber: number; columnNumber: number }; hitCount?: number }
 const assetSource = new Map<string, string>()
 
-/** Self time of the hottest JS functions, each with a snippet of its minified source so it can be found in the code. */
-/** The last JS profile, written beside the trace with --keep for phase analysis. */
+
 let lastProfile: object | null = null
 
 async function hotFunctions(cdp: CDPSession): Promise<Array<{ ms: number; fn: string; at: string; source: string; callers?: string[] }>> {
@@ -351,11 +290,8 @@ async function hotFunctions(cdp: CDPSession): Promise<Array<{ ms: number; fn: st
     const entry = byFunction.get(keyOf(frame)) ?? { ms: 0, frame, callers: new Map() }
     const ms = selfMs.get(node.id) ?? 0
     entry.ms += ms
-    // A function is named by the script that called it: a native read (layout,
-    // style) by its caller, and a library function by the code that uses it.
     const parent = nodeById.get(parentOf.get(node.id) ?? -1)
     if (parent && ms > 0) {
-      // The direct caller with its source, then up to five frames above it by name.
       const chain: string[] = []
       for (let up = nodeById.get(parentOf.get(parent.id) ?? -1); up && chain.length < 5; up = nodeById.get(parentOf.get(up.id) ?? -1)) {
         chain.push(`${up.callFrame.functionName || '(anonymous)'}@${up.callFrame.url.split('/').pop()}:${up.callFrame.lineNumber}:${up.callFrame.columnNumber}`)
@@ -389,9 +325,7 @@ async function stopTrace(cdp: CDPSession): Promise<TraceEvent[]> {
   return Array.isArray(parsed) ? parsed : parsed.traceEvents
 }
 
-// ---------------------------------------------------------------------------
-// one open
-// ---------------------------------------------------------------------------
+
 
 function serverPageTimes(): Map<string, number[]> {
   const times = new Map<string, number[]>()
@@ -406,7 +340,6 @@ function serverPageTimes(): Map<string, number[]> {
 
 type OpenTrace = ReturnType<typeof summarizeTrace> & { hot: Awaited<ReturnType<typeof hotFunctions>> }
 async function openOnce(page: Page, base: string, fixture: Fixture, cdp: CDPSession | null): Promise<{ sample: OpenSample; trace?: OpenTrace }> {
-  // Forget the tabs the last open left, on a same-origin page the app does not run on.
   await page.goto(`${base}/health`)
   await page.evaluate((forgetFrameHeights) => {
     for (const key of ['solus-open-tabs', 'solus-open-sidebar-tasks']) localStorage.removeItem(key)
@@ -418,7 +351,6 @@ async function openOnce(page: Page, base: string, fixture: Fixture, cdp: CDPSess
     await page.screenshot({ path: join(root, `no-row-${fixture.key}.png`) })
     throw error
   })
-  // Let boot work drain so it does not land inside the measured open.
   await page.waitForFunction((quietMs) => {
     const probe = Reflect.get(window, '__quiet') ?? { last: performance.now() }
     if (!Reflect.get(window, '__quiet')) {
@@ -427,7 +359,6 @@ async function openOnce(page: Page, base: string, fixture: Fixture, cdp: CDPSess
     }
     return performance.now() - probe.last > quietMs
   }, 1500, { timeout: 30_000, polling: 100 })
-  // A person rests on the row before the click; the sidebar reads the first page then.
   if (HOVER_MS > 0) {
     await row.hover()
     await page.waitForTimeout(HOVER_MS)
@@ -438,7 +369,6 @@ async function openOnce(page: Page, base: string, fixture: Fixture, cdp: CDPSess
   await row.evaluate((element) => { Reflect.set(window, '__clickedRow', element) })
   await row.click()
 
-  // Settled: content painted, then nothing changed for QUIET_MS.
   await page.waitForFunction(({ quietMs }) => {
     const probe = Reflect.get(window, '__openProbe')
     return probe.contentPainted !== null && performance.now() - probe.lastMutation > quietMs
@@ -448,7 +378,6 @@ async function openOnce(page: Page, base: string, fixture: Fixture, cdp: CDPSess
     throw new Error(`${fixture.key}: ${error.message} ${JSON.stringify(state)}`)
   })
 
-  // Frames that exist now must finish loading; their own scripts run after.
   const frames = await page.locator('.tab-slot:not(.tab-hidden) [data-testid="artifact-iframe"]').count()
   if (frames) {
     await page.waitForFunction((count) => Reflect.get(window, '__openProbe').frameLoads.length >= count, frames, { timeout: OPEN_TIMEOUT_MS, polling: 50 }).catch(() => {})
@@ -485,20 +414,17 @@ async function openOnce(page: Page, base: string, fixture: Fixture, cdp: CDPSess
   if (cdp) {
     const hot = await hotFunctions(cdp)
     const events = await stopTrace(cdp)
-    // Align page time to trace time on the pointer event the click dispatched.
     const pointer = events.find((e) => e.name === 'EventDispatch' && (e.args?.data as { type?: string } | undefined)?.type === 'pointerdown')
     const from = pointer?.ts ?? 0
     trace = { ...summarizeTrace(events, from, from + Math.max(settled, ...probe.frameLoads.map((t: number) => t - probe.t0)) * 1000 + 300_000), hot }
     if (KEEP) {
       writeFileSync(join(root, `trace-${fixture.key}.json`), JSON.stringify(events))
-      // Page times are after the pointer went down; the profile counts on the trace clock.
       writeFileSync(join(root, `profile-${fixture.key}.json`), JSON.stringify({
         pointerTs: from, profile: lastProfile,
         marks: { tabShown: probe.tabShown === null ? null : probe.tabShown - probe.t0, received: history?.end ?? null, painted: probe.contentPainted === null ? null : probe.contentPainted - probe.t0 },
       }))
     }
   }
-  // The server logs a page read after it answers; give the log a moment.
   await Bun.sleep(50)
   const serverTimes = serverPageTimes().get(fixture.sessionId) ?? []
   return {
@@ -530,11 +456,8 @@ async function openOnce(page: Page, base: string, fixture: Fixture, cdp: CDPSess
   }
 }
 
-/** Save each `render_artifact` work on the host, as the tool did, with the id
- *  its receipt names. The paired client's session token is the workspace API's bearer. */
 async function createFixtureWorks(base: string, credentials: string): Promise<void> {
   const [{ token: sessionToken }]: Array<{ token: string }> = JSON.parse(credentials)
-  // Codex lists a copied rollout once it has backfilled its own thread index; a list read asks the host to index again.
   const until = Date.now() + 60_000
   for (;;) {
     const listed = await (await fetch(`${base}/v1/sessions?scope=all&limit=200`, { headers: { Authorization: `Bearer ${sessionToken}` } })).json() as { items: Array<{ id: string }> }
@@ -543,7 +466,6 @@ async function createFixtureWorks(base: string, credentials: string): Promise<vo
     if (Date.now() > until) throw new Error(`the host never indexed ${fixtures.filter((fixture) => !ids.has(fixture.sessionId)).map((fixture) => fixture.key).join(', ')}`)
     await Bun.sleep(1000)
   }
-  // A transcript the indexer finds starts settled (plans/031 D6) and is in no person's list until they return it.
   for (const fixture of fixtures) {
     for (const settled of [true, false]) {
       const activated = await fetch(`${base}/v1/sessions/${fixture.sessionId}`, {
@@ -553,7 +475,6 @@ async function createFixtureWorks(base: string, credentials: string): Promise<vo
       })
       if (!activated.ok) throw new Error(`session activate failed: ${activated.status} ${await activated.text()}`)
     }
-    // A real session's tab shows the title its host names; the probe matches its start.
     if (!fixture.title) {
       const record = await (await fetch(`${base}/v1/sessions/${fixture.sessionId}`, { headers: { Authorization: `Bearer ${sessionToken}` } })).json() as { title?: string | null }
       fixture.title = (record.title ?? '').trim().slice(0, 24)
@@ -569,9 +490,7 @@ async function createFixtureWorks(base: string, credentials: string): Promise<vo
   }
 }
 
-// ---------------------------------------------------------------------------
-// run
-// ---------------------------------------------------------------------------
+
 
 const median = (values: number[]): number => { const s = [...values].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : NaN }
 const p90 = (values: number[]): number => { const s = [...values].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.ceil(s.length * 0.9) - 1)] : NaN }
@@ -586,7 +505,6 @@ try {
   const pairPath = await waitFor(() => /\/pair#token=\S+/.exec(output())?.[0], 'pair URL')
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   await context.addInitScript(installRpcProbe)
-  // The app's mount and open-step measures are off unless this is set.
   await context.addInitScript(() => localStorage.setItem('solus.mount-timing', '1'))
   const page = await context.newPage()
   await page.goto(base + pairPath)
@@ -597,10 +515,8 @@ try {
   const traces: Record<string, OpenTrace> = {}
   const cdp = TRACE || CPU_THROTTLE > 1 ? await context.newCDPSession(page) : null
   if (cdp && CPU_THROTTLE > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: CPU_THROTTLE })
-  // One untimed open loads the lazy chunks into the HTTP cache, as a running app has them.
   await openOnce(page, base, fixtures[0], null)
   for (let run = 0; run < RUNS; run++) {
-    // Rotate the order so drift over the run does not favor one fixture.
     for (let i = 0; i < fixtures.length; i++) {
       const fixture = fixtures[(i + run) % fixtures.length]
       const traced = TRACE && run === 0
@@ -630,7 +546,6 @@ try {
       longTasks: median(rows.map((s) => s.longTasks)), longestTask: stat((s) => s.longestTask), totalBlocking: stat((s) => s.totalBlocking),
       historyKB: Math.round(median(rows.map((s) => s.historyBytes)) / 1024),
       historyWireKB: Math.round(median(rows.map((s) => s.historyWireBytes)) / 1024),
-      // Median span per measure name, in ms after the click, with the median count.
       measures: Object.fromEntries([...new Set(rows.flatMap((s) => Object.keys(s.measures)))].sort().map((name) => {
         const present = rows.filter((s) => s.measures[name])
         return [name, {
@@ -658,7 +573,6 @@ try {
     console.log(`  RPC waterfall (first run):\n    ${row.waterfall?.join('\n    ')}`)
     if (row.trace) console.log(`  main thread by kind (ms): ${JSON.stringify(Object.fromEntries(Object.entries(row.trace.byKind).slice(0, 12)))}\n  script by chunk (ms): ${JSON.stringify(Object.fromEntries(Object.entries(row.trace.byChunk).slice(0, 10)))}\n  renderer threads busy (ms): ${JSON.stringify(row.trace.byThread)}`)
   }
-  // The goal (session-open-goal.json): every fixture meets every limit for this CPU profile.
   const goal: { client: Record<string, Record<string, number>> } = JSON.parse(readFileSync(join(import.meta.dir, 'session-open-goal.json'), 'utf8'))
   const limits = goal.client[String(CPU_THROTTLE)]
   if (limits) {

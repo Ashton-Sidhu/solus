@@ -5,12 +5,6 @@ import type { PolicyCloudRequests } from '@solus/client-core/settings-requests'
 import { accountSettingsRequests } from '../../../contexts/account/account-sync.store.svelte'
 import { canManageOrganization, organizationSettingsMessage, sameHostRules } from './lib/organization-settings'
 
-/**
- * One organization's settings as this account reads them: name, members, and host
- * rules. `forbidden`: not a member, or the organization is gone. Every member reads;
- * an owner changes the name and host rules, an owner or an admin the Insights
- * visibility, and Solus Cloud checks the role again on each write.
- */
 export type OrganizationSettingsView =
   | { status: 'loading' }
   | { status: 'forbidden' }
@@ -20,18 +14,14 @@ export type OrganizationSettingsView =
   | {
       status: 'ready'
       settings: OrganizationSettingsResponse
-      /** A write in flight. */
       isSaving: boolean
-      /** Why the last write was refused; null after a good one. */
       saveError: string | null
     }
 
 type ReadyView = Extract<OrganizationSettingsView, { status: 'ready' }>
 
-/** The settings of each organization by account origin. */
 export class OrganizationSettingsStore {
   readonly views = new SvelteMap<string, OrganizationSettingsView>()
-  /** The organization Settings shows. Chosen here only: it changes no window's or session's organization. */
   selectedOrganizationId = $state<string | null>(null)
   private readonly loads = new Map<string, symbol>()
 
@@ -54,12 +44,10 @@ export class OrganizationSettingsStore {
     const result = await requests.organizationSettingsGet(organizationId)
     if (this.loads.get(key) !== load) return
     if (result.kind === 'ok') return this.show(key, result.value)
-    // Offline or a failed read keeps what is on screen; a lost membership does not.
     if (this.views.get(key)?.status === 'ready' && (result.kind === 'offline' || result.kind === 'error')) return
     this.views.set(key, failedView(result))
   }
 
-  /** An owner renames the organization. True when it was saved. */
   rename(origin: string, organizationId: string, name: string): Promise<boolean> {
     const ready = this.ready(origin, organizationId)
     const trimmed = name.trim()
@@ -67,14 +55,12 @@ export class OrganizationSettingsStore {
     return this.write(origin, organizationId, { name: trimmed })
   }
 
-  /** An owner saves new host rules against the revision on screen. True when they were saved. */
   saveHostRules(origin: string, organizationId: string, hostRules: OrganizationHostRules): Promise<boolean> {
     const ready = this.ready(origin, organizationId)
     if (!ready || sameHostRules(ready.settings.hostRules, hostRules) || !canManageOrganization(ready.settings)) return Promise.resolve(false)
     return this.write(origin, organizationId, { hostRules, expectedRevision: ready.settings.hostRulesRevision })
   }
 
-  /** An owner or an admin sets which turns members see in Insights. True when it was saved. */
   setInsightsVisibility(origin: string, organizationId: string, insightsVisibility: InsightsVisibility): Promise<boolean> {
     const ready = this.ready(origin, organizationId)
     if (!ready || !ready.settings.administers || ready.settings.insightsVisibility === insightsVisibility) return Promise.resolve(false)
@@ -98,7 +84,6 @@ export class OrganizationSettingsStore {
       this.show(key, result.value)
       return true
     }
-    // A conflict brings the other owner's settings: show them, and say why nothing was saved.
     const newer = result.kind === 'conflict' ? organizationSettingsResponseSchema.safeParse(result.document) : null
     if (newer?.success) this.show(key, newer.data)
     const current = this.ready(origin, organizationId)
@@ -112,7 +97,6 @@ export class OrganizationSettingsStore {
       current.settings = settings
       return
     }
-    // A proxy, so a save in flight changes one field, not the view.
     const ready = $state<ReadyView>({ status: 'ready', settings, isSaving: false, saveError: null })
     this.views.set(key, ready)
   }

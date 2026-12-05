@@ -3,7 +3,6 @@ import { resolve } from 'node:path'
 import { ArtifactsCloud } from './cloud'
 import { command } from './process'
 
-// Credentials travel over SSH stdin and process environment, never command arguments or files.
 const outdir = resolve(process.argv[2] ?? '.solus-local/artifacts-proof/results/fuse-cloud')
 await mkdir(outdir, { recursive: true })
 const cloud = await ArtifactsCloud.fromWrangler(process.env.CLOUDFLARE_ACCOUNT_ID ?? '', `solus-proof-${Date.now().toString(36)}`)

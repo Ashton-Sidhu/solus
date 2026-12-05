@@ -32,8 +32,6 @@ export function registerFolioHandlers(server: SolusServer, deps: { shares?: Shar
     await linkWorkToSessionTasks(organizationId, work.record())
   })
 
-  // Execution plane: the work's content lands on this machine's disk, as the
-  // form it is already stored in. The row is untouched; the file is a copy.
   server.register('worksExport', async (args, ctx) => {
     const [request] = args
     const work = await loadWork(recordScopeOf(ctx.principal), request.workId)
@@ -50,9 +48,6 @@ export function registerFolioHandlers(server: SolusServer, deps: { shares?: Shar
     return loadWorkAnnotations(recordScopeOf(ctx.principal), workId)
   })
 
-  // Who is changing the threads, as the host knows them: the same identity that
-  // names a prompt bubble, and the right to tidy other people's threads when the
-  // caller owns the work or administers the host.
   const commentActor = async (actor: Actor, workId: string): Promise<CommentActor> => ({
     by: attributionOf(actor),
     canModerate: isHostAdmin(actor.principal) || (await deps.shares?.roleFor(actor.principal, { kind: 'work', id: workId }) ?? 'owner') === 'owner',
@@ -70,9 +65,6 @@ export function registerFolioHandlers(server: SolusServer, deps: { shares?: Shar
     return applyWorkComment(recordScopeOf(ctx.principal), workId, { kind: 'read', commentId }, await commentActor(ctx.actor, workId))
   })
 
-  // An agent save names the content version it read and no session: the RPC
-  // is admitted as a principal, not as an agent turn, so the agent works for
-  // that principal's person.
   server.register('agentSaveWork', async (args, ctx) => {
     const [id, updates, expectedContentVersion] = args
     const organizationId = recordScopeOf(ctx.principal)
@@ -93,8 +85,6 @@ export function registerFolioHandlers(server: SolusServer, deps: { shares?: Shar
     return (await Work.byId(recordScopeOf(ctx.principal), id)).revision(z.number().int().parse(revisionId))
   })
 
-  // Restore any checkpoint as a new version. The displaced body is held by a
-  // checkpoint first, so restoring that one undoes this restore.
   server.register('restoreWorkRevision', async (args, ctx) => {
     const [id, revisionId, expectedContentVersion] = args
     const organizationId = recordScopeOf(ctx.principal)

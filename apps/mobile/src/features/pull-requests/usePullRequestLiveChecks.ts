@@ -13,10 +13,6 @@ import { useEnvironmentQuery } from "../../state/query";
 import { usePullRequestConnected } from "./usePullRequestConnected";
 import { pullRequestTarget, type PullRequestParams } from "./usePullRequestDiff";
 
-/**
- * Re-reads only the checks while an open change request is on screen, so a running CI shows up
- * without paying for a full detail read every poll.
- */
 export function usePullRequestLiveChecks(
   params: PullRequestParams,
   detail: PullRequestDetail | null,
@@ -52,9 +48,7 @@ export function usePullRequestLiveChecks(
   const checks = useEnvironmentQuery(
     supported && detail !== null ? composerPullRequests.checks(target) : null,
   );
-  // Both reads carry the server's observedAt; without it the poll is the fresher stream.
   const live = resolvePullRequestDetailChecks(current, checks.data, true);
-  // A failed read keeps polling; only a host that answers "no checks" (null) stops it.
   const enabled =
     connected && supported && live?.state === "open" && !(checks.isSuccess && checks.data === null);
   const intervalMs = pullRequestChecksRefreshIntervalMs(live?.checks ?? []);

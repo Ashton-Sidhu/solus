@@ -2,10 +2,6 @@ import { SPAN_KINDS, type SpanKind } from './registries'
 
 type Interval = [number, number]
 
-/** What the timing model reads of a span: the trace root's own interval, and
- *  of each child its kind and interval. A `MetricsSpan` and a `spans` row both
- *  satisfy it, so the trace view and the root's stored measures share one
- *  definition of Thinking and provider wait. */
 export interface TimedSpan {
   spanId: string
   kind: string
@@ -42,10 +38,6 @@ export function intervalComplement(root: TimedRoot, intervals: Interval[]): Inte
   return gaps
 }
 
-/** The product timing model for Thinking. A provider can report only after the
- *  model has begun to reason, so Thinking owns the immediately preceding
- *  uncovered interval. Persisted spans stay as provider facts; semantic query
- *  and waterfall surfaces use this projection. */
 export function effectiveTraceSpans<Span extends TimedSpan>(root: TimedRoot, children: Span[]): Span[] {
   return children.map((child) => {
     if (child.kind !== SPAN_KINDS.thinking) return child
@@ -79,8 +71,6 @@ function rootStartSql(rowAlias: string): string {
     + ` WHERE timing_root.span_id = ${rowAlias}.trace_id)`
 }
 
-/** SQL counterpart of `effectiveTraceSpans`, kept beside it so the generated
- *  `events` and `turns` views cannot invent a separate Thinking definition. */
 export function effectiveStartedAtSql(rowAlias: string): string {
   const rootStartedAt = rootStartSql(rowAlias)
   const blocker = `timing_blocker.trace_id = ${rowAlias}.trace_id`
@@ -102,10 +92,6 @@ export function effectiveDurationSql(rowAlias: string): string {
     + ` ELSE MAX(0, ${rowAlias}.ended_at - (${effectiveStartedAtSql(rowAlias)})) END`
 }
 
-/** The measures stored on a turn's root when it ends (plans/029 §6, P3): the
- *  columns the `turns` view selects. Each per-kind sum is a duration total over
- *  the trace's children of that kind, null when the trace has none, so a
- *  parallel pair of tools sums past wall-clock by design. */
 export interface TurnMeasures {
   providerWaitMs: number | null
   thinkingTimeMs: number | null
@@ -129,16 +115,12 @@ function kindTotal(children: TimedSpan[], kind: SpanKind): number | null {
   return total
 }
 
-/** Root wall-clock time outside the union of blocking child intervals, after
- *  Thinking has absorbed its lead-ins; null while the root is open. */
 export function providerWaitMs(root: TimedRoot, children: TimedSpan[]): number | null {
   if (root.endedAt === null) return null
   return intervalComplement(root, blockingIntervals(root, effectiveTraceSpans(root, children)))
     .reduce((total, [startedAt, endedAt]) => total + (endedAt - startedAt), 0)
 }
 
-/** A root's measures from its children. `children` is every other span of the
- *  trace; the caller passes them when the root has ended. */
 export function turnMeasures(root: TimedRoot, children: TimedSpan[]): TurnMeasures {
   const attributed = effectiveTraceSpans(root, children)
   return {

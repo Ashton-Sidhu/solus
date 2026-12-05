@@ -11,7 +11,6 @@ type Target = { kind: 'server'; serverId: string; endpointId: string; address: s
 interface Ticket { clientId: string; target: Target; expiresAt: number }
 interface Channel { clientId: string; close(): void }
 
-/** A short-lived capability for one loopback TCP endpoint. */
 export class RunningServerTunnels {
   private readonly tickets = new Map<string, Ticket>()
   private readonly channels = new Set<Channel>()
@@ -86,7 +85,6 @@ export class RunningServerTunnels {
       socket.end('HTTP/1.1 410 Gone\r\nConnection: close\r\n\r\n')
       return
     }
-    // The policy, connection and capacity can change while discovery runs.
     if (!this.mayUpgrade(key, ticket)) {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
       return

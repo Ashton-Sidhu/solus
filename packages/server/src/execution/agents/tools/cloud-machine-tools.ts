@@ -36,54 +36,30 @@ import { checkIdentityFile } from '../../../remote-machines/identity-file'
 import { answerToolQuestionWith } from '../../sessions/input-requests'
 import type { AgentTool, AgentToolContext, AgentToolResult } from './agent-tool'
 
-/**
- * The host tools that act through Solus Cloud (plans/035-cloud-machine-tools.md §4,
- * plans/036-host-tools.md §3): an agent creates, starts, stops, restarts, and deletes
- * the cloud machines of the person's organizations, and joins a machine to one. This
- * host sends each request to Solus Cloud with the token it holds for the person of the
- * turn (`AccountReads.fetch`). A turn whose person has no delegation here does not get
- * these tools (035 §7). A tool never changes, stops, restarts, or deletes this host
- * (035 decisions 2 and 6). `host-tools.ts` has the tools that apply to every host.
- */
 
 export interface CloudMachineToolsDeps {
-  /** Each request to Solus Cloud goes here, as the person (`AccountReads.fetch`). */
   reads: Pick<AccountReads, 'fetch'>
-  /** The people and scopes this host holds a delegation for (`Delegations.holders`). */
   holders: () => Array<{ userId: string; scope: DelegationScope }>
-  /** This host: its id at the control plane (null when it is not registered) and its installation id. */
   thisHost: () => { hostId: string | null; installationId: string }
-  /** How long create and join wait for the directory to list the new machine, and how often they read. */
   listing?: { timeoutMs: number; pollMs: number }
-  /** Runs the join on another machine (`SshClient`, the SSH runner of `hostsAddOverSsh`). */
   ssh: Pick<SshClient, 'run' | 'resolvesToThisMachine'>
-  /** The account plane's origin: the host part of a link code. Null when this host is not linked. */
   accountOrigin: () => string | null
 }
 
 let deps: CloudMachineToolsDeps | null = null
 export function setCloudMachineTools(next: CloudMachineToolsDeps | null): void { deps = next }
 
-/** The rule of `ManagedHostsStore.create`: about 30 s, a read every 2 s. */
 const LISTING = { timeoutMs: 30_000, pollMs: 2_000 }
 
 export const SIGN_IN = 'Sign in to Solus to manage cloud machines and organizations.'
 export const DECLINED = 'The person declined. Do not ask again unless they ask you to.'
 
-/** The person of the turn, as Solus Cloud knows them, and the delegation this host uses for them. */
 export interface CloudPerson {
   userId: string
   scope: DelegationScope
-  /** The organization of the turn; null for personal work. */
   organizationId: string | null
 }
 
-/**
- * The person of the turn and the delegation to use; null when this host holds none for
- * them. A member works in their organization. The owner works with the delegation of
- * the turn's organization when this host holds one, else with their personal one, which
- * acts in each organization where they have a role (§4).
- */
 function personOf(turnOrganizationId: string | null): CloudPerson | null {
   const principal = workspaceToolAuthority()
   if (!principal || !deps) return null
@@ -95,39 +71,30 @@ function personOf(turnOrganizationId: string | null): CloudPerson | null {
     return { userId: principal.userId, scope: { organizationId: principal.organizationId }, organizationId: principal.organizationId }
   }
   if (principal.kind !== 'owner') return null
-  // The owner's account is the one this host holds the personal delegation for (`ownerReach` in boot-server.ts).
   const owner = held.find((holder) => holder.scope === 'personal')
   if (!owner) return null
   const scope: DelegationScope = turnOrganizationId && holds(owner.userId, turnOrganizationId) ? { organizationId: turnOrganizationId } : 'personal'
   return { userId: owner.userId, scope, organizationId: turnOrganizationId }
 }
 
-/** The tools are offered when this host holds a delegation for the person of the turn (§7). */
 export const isCloudPersonOffered = (): boolean => personOf(null) !== null
 
-/** The person of a call, with the organization of its session. */
 export async function cloudPerson(context: AgentToolContext): Promise<CloudPerson | null> {
   const sessionId = context.sessionId()
   const organizationId = sessionId ? await organizationOfSession(sessionId) : LOCAL_ORGANIZATION_ID
   return personOf(organizationId === LOCAL_ORGANIZATION_ID ? null : organizationId)
 }
 
-/**
- * The person with their personal delegation, or null. Sharing a personal host needs it:
- * Solus Cloud refuses an organization's delegation there (plans/036 §5).
- */
 export async function personalPerson(context: AgentToolContext): Promise<CloudPerson | null> {
   const person = await cloudPerson(context)
   if (!person || person.scope === 'personal') return person
   return deps?.holders().some((holder) => holder.userId === person.userId && holder.scope === 'personal') ? { ...person, scope: 'personal' } : null
 }
 
-/** This host's id at the control plane; null when it is not registered. */
 export const thisHostId = (): string | null => deps?.thisHost().hostId ?? null
 
 export type CloudAnswer<T> = { ok: true; value: T } | { ok: false; status: number | null; text: string; body?: unknown }
 
-/** The sentence a person can act on for a refusal of Solus Cloud. */
 function refusalText(status: number, code: string | null, message: string | null): string {
   switch (code) {
     case 'acting_host_is_target':
@@ -159,7 +126,6 @@ function refusalText(status: number, code: string | null, message: string | null
   }
 }
 
-/** One request to Solus Cloud as the person; the answer parsed with `schema`, or one sentence that says why not. */
 export async function cloudRequest<T>(
   person: CloudPerson,
   path: string,
@@ -188,15 +154,9 @@ export const readDirectory = (person: CloudPerson) => cloudRequest(person, '/v1/
 export const failed = (text: string): AgentToolResult => ({ ok: false, text })
 export const answered = <T>(value: T): AgentToolResult => ({ ok: true, text: JSON.stringify(value) })
 
-/** The person's organizations, as their directory names them. */
 export const organizationsOf = (directory: DirectoryResponse): CloudMachineOrganization[] =>
   directory.workspaces.map((workspace) => ({ id: workspace.organizationId, name: workspace.label }))
 
-/**
- * The organization a call is for: the one named (an id or an exact name), else the
- * turn's, else the only one. `organization` is null when the person has several and
- * none is clear; `problem` says that the name matches none.
- */
 export function chosenOrganization(person: CloudPerson, organizations: CloudMachineOrganization[], named: string | undefined): { organization: CloudMachineOrganization | null } | { problem: string } {
   const name = named?.trim().toLowerCase()
   if (name) {
@@ -209,7 +169,6 @@ export function chosenOrganization(person: CloudPerson, organizations: CloudMach
 
 export const organizationNames = (organizations: CloudMachineOrganization[]): string => organizations.map((organization) => organization.name).join(', ') || 'none'
 
-/** Shows the machine card and waits for its answer; null when the run stops first. */
 async function askOnCard(context: AgentToolContext, ask: CloudMachineAsk): Promise<Record<string, string> | null> {
   const questionId = `cloud-machine-${crypto.randomUUID()}`
   const answers = await new Promise<Record<string, string> | null>((answer) => {
@@ -226,16 +185,13 @@ async function askOnCard(context: AgentToolContext, ask: CloudMachineAsk): Promi
       questionId,
       kind: 'cloud-machine',
       cloudMachine: ask,
-      // A client that does not know the kind still shows what the agent asks.
       questions: [{ header, question: ask.reason, options: [], multiSelect: false }],
     })
   })
-  // A `cloud-machine` answer is not a `question_answered`; this closes the card on every client.
   context.emit({ type: 'permission_resolved', questionId })
   return answers
 }
 
-/** The choice on the card, checked against the ask; a sentence when there is none. */
 export async function choiceOnCard(context: AgentToolContext, ask: CloudMachineAsk): Promise<CloudMachineChoice | AgentToolResult> {
   const answers = await askOnCard(context, ask)
   if (!answers) return failed('The run stopped before the person chose. Nothing was changed.')
@@ -262,20 +218,13 @@ export const machineFacts = (host: DirectoryHost) => ({
 
 export const NOT_THIS_HOST = 'This is the host that runs this session. A host never changes, stops, restarts, updates, or deletes itself: it would end this turn. Do it from another host, or in Settings → Machines.'
 
-/** Whether a name is this host's id or installation id: refused before any request. */
 export const namesThisHost = (named: string): boolean => {
   const self = deps?.thisHost()
   return !!self && (named.trim() === self.hostId || named.trim() === self.installationId)
 }
 
-/**
- * The host a call names in the person's directory: an id, an installation id, or an
- * exact name; a sentence when there is none. `kind` limits it to one kind of host, and
- * `mayBeThisHost` lets a call name this host (sharing it does not end the turn).
- */
 async function namedHost(person: CloudPerson, named: string, rules: { kind?: DirectoryHost['kind']; mayBeThisHost: boolean }): Promise<{ host: DirectoryHost; directory: DirectoryResponse } | AgentToolResult> {
   const name = named.trim()
-  // Refused before any request: a host never acts on itself (035 decisions 2 and 6).
   if (!rules.mayBeThisHost && namesThisHost(name)) return failed(NOT_THIS_HOST)
   const directory = await readDirectory(person)
   if (!directory.ok) return failed(directory.text)
@@ -289,7 +238,6 @@ async function namedHost(person: CloudPerson, named: string, rules: { kind?: Dir
   return { host, directory: directory.value }
 }
 
-/** The person and the host of a call, or the sentence that says why not. */
 export async function personAndHost(context: AgentToolContext, named: string, rules: { kind?: DirectoryHost['kind']; mayBeThisHost: boolean } = { kind: 'cloud', mayBeThisHost: false }): Promise<{ person: CloudPerson; host: DirectoryHost; directory: DirectoryResponse } | AgentToolResult> {
   const person = await cloudPerson(context)
   if (!person) return failed(SIGN_IN)
@@ -305,7 +253,6 @@ export const setupScriptField = z.string().max(MAX_MANAGED_HOST_SETUP_SCRIPT_LEN
 export const hostField = z.string().min(1).max(200).describe('The host: its id, installation id, or exact name from list_hosts.')
 export const reasonField = z.string().min(1).max(300).describe('Why, in one sentence; a card shows it.')
 
-/** Why packages or a script cannot go to Solus Cloud; null when they can. */
 export function specProblem(packages: string[] | undefined, catalog: ManagedHostCatalog | undefined, size?: string): string | null {
   if (packages) {
     const problem = cloudMachinePackagesProblem(packages)
@@ -315,7 +262,6 @@ export function specProblem(packages: string[] | undefined, catalog: ManagedHost
   return null
 }
 
-/** The first host that `matches` in the directory, read until it lists one (the rule of `ManagedHostsStore.create`); null when it does not in time. */
 async function listedSoon(person: CloudPerson, matches: (host: DirectoryHost) => boolean): Promise<DirectoryHost | null> {
   const { timeoutMs, pollMs } = deps?.listing ?? LISTING
   const deadline = Date.now() + timeoutMs
@@ -380,7 +326,6 @@ export const createHostAgentTool: AgentTool<typeof createFields> = {
   },
 }
 
-/** The change of packages, script, and idle timeout; null when it changes nothing. */
 export function specChange(packages: string[] | undefined, setupScript: string | undefined, idleTimeoutMinutes?: number): ManagedHostSpecChangeRequest | null {
   if (packages === undefined && setupScript === undefined && idleTimeoutMinutes === undefined) return null
   const change: ManagedHostSpecChangeRequest = {}
@@ -390,7 +335,6 @@ export function specChange(packages: string[] | undefined, setupScript: string |
   return change
 }
 
-/** The edit card, with the machine's current spec; the person's choice, or the result that ends the call. */
 export async function changeOnCard(context: AgentToolContext, person: CloudPerson, host: DirectoryHost, directory: DirectoryResponse, reason: string): Promise<CloudMachineChoice | AgentToolResult> {
   const current = await cloudRequest(person, hostPath(host.hostId, 'spec'), managedHostSpecResponseSchema)
   if (!current.ok) return failed(current.text)
@@ -409,7 +353,6 @@ export async function changeOnCard(context: AgentToolContext, person: CloudPerso
   })
 }
 
-/** A lifecycle action on a machine that Solus runs. */
 function lifecycleTool(name: string, action: 'start' | 'stop' | 'restart', description: string, schema: typeof managedHostStartResponseSchema): AgentTool<{ host: typeof hostField }> {
   return {
     name,
@@ -456,7 +399,6 @@ export const deleteHostAgentTool: AgentTool<{ host: typeof hostField }> = {
   name: 'delete_host',
   description: 'Delete a cloud machine from its organization. A machine that Solus runs is destroyed with its disk; this cannot be undone. Only when the person asks. Organization owners only. Never this host. To forget a personal host here, use remove_host.',
   inputFields: { host: hostField },
-  // Deletion destroys the disk (decision 7).
   requiresApproval: true,
   isOffered: isCloudPersonOffered,
   async execute(input, context) {
@@ -468,17 +410,10 @@ export const deleteHostAgentTool: AgentTool<{ host: typeof hostField }> = {
   },
 }
 
-/**
- * The remote command of a join (plans/035 decision 8). The code comes on standard input
- * and goes into `SOLUS_LINK_CODE` of the setup process, which removes it at once
- * (`takeSetupLinkCode`): it is never an argument on either machine, where `ps` shows it.
- * The installer's folder is first on `PATH`: sshd's `PATH` leaves it out.
- */
 export const JOIN_COMMAND = 'PATH="$HOME/.local/bin:$PATH" SOLUS_LINK_CODE="$(cat)" solus setup'
 const JOIN_TIMEOUT_MS = 5 * 60_000
 const MAX_OUTPUT = 4_000
 
-/** What a join of `add_host` gives (plans/036 §3): the organization and the machine. */
 export interface JoinInput {
   organization?: string
   address: string
@@ -487,7 +422,6 @@ export interface JoinInput {
   reason: string
 }
 
-/** The machine's origin, only when it is https. */
 function httpsOrigin(address: string): string | null {
   try {
     const url = new URL(address.trim())
@@ -495,7 +429,6 @@ function httpsOrigin(address: string): string | null {
   } catch { return null }
 }
 
-/** The machine a join names: its https address and its SSH target; the sentence that refuses it otherwise. */
 async function joinTarget(input: Pick<JoinInput, 'address' | 'ssh_target' | 'identity_file'>, ssh: CloudMachineToolsDeps['ssh']): Promise<{ address: string; target: SshTarget } | AgentToolResult> {
   const address = httpsOrigin(input.address)
   if (!address) return failed('address must be an https:// origin with no path, for example https://build.example.com.')
@@ -512,16 +445,9 @@ async function joinTarget(input: Pick<JoinInput, 'address' | 'ssh_target' | 'ide
   return { address, target }
 }
 
-/**
- * Joins a Linux machine that the organization runs as its cloud machine: over SSH from
- * this host, `solus setup` with a new link code (`add_host` with an organization). The
- * machine needs Solus installed, a new data directory, and an HTTPS address in front of
- * it, and the organization must allow cloud hosts. Local owner of this host only.
- */
 export const joinMachine = {
   async execute(input: JoinInput, context: AgentToolContext): Promise<AgentToolResult> {
     const principal = workspaceToolAuthority()
-    // The join uses this host's SSH keys: only its owner, at this host, as add_host.
     if (!principal || !isHostOwner(principal) || principal.via !== 'local' || !deps) return failed('Only the owner of this host, at this host, can join a machine over SSH.')
     const person = await cloudPerson(context)
     if (!person) return failed(SIGN_IN)
@@ -543,7 +469,6 @@ export const joinMachine = {
     if (!origin || !organizationId) return failed('This host is not linked to Solus Cloud.')
     const ticket = await cloudRequest(person, '/v1/enrollment-tickets', enrollmentTicketResponseSchema, { method: 'POST', body: { organizationId } })
     if (!ticket.ok) return failed(ticket.text)
-    // The code stays in this call: on the command's standard input, never in a result or a log.
     const code = formatLinkCode(ticket.value.ticket, origin)
     const known = new Set(directory.value.hosts.map((host) => host.hostId))
     const run = await deps.ssh.run(target, code, ['--address', address], { command: JOIN_COMMAND, acceptNewHostKey: true, timeoutMs: JOIN_TIMEOUT_MS })

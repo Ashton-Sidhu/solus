@@ -1,13 +1,10 @@
 <script lang="ts">
   interface Props {
-    /** `tree` mirrors the file-tree column, `editor` the code surface. */
     variant: "tree" | "editor";
   }
 
   let { variant }: Props = $props();
 
-  // Deterministic widths/indents so the placeholder reads like a real tree
-  // instead of a uniform bar stack, and never reshuffles between renders.
   const TREE_ROWS = Array.from({ length: 14 }, (_, i) => ({
     indent: [0, 0.75, 1.5, 0.75, 1.5, 1.5, 0, 0.75, 0.75, 1.5, 2.25, 0.75, 0, 0.75][i],
     width: 38 + ((i * 23) % 46),
@@ -18,8 +15,6 @@
   }));
 </script>
 
-<!-- One pulse for the whole block. A shimmer per bar sweeps each bar at a
-     speed set by its own width, so dozens of small bars flicker out of step. -->
 {#if variant === "tree"}
   <div class="flex flex-col gap-1.5 px-2.5 pt-2.5 motion-safe:animate-pulse" aria-hidden="true">
     <div class="mb-1.5 mr-[2.125rem] h-5 rounded bg-(--solus-surface-secondary)"></div>

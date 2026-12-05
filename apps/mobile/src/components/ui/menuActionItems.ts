@@ -1,7 +1,6 @@
 import type { MenuAction } from "@react-native-menu/menu";
 import type { AppBarMenuItem } from "./AppBar.types";
 
-/** Adapts a `MenuAction` tree and its selection handler to `AppBar` menu items. */
 export function appBarMenuItemsFromActions(
   actions: ReadonlyArray<MenuAction>,
   onSelect: (id: string) => void,
@@ -28,7 +27,6 @@ export function appBarMenuItemsFromActions(
   });
 }
 
-/** Adapts `AppBar` menu items to a `Menu`'s actions; `findAppBarMenuItem` resolves a selection. */
 export function menuActionsFromAppBarItems(items: ReadonlyArray<AppBarMenuItem>): MenuAction[] {
   return items.flatMap((item): MenuAction[] =>
     "items" in item

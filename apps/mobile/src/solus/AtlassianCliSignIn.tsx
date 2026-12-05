@@ -12,15 +12,9 @@ import { apiTokenValues, type ApiTokenDraft, secondsLeft, timeLeftText } from ".
 import { type SetupBusy, TextButton, Waiting } from "./AtlassianCliParts";
 import { MobileCallout } from "./UsageSettingsViews";
 
-/**
- * The sign-in step with the browser. The person types no code: the link
- * carries it. The code is one small fact of the wait, for a person who wants
- * to see that the request on the page is theirs.
- */
 export function SignInStep(props: {
   readonly step: AtlassianCliSignInStep;
   readonly busy: SetupBusy;
-  /** The phone opened Atlassian for the code that shows. */
   readonly isOpened: boolean;
   readonly onSignIn: () => void;
   readonly onOpen: (url: string, forCode: string) => void;
@@ -129,7 +123,6 @@ export function SignInStep(props: {
       </>
     );
   }
-  // The setup waits for the person: they opened it with the install done, or they cancelled the sign-in.
   return (
     <>
       <Button
@@ -144,7 +137,6 @@ export function SignInStep(props: {
   );
 }
 
-/** The time left of a code. It counts once each second while its screen shows it, and stops at zero. */
 function TimeLeft(props: { readonly expiresAt: string }) {
   const isFocused = useIsFocused();
   const [now, setNow] = useState(() => Date.now());
@@ -186,7 +178,6 @@ function CopyLinkButton(props: { readonly url: string }) {
   );
 }
 
-/** The sign-in step with an API token: the token, the email, and the site. */
 export function ApiTokenForm(props: {
   readonly isBusy: boolean;
   readonly onSubmit: (values: ApiTokenDraft) => void;

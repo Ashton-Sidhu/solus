@@ -1,12 +1,4 @@
 <script lang="ts">
-  /**
-   * One masked field for each name of a command's environment variables
-   * (docs/plans/mcp-first-class.md §7.7) or of a server's headers, in the rows
-   * of the environment variables editor: the fixed name, then its value. A
-   * value is a secret: it is masked until the person shows it, and the field
-   * never shows a saved one, only that one is saved. The caller owns the drafts
-   * and clears them when it hands them to the host.
-   */
   import type { SvelteMap } from "svelte/reactivity";
   import { SvelteSet } from "svelte/reactivity";
   import { Eye, EyeOff } from "@lucide/svelte";
@@ -15,7 +7,6 @@
   interface Props {
     names: string[];
     values: SvelteMap<string, string>;
-    /** The person saved values before: an empty field keeps them. */
     hasSaved: boolean;
     idPrefix: string;
     disabled?: boolean;
@@ -24,7 +15,6 @@
 
   let { names, values, hasSaved, idPrefix, disabled = false, autofocus = false }: Props = $props();
 
-  /** The names whose value the person chose to show. */
   const shown = new SvelteSet<string>();
 </script>
 

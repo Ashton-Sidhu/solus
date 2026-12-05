@@ -8,29 +8,10 @@ import { pngPixelSize, type ImageSize } from '../../docs/png'
 import { rasterImageMimeOf } from './assets'
 import { storedAssetPath } from './asset-paths'
 
-/**
- * Images in a transcript, moved out of it.
- *
- * A tool can return a picture (an MCP image block, a Read of a PNG, a device
- * screenshot), and a prompt can carry one. In provider output they are base64.
- * The host writes each one to its asset store under its content hash and puts a
- * small reference where the bytes were, so no client receives image bytes in a
- * session event or a history page; it loads the picture through a signed asset
- * URL when the picture is on screen, over IPC or a web socket alike.
- *
- * The write is synchronous because the provider normalizers and history
- * parsers that find these images are. The asset id is the SHA-256 of the
- * bytes, so a history reload finds the file it wrote the first time and
- * writes nothing; it pays one decode and one hash per image, the same order of
- * work as the JSON parse of the line that carried it.
- */
 
-/** A tool call shows at most this many images. */
 export const MAX_TOOL_RESULT_IMAGES = 8
-/** Larger images are not stored: no provider accepts them in a turn either. */
 export const MAX_TRANSCRIPT_IMAGE_BYTES = 10 * 1024 * 1024
 
-/** Only raster types a browser shows safely; never SVG or HTML. */
 const EXTENSION_BY_MIME = new Map<string, string>([
   ['image/png', 'png'],
   ['image/jpeg', 'jpg'],
@@ -45,16 +26,12 @@ interface InlineImage {
 
 const DATA_URL = /^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=]*)$/i
 
-/** The shapes providers write an image block in. */
 const imagePartSchema = z.union([
-  // Claude: tool_result content and prompt blocks.
   z.object({
     type: z.literal('image'),
     source: z.object({ type: z.literal('base64'), media_type: z.string(), data: z.string() }),
   }),
-  // MCP: a tool's own result, as Codex records it.
   z.object({ type: z.literal('image'), data: z.string(), mimeType: z.string() }),
-  // Codex dynamic tools: a data URL.
   z.object({ type: z.literal('inputImage'), imageUrl: z.string() }),
 ])
 
@@ -72,7 +49,6 @@ function inlineImageOfDataUrl(dataUrl: string): InlineImage | null {
   return match ? { mimeType: match[1], base64: match[2] } : null
 }
 
-/** Width and height from the image header, or null when it cannot be read. */
 function pixelSize(bytes: Buffer, mimeType: string): ImageSize | null {
   try {
     if (mimeType === 'image/png') return pngPixelSize(bytes)
@@ -98,7 +74,6 @@ function webpPixelSize(bytes: Buffer): ImageSize | null {
   return null
 }
 
-/** The first start-of-frame segment names the size. */
 function jpegPixelSize(bytes: Buffer): ImageSize | null {
   let offset = 2
   while (offset + 9 < bytes.length) {
@@ -116,16 +91,10 @@ function jpegPixelSize(bytes: Buffer): ImageSize | null {
   return null
 }
 
-/**
- * Store one image and return its reference, or null when it is not an
- * allowed raster type, is too large, or its bytes do not match its type.
- */
 function storeInlineImage(image: InlineImage, assetsDir?: string): ToolResultImage | null {
   if (image.base64.length > Math.ceil(MAX_TRANSCRIPT_IMAGE_BYTES / 3) * 4) return null
   const bytes = Buffer.from(image.base64, 'base64')
   if (bytes.length === 0 || bytes.length > MAX_TRANSCRIPT_IMAGE_BYTES) return null
-  // The bytes name the type. A provider label can be wrong, and an unknown
-  // type must never be served inline.
   const mimeType = rasterImageMimeOf(bytes)
   const extension = mimeType ? EXTENSION_BY_MIME.get(mimeType) : undefined
   if (!mimeType || !extension) return null
@@ -139,7 +108,6 @@ function storeInlineImage(image: InlineImage, assetsDir?: string): ToolResultIma
       try {
         renameSync(temporary, target)
       } catch (error) {
-        // Another writer stored the same bytes first; the content is identical.
         if (!existsSync(target)) throw error
       }
     } finally {
@@ -155,12 +123,6 @@ function storeInlineImage(image: InlineImage, assetsDir?: string): ToolResultIma
   return ref
 }
 
-/**
- * Store the images in one tool result's content blocks and return their
- * references, or undefined when it has none. A block that is not an image is
- * skipped; so is a write that fails, because a missing picture must not cost
- * the tool row.
- */
 export function storeToolResultImages<Parts>(parts: Parts, assetsDir?: string): ToolResultImage[] | undefined {
   if (!Array.isArray(parts)) return undefined
   const images: ToolResultImage[] = []
@@ -176,8 +138,6 @@ export function storeToolResultImages<Parts>(parts: Parts, assetsDir?: string): 
   return images.length ? images : undefined
 }
 
-/** A copy of content blocks with each image's bytes removed and its type kept,
- *  so a tool's text output can be kept without the base64 it carried. */
 export function withoutImageBytes<Parts>(parts: Parts): Parts | Array<{ type: 'image'; mimeType: string }> {
   if (!Array.isArray(parts)) return parts
   return parts.map((part) => {
@@ -186,12 +146,6 @@ export function withoutImageBytes<Parts>(parts: Parts): Parts | Array<{ type: 'i
   })
 }
 
-/**
- * Move a history page's prompt images from inline data URLs to the asset
- * store, so a reload sends each picture once as a file instead of as base64 in
- * every page. An image the store will not take (an unknown type, too large)
- * stays inline. Mutates the user rows in place; they are fresh from the reader.
- */
 export function storePromptImages<Message extends Pick<SessionLoadMessage, 'role' | 'imageAttachments' | 'imageAttachmentRefs'>>(
   messages: Message[],
   assetsDir?: string,

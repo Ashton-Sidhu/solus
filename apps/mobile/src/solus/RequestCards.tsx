@@ -73,7 +73,11 @@ export function RequestCards({
               </Pressable>
             </View>
           ))}
-          {pendingFileCount > 0 && <AppText>Uploading {pendingFileCount}…</AppText>}
+          {pendingFileCount > 0 && (
+            <View className="flex-row items-center rounded-xl bg-card">
+              <AppText className="px-3 py-2 text-foreground-muted">Uploading {pendingFileCount}…</AppText>
+            </View>
+          )}
         </View>
       ) : null}
     </>
@@ -91,7 +95,6 @@ export function RequestPanels({
   store: ConversationStore;
   meta: ConversationMeta;
   showPermission?: boolean;
-  /** A question of another person's turn: the reader sees it but cannot answer it. */
   waitingQuestion?: PendingQuestion;
   respondToPermission?: (requestId: string, optionId: string) => Promise<boolean>;
   respondingPermissionId?: string | null;
@@ -158,7 +161,6 @@ export function RequestPanels({
   );
 }
 
-/** A question that only the author of its turn can answer: the reader sees what it asks. */
 function WaitingQuestionCard({ store, question, author }: {
   store: ConversationStore;
   question: PendingQuestion;
@@ -181,11 +183,6 @@ function WaitingQuestionCard({ store, question, author }: {
   );
 }
 
-/**
- * Shows that another person must answer a card, because the card is part of
- * their turn (docs/plans/provider-terms-compliance.md decision 4). The reader
- * can remind them once.
- */
 function WaitingForAuthor({ store, questionId, author }: {
   store: ConversationStore;
   questionId: string;
@@ -197,14 +194,16 @@ function WaitingForAuthor({ store, questionId, author }: {
   const remind = async () => {
     setPhase("sending");
     setError(null);
-    try {
-      const reminded = await store.controller.remindRequest(questionId);
-      setPhase(reminded ? "reminded" : "idle");
-      if (!reminded) setError("This request is no longer open.");
-    } catch (cause) {
-      setPhase("idle");
-      setError(cause instanceof Error ? cause.message : "Could not send the reminder.");
-    }
+    await store.controller.remindRequest(questionId).then(
+      (reminded) => {
+        setPhase(reminded ? "reminded" : "idle");
+        if (!reminded) setError("This request is no longer open.");
+      },
+      (cause: unknown) => {
+        setPhase("idle");
+        setError(cause instanceof Error ? cause.message : "Could not send the reminder.");
+      },
+    );
   };
   return (
     <View className="gap-2">
@@ -235,10 +234,9 @@ function useRequestResponse(store: ConversationStore) {
       await answer();
     } catch {
       Alert.alert("Could not send response", "Check the host connection and try again.");
-    } finally {
-      lock.current = false;
-      setResponding(null);
     }
+    lock.current = false;
+    setResponding(null);
   };
   return { responding, submit };
 }
@@ -246,7 +244,6 @@ function useRequestResponse(store: ConversationStore) {
 export function TranscriptQuestion({ store, question, answers }: {
   store: ConversationStore;
   question: PendingQuestion;
-  /** An answered `continue-host` card's answers. */
   answers?: Readonly<Record<string, string>>;
 }) {
   const { responding, submit } = useRequestResponse(store);
@@ -254,7 +251,6 @@ export function TranscriptQuestion({ store, question, answers }: {
   const mayPrompt = useListened(store.meta, () => store.controller.mayDrive);
   const hasUnsentPrompts = useListened(store.meta, () => store.controller.hasUnsentPrompts);
   const waitsOn = question.expired ? null : store.controller.requestWaitsOn(question);
-  // Only the author of the card's turn answers it.
   const mayDrive = mayApprove && !waitsOn;
   return (
     <>
@@ -315,7 +311,6 @@ export function TranscriptQuestion({ store, question, answers }: {
           question={question}
           answers={answers}
           responding={responding !== null}
-          // The answer needs `drive.approve`; the continuation it starts needs `drive.prompt`.
           mayDrive={mayDrive && mayPrompt}
           hasUnsentPrompts={hasUnsentPrompts}
           onAnswer={(answers) =>

@@ -62,7 +62,6 @@ export function makeSubagentChildThread(input: {
   readonly createdBy: OrchestrationV2Actor;
   readonly creationSource: OrchestrationV2CreationSource;
 }): OrchestrationV2AppThread {
-  // The remote parent delegated the parent thread, not its subagents.
   const { delegatedFrom: _delegatedFrom, ...inherited } = input.parentThread;
   return {
     ...inherited,
@@ -97,7 +96,6 @@ export function makeSubagentChildThread(input: {
     pinnedAt: null,
     pinOrderKey: null,
     autoSettleDisabledAt: null,
-    // A guest link belongs to the thread it was made for.
     guestShare: null,
     lastVisitedAt: null,
     deletedAt: null,
@@ -180,7 +178,6 @@ export function makeSubagentConversationArtifacts(input: {
   return { message, turnItem };
 }
 
-/** A delegated result, led by a note when the provider reported running another model than requested. */
 export function withExecutedModelNote(
   result: string,
   requestedModel: string,
@@ -191,10 +188,8 @@ export function withExecutedModelNote(
     : `Requested model ${requestedModel}; the provider reported running ${executedModel}.\n\n${result}`;
 }
 
-/** Run signal of the notice that carries a provider's stop reason on a completed run. */
 export const PROVIDER_STOP_REASON_SIGNAL = "provider-stop-reason";
 
-/** Turn item types `subagentResultForRun` reads; load at least these for its projection. */
 export const SUBAGENT_RESULT_TURN_ITEM_TYPES = [
   "assistant_message",
   "error",
@@ -202,12 +197,10 @@ export const SUBAGENT_RESULT_TURN_ITEM_TYPES = [
   "run_interrupt_result",
 ] as const satisfies ReadonlyArray<OrchestrationV2TurnItem["type"]>;
 
-/** The item carrying a provider's stop reason for a run, which its delegated result ends with. */
 export function subagentStopNotice(
   projection: Pick<OrchestrationV2ThreadProjection, "turnItems">,
   run: OrchestrationV2Run,
 ) {
-  // Codex ends a hook-stopped turn as completed or interrupted, depending on its version.
   const ids = [
     derive.runSignalTurnItem({ runId: run.id, signal: PROVIDER_STOP_REASON_SIGNAL }),
     derive.runSignalTurnItem({ runId: run.id, signal: "interrupt-result" }),
@@ -235,7 +228,6 @@ function withStopNotice(
 
 type MonitorNotice = Pick<OrchestrationV2ConversationMessage, "runId" | "notification">;
 
-/** Runs that only acknowledge a monitor update are never a task's work. */
 export function monitorUpdateRunIds(messages: ReadonlyArray<MonitorNotice>) {
   return new Set(
     messages
@@ -248,10 +240,6 @@ export function monitorUpdateRunIds(messages: ReadonlyArray<MonitorNotice>) {
   );
 }
 
-/**
- * The same task's completed runs before `run`, latest first: where its report is when `run`
- * completed without saying anything. Ends at another task's run or at any other outcome.
- */
 export function delegatedTaskReportRuns(
   projection: {
     readonly runs: ReadonlyArray<OrchestrationV2Run>;
@@ -278,10 +266,6 @@ export function delegatedTaskReportRuns(
   return end === -1 ? earlier : earlier.slice(0, end);
 }
 
-/**
- * `runs` scopes where a run that completed without saying anything finds its report, see
- * `delegatedTaskReportRuns`. The projection must hold the assistant records of every run given.
- */
 export function subagentResultForRun(
   projection: Pick<OrchestrationV2ThreadProjection, "messages" | "turnItems" | "providerTurns"> & {
     readonly runs?: ReadonlyArray<OrchestrationV2Run>;
@@ -331,7 +315,6 @@ function resultOfRun(
       candidate.role === "assistant" &&
       candidate.text.trim().length > 0,
   );
-  // Prefer turn item order; providers can finalize messages with identical timestamps.
   const message =
     messages.find((candidate) => candidate.id === turnItem?.messageId) ??
     messages.toSorted(
@@ -384,8 +367,6 @@ export function subagentHoldsCompletion(
 ): boolean {
   return (
     isOrchestrationV2WorkActive(task.status) ||
-    // Publishing a child's result precedes scheduling its parent's wake.
-    // The parent still owes that follow-up even between those transactions.
     (task.status !== "idle" &&
       (task.completionDelivery?.state === "pending" ||
         task.completionDelivery?.state === "claimed"))
@@ -412,7 +393,6 @@ export function delegatedTaskProgress(projection: {
   );
   const held = (run: OrchestrationV2Run) => run.status === "queued" && run.queueHeld === true;
   const active = workRuns.some((run) => !terminal(run.status) && !held(run));
-  // Held wakes wait on nobody, but a held message the user wrote is the child's next work.
   const userRunIds = new Set(
     projection.messages.flatMap((message) =>
       message.createdBy === "user" && message.notification === undefined && message.runId !== null
@@ -437,7 +417,6 @@ export function delegatedTaskProgress(projection: {
           ? ("waiting_for_children" as const)
           : ("result_available" as const),
     resultRun,
-    /** Working only because of a held message the user wrote, which a cancel does not wait for. */
     onlyAwaitsUserRun: awaitsUserRun && !active && resultRun !== undefined,
   };
 }

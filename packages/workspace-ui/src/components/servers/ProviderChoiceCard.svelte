@@ -9,10 +9,8 @@
   import type { ProviderRow } from "./lib/host-onboarding";
 
   interface Props {
-    /** Built by `gitHostRows` / `codingProviderRows` — this only draws them. */
     rows: ProviderRow[];
     label: string;
-    /** Rows sit between hairlines on the surface instead of inside a card. */
     flush?: boolean;
   }
 
@@ -85,7 +83,6 @@
         {/snippet}
       </DropdownMenu.Trigger>
       <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-[min(20rem,calc(100vw-2rem))]">
-        <!-- Only actions. What an action keeps or changes is its own quiet second line. -->
         {#if row.secondary}
           <DropdownMenu.Item disabled={row.disabled} onSelect={row.secondary.run}><UserRound size={14} />{row.secondary.label}</DropdownMenu.Item>
         {/if}
@@ -125,9 +122,6 @@
     {/each}
   </div>
 {:else}
-  <!-- The Settings row: brand mark, name with its signed-in check, one quiet
-       line of status, and the row's actions at the trailing edge. The actions
-       wrap under the copy when the pane is too narrow for both. -->
   <div role="list" aria-label={label}>
     <RowCard>
       {#each rows as row (row.id)}

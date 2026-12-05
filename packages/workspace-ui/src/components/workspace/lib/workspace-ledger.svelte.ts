@@ -35,8 +35,6 @@ const PINNED_PREVIEW = 6
 const RENDER_PAGE = 80
 const PINNED_COLLAPSED_KEY = 'solus.workspace.pinned-collapsed'
 
-/** A tab's groups, cut to what is rendered: the ledger pages in 80 at a time
- *  and scrolling resolves the next batch rather than the whole history. */
 export interface RenderedGroup<T> {
   key: string
   label: string
@@ -60,16 +58,7 @@ export const SORT_OPTIONS: { value: SortOrder; label: string }[] = [
   { value: 'oldest', label: 'Oldest' },
 ]
 
-/**
- * What the Workspace page shows and where the reader is in it
- * (docs/workspace-page.md): the open tab, the filter, the sort, the keyboard
- * cursor, and everything derived from them. The page hands it the works,
- * the sessions, and the apps, and draws what it answers.
- */
 export class WorkspaceLedger {
-  /** Where the records come from: the works this window shows, the sessions
-   *  in this person's list, and the apps of every connected host. Declared
-   *  first: the derivations below read it, lazily, once something draws them. */
   private readonly source: {
     works: () => WorkspaceItem[]
     sessions: () => ListedSession[]
@@ -88,7 +77,6 @@ export class WorkspaceLedger {
     this.source = source
   }
 
-  // ── The four groups ──
   readonly allItems = $derived.by(() => this.source.works())
   readonly ownership = $derived(splitByOwnership(this.allItems))
   readonly sharedSessionItems = $derived.by(() => buildSharedSessionItems(this.source.sessions()))
@@ -101,16 +89,12 @@ export class WorkspaceLedger {
       apps: this.appItems.length,
     }),
   )
-  /** The works the open tab holds; empty on the sessions tab and the apps tab. */
   readonly items = $derived(this.tab === 'yours' ? this.ownership.yours : this.tab === 'shared-works' ? this.ownership.shared : [])
-  /** How many records the open tab holds before any filter. */
   readonly tabTotal = $derived(
     this.tab === 'shared-sessions' ? this.sharedSessionItems.length : this.tab === 'apps' ? this.appItems.length : this.items.length,
   )
 
-  // ── Filtering ──
   readonly searching = $derived(!isDefaultFilter(this.filter))
-  /** A card names its project unless the reader filtered to one, or the tab holds only one. */
   readonly showProject = $derived(!this.filter.project && new Set(this.items.map((item) => item.projectKey)).size > 1)
   readonly scopeLabel = $derived(
     (this.filter.project && (this.tab === 'apps' ? this.appItems : this.items).find((item) => item.projectKey === this.filter.project)?.projectLabel) || 'all projects',
@@ -119,9 +103,7 @@ export class WorkspaceLedger {
   readonly filteredSessions = $derived(sortSessionItems(applySessionFilter(this.sharedSessionItems, this.filter.text), this.sort))
   readonly filteredApps = $derived(sortAppItems(applyAppFilter(this.appItems, this.filter), this.sort))
 
-  // ── Grouping ──
-  /** The pinned group is the reader's own mark, so only their own tab has it;
-   *  the shared works lead with what needs the reader instead. */
+
   readonly grouped = $derived(this.tab === 'yours' ? groupItems(this.filtered) : { pinned: [], groups: groupSharedWorks(this.filtered) })
   readonly sessionGroups = $derived(this.tab === 'shared-sessions' ? groupSharedSessions(this.filteredSessions) : [])
   readonly appGroups = $derived(this.tab === 'apps' ? groupAppItems(this.filteredApps) : [])
@@ -133,7 +115,6 @@ export class WorkspaceLedger {
   readonly renderedSessionGroups = $derived(pageGroups<WorkspaceSessionItem>(this.sessionGroups, this.renderLimit))
   readonly renderedAppGroups = $derived(pageGroups<WorkspaceAppItem>(this.appGroups, this.renderLimit))
 
-  // ── The keyboard walk: exactly the rendered cards, in visual order ──
   readonly flat = $derived([...this.pinnedShown, ...this.renderedGroups.flatMap((g) => g.items)])
   readonly flatSessions = $derived(this.renderedSessionGroups.flatMap((g) => g.items))
   readonly flatApps = $derived(this.renderedAppGroups.flatMap((g) => g.items))
@@ -151,8 +132,6 @@ export class WorkspaceLedger {
   readonly selectedSession = $derived<WorkspaceSessionItem | null>(this.tab === 'shared-sessions' ? (this.flatSessions[this.selectedIndex] ?? null) : null)
   readonly selectedApp = $derived<WorkspaceAppItem | null>(this.tab === 'apps' ? (this.flatApps[this.selectedIndex] ?? null) : null)
 
-  // ── Facet counts: each axis counted with its own facet released, so the
-  //    numbers stay live against the rest of the filter ──
   readonly typeCounts = $derived.by(() => {
     const base = applyFilter(this.items, { ...this.filter, type: 'all' })
     const c = { all: base.length, doc: 0, artifact: 0 }
@@ -181,10 +160,7 @@ export class WorkspaceLedger {
   })
   readonly pinnedCount = $derived(applyFilter(this.items, { ...this.filter, pinnedOnly: false }).filter((i) => i.pinned).length)
   readonly awaitingMyReviewCount = $derived(applyFilter(this.items, { ...this.filter, awaitingMyReview: false }).filter((i) => i.awaitingMyReview).length)
-  /** Matches that exist outside the active facets (same text, no facets). */
   readonly outsideCount = $derived(applyFilter(this.items, { ...DEFAULT_FILTER, text: this.filter.text }).length)
-  /** Type and Time partition the whole set, so each is one menu carrying its
-   *  own live counts — the same filter state the `type:` / `time:` tokens write. */
   readonly typeOptions = $derived<{ value: TypeFilter; label: string; count: number }[]>([
     { value: 'all', label: 'Everything', count: this.typeCounts.all },
     { value: 'doc', label: 'Docs', count: this.typeCounts.doc },
@@ -197,13 +173,11 @@ export class WorkspaceLedger {
     { value: 'week', label: 'This week', count: this.timeCounts.week },
     { value: 'older', label: 'Older', count: this.timeCounts.older },
   ])
-  /** An app has a project and a time; the type, pin, and review facets cut works only. */
   readonly activeFacetCount = $derived(
     Number(this.filter.time !== 'all') + Number(!!this.filter.project)
       + (this.tab === 'apps' ? 0 : Number(this.filter.type !== 'all') + Number(this.filter.pinnedOnly) + Number(this.filter.awaitingMyReview)),
   )
 
-  // ── Commands ──
   togglePinnedCollapsed(): void {
     this.pinnedCollapsed = !this.pinnedCollapsed
     localStorage.setItem(PINNED_COLLAPSED_KEY, String(this.pinnedCollapsed))
@@ -236,7 +210,6 @@ export class WorkspaceLedger {
     this.selectedIndex = Math.max(this.selectedIndex - 1, 0)
   }
 
-  /** The ledger is near its end: render the next page, when there is one. */
   renderMore(): void {
     const total = this.tab === 'shared-sessions'
       ? this.filteredSessions.length
@@ -246,7 +219,6 @@ export class WorkspaceLedger {
     if (this.renderLimit < total) this.renderLimit += RENDER_PAGE
   }
 
-  /** Where a group's first card sits in the keyboard walk. */
   offsetOf(group: RenderedGroup<WorkspaceItem>): number {
     return this.pinnedShown.length + this.renderedGroups.slice(0, this.renderedGroups.indexOf(group)).reduce((n, g) => n + g.items.length, 0)
   }

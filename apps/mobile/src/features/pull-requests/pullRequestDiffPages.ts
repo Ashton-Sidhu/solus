@@ -22,7 +22,6 @@ interface CachedPullRequestDiffPages {
   readonly parsed: ReviewParsedDiff;
 }
 
-// Keep only the latest combination per scoped first page; query results own its lifetime.
 const parsedSnapshots = new WeakMap<
   PullRequestDiffResult,
   Map<string, CachedPullRequestDiffPages>
@@ -58,7 +57,6 @@ export function getCachedPullRequestDiffPages(
   return parsed;
 }
 
-/** A changed page invalidates later cursors, which belong to the previous patch. */
 export function retainPullRequestDiffPage(
   pages: readonly PullRequestDiffPage[],
   cursor: string | null,
@@ -182,10 +180,6 @@ function withheldFileNotice(
   return resolve(msg("No text diff for this file."));
 }
 
-/**
- * Puts each loaded withheld file in place of its empty one, under the same id so folds and
- * targets hold, and gives the rest a notice saying what a tap does.
- */
 export function withWithheldFiles(
   parsed: ReviewParsedDiff,
   loads: ReadonlyMap<string, WithheldFileLoad>,

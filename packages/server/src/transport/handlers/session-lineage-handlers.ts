@@ -28,8 +28,6 @@ export function registerSessionLineageHandlers(
     if (child?.parentSessionId !== parentId || !child.runnerHostId) {
       throw new Error('This session is not a remote child of the requested parent.')
     }
-    // A parent grant is insufficient to read a child. Check the child's own
-    // resource on this host before using a credential on the remote host.
     await server.handle('getSessionInfo', [childId], ctx)
     const reach = reachOf(ctx.principal)
     if (!reach) throw new Error('This connection cannot read the remote host.')
@@ -43,7 +41,6 @@ export function registerSessionLineageHandlers(
       before: before ?? undefined,
       deferArtifactHtml: true,
     }))
-    // Files and signed assets belong to the remote host. This pane reads text.
     return { messages: page.messages.flatMap(transcriptText), before: page.before }
   })
 

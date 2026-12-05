@@ -13,40 +13,21 @@
   import { nearViewport } from "../../lib/near-viewport";
   import { loadDiagramRenderer, mermaidDiagram, type Pele } from "./lib/mermaid-block";
 
-  /**
-   * A settled ```mermaid fence in a reply, drawn as the diagram it describes.
-   *
-   * The source is never far: it is what shows until the renderer loads, what
-   * Source flips back to, and what stays on screen — with the parser's
-   * complaint under it — when the text does not draw. A blank card is never
-   * an outcome.
-   */
   interface Props {
     text: string;
   }
 
   let { text }: Props = $props();
 
-  // Set in a conversation: the same signal an HTML block uses to take the full
-  // transcript column while the prose around it stays narrow.
   const origin = getHtmlBlockOrigin();
 
-  // Pele with this diagram's type loaded, and the text it loaded for; null
-  // until then, or when it did not load. The text travels with Pele, so a
-  // diagram of a new type draws only once that type's chunk is in.
   let renderer = $state.raw<{ pele: Pele; source: string } | null>(null);
   let loadFailed = $state(false);
-  // Set by the mounted diagram: the parser's message, or null once it draws.
   let renderError = $state<string | null>(null);
-  // The reader's choice, not remembered: it does not outlive the message on screen.
   let showSource = $state(false);
   let copied = $state(false);
-  // Every tab stays mounted, so a transcript full of diagrams in tabs the
-  // reader is not looking at would otherwise load ahead of the one they are.
-  // Loading starts when the block nears the viewport, and never un-starts.
   let isNearViewport = $state(false);
 
-  // Async, so an effect rather than a derived.
   $effect(() => {
     if (!isNearViewport) return;
     const source = text;
@@ -59,8 +40,6 @@
     return () => { active = false; };
   });
 
-  // The diagram stays mounted while its text does not parse, hidden, so the
-  // source and the message show in its place.
   const isDiagramShown = $derived(!!renderer && !showSource && renderError === null);
   const errorMessage = $derived(renderError ?? (loadFailed ? "The diagram renderer did not load." : null));
 
@@ -101,8 +80,6 @@
 {/snippet}
 
 {#if renderer && !showSource}
-  <!-- A plain container-coloured canvas. It takes the full transcript column,
-       like an HTML block; the diagram sits at its own size inside it. -->
   <div
     class="my-2 {origin ? 'w-full' : ''}"
     hidden={!isDiagramShown}

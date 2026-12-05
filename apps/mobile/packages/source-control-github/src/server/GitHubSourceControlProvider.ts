@@ -75,9 +75,7 @@ import {
   PullRequestsByHead,
 } from "./sourceControlProvider.graphql.ts";
 
-// Decode rows separately to isolate malformed PRs within shared documents.
 const LenientPullRequestsByHead = GraphQL.query(PullRequestsByHead.name, {
-  // `GraphQLResolver.aliased` needs a template per lookup.
   document: PullRequestsByHead.template!,
   variables: PullRequestsByHead.variables,
   result: Schema.Struct({
@@ -170,7 +168,6 @@ export function parseGitHubAuth(
     };
   }
 
-  // gh before 2.81.0 rejects --json with a nonzero exit that resembles a signed-out CLI.
   if (input.exitCode !== 0 && output.includes("unknown flag: --json")) {
     return providerAuth({
       status: "unknown",
@@ -212,7 +209,6 @@ function environmentTokenVariable(environment: NodeJS.ProcessEnv): string | null
   return ["GH_TOKEN", "GITHUB_TOKEN"].find((name) => environment[name]?.trim()) ?? null;
 }
 
-// `gh auth status` may not know environment tokens; check the API.
 export const makeDiscovery = Effect.gen(function* () {
   const api = yield* GitHubRest.GitHubRest;
   const sourceControlHost = yield* SourceControlHost.SourceControlHost;
@@ -310,12 +306,10 @@ export const makeDiscovery = Effect.gen(function* () {
         },
       } satisfies SourceControlProviderDiscoveryItem);
     }),
-    // Claim disabled hosts so errors identify the setting.
     refineUnknownRemote: ({ context }) => {
       const url = URL.parse(context.provider.baseUrl);
       if (!url?.host) return Effect.succeed(null);
       const host = gitHubApiHostForRemote(context.remoteUrl) ?? url.host;
-      // A timeout or keyring failure propagates: the registry does not keep that answer.
       return api.credential(host).pipe(
         Effect.as(true),
         Effect.catchTags({
@@ -352,7 +346,6 @@ class GitHubRepositoryLookupError extends Schema.TaggedError<GitHubRepositoryLoo
 
 const failure = (detail: string, cause?: unknown) => new GitHubFailure({ detail, cause });
 
-// A gh login confirms a GitHub Enterprise Server whose hostname does not identify its provider.
 const refineRepositoryIdentity: NonNullable<
   SourceControlProvider.SourceControlProvider["Service"]["refineRepositoryIdentity"]
 > = Effect.fn("GitHubSourceControlProvider.refineRepositoryIdentity")(function* ({
@@ -460,7 +453,6 @@ const decodeRestPullRequest = Schema.decodeUnknownOption(
   }),
 );
 
-/** Reshapes a REST pull request into the GraphQL node so both decode the same way. */
 function restPullRequestNode(entry: unknown) {
   const pr = Option.getOrNull(decodeRestPullRequest(entry));
   if (pr === null) return null;
@@ -499,12 +491,9 @@ const GRAPHQL_STATES: Record<
   merged: ["MERGED"],
   all: ["OPEN", "CLOSED", "MERGED"],
 };
-/** 50 lookups keeps responses near 0.5s at the same one-point cost as 100. */
 const HEAD_LOOKUPS_PER_DOCUMENT = 50;
-/** Git reads stagger background lookups by ~300ms; gather batches before spending quota. */
 const HEAD_LOOKUP_BATCH_WINDOW = "50 millis";
 const BACKGROUND_HEAD_LOOKUP_BATCH_WINDOW = "500 millis";
-/** For heads matching 100 PRs each, 50 lookups approached GitHub's ~10s limit; 25 took ~7s. */
 const BACKGROUND_HEAD_LOOKUPS_PER_DOCUMENT = 25;
 const HEAD_LOOKUP_MAX_RESPONSE_BYTES = 16_000_000;
 const OWNER_HEAD_SCAN_LIMIT = 100;
@@ -514,7 +503,6 @@ function trimmed(value: string): string | null {
   return text.length > 0 ? text : null;
 }
 
-/** Null isolates unusable PRs from the rest of a listing. */
 function toPullRequestRecord(node: PullRequestNode): NormalizedGitHubPullRequestRecord | null {
   const title = trimmed(node.title);
   const url = trimmed(node.url);
@@ -636,7 +624,6 @@ export const make = Effect.gen(function* () {
   const rest = (input: GitHubRest.GitHubRestInput, notFoundDetail?: string) =>
     api.rest(input).pipe(Effect.mapError((error) => fromGitHubApiError(error, notFoundDetail)));
 
-  // Batch by host/credential; isolate missing repositories and interactive/background reserves.
   const headResolver = GraphQLResolver.aliased(client.PullRequestsByHead, {
     batchKey: GitHubGraphQlClient.batchKey,
   }).pipe(RequestResolver.batchN(HEAD_LOOKUPS_PER_DOCUMENT));
@@ -668,7 +655,6 @@ export const make = Effect.gen(function* () {
     const ownerMatch = /^([^:/\s]+):(.+)$/u.exec(input.headSelector.trim());
     const headRefName = ownerMatch?.[2] ?? input.headSelector.trim();
     if (ownerMatch) {
-      // GraphQL cannot filter heads by owner, and names like a fork's `main` match thousands.
       const query = new URLSearchParams({
         head: `${ownerMatch[1]}:${headRefName}`,
         state: input.state === "all" || input.state === "open" ? input.state : "closed",
@@ -700,7 +686,6 @@ export const make = Effect.gen(function* () {
         host: locator.host,
         operation: "listPullRequestsByHead",
         allowReserve: input.allowReserve,
-        // 50 default-branch lookups can each match 100 fork PRs and exceed the usual cap.
         maxResponseBytes: HEAD_LOOKUP_MAX_RESPONSE_BYTES,
       },
       "GitHub returned an invalid change request list.",
@@ -732,7 +717,6 @@ export const make = Effect.gen(function* () {
     }) {
       const parsed = parsePullRequestReference(input.reference);
       if (parsed.kind === "branch") {
-        // `gh pr view <branch>` prefers an open pull request, then the newest of any state.
         const lookup = (state: PullRequestListState) =>
           listByHead({
             cwd: input.cwd,
@@ -803,7 +787,6 @@ export const make = Effect.gen(function* () {
     return decoded.success.login;
   });
 
-  // Keep paths, argv and stderr in cause; expose only a fixed checkout error to clients.
   const gitFailure = (cause: unknown) =>
     failure("The pull request could not be checked out with git.", cause);
 
@@ -848,7 +831,6 @@ export const make = Effect.gen(function* () {
         const known = remoteFor(baseNameWithOwner);
         return known === null ? git.resolvePrimaryRemoteName(input.cwd) : Effect.succeed(known);
       });
-      // Avoid resetting the default branch; prefix colliding forks and fail if it is unknown.
       const defaultBranch = isCrossRepository
         ? yield* readRepository(base).pipe(
             Effect.map((repository) => repository.default_branch ?? null),
@@ -868,8 +850,6 @@ export const make = Effect.gen(function* () {
         if (known !== null) return known;
         const [owner, name] = headNameWithOwner.split("/");
         const fork = yield* readRepository({ host: base.host, owner: owner!, name: name! });
-        // Git fetches from a remote's first URL; `config --get` returns the last of several, and
-        // `git remote -v` applies `insteadOf` rewrites.
         const originUrl = yield* runGit(input.cwd, "readOriginUrl", [
           "config",
           "--get-all",
@@ -935,7 +915,6 @@ export const make = Effect.gen(function* () {
               : ["merge", "--ff-only", "--quiet", target.ref],
           );
         }
-        // Set tracking after sync succeeds so a failed checkout preserves the existing upstream.
         if (target.upstream !== null) {
           yield* git.setBranchUpstream({ cwd: input.cwd, branch: localBranch, ...target.upstream });
         }
@@ -1017,8 +996,6 @@ export const make = Effect.gen(function* () {
     resolveRemoteWebHost: Effect.fn("GitHubSourceControlProvider.resolveRemoteWebHost")(
       ({ context }) => Effect.succeed(gitHubApiHostForRemote(context.remoteUrl)),
     ),
-    // GitHub matches bare heads; read a full page to disambiguate forks by owner. A default branch
-    // collides with most forks, so its owner-qualified lookup has GitHub filter by owner instead.
     headBranchProbe: ({ headSelectors, ownerHeadSelector }) => ({
       headSelectors: ownerHeadSelector
         ? [ownerHeadSelector]
@@ -1030,10 +1007,6 @@ export const make = Effect.gen(function* () {
         return GitHubChangeRequestTemplate.detect(cwd, treeish, git.execute);
       },
     ),
-    // `createChangeRequest` targets what `resolveRepository` picks: GH_REPO when it parses, else
-    // gh's pick among the checkout's remotes, led by the one `gh repo set-default` marked
-    // (`gh-resolved`). An HTTPS remote keeps a non-default port in the context's host, and the
-    // mark is then ignored.
     createsChangeRequestsIn: Effect.fn("GitHubSourceControlProvider.createsChangeRequestsIn")(
       function* ({ cwd, context, repository }) {
         const host = URL.canParse(context.provider.baseUrl)
@@ -1061,8 +1034,6 @@ export const make = Effect.gen(function* () {
         return locator === null || `${locator.owner}/${locator.name}`.toLowerCase() === target;
       },
     ),
-    // `gh pr create` run in the checkout, as an agent in a T3 worktree often does, takes its base
-    // from this key.
     recordBranchBase: Effect.fn("GitHubSourceControlProvider.recordBranchBase")(function ({
       cwd,
       branch,
@@ -1077,7 +1048,6 @@ export const make = Effect.gen(function* () {
         );
     }),
     resolveLink: (input) => {
-      // Automatic enrichment must not send ambient CLI credentials to a host from message text.
       if (input.url.host !== "github.com") return undefined;
       const match = /^\/([\w.-]+)\/([\w.-]+)\/(?:pull|issues)\/([1-9]\d*)(?:\/.*)?$/.exec(
         input.url.pathname,
@@ -1134,7 +1104,6 @@ export const make = Effect.gen(function* () {
           method: "POST",
           allowReserve: true,
           path: `repos/${encodeURIComponent(locator.owner)}/${encodeURIComponent(locator.name)}/pulls`,
-          // Explicitly allow maintainer edits to match gh; the API default is undocumented.
           body: {
             base: input.baseRefName,
             head: input.headSelector,

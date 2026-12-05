@@ -1,11 +1,7 @@
-// Every fact a turn carries, as one flat list of copyable rows in groups.
-//
-// The outcome numbers a reader watches — duration, cost, tokens, tool calls —
-// are attributes here rather than a separate strip of stat cards. One value
-// belongs in one place: a reader who wants the duration and a reader who wants
-// the model should look at the same list, select from it, and copy from it.
-//
-// Pure and non-reactive: the panel reads this from `$derived` and renders it.
+
+
+
+
 
 import type { MetricsSpan } from '@solus/contracts/observability-types'
 import {
@@ -24,43 +20,27 @@ export interface TurnAttributeDestination {
 }
 
 export interface TurnAttribute {
-  /** The registry's own column name — what a query writes, what copy hands
-   *  back, and what the tooltip shows under the label. */
   key: string
-  /** What the row prints for the key: the fact in words, not the column. Forty
-   *  rows of `time_to_first_provider_event_ms` are a schema dump; "First
-   *  provider event" is something a reader scans. */
   label: string
-  /** What the surface prints. */
   value: string
-  /** What the copy control puts on the clipboard — the raw value where the
-   *  printed one is rounded, so a copied duration is still a number. */
   copyValue: string
-  /** A second reading of the same fact: what the number is made of, or why it
-   *  is missing. Never a value of its own. */
   note?: string
   tone?: AttributeTone
-  /** Ids and paths read as machine text; measures and names do not. */
   mono?: boolean
-  /** A recorded identity that can open its owning product surface. */
   destination?: TurnAttributeDestination
 }
 
 export interface TurnAttributeGroup {
-  /** Stable across renders — the `{#each}` key and the group's heading. */
   label: string
   attributes: TurnAttribute[]
 }
 
-/** Groups a reader opens first. The rest stay behind "Show all". */
 export const PRIMARY_GROUP_LABELS: readonly string[] = ['Outcome', 'Identity']
 
-/** Whether a group is one of the two the collapsed list shows. */
 export function isPrimaryGroup(group: TurnAttributeGroup): boolean {
   return PRIMARY_GROUP_LABELS.includes(group.label)
 }
 
-/** Any span attribute or promoted column, as this panel prints it. */
 type AttributeValue = string | number | boolean | null
 
 function text(value: AttributeValue): string | null {
@@ -69,9 +49,6 @@ function text(value: AttributeValue): string | null {
   return printed === '' ? null : printed
 }
 
-/** The words each column is printed as. A column without an entry prints its
- *  own name with the underscores read as spaces, so a newly registered column
- *  is never blank — only less polished until it is named here. */
 const ATTRIBUTE_LABELS = new Map<string, string>(Object.entries({
   duration_ms: 'Duration',
   status: 'Status',
@@ -115,7 +92,6 @@ const ATTRIBUTE_LABELS = new Map<string, string>(Object.entries({
   provider_wait_ms: 'Unrecorded',
 }))
 
-/** The printed label for a column: its entry above, or its name read as words. */
 export function attributeLabel(key: string): string {
   const named = ATTRIBUTE_LABELS.get(key)
   if (named) return named
@@ -123,8 +99,6 @@ export function attributeLabel(key: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-/** A measure: printed short, copied exact. A missing measure still gets a row —
- *  "this turn has no cost" is an answer, and hiding it reads as a bug. */
 function measure(
   key: string,
   raw: number | null,
@@ -161,44 +135,31 @@ function fact(
   }
 }
 
-/** Whether a figure is good news, ordinary, or the thing to look at. */
 export type StatVerdictKind = 'good' | 'usual' | 'bad'
 
-/** The icon a verdict is drawn with: a figure above or below its median,
- *  one at it, a check, a warning, a failure. */
 export type StatVerdictGlyph = 'up' | 'down' | 'even' | 'check' | 'alert' | 'failed'
 
 export interface StatVerdict {
   kind: StatVerdictKind
   glyph: StatVerdictGlyph
-  /** One or two words that name the verdict — the icon's tooltip and
-   *  accessible name, not printed: "Slow", "Typical", "Hit". */
   label: string
 }
 
-/** A 0–1 bar under the figure, with an optional mark for its reference point:
- *  the median for a comparison, the warning line for a fill. */
 export interface StatMeter {
   fill: number
   marker?: number
 }
 
-/** One of the handful of numbers a reader weighs before anything else. */
 export interface TurnStat {
   label: string
   value: string
-  /** The short line printed under the value: what the number is made of, or
-   *  how far it sits from its baseline. */
   detail?: string
-  /** What the number is made of, or what it is compared against, in full. */
   note?: string
   tone?: AttributeTone
-  /** Absent when there is nothing to judge the figure against. */
   verdict?: StatVerdict
   meter?: StatMeter
 }
 
-/** The colour a stat is painted in: its verdict, with a failure over a warning. */
 export function statColor(stat: TurnStat): string | null {
   if (stat.tone === 'failure') return 'var(--failure)'
   if (stat.verdict?.kind === 'bad' || stat.tone === 'warning') return 'var(--warning)'
@@ -206,11 +167,6 @@ export function statColor(stat: TurnStat): string | null {
   return null
 }
 
-/**
- * The turn's outcome in one glance — duration, cost, tokens, cache, tools — for
- * the line under the title. The attribute list still carries each of these as
- * a copyable row; this is the reading, not the record.
- */
 export function turnStats(root: MetricsSpan, view: TraceView): TurnStat[] {
   const costUsd = root.attrs.costUsd ?? null
   const cache = cacheStat(root.attrs)
@@ -235,7 +191,6 @@ export function turnStats(root: MetricsSpan, view: TraceView): TurnStat[] {
   ]
 }
 
-/** One total for the row; the split between input and output is its line. */
 function tokensStat(inputTokens: number | null, outputTokens: number | null): TurnStat {
   if (inputTokens == null && outputTokens == null) return { label: 'Tokens', value: '—' }
   return {
@@ -245,16 +200,10 @@ function tokensStat(inputTokens: number | null, outputTokens: number | null): Tu
   }
 }
 
-/** Below this many tokens a miss costs little either way; the warning is for
- *  the turn that carried a large context and paid for most of it again. */
 const CACHE_WARNING_FLOOR_TOKENS = 10_000
 
-/** A turn that read this much of its input from cache paid little for it. */
 const CACHE_GOOD_RATE = 0.8
 
-/** Cache hit rate: reads over everything the model was given. Absent when the
- *  provider reported no cache reads at all — a 0% that means "unmeasured" is
- *  not a rate. */
 function cacheStat(attrs: MetricsSpan['attrs']): TurnStat | null {
   const cacheRead = attrs.cacheReadTokens ?? null
   if (cacheRead == null) return null
@@ -278,10 +227,6 @@ function cacheStat(attrs: MetricsSpan['attrs']): TurnStat | null {
   }
 }
 
-/**
- * The turn's attributes, grouped by the question each answers: what it cost,
- * what it was, what it ran under, and when each part of it happened.
- */
 export function turnAttributes(root: MetricsSpan, view: TraceView): TurnAttributeGroup[] {
   const denied = view.deniedPermissions.length
   const costUsd = root.attrs.costUsd ?? null
@@ -342,7 +287,7 @@ export function turnAttributes(root: MetricsSpan, view: TraceView): TurnAttribut
         fact('session_id', root.sessionId, undefined, true),
         fact('provider', root.provider),
         fact('model', root.model),
-        fact('requested_model', root.attrs.requestedModel ?? null, "what Solus asked the provider for; 'auto' when Solus routed the prompt"),
+        fact('requested_model', root.attrs.requestedModel ?? null, "the model Solus requested"),
         fact('context_window', root.attrs.contextWindow ?? null, 'tokens the model could hold for this turn'),
         fact('service', root.service),
         fact('origin', root.origin, 'how the turn was dispatched'),
@@ -420,8 +365,6 @@ export function turnAttributes(root: MetricsSpan, view: TraceView): TurnAttribut
   return groups
 }
 
-/** The whole list as `key\tvalue` lines — what "Copy all" puts on the
- *  clipboard. Tab-separated so it pastes into a sheet as two columns. */
 export function attributesAsText(groups: TurnAttributeGroup[]): string {
   return groups
     .flatMap((group) => group.attributes.map((attribute) => `${attribute.key}\t${attribute.copyValue}`))

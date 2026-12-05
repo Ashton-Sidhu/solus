@@ -36,15 +36,10 @@ class T3PreviewTunnelModule : Module() {
   }
 }
 
-/**
- * Pending asks for a tunnel URL. JavaScript owns the environment's credentials and the route in
- * use, so every connection asks it for a freshly ticketed URL.
- */
 internal object TunnelAccess {
   private val pending = ConcurrentHashMap<String, CompletableFuture<String?>>()
   private val nextId = AtomicInteger()
 
-  /** Blocks the calling connection thread until JavaScript answers or 15 seconds pass. */
   fun request(ask: (String) -> Unit): String? {
     val requestId = "preview-tunnel-${nextId.incrementAndGet()}"
     val answer = CompletableFuture<String?>()

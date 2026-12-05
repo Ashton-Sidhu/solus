@@ -2,17 +2,14 @@ import { MAX_TELEMETRY_HISTORY_POINTS, type HostDiskSpace, type HostTelemetry, t
 import type { HostApi } from './host-api'
 import type { HostEventSubscriber } from './host-event-subscriber'
 
-/** Renews the telemetry lease well inside its 20 s, which also restores it after a reconnect. */
 const REFRESH_MS = 5_000
 
 export type HostTelemetryView =
-  /** This client may not read the process table here. */
   | { state: 'hidden' }
   | { state: 'loading' }
   | { state: 'live'; sample: HostTelemetrySample | null; history: HostTelemetryPoint[] }
   | { state: 'unavailable'; reason: HostTelemetryUnavailableReason }
 
-/** Machine load is not here: the host's summary reads it (`fleetStore`). */
 export interface HostResourceView {
   telemetry: HostTelemetryView
 }
@@ -22,16 +19,10 @@ export const EMPTY_HOST_RESOURCE_VIEW: HostResourceView = { telemetry: { state: 
 export interface HostResourceWatchOptions {
   api: Pick<HostApi, 'hostTelemetrySubscribe' | 'hostTelemetryUnsubscribe'>
   events: HostEventSubscriber
-  /** Asked on each refresh: the host answers permissions after the first read. */
   mayReadProcesses: () => boolean
   onChange: (view: HostResourceView) => void
 }
 
-/**
- * What one open surface shows about a host (docs/plans/resource-telemetry.md).
- * Plain TypeScript for desktop, web, and mobile. It runs only while a surface
- * holds it, so a client that does not look asks the host for nothing.
- */
 export class HostResourceWatch {
   private view: HostResourceView = EMPTY_HOST_RESOURCE_VIEW
   private timer: ReturnType<typeof setInterval> | null = null
@@ -74,18 +65,15 @@ export class HostResourceWatch {
     try {
       const telemetry = await this.options.api.hostTelemetrySubscribe()
       if (!this.running) {
-        // `stop` ran first, so nothing else will end this subscription.
         void this.options.api.hostTelemetryUnsubscribe().catch(() => {})
         return
       }
       this.subscribed = true
       this.update({ telemetry: this.withSample(telemetry) })
     } catch {
-      // A dropped host: the last view stays, and the next refresh renews.
     }
   }
 
-  /** The host's answer, with the newer sample a client may already hold. */
   private withSample(telemetry: HostTelemetry): HostTelemetryView {
     if (telemetry.state !== 'live') return telemetry
     const current = this.view.telemetry
@@ -118,12 +106,10 @@ export function formatResourceBytes(bytes: number): string {
   return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${UNITS[unit]}`
 }
 
-/** The used share of a disk, 0 to 100. */
 export function diskUsedPercent(disk: HostDiskSpace): number {
   return Math.round((1 - disk.availableBytes / disk.totalBytes) * 100)
 }
 
-/** How much a person can still write: "128 GB free". */
 export function diskFreeText(disk: HostDiskSpace): string {
   return `${formatResourceBytes(disk.availableBytes)} free`
 }
@@ -139,12 +125,10 @@ export function telemetryUnavailableText(reason: HostTelemetryUnavailableReason)
     : 'The resource monitor stopped. Solus tries again while this page is open.'
 }
 
-/** The top of a CPU chart: one full core, or the highest point when it is higher. */
 export function telemetryCpuPeak(history: readonly HostTelemetryPoint[]): number {
   return Math.max(100, ...history.map((point) => point.cpuPercent))
 }
 
-/** Each point's CPU as a percentage of the chart's top (`telemetryCpuPeak`), for a sparkline. */
 export function telemetryCpuShares(history: readonly HostTelemetryPoint[]): number[] {
   const peak = telemetryCpuPeak(history)
   return history.map((point) => (point.cpuPercent / peak) * 100)

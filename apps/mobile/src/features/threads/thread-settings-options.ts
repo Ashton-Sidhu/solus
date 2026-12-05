@@ -41,14 +41,9 @@ export function runtimeModeChoicesForSupportedModes(
 }
 
 export type RuntimeModeChoice = (typeof RUNTIME_MODE_CHOICES)[number] & {
-  /** Set when policy or provider settings prevent the user from selecting this mode. */
   readonly disabledReason?: string;
 };
 
-/**
- * Marks modes above a managed runtime ceiling. A control acting on several environments is
- * managed when any of them is, so the first target that refuses a mode supplies its reason.
- */
 export function withManagedRuntimeModeLimits(
   choices: ReadonlyArray<RuntimeModeChoice>,
   policies: ReadonlyArray<ManagedPolicySummary | undefined>,
@@ -62,10 +57,6 @@ export function withManagedRuntimeModeLimits(
   });
 }
 
-/**
- * A new thread's mode: the draft's choice unless the managed ceiling refuses it, then the
- * default, which the server already reads back at or below the ceiling.
- */
 export function resolveNewThreadRuntimeMode(
   draftMode: RuntimeMode | undefined,
   defaultMode: RuntimeMode,

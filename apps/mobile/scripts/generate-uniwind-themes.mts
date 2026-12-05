@@ -52,7 +52,6 @@ const color = (family: TailwindColorFamily, shade?: TailwindColorShade, opacity 
   return `color-mix(in srgb, ${value} ${percentage}%, transparent)`;
 };
 
-// Named palette themes need semantic appearance variables because their names are neither light nor dark.
 const ADAPTIVE_COLORS: Readonly<Record<string, readonly [light: string, dark: string]>> = {
   "--color-adaptive-amber-50-950-a40": [color("amber", 50), color("amber", 950, 0.4)],
   "--color-adaptive-amber-200-900-a60": [color("amber", 200), color("amber", 900, 0.6)],
@@ -177,7 +176,6 @@ const variablesFor = (themeId: BuiltInThemeId, appearance: MobileThemeAppearance
   ...clerkVariablesFor(appearance),
 });
 
-// Profile pages must match Clerk's build-time palette even with a named app theme.
 const clerkColorsFor = (appearance: MobileThemeAppearance, platform = "android") => {
   const variables = createMobileThemeVariables(
     getMobileThemeColors(DEFAULT_MOBILE_THEME_ID, appearance, platform),
@@ -312,7 +310,6 @@ if (import.meta.main) {
       }
       continue;
     }
-    // Atomic replacement prevents Metro from compiling partial CSS.
     writeFileAtomically(filename, contents);
   }
 }

@@ -1,10 +1,4 @@
 <script lang="ts">
-  /** One setting inside a `SettingsSection` card: a medium-weight title and a
-   *  quiet one-line description on the left, the control at the trailing edge,
-   *  with an optional full-width `body` below. Sixteen pixels in from the
-   *  card's edge and fourteen above and below; the card draws the hairline
-   *  between rows. Under thirty rem of pane the control drops beneath the
-   *  copy rather than squeezing it. */
   import type { Snippet } from "svelte";
   import ManagedSettingNote from "./policy/ManagedSettingNote.svelte";
   import type { ManagedSettingNote as ManagedNote } from "./policy/lib/managed-setting-note";
@@ -12,28 +6,15 @@
   interface Props {
     label: string;
     description?: string;
-    /** A 16px mark ahead of the label — a brand logo for a row that names a product. */
     icon?: Snippet;
     visible?: boolean;
-    /** Inline badge rendered immediately after the label. */
     labelExtra?: Snippet;
     control?: Snippet;
-    /** Full-width block below the label/control line. */
     body?: Snippet;
-    /** Keep a supplied body mounted only when its owning setting needs it. */
     bodyVisible?: boolean;
-    /**
-     * A setting the layout already accounts for but nothing backs yet. Drawn
-     * dimmed, badged, and inert in one place, so every placeholder in Solus
-     * reads the same rather than each surface inventing its own apology.
-     */
     comingSoon?: boolean;
-    /** A setting that exists but cannot apply yet: dimmed and inert, no badge. */
     disabled?: boolean;
-    /** A key a policy manages: its lines show under the copy. When the MDM
-     *  policy locks it for all work, the control and the body are inert. */
     managed?: ManagedNote;
-    /** Hook for e2e selectors that need to scope into a single row. */
     testId?: string;
   }
 
@@ -61,10 +42,6 @@
     class="px-4 py-3.5 {isInert ? 'opacity-55' : ''}"
     aria-disabled={disabled || isLocked || undefined}
   >
-    <!-- Only a row with a control reserves the trailing column; otherwise the
-         copy takes the full width instead of wrapping beside an empty cell. The
-         column fits its control: dropdowns keep one left edge, and a switch
-         leaves its width to the copy. -->
     <div
       class="flex flex-col gap-3 {control
         ? '@min-[30rem]/pane:grid @min-[30rem]/pane:grid-cols-[minmax(0,1fr)_auto] @min-[30rem]/pane:items-center @min-[30rem]/pane:gap-8'

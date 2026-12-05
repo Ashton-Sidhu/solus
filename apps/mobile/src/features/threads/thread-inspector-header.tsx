@@ -3,7 +3,6 @@ import { useGT } from "gt-react-native";
 import { AppBar } from "../../components/ui/AppBar";
 import { SheetHeader } from "../../components/ui/SheetHeader";
 
-/** A thread shown outside its route: in the inspector pane, or presented full screen with a close. */
 export type ThreadInspectorPresentation =
   | { readonly onMaximize: () => void }
   | { readonly onClose: () => void };

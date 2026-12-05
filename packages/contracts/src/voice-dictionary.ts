@@ -19,7 +19,6 @@ export const voiceDictionarySchema = z.array(z.object({
 })
 export type VoiceDictionary = z.infer<typeof voiceDictionarySchema>
 
-/** Editable starting terms. Keep aliases specific so ordinary speech is preserved. */
 export const DEFAULT_VOICE_DICTIONARY: VoiceDictionary = [
   { term: 'Solus', aliases: ['soul us', 'sol us'] },
   { term: 'TypeScript', aliases: ['type script'] },
@@ -41,7 +40,6 @@ function validVoiceDictionary(entries: VoiceDictionary): VoiceDictionary {
   return parsed.data
 }
 
-/** Reads one term per line, with `=` before its phrases and `|` between them. */
 export function parseVoiceDictionary(text: string): VoiceDictionary {
   return validVoiceDictionary(text.split(/\r?\n/).filter(line => line.trim()).map(line => {
     const [term, ...rest] = line.split('=')
@@ -50,8 +48,6 @@ export function parseVoiceDictionary(text: string): VoiceDictionary {
   }))
 }
 
-/** New terms go first, where the person can see them. A term already in the
- * list keeps its spelling and place and gains the new phrases. */
 export function addVoiceTerms(entries: VoiceDictionary, text: string): VoiceDictionary {
   const kept = entries.map(entry => ({ ...entry }))
   const added: VoiceDictionary = []
@@ -63,7 +59,6 @@ export function addVoiceTerms(entries: VoiceDictionary, text: string): VoiceDict
   return validVoiceDictionary([...added, ...kept])
 }
 
-/** Finds the entry by its term, so a change that sync moved or removed cannot land on another row. */
 export function replaceVoiceTerm(entries: VoiceDictionary, term: string, replacement: VoiceDictionary[number]): VoiceDictionary {
   if (!entries.some(entry => entry.term === term)) throw new Error('This term is no longer in your dictionary')
   const duplicate = entries.find(entry => entry.term !== term && phraseKey(entry.term) === phraseKey(replacement.term))
@@ -78,8 +73,6 @@ export function filterVoiceDictionary(entries: VoiceDictionary, query: string): 
   return entries.filter(({ term, aliases }) => [term, ...aliases].some(phrase => phraseKey(phrase).includes(key)))
 }
 
-/** One pass: replacements cannot trigger other replacements. Match complete
- * phrases, including punctuation in terms such as C++, with Unicode boundaries. */
 export function applyVoiceDictionary(text: string, entries: VoiceDictionary): string {
   const replacements = new Map<string, string>()
   for (const { term, aliases } of entries) for (const phrase of [term, ...aliases])
@@ -96,8 +89,7 @@ export const voiceTranscriptionOptionsSchema = z.object({
 }).strict()
 export type VoiceTranscriptionOptions = z.infer<typeof voiceTranscriptionOptionsSchema>
 
-// An upload with hints has a bounded JSON prefix before its WAV. Keeping the
-// terms out of HTTP headers avoids header-size limits and carries Unicode.
+
 export const VOICE_UPLOAD_CONTENT_TYPE = 'application/vnd.solus.voice'
 export const MAX_VOICE_OPTIONS_BYTES = 40_000
 export function encodeVoiceUpload(wav: ArrayBuffer, options: VoiceTranscriptionOptions) {

@@ -10,12 +10,6 @@ import {
 } from "./find";
 import { ConversationFindHighlighter } from "./find-highlight";
 
-/**
- * Find in one conversation. Matches are counted from the markdown until a
- * message is on screen; from then on, from what the reader sees there. A match
- * that is not on screen is skipped, so the active match is always one the
- * reader can see.
- */
 export class ConversationFind {
   isOpen = $state(false);
   query = $state("");
@@ -39,7 +33,6 @@ export class ConversationFind {
     });
     return [...earlier, ...findConversationMatches(this.includeDetached ? this.visibleMessages() : this.messages(), this.query, this.visibleCounts)];
   });
-  /** One-based position of the active match; 0 when there is none. */
   readonly position = $derived.by(
     () => indexOfConversationMatch(this.matches, this.selected) + 1,
   );
@@ -100,7 +93,6 @@ export class ConversationFind {
     this.selected = null;
   }
 
-  /** Search navigation names the message, even when its words are not adjacent. */
   async openAt(messageId: string, query: string): Promise<void> {
     this.isOpen = true;
     const navigation = this.setQuery(query);

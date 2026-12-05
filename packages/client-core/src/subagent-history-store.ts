@@ -3,18 +3,12 @@ import type { SessionHistoryPage, SessionSubagentRequest } from '@solus/contract
 
 export interface SubagentHistoryState {
   phase: 'idle' | 'loading' | 'ready' | 'error'
-  /** The pages read so far, oldest first. A failed read keeps them. */
   page: SessionHistoryPage
   error?: string
 }
 
 const IDLE: SubagentHistoryState = { phase: 'idle', page: { messages: [], before: null } }
 
-/**
- * The history of one provider subagent, for one open child view. It reads
- * only when asked (open, refresh, earlier pages, retry) and never polls.
- * Reads stay separate from the parent's live feed.
- */
 export class SubagentHistoryStore {
   private state = IDLE
   private pending: Promise<void> | null = null
@@ -34,8 +28,6 @@ export class SubagentHistoryStore {
     }
   }
 
-  /** The newest page, or with `older` the page before the ones read. A read
-   *  already in flight answers every call made meanwhile. */
   load(older = false): Promise<void> {
     if (this.pending) return this.pending
     const page = this.state.page

@@ -43,8 +43,7 @@ public final class T3PreviewTunnelModule: Module {
   }
 }
 
-/// Pending asks for a tunnel URL. JavaScript owns the environment's credentials and the route in
-/// use, so every connection asks it for a freshly ticketed URL.
+
 final class T3TunnelAccess {
   static let shared = T3TunnelAccess()
 

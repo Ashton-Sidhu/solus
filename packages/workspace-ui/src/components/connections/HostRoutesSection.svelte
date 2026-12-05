@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** The ways this client reaches a host, the first it tries at the top
-   *  (docs/plans/host-routes.md §12): what each one does now (in use, standby,
-   *  refused, and so on), and the controls to add
-   *  an address, change the order, and remove a route. */
   import { ArrowDown as ArrowDownIcon, ArrowUp as ArrowUpIcon, X as XIcon } from "@lucide/svelte";
   import { routeBlockText, routeKindLabel } from "@solus/client-core/host-route-control";
   import { Button } from "../ui/button";

@@ -13,15 +13,12 @@ export interface ResourceMonitorTarget {
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const crate = resolve(root, 'native/resource-monitor')
-/** The packaged folder, as the voice helper has one: `extraResources` copies it whole. */
 export const RESOURCE_MONITOR_OUTPUT = resolve(root, 'build/resource-monitor/bin')
 
 export function resourceMonitorBinaryName(platform: Platform): string {
   return platform === 'win32' ? 'solus-resource-monitor.exe' : 'solus-resource-monitor'
 }
 
-/** A Linux target is static musl: one binary runs on glibc and musl hosts, and
- *  `rust-lld` links it from any machine. */
 export function resourceMonitorRustTarget({ platform, arch }: ResourceMonitorTarget): string {
   const cpu = arch === 'arm64' ? 'aarch64' : 'x86_64'
   if (platform === 'darwin') return `${cpu}-apple-darwin`
@@ -33,11 +30,6 @@ function cargoAvailable(): boolean {
   return spawnSync('cargo', ['--version'], { stdio: 'ignore' }).status === 0
 }
 
-/**
- * Builds only the resource monitor, never the Electron or web bundles. Returns
- * false when there is no cargo outside CI: a host without the monitor still
- * runs, so a local package warns. A release cannot ship without it.
- */
 export function buildResourceMonitor(target: ResourceMonitorTarget, hostPlatform = process.platform): boolean {
   if (target.platform !== hostPlatform && target.platform !== 'linux')
     throw new Error(`Build the resource monitor for ${target.platform} on ${target.platform}`)
@@ -48,7 +40,6 @@ export function buildResourceMonitor(target: ResourceMonitorTarget, hostPlatform
     return false
   }
   const rustTarget = resourceMonitorRustTarget(target)
-  // Without rustup the toolchain must already have the target; cargo says so.
   spawnSync('rustup', ['target', 'add', rustTarget], { stdio: 'inherit' })
   const env = { ...process.env }
   if (target.platform === 'linux') env[`CARGO_TARGET_${rustTarget.toUpperCase().replaceAll('-', '_')}_LINKER`] = 'rust-lld'
@@ -67,7 +58,6 @@ export function buildResourceMonitor(target: ResourceMonitorTarget, hostPlatform
   mkdirSync(RESOURCE_MONITOR_OUTPUT, { recursive: true })
   copyFileSync(built, resolve(RESOURCE_MONITOR_OUTPUT, name))
   chmodSync(resolve(RESOURCE_MONITOR_OUTPUT, name), 0o755)
-  // The binary is T3 Code's work, so its MIT notice travels with it.
   copyFileSync(resolve(crate, 'LICENSE'), resolve(RESOURCE_MONITOR_OUTPUT, 'LICENSE'))
   return true
 }

@@ -113,12 +113,10 @@ export function projectWorkspaceState(input: {
   };
 }
 
-// The atom starts at EMPTY_SHELL_STATE itself; any state after the cache read is a new object.
 export function isEnvironmentShellPending(state: EnvironmentShellState): boolean {
   return state === EMPTY_SHELL_STATE || state.status === "synchronizing";
 }
 
-// Reconnecting environments keep their last failure, so an error alone does not end the wait.
 export function isWorkspaceCatalogPending(state: WorkspaceState): boolean {
   return (
     state.networkStatus !== "offline" &&

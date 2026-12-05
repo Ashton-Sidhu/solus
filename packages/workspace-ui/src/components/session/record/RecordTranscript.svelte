@@ -51,14 +51,6 @@
   import { artifactIsReadable, recordDocuments, recordRows } from "./lib/record-transcript";
   import { hostPathBaseName } from "@solus/contracts/host-path";
 
-  /**
-   * One page of a transcript with no tab behind it: the cloud's copy of a
-   * session, read by its runner's people when the runner is away and by a
-   * share-link guest. It draws what the transcript carries — prompts, prose,
-   * answered questions, tool activity, plans, artifacts, documents, and how
-   * each turn ended — and nothing that acts: no pane opens, no plan is
-   * decided. A document the reader cannot read is named, and says so.
-   */
   let {
     messages,
     serverId,
@@ -71,7 +63,6 @@
     serverId: string;
     planFor: (planId: string) => Plan | undefined;
     workFor: (workId: string) => Pick<WorkMeta, "title" | "type"> | undefined;
-    /** Absent where there is no workspace to open a work in. */
     openWork?: (workId: string) => void;
     linked?: boolean;
   } = $props();
@@ -108,7 +99,6 @@
   />
 {/snippet}
 
-<!-- The work is not part of the session's share; the card names it and says so. -->
 {#snippet notShared()}<p class="text-(--solus-text-tertiary)" data-testid="record-not-shared">{NOT_SHARED}</p>{/snippet}
 
 <div class="flex flex-col">
@@ -173,7 +163,6 @@
       {:else if item.kind === "plan"}
         {@const plan = item.message.planId ? planFor(item.message.planId) : undefined}
         {@const status = plan?.status ?? "pending"}
-        <!-- A plan is read here, never decided: the card discloses its text. -->
         <TranscriptCard
           title={plan?.title ?? "Plan"}
           type={planTypeLabel(status)}
@@ -215,7 +204,6 @@
       {:else if item.kind === "artifact" && item.message.artifact}
         {@const artifact = item.message.artifact}
         {#if artifactIsReadable(artifact)}
-          <!-- No work reference: its rail shares, links, and opens a pane. -->
           <ArtifactView {artifact} skipMotion />
           {#if item.message.workRef?.title}
             <p class="truncate px-1 pb-1 text-[0.875em] text-(--solus-text-tertiary)">Artifact · {item.message.workRef.title}</p>

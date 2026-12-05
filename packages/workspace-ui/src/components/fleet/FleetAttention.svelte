@@ -7,13 +7,10 @@
   import { fleetStore } from "./fleet.store.svelte";
   import { attentionRows, type AttentionRow, type FleetMachine } from "./lib/fleet-model";
 
-  /** What wants the person: a host that is down, or an update of Solus or an agent.
-   *  Each row has its own fix, and a session about its hosts. */
   interface Props {
     machines: FleetMachine[];
     onOpen: (serverId: string) => void;
     onAsk: (row: AttentionRow) => void;
-    /** Pairs this device with a host that refuses it again. */
     onPairAgain: (serverId: string) => void;
   }
 
@@ -36,7 +33,6 @@
       <button type="button" class="min-w-0 flex-1 truncate text-left text-workspace-chrome hover:underline" onclick={() => onOpen(row.serverIds[0]!)}>
         <span class="font-medium">{row.title}</span><span class="text-muted-foreground"> — {row.note}</span>
       </button>
-      <!-- No button fixes a connection that drops again and again: the session is its fix. -->
       {#if row.kind !== "reconnecting"}
         <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" onclick={() => act(row)}>
           {row.fix && row.fix !== "retry" ? HOST_READINESS_ACTION_LABELS[row.fix]

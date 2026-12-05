@@ -1,12 +1,3 @@
-/**
- * Moves streamed JPEG frames from the host socket into the viewer WebView.
- *
- * The bytes arrive in React Native, and the WebView takes only strings, so a
- * frame crosses as base64. One frame is in flight at a time: the WebView
- * acknowledges each paint, and a frame that arrives meanwhile replaces the one
- * waiting. A slow WebView then shows the newest picture instead of a queue of
- * old ones.
- */
 export class FrameBridge {
   private inFlight: number | null = null;
   private waiting: { seq: number; data: ArrayBuffer } | null = null;
@@ -29,7 +20,6 @@ export class FrameBridge {
     this.send(seq, data);
   }
 
-  /** The WebView painted (or dropped) the frame it was sent. */
   painted(seq: number): void {
     if (seq !== this.inFlight) return;
     this.cancelDeadline?.();
@@ -40,7 +30,6 @@ export class FrameBridge {
     if (next) this.send(next.seq, next.data);
   }
 
-  /** The WebView reloaded, so nothing it was sent will be acknowledged. */
   reset(): void {
     this.cancelDeadline?.();
     this.cancelDeadline = null;
@@ -57,7 +46,6 @@ export class FrameBridge {
 
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/** Standard base64 with padding. Hermes has no Buffer, and this runs for every frame. */
 export function base64OfBytes(bytes: Uint8Array): string {
   const parts: string[] = [];
   let chunk = "";
@@ -69,7 +57,6 @@ export function base64OfBytes(bytes: Uint8Array): string {
       ALPHABET[(n >> 12) & 63]! +
       ALPHABET[(n >> 6) & 63]! +
       ALPHABET[n & 63]!;
-    // Short strings concatenate fast; join the long result once.
     if (chunk.length >= 8192) {
       parts.push(chunk);
       chunk = "";

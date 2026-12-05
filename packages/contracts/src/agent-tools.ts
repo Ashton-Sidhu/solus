@@ -1,40 +1,13 @@
-/**
- * Every in-app tool a Solus agent can call, by name.
- *
- * The names cross a process boundary: they arrive at a client inside transcript
- * events, and the renderer decides from the name alone whether a tool call is
- * Solus's own — which card to draw, which label to print. That made the
- * renderer keep a second copy of this list, and the copy drifted: it still
- * named three goal tools that no longer exist while missing every browser,
- * external-document, comment, config, connection and insights tool, so those
- * calls rendered as raw provider names. One list, imported by the server
- * toolbox and the renderer alike, is what stops that happening again.
- *
- * Claude prefixes these with `mcp__solus__`; Codex passes them bare.
- */
 import { z } from 'zod'
 
-/**
- * A `secretRef` from `request_secret` works once, only in the session that asked,
- * for 15 minutes. Any tool with a `secretRef` field takes one in place of a secret.
- */
 export const SECRET_REF_TTL_MS = 15 * 60 * 1000
 
-/**
- * A secret that `request_secret` saves with `delivery: "file"` stays in its private
- * file for 24 hours, so the agent's commands can read it during the task.
- */
 export const SECRET_FILE_TTL_MS = 24 * 60 * 60 * 1000
 
-/**
- * Whether a tool call renders a page in the conversation and saves it as an
- * artifact. Claude names the tool `mcp__solus__…`; Codex passes it bare.
- */
 export function isArtifactRenderTool(name: string | undefined): boolean {
   return !!name && name.endsWith('render_artifact')
 }
 
-/** User-controlled tools, grouped by their function in Settings. */
 export const SOLUS_TOOL_GROUPS = [
   { id: 'works', label: 'Works', tools: [
     'list_works',
@@ -201,11 +174,6 @@ export type SolusToolPreferences = Partial<Record<ConfigurableSolusToolName, boo
 
 export const CONFIGURABLE_SOLUS_TOOL_NAMES = SOLUS_TOOL_GROUPS.flatMap((group) => [...group.tools])
 
-/**
- * Tools that were renamed, or that became one action of a grouped tool (the reads need no approval,
- * the changes do. A switch that a person or a policy set on an old name applies
- * to its new tool, so a tool that was off stays off.
- */
 const RENAMED_SOLUS_TOOLS: Readonly<Record<string, ConfigurableSolusToolName>> = {
   find_works: 'list_works',
   list_automations: 'read_automations',
@@ -224,7 +192,6 @@ const RENAMED_SOLUS_TOOLS: Readonly<Record<string, ConfigurableSolusToolName>> =
   rotate_webhook: 'manage_webhooks',
 }
 
-/** The switches with each old tool name moved to its new tool. Off wins: one old tool that was off turns its whole new tool off. */
 export function withRenamedSolusTools(switches: Readonly<Record<string, boolean>>): Record<string, boolean> {
   const next: Record<string, boolean> = {}
   for (const [name, enabled] of Object.entries(switches)) {
@@ -243,7 +210,6 @@ export function isSolusToolEnabled(name: string, preferences: SolusToolPreferenc
 
 export const SOLUS_AGENT_TOOL_NAMES = [
   ...CONFIGURABLE_SOLUS_TOOL_NAMES,
-  // Internal review output is required by its purpose-built run.
   'submit_review_guide',
 ] as const
 
@@ -253,8 +219,6 @@ const BY_NAME: ReadonlyMap<string, SolusAgentToolName> = new Map(
   SOLUS_AGENT_TOOL_NAMES.map((name): [string, SolusAgentToolName] => [name, name]),
 )
 
-/** The bare Solus tool name (e.g. "create_work") when `name` is one, else null.
- *  Accepts either provider's spelling. */
 export function solusAgentToolName(name: string): SolusAgentToolName | null {
   const bare = name.startsWith('mcp__solus__') ? name.slice('mcp__solus__'.length) : name
   return BY_NAME.get(bare) ?? null

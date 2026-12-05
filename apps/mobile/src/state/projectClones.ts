@@ -6,7 +6,6 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { serverEnvironment } from "./server";
 import { sourceControlEnvironment } from "./sourceControl";
 
-/** pending means the clone stream has not loaded; treating it as absent would briefly enable Start. */
 export type ProjectCloneState = ProjectCloneSnapshot | "pending" | null;
 
 const EMPTY_CLONES: ReadonlyArray<ProjectCloneSnapshot> = [];
@@ -19,7 +18,6 @@ const environmentProjectClonesAtom = Atom.family((environmentId: EnvironmentId) 
     const config = get(serverEnvironment.configValueAtom(environmentId));
     if (!config) return EMPTY_CLONES;
     const result = get(sourceControlEnvironment.projectClones({ environmentId, input: {} }));
-    // On subscription failure, let server dispatch guards decide rather than blocking Start until reconnect.
     if (result._tag === "Failure") return EMPTY_CLONES;
     return AsyncResult.getOrElse(result, () => "pending" as const);
   }).pipe(Atom.withLabel(`mobile-project-clones:${environmentId}`)),

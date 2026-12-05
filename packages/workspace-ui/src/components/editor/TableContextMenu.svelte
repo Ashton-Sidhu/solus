@@ -18,9 +18,6 @@
   interface Props {
     editor: Editor
     coords: { x: number; y: number }
-    /** Set when the menu was opened from a grip: the grip has already said
-     *  which axis you mean, so the menu carries only that axis's verbs rather
-     *  than making you find them among the other one's. */
     axis?: 'row' | 'column' | null
     onClose: () => void
   }
@@ -45,8 +42,6 @@
       icon: ArrowLineRight,
       action: () => editor.chain().focus().addColumnAfter().run(),
     },
-    // Alignment is a column property in markdown, so it belongs to the column
-    // menu — the block bar's "Align" cycles the same three states.
     {
       label: 'Align left',
       icon: TextAlignLeft,
@@ -89,8 +84,6 @@
     },
   ]
 
-  // Whole-table verbs. Right-click is the only way in, now that the table has
-  // no block bar of its own.
   const tableActions: TableAction[] = [
     {
       label: 'Toggle header row',
@@ -105,7 +98,6 @@
     },
   ]
 
-  // Right-click has no axis to go on, so it keeps the whole verb list.
   const groups = $derived(
     axis === 'column'
       ? [columnActions]

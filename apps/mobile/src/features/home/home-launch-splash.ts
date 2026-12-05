@@ -1,9 +1,5 @@
 import { useSyncExternalStore } from "react";
 
-/**
- * Whether the launch splash still waits for Home's list. A list holds the splash while it
- * has cached rows to lay out, so the first frame after the splash shows them.
- */
 export function createLaunchSplashHomeRows() {
   let holds = 0;
   let settled = false;
@@ -16,10 +12,6 @@ export function createLaunchSplashHomeRows() {
   };
   return {
     pending,
-    /**
-     * A Home list has rows that are not laid out yet. Call the returned release when it no
-     * longer has them or unmounts; rows that come later can hold again.
-     */
     hold: () => {
       let held = true;
       change(() => {
@@ -33,10 +25,6 @@ export function createLaunchSplashHomeRows() {
         });
       };
     },
-    /**
-     * The rows are laid out, the launch opened another route, or the splash is gone. It is
-     * final: lists that mount after the launch must not hold anything.
-     */
     settle: () =>
       change(() => {
         settled = true;
@@ -60,10 +48,6 @@ export function useLaunchSplashHomeRowsPending(): boolean {
   return useSyncExternalStore(homeRows.subscribe, homeRows.pending);
 }
 
-/**
- * Whether the native splash can hide: after the cached shells are read and Home's list has
- * laid out their rows. One limit ends both waits.
- */
 export function splashCanHide(input: {
   readonly preferencesReady: boolean;
   readonly shellCachesRead: boolean;

@@ -1,7 +1,5 @@
 <script lang="ts">
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
-  /** A project's override of your worktree branch naming. It is saved
-   *  in the project's `.solus/config.json`, so a team can commit it. */
   import { untrack } from "svelte";
   import type { HostApi } from "@solus/client-core/host-api";
   import type { WorktreeBranchNaming } from "@solus/contracts/worktree-branch-naming";
@@ -22,7 +20,6 @@
   const config = $derived(projectConfig.configFor(serverId, cwd));
   const override = $derived(config?.worktreeBranchNaming ?? null);
   const settings = getSettingsContext();
-  // The person's own naming: what a project without an override uses.
   const personalNaming = $derived(settings.worktreeBranchNaming);
   let saving = $state(false);
   let error = $state("");

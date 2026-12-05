@@ -5,14 +5,12 @@ import java.util.ArrayDeque
 private const val REPLAY_LIMIT = 512 * 1024
 private const val REPLAY_CHUNK_SIZE = 16 * 1024
 
-// Keep only replay history for intentional terminal recreation.
 internal class TerminalOutputBuffer {
   private val chunks = ArrayDeque<ByteArray>()
   private var firstOffset = 0
   private var tailSize = 0
   private var size = 0
 
-  // Only terminal recreation needs contiguous history; appends reuse the retained chunks.
   val data: ByteArray
     get() {
       val result = ByteArray(size)

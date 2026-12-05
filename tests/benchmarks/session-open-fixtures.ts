@@ -1,9 +1,3 @@
-/**
- * Claude Code transcripts for the session-open benchmark, written into a
- * disposable HOME. Their shapes follow the sessions on a real Solus machine:
- * about five prompts a session, 15–35 tool calls a prompt, and 8 KB tool
- * results. No fixture reads or copies live data.
- */
 import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -15,8 +9,6 @@ export interface Fixture {
   sessionId: string
   bytes: number
   artifacts: number
-  /** The works the `render_artifact` calls saved. The benchmark creates them on
-   *  the host, as the tool did, so a frame can read its HTML from its work. */
   works: Array<{ workId: string; title: string; html: string }>
 }
 
@@ -27,7 +19,6 @@ interface Shape {
   toolsPerTurn: number
   fenceArtifacts?: number
   toolArtifacts?: number
-  /** Bytes of HTML in one artifact. A compiled visual-artifacts bundle is 100–300 KB. */
   artifactBytes?: number
 }
 
@@ -35,7 +26,6 @@ export const SHAPES: Shape[] = [
   { key: 'typical', title: 'Bench typical session', turns: 5, toolsPerTurn: 15 },
   { key: 'heavy', title: 'Bench heavy session', turns: 10, toolsPerTurn: 35 },
   { key: 'huge', title: 'Bench huge session', turns: 120, toolsPerTurn: 30 },
-  // The largest first page seen in real use: 1,515 messages in ten turns.
   { key: 'agentic', title: 'Bench agentic session', turns: 10, toolsPerTurn: 75 },
   { key: 'fence-artifacts', title: 'Bench fence artifacts', turns: 5, toolsPerTurn: 15, fenceArtifacts: 6, artifactBytes: 30_000 },
   { key: 'tool-artifacts', title: 'Bench tool artifacts', turns: 5, toolsPerTurn: 15, toolArtifacts: 6, artifactBytes: 150_000 },
@@ -83,13 +73,11 @@ class Transcript {
     this.push('assistant', { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text }] })
   }
 
-  /** Claude Code writes a signed thinking block before most tool calls. Its text is empty on disk; only the signature is kept. */
   think(): void {
     this.push('assistant', { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', model: 'claude-opus-5-5',
       content: [{ type: 'thinking', thinking: '', signature: 'E'.repeat(1200) }] })
   }
 
-  /** `toolUseResult` is Claude Code's structured copy of the result; real lines carry it beside the text. */
   tool(name: string, input: object, result: string, toolUseResult: object = { type: 'text' }): void {
     const id = `toolu_${randomUUID().replaceAll('-', '')}`
     this.push('assistant', { id: `msg_${randomUUID()}`, type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id, name, input }] })
@@ -115,12 +103,11 @@ function write(shape: Shape, projectDir: string, projectsRoot: string): Fixture 
           { filePath: file, oldString: prose.repeat(4), newString: prose.repeat(5), originalFile: source, structuredPatch: [{ oldStart: 1, oldLines: 4, newStart: 1, newLines: 5, lines: [prose, prose] }], userModified: false, replaceAll: false })
       } else if (i % 5 === 1) {
         const output = `bun test v1.3\n${'✓ reducer keeps state\n'.repeat(120)}`
-        transcript.tool('Bash', { command: 'bun test tests/unit/reducer.test.ts', description: 'Run reducer tests' }, output, { stdout: output, stderr: '', interrupted: false, isImage: false })
+        transcript.tool('Bash', { command: 'bun test ./reducer-check.test.ts', description: 'Run reducer tests' }, output, { stdout: output, stderr: '', interrupted: false, isImage: false })
       } else {
         transcript.tool('Read', { file_path: file }, source, { type: 'text', file: { filePath: file, content: source, numLines: 160, startLine: 1, totalLines: 160 } })
       }
     }
-    // Artifacts land in the most recent turns, which the first history page loads.
     const isArtifactTurn = turn >= shape.turns - artifactCount
     if (isArtifactTurn && artifactIndex < (shape.fenceArtifacts ?? 0)) {
       const html = artifactHtml(artifactIndex, shape.artifactBytes ?? 30_000)
@@ -144,20 +131,12 @@ function write(shape: Shape, projectDir: string, projectsRoot: string): Fixture 
   return { key: shape.key, title: shape.title, sessionId, bytes: Buffer.byteLength(body), artifacts: artifactCount, works }
 }
 
-/** Writes every shape into `home/.claude/projects` for one project at `projectDir`. */
 export function writeFixtures(home: string, projectDir: string): Fixture[] {
   mkdirSync(join(projectDir, 'src'), { recursive: true })
   const projectsRoot = join(home, '.claude', 'projects')
   return SHAPES.map((shape) => write(shape, projectDir, projectsRoot))
 }
 
-/**
- * Copies real provider transcripts into `home`, for a run on sessions a person
- * finds slow. Each copy works in `projectDir`, so the host never reads the
- * checkout the session ran in. A Claude transcript keeps its sibling folder
- * (tool results, subagents); a Codex rollout keeps its dated folder under
- * `.codex/sessions`. The host's indexer names each session by its provider id.
- */
 export function copyRealSessions(home: string, projectDir: string, files: readonly string[]): Fixture[] {
   mkdirSync(join(projectDir, 'src'), { recursive: true })
   return files.map((file) => {

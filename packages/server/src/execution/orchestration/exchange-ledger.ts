@@ -4,30 +4,22 @@ import type { DeliveryState, RunLedger, SavedExchange } from '../../data/session
 import type { ExchangeOutcome, SessionOutput } from '@solus/contracts/session-exchange'
 import { applyExchangeEvent, isOpenExchange, type Exchange, type ExchangeEvent } from './exchange'
 
-/** What a report says when the turn left no reply. */
 export const NO_REPLY = '(no final assistant reply available)'
 
-/** How an exchange ended, as its report says it. */
 export interface ExchangeResult {
   outcome: ExchangeOutcome
   reply: string
-  /** The run that ended it; a result from any other run of the exchange is stale. */
   runId?: string
-  /** The target session as its sender names it to the person. */
   link?: string
   taskId?: string
   model?: string
   executedModel?: string
   durationMs?: number
   toolCallCount?: number
-  /** The outputs as the session host has them; absent, the record's own. */
   outputs?: SessionOutput[]
   settledAt?: number
-  /** Other messages from the same sender this run answered; this report names them. */
   alsoMessageIds?: string[]
-  /** The message whose report covers this one: none is sent for it. */
   reportedBy?: string
-  /** The sender stopped waiting: nothing is delivered to it. */
   silenced?: boolean
 }
 
@@ -44,12 +36,6 @@ function reportFrom(text: string | undefined): SessionReport | undefined {
   return item.report
 }
 
-/** Stored receipts are the source for retries, restart recovery, and request
- * dependencies. Timers and provider permission callbacks remain in memory.
- *
- * The ledger owns every durable change to an exchange. A command writes the
- * changed record first and changes memory only when the write succeeds, so a
- * failed write never leaves memory ahead of disk. */
 export class ExchangeLedger {
   readonly exchanges = new Map<string, Exchange>()
   readonly restoredExchangeIds = new Set<string>()
@@ -59,15 +45,12 @@ export class ExchangeLedger {
       this.restoredExchangeIds.add(record.exchangeId)
       const { outputsText, reportText, reply, ...fields } = record
       const report = reportFrom(reportText)
-      // The report text keeps a bounded reply; the full one is saved apart.
       if (report && reply !== undefined) report.reply = reply
       this.exchanges.set(record.exchangeId, {
         ...fields, outputs: reportFrom(outputsText)?.outputs ?? [], report,
         notices: [], revising: false, answers: [], stops: 0,
       })
     }
-    // A queued prompt that carries reports took over their delivery in its own
-    // committed transaction. Memory follows it.
     store?.onReportsQueued((exchangeIds, queueId) => {
       for (const exchangeId of exchangeIds) {
         const exchange = this.exchanges.get(exchangeId)
@@ -78,14 +61,11 @@ export class ExchangeLedger {
     })
   }
 
-  /** Adds a new exchange once its record is written. */
   open(exchange: Exchange): void {
     this.store?.saveExchanges([record(exchange)])
     this.exchanges.set(exchange.exchangeId, exchange)
   }
 
-  /** Changes one exchange through `change`, which returns false to make no
-   *  change. The draft is written first; memory takes it only on success. */
   update(exchange: Exchange, change: (draft: Exchange) => boolean | void): boolean {
     const draft = draftOf(exchange)
     if (change(draft) === false) return false
@@ -93,15 +73,10 @@ export class ExchangeLedger {
     return true
   }
 
-  /** Applies one lifecycle event; false when it does not apply. */
   apply(exchange: Exchange, event: ExchangeEvent): boolean {
     return this.update(exchange, (draft) => applyExchangeEvent(draft, event))
   }
 
-  /**
-   * Ends an exchange with its result, in one write. False when it had ended, or
-   * when a plan revision holds it open for the run that follows.
-   */
   settle(exchange: Exchange, result: ExchangeResult): boolean {
     return this.update(exchange, (draft) => {
       if (result.silenced) { draft.notify = false; draft.revising = false }
@@ -130,8 +105,6 @@ export class ExchangeLedger {
     })
   }
 
-  /** Moves report delivery forward for every named exchange in one write. A
-   *  disposed report stays disposed; an accepted one can only be disposed. */
   markDelivery(exchangeIds: readonly string[], state: Exclude<DeliveryState, 'pending'>, queueId?: string): void {
     const changes: Array<[Exchange, Exchange]> = []
     for (const exchangeId of exchangeIds) {
@@ -148,8 +121,6 @@ export class ExchangeLedger {
     if (changes.length) this.commit(changes)
   }
 
-  /** A retry key belongs to the stable calling session. Wait duration is not
-   * part of the request: a retry may choose to wait for the same work. */
   identify(senderSessionId: string | undefined, requestId: string | undefined, content: string): ExchangeIdentity {
     if (!requestId) return { exchangeId: randomUUID() }
     if (!senderSessionId) throw new Error('A request_id requires an initialized calling session.')
@@ -196,8 +167,6 @@ export class ExchangeLedger {
   }
 }
 
-/** A copy a command may change freely. The waiting tool call is not copied:
- *  it stays with the live exchange. */
 function draftOf(exchange: Exchange): Exchange {
   const { wait: _wait, ...fields } = exchange
   return { ...fields, outputs: [...exchange.outputs], notices: [...exchange.notices] }

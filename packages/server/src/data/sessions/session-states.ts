@@ -12,18 +12,6 @@ import { organizationOfSession } from './session-records'
 import { isDeliveringPullRequestMergeWake, stopSessionPullRequestWatches } from './pull-request-watches'
 import { stateFromColumns, viewFromColumns } from './session-state-columns'
 
-/**
- * Where a session is in a person's list (docs/plans/session-pull-requests.md,
- * docs/plans/session-archive.md). Its home holds it: the organization's Solus
- * API for an organization session, the machine for a personal one.
- *
- * Two things are kept apart. A settle by the session's pull requests or task is
- * shared: every person sees it, and it is on the `session` row (`SessionShelf`).
- * A person's settle, archive, snooze, and read boundary are that person's own
- * (`SessionViewer`, `markSessionViewed`): they are a `personal_resource_state`
- * row of kind `session`, and change their list and nobody else's. A session
- * with `settled_at` null is unsettled, and a person with no row did nothing to it.
- */
 
 const rowSchema = z.object({
   session_id: z.string(),
@@ -47,13 +35,11 @@ const viewRowSchema = z.object({
 type ChangeListener = (sessionId: string, state: SessionState) => void
 const listeners = new Set<ChangeListener>()
 
-/** Hear each session whose shared state changed, with its state now. */
 export function onSessionStateChanged(listener: ChangeListener): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
-/** One person's view of one session, as it is after a change. */
 export interface SessionViewChange {
   sessionId: string
   personKey: string
@@ -64,14 +50,11 @@ export interface SessionViewChange {
 type ViewListener = (change: SessionViewChange) => void
 const viewListeners = new Set<ViewListener>()
 
-/** Hear each change to one person's view of a session. Only that person's
- *  connections may hear it. */
 export function onSessionViewChanged(listener: ViewListener): () => void {
   viewListeners.add(listener)
   return () => viewListeners.delete(listener)
 }
 
-/** One person's read boundary of one session, after it moved: a read, or a return to unread. */
 export interface SessionReadStateChange {
   sessionId: string
   personKey: string
@@ -82,8 +65,6 @@ export interface SessionReadStateChange {
 type ReadStateListener = (change: SessionReadStateChange) => void
 const readStateListeners = new Set<ReadStateListener>()
 
-/** Hear each person whose read boundary of a session moved. Only that person's
- *  connections may hear it. */
 export function onSessionReadStateChanged(listener: ReadStateListener): () => void {
   readStateListeners.add(listener)
   return () => readStateListeners.delete(listener)
@@ -91,25 +72,15 @@ export function onSessionReadStateChanged(listener: ReadStateListener): () => vo
 
 const COLUMNS = sql`session_id, auto_settle_disabled_at, settled_at, settled_by, active_since`
 
-/**
- * What every person sees of one session: the settle by its pull requests or
- * task and its reverse, the task that reopens it, and the prompt that makes it
- * active again. Each change is announced with the state it leaves. A writer on
- * a session nobody recorded yet makes its row, as this machine's own.
- */
 export class SessionShelf {
   constructor(readonly sessionId: string) {}
 
-  /** The session's state now; unsettled when it has no row. */
   async state(): Promise<SessionState> {
     const row = await this.row()
     return (row && stateFromColumns(row)) ?? UNSETTLED_SESSION_STATE
   }
 
-  /** Settle the session: its work is finished. Returns the state it leaves, or null when it was settled already. */
   async settle(by: Exclude<SessionSettledBy, 'person'>, at = Date.now()): Promise<SessionState | null> {
-    // One statement makes the row when it is missing, settles it only when it is not, and returns it.
-    // `settled_at` and `settled_by` are written together: one is null exactly when the other is.
     if (isDeliveringPullRequestMergeWake(this.sessionId)) return null
     const home = machineSessionHome()
     const row = rowSchema.nullish().parse(await getDatabase().get(sql`
@@ -126,38 +97,23 @@ export class SessionShelf {
     `))
     const state = row && stateFromColumns(row)
     if (!state) return null
-    // A settled session's work is finished: nothing is left to wake it for.
     await stopSessionPullRequestWatches(this.sessionId)
     for (const listener of listeners) listener(this.sessionId, state)
     return state
   }
 
-  /**
-   * Make a session its pull requests or task settled active again, as a
-   * person asks. Its pull requests settle it again only if one of them ends
-   * after this.
-   */
   async unsettle(at = Date.now()): Promise<boolean> {
     const changed = await this.update(sql`settled_at = NULL, settled_by = NULL, active_since = ${at}`, sql`settled_at IS NOT NULL`)
     if (changed) await this.announce()
     return changed
   }
 
-  /** A task was reopened: make the session active again if the task's finish
-   *  settled it. A settle by a pull request stays. */
   async reopenFromTask(at = Date.now()): Promise<boolean> {
     const changed = await this.update(sql`settled_at = NULL, settled_by = NULL, active_since = ${at}`, sql`settled_by = 'issue'`)
     if (changed) await this.announce()
     return changed
   }
 
-  /**
-   * A prompt reached the session: work goes on, so its shared settle ends, and
-   * it is active and back in the list of the person the turn is for
-   * (`personKey`; none for a turn nobody asked for). Another person's own
-   * settle stays. The time is what its pull requests must end after to settle
-   * it. The row exists from the turn's admission; one that does not is born now.
-   */
   async recordPrompt(personKey: string | null, at = Date.now(), preservesSettlement = false): Promise<void> {
     const before = await this.row()
     if (!before) await ensureSessionRow(this.sessionId)
@@ -193,21 +149,13 @@ export class SessionShelf {
   }
 }
 
-/** The one personal-state row of a person and a session, as a predicate. */
 function personRow(sessionId: string, personKey: string): SQL {
   return sql`resource_kind = 'session' AND resource_id = ${sessionId} AND created_by = ${personKey}`
 }
 
-/**
- * One person's own view of one session: their settle, archive, and snooze. It
- * changes that person's list, and nobody else's. Each change is announced to
- * that person with the view it leaves. Archive ends the pin
- * (`pinned-sessions.ts`). Completion and snooze keep it.
- */
 export class SessionViewer {
   constructor(readonly sessionId: string, readonly personKey: string) {}
 
-  /** This person's view now; empty when they did nothing to the session. */
   async view(): Promise<SessionView> {
     const row = viewRowSchema.nullish().parse(await getDatabase().get(sql`
       SELECT settled_at AS view_settled_at, archived_at, snoozed_until, snooze_note, viewed_at, pin_order_key, active_order_key FROM ${personalResourceState}
@@ -216,35 +164,27 @@ export class SessionViewer {
     return row ? viewFromColumns(row) ?? EMPTY_SESSION_VIEW : EMPTY_SESSION_VIEW
   }
 
-  /** Settle the session in this person's list. Returns false when they settled it already. */
   async settle(at = Date.now()): Promise<boolean> {
     return this.write(sql`settled_at = ${at}`, sql`settled_at IS NULL`, { settled_at: at })
   }
 
-  /** End this person's settle. Returns false when they had not settled it. */
   async unsettle(): Promise<boolean> {
     return this.write(sql`settled_at = NULL`, sql`settled_at IS NOT NULL`)
   }
 
-  /** Take the session out of this person's list. Returns false when it was out already. */
   async archive(at = Date.now()): Promise<boolean> {
     return this.write(sql`archived_at = ${at}, pinned_at = NULL`, sql`archived_at IS NULL`, { archived_at: at })
   }
 
-  /** Return the session to this person's list, on the shelf it left. Returns false when it was in the list. */
   async unarchive(): Promise<boolean> {
     return this.write(sql`archived_at = NULL, pinned_at = NULL`, sql`archived_at IS NOT NULL`)
   }
 
-  /** Snooze the session until a wake time, or wake it now with `until` null. */
   async snooze(until: number | null, note = ''): Promise<void> {
     const snoozeNote = until === null ? null : note.trim() || null
     await this.write(sql`snoozed_until = ${until}, snooze_note = ${snoozeNote}`, undefined, { snoozed_until: until, snooze_note: snoozeNote })
   }
 
-  /** A prompt for this person: the session is active, awake, and in their
-   *  list again. Their first prompt leaves an empty row, which puts a session
-   *  they do not own in their list; the row is never cleaned up. */
   async returnToList(): Promise<void> {
     await this.write(
       sql`settled_at = NULL, archived_at = NULL, snoozed_until = NULL, snooze_note = NULL,
@@ -259,8 +199,6 @@ export class SessionViewer {
     else await this.write(sql`pin_order_key = ${key}`, undefined, { pin_order_key: key })
   }
 
-  /** One write: an insert for a person with no row yet, else an update when
-   *  `when` holds. Announces the view when it changed. */
   private async write(set: SQL, when: SQL | undefined, insert?: { active_order_key?: string; pin_order_key?: string; settled_at?: number | null; archived_at?: number | null; snoozed_until?: number | null; snooze_note?: string | null }): Promise<boolean> {
     const organizationId = await organizationOfSession(this.sessionId)
     const database = getDatabase()
@@ -286,12 +224,6 @@ export class SessionViewer {
   }
 }
 
-/**
- * Keeps the execution preferences a session's run carried (plans/018 §6), so a
- * follow-up nobody typed — after the run ends, or after a host restart — runs
- * with the preferences of the person the session works for. A run that carried
- * none clears them. Shared on purpose: every run of the session reads the same.
- */
 export async function recordSessionExecutionPreferences(sessionId: string, preferences: ExecutionPreferences | undefined): Promise<void> {
   if (preferences) await ensureSessionRow(sessionId)
   await getDatabase().run(sql`
@@ -300,19 +232,15 @@ export async function recordSessionExecutionPreferences(sessionId: string, prefe
   `)
 }
 
-/** The execution preferences the session's last run carried; undefined when it carried none. */
 export async function sessionExecutionPreferences(sessionId: string): Promise<ExecutionPreferences | undefined> {
   const row = z.object({ execution_preferences: z.string().nullable() }).nullish().parse(await getDatabase().get(sql`
     SELECT execution_preferences FROM ${session} WHERE session_id = ${sessionId}
   `))
   if (!row?.execution_preferences) return undefined
-  // Written by this host after the strict parse; a removed key is dropped, and a
-  // value that no longer parses is no person's choice, so the run falls back to the defaults.
   const parsed = storedExecutionPreferencesSchema.safeParse(JSON.parse(row.execution_preferences))
   return parsed.success ? parsed.data : undefined
 }
 
-/** When this person last read the session, or null when they never have. */
 async function readViewedAt(sessionId: string, personKey: string): Promise<number | null> {
   const row = z.object({ viewed_at: z.number().nullable() }).nullish().parse(await getDatabase().get(sql`
     SELECT viewed_at FROM ${personalResourceState} WHERE ${personRow(sessionId, personKey)}
@@ -331,17 +259,6 @@ async function writeViewedAt(sessionId: string, personKey: string, viewedAt: num
   for (const listener of readStateListeners) listener(change)
 }
 
-/**
- * Record that a person read a session, and answer with the boundary now in
- * force for them. The host owns this because a client cannot: read state kept
- * in one client leaves the same session unread on every other device of that
- * person. It is the person's own: a teammate's read marks nothing for them.
- *
- * Two rules make this safe to call from several clients at once. The boundary
- * is capped at server time, so a client with a fast clock cannot mark future
- * completions read. And it never moves backward, so a view that was in flight
- * while another device marked the session unread cannot undo that choice.
- */
 export async function markSessionViewed(sessionId: string, personKey: string, at: number): Promise<number> {
   const bounded = Math.min(at, Date.now())
   const current = await readViewedAt(sessionId, personKey)
@@ -350,13 +267,10 @@ export async function markSessionViewed(sessionId: string, personKey: string, at
   return bounded
 }
 
-/** Return a session to unread for one person: the one path that moves the
- *  boundary backward, because the person says so. */
 export async function markSessionUnread(sessionId: string, personKey: string): Promise<void> {
   await writeViewedAt(sessionId, personKey, null)
 }
 
-/** When each of the named sessions was last read by one person; a session they never read is absent. */
 export async function viewedAtFor(personKey: string, sessionIds: readonly string[]): Promise<Map<string, number>> {
   if (!sessionIds.length) return new Map()
   const rows = z.object({ resource_id: z.string(), viewed_at: z.number() }).array().parse(await getDatabase().all(sql`
@@ -367,7 +281,6 @@ export async function viewedAtFor(personKey: string, sessionIds: readonly string
   return new Map(rows.map((row) => [row.resource_id, row.viewed_at]))
 }
 
-/** The sessions that are settled now, of the ones named. */
 export async function settledSessionIds(sessionIds: readonly string[]): Promise<Set<string>> {
   if (!sessionIds.length) return new Set()
   const rows = z.object({ session_id: z.string() }).array().parse(await getDatabase().all(sql`
@@ -385,14 +298,7 @@ const linkedSessionRowSchema = z.object({
   active_since: z.number().nullable(),
 })
 
-/**
- * Settle each active session whose pull requests have all ended: every link
- * is merged or closed (one the code host no longer has does not count), and the last one ended after the session's last prompt
- * and after a person last made it active. A session that is mid-turn waits.
- * Returns the sessions it settled.
- */
 export async function settleSessionsWithEndedPullRequests(isSessionBusy: (sessionId: string) => boolean): Promise<string[]> {
-  // `keeps_session` is 1 on exactly the links whose pull request is open or unobserved (plans/029 §5.1).
   const rows = linkedSessionRowSchema.array().parse(await getDatabase().all(sql`
     SELECT resource_links.source_id AS session_id,
       SUM(resource_links.keeps_session) AS open_links,

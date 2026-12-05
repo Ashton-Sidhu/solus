@@ -15,26 +15,13 @@
 
   const currentShortcut = formatComboText({ alt: true, code: "KeyC" });
 
-  /**
-   * The project rows of a scope menu. A list page's Filters menu shows them in
-   * its "Project" group, and the session sidebar's funnel shows them in its own
-   * menu, so a person picks a project the same way in both places. Render them
-   * inside a `DropdownMenu` content.
-   */
   interface Props {
-    /** A `count` shows beside the project's label. */
     projects: readonly (ListProjectOption & { count?: number })[];
-    /** The scoped project's `key` (host-qualified); `""` when there is none. */
     activeKey?: string;
     onSelect?: (option: ListProjectOption) => void;
-    /** Forgets a catalog-only project. Files and sessions are untouched. */
     onRemoveProject?: (option: ListProjectOption) => void;
-    /** When set, an "All projects" row leads the list and clears the scope. */
     onSelectAll?: () => void;
     allLabel?: string;
-    /** The key of the project the input bar is in. Its row leads the list
-     *  and says so, with the page's shortcut that scopes to it — one explicit
-     *  step, never automatic (docs/plans/project-model.md §5). */
     currentKey?: string | null;
     projectsFirst?: boolean;
     showAdd?: boolean;
@@ -64,7 +51,6 @@
     const lead = leadKey ? projects.find((project) => project.key === leadKey) : undefined;
     return lead ? [lead, ...projects.filter((project) => project !== lead)] : projects;
   });
-  // A handful of projects is a list you read; past that it is one you search.
   const showFind = $derived(projects.length > 6);
   const matches = $derived(
     orderedProjects.filter(
@@ -80,8 +66,6 @@
     class="mb-1.5 flex h-9 shrink-0 items-center gap-2 rounded-lg bg-card px-2.5 shadow-[shadow:var(--elev-ring)] focus-within:shadow-[0_0_0_2px_color-mix(in_oklch,var(--primary)_70%,transparent)]"
   >
     <SearchIcon size={16} class="shrink-0 text-muted-foreground" />
-    <!-- The list is long enough that it opens to be searched, so focus
-         belongs in the field instead of on the first row. -->
     <!-- svelte-ignore a11y_autofocus -->
     <input
       bind:value={query}
@@ -116,7 +100,7 @@
       : undefined}
     <div class="group/project-row relative">
       <DropdownMenu.Item
-        class="{remove ? 'pr-9 pointer-coarse:pr-11' : ''} {project.available ? '' : 'cursor-not-allowed opacity-50'}"
+        class={project.available ? '' : 'cursor-not-allowed opacity-50'}
         disabled={!project.available}
         data-menu-current={isActive ? "" : undefined}
         title={project.available
@@ -138,10 +122,10 @@
           </span>
         {/if}
         {#if isActive && !remove}{@render selectedCheck()}{/if}
+        {#if remove}
+          <ProjectRowAction selected={isActive} label={project.label} onRemove={remove} />
+        {/if}
       </DropdownMenu.Item>
-      {#if remove}
-        <ProjectRowAction selected={isActive} label={project.label} onRemove={remove} />
-      {/if}
     </div>
   {/each}
   {#if matches.length === 0}

@@ -12,18 +12,11 @@ import {
   trashName,
 } from './app-shortcut-messages'
 
-/**
- * The shortcut commands with their messages (docs/app-shortcuts.md §5). Each
- * one shows a running toast while the main process writes or removes the
- * launcher, and turns it into the result. A failure names what went wrong and
- * offers "Try again". The store refuses a second change of the same shortcut.
- */
 
 type ShortcutApp = Pick<AppSummary, 'id' | 'name' | 'colorHue' | 'iconHash'>
 
 const trash = () => trashName(CURRENT_KEYS.id)
 
-/** Adds the shortcut. `serverId` is the connection that reads the app's icon. */
 export async function addAppShortcut(target: AppShortcutTarget, serverId: string, app: ShortcutApp): Promise<void> {
   if (appShortcutsStore.changeFor(target)) return
   const progress = toasts.progress('Adding shortcut…')
@@ -38,7 +31,6 @@ export async function addAppShortcut(target: AppShortcutTarget, serverId: string
   }
 }
 
-/** Removes one shortcut. True when its record is gone, so a caller can close what showed it. */
 export async function removeAppShortcut(target: AppShortcutTarget, appName: string): Promise<boolean> {
   if (appShortcutsStore.changeFor(target)) return false
   const progress = toasts.progress('Removing shortcut…')
@@ -80,21 +72,14 @@ async function removeShortcuts(shortcuts: readonly AppShortcutView[]): Promise<v
   }
 }
 
-/** Settings: every shortcut of this computer goes, after a question that names the count. */
 export async function removeAllAppShortcuts(confirmRemoval: (question: string) => boolean = (question) => confirm(question)): Promise<void> {
   const shortcuts = [...appShortcutsStore.list]
   if (shortcuts.length === 0 || !confirmRemoval(removeAllConfirmText(shortcuts.length, trash()))) return
   await removeShortcuts(shortcuts)
 }
 
-/**
- * After a host was removed from this client, its apps cannot open here. The
- * person chooses: the offer removes the shortcuts of that host's apps, and a
- * shortcut that stays shows the app as unavailable when it is opened.
- */
 export async function offerToRemoveHostAppShortcuts(serverId: string, removedHost: { installationId?: string; label: string } | undefined): Promise<void> {
   await appShortcutsStore.loaded()
-  // A shortcut names its host as a sidebar pin does (`appPinOf`): by installation id, else by connection id.
   const host = removedHost?.installationId || serverId
   const shortcuts = appShortcutsStore.ofHost(host)
   if (shortcuts.length === 0) return

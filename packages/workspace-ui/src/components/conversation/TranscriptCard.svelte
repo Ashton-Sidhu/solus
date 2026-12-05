@@ -12,41 +12,21 @@
   import { isNestedInteractive } from "./lib/transcript-card";
   import TranscriptCardAction from "./TranscriptCardAction.svelte";
 
-  /**
-   * The one shell every transcript card uses (docs/transcript-cards.md).
-   * A card is a single 40px line at full column width, with the same slots as
-   * `ActivityRow`: glyph, title, type word, target, rail, then actions. A body
-   * appears only when there is something to read.
-   *
-   * Quiet cards sit one step above the page. Only a card that blocks the turn
-   * until the user acts takes the `attention` variant.
-   */
   interface Props {
     title: string;
-    /** Lowercase, one or two words: `plan`, `doc`, `returned`. Never truncates. */
     type?: string;
-    /** Optional path, branch, or file, in mono. */
     target?: string;
     variant?: "quiet" | "attention";
-    /** The card's object is open in the companion pane. */
     open?: boolean;
     failed?: boolean;
-    /** An agent is waiting on the user. */
     waiting?: boolean;
-    /** An earlier version or a closed session. */
     superseded?: boolean;
-    /** A disclosure card: the caret shows and the body renders only when true. */
     expanded?: boolean;
-    /** Primary button that runs `onOpen`. */
     actionLabel?: string;
-    /** Fill the primary button: the card is waiting on the user. */
     actionFilled?: boolean;
     ariaLabel?: string;
     secondaryActionLabel?: string;
-    /** Tint for the glyph slot: `is-done`, `is-failed`, or `is-artifact`. */
     glyphClass?: string;
-    /** Body layout: indented prose, full-bleed media, an inset player,
-     *  grouped rows, or a step timeline under the glyph. */
     bodyLayout?: "prose" | "media" | "player" | "rows" | "steps";
     skipMotion?: boolean;
     class?: string;
@@ -54,13 +34,9 @@
     onOpen?: () => void;
     onOpenSecondary?: () => void;
     glyph?: Snippet;
-    /** Counts and time only, never prose. */
     rail?: Snippet;
-    /** Actions follow a prose or rows body; otherwise they sit at the right edge of the card line. */
     actions?: Snippet;
-    /** Keep the actions on the card line above a body: the body is a form with its own buttons. */
     actionsOnCardLine?: boolean;
-    /** Extra actions behind ⋯. When present, the split action also goes here. */
     menu?: Snippet;
     body?: Snippet;
   }
@@ -98,14 +74,10 @@
   const isClickable = $derived(!!onOpen);
   const isDisclosure = $derived(expanded !== undefined);
   const showBody = $derived(!!body && expanded !== false);
-  /** A picture is not something to act "after": under media the actions stay on
-   *  the card line, so they never float alone below the image. */
   const actionsInHeader = $derived(
     !showBody || actionsOnCardLine || bodyLayout === "media" || bodyLayout === "player",
   );
   const directSplitAction = $derived(menu ? undefined : onOpenSecondary);
-  /** Keep a quiet Open compact on cards with a split action.
-   *  A filled action waits on the user and keeps its word. */
   const openAsIcon = $derived(!!onOpenSecondary && !actionFilled);
   const endsInButton = $derived(
     !!(actionLabel || menu || onOpenSecondary || actions || isDisclosure),
@@ -113,7 +85,6 @@
 
   function handleClick(e: MouseEvent) {
     if (!onOpen || isNestedInteractive(e.target, e.currentTarget)) return;
-    // Cmd-click opens into the pane, the same as the split action.
     if ((e.metaKey || e.ctrlKey) && onOpenSecondary) {
       onOpenSecondary();
       return;
@@ -191,7 +162,6 @@
         {@render body()}
       </div>
     {/if}
-    <!-- ⋯ stays in the header, so the footer never holds it alone. -->
     {#if !actionsInHeader && (actions || directSplitAction || (actionLabel && onOpen))}
       <div class="flex flex-wrap items-center justify-end gap-1 px-(--tx-card-pad-r) pb-2">
         {@render cardActions(false)}
@@ -202,8 +172,6 @@
 
 {#snippet cardActions(withMenu: boolean)}
   {#if actions || directSplitAction || actionLabel || (withMenu && menu)}
-    <!-- On the card line the actions keep their width and the title truncates:
-         a wrapped action falls below the 40px line and the card clips it. -->
     <div
       class="flex items-center justify-end gap-1 {withMenu
         ? 'shrink-0'
@@ -299,13 +267,10 @@
     cursor: pointer;
   }
 
-  /* A card answers the pointer with its ring, not by moving or washing. */
   .tx-card.is-clickable:not(.is-open):hover:not(:has(:is(a, button, input, textarea, select, [role="button"]):hover)) {
     box-shadow: var(--solus-tx-quiet-shadow-hover);
   }
 
-  /* :active also matches the ancestors of a pressed button. Keep the card still
-     when one of its controls is pressed, as handleClick ignores it. */
   .tx-card.is-clickable:active:not(:has(:is(a, button, input, textarea, select, [role="button"]):active)) {
     transform: scale(0.996);
   }
@@ -331,7 +296,6 @@
       var(--solus-tx-quiet-shadow);
   }
 
-  /* Open in the pane: the same accent ring the composer takes on focus. */
   .tx-card.is-open {
     box-shadow:
       0 0 0 0.0625rem color-mix(in oklch, var(--solus-accent) 34%, transparent),
@@ -360,9 +324,7 @@
     padding-right: var(--tx-card-pad-r);
   }
 
-  /* The same 22px slot as .activity-glyph, so cards and rows line up. */
   .tx-card__glyph {
-    /* Sizes the shared .activity-spinner. */
     --activity-icon-size: 0.75rem;
     display: inline-flex;
     min-width: var(--tx-card-glyph);
@@ -419,7 +381,6 @@
     color: color-mix(in oklch, var(--muted-foreground) 70%, transparent);
   }
 
-  /* A prose body opens without a rule, indented to the title. */
   .tx-card__body.is-prose {
     padding: 0.125rem var(--tx-card-pad-l) 0.75rem var(--tx-card-body-indent);
     font-size: var(--text-activity-label);
@@ -427,15 +388,12 @@
     color: var(--solus-text-primary);
   }
 
-  /* Media bleeds edge to edge under a full-width rule, capped at 150px. */
   .tx-card__body.is-media {
     max-height: 9.375rem;
     overflow: hidden;
     border-top: 0.03125rem solid var(--solus-tx-divider);
   }
 
-  /* A player sits inset under the card line, at its own shape, and is never
-     clipped: its controls float over the bottom of the video. */
   .tx-card__body.is-player {
     padding: 0 0.5rem 0.5rem;
   }
@@ -447,13 +405,10 @@
     padding: 0.25rem;
   }
 
-  /* A step timeline opens without a rule, under the card line: its 22px
-     marker column sits under the 22px glyph slot. */
   .tx-card__body.is-steps {
     padding: 0.25rem var(--tx-card-pad-l) 0.875rem;
   }
 
-  /* The rule above a row list is inset 12px on both sides. */
   .tx-card__body.is-rows::before {
     content: "";
     height: 0.03125rem;

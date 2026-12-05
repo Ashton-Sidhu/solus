@@ -77,7 +77,6 @@ export async function copyMarkdownTable(table: HTMLTableElement, format: 'html' 
       })])
       return
     } catch {
-      // Some browsers accept clipboard text but reject rich clipboard items.
     }
   }
   await copyTableText(text, table.ownerDocument)
@@ -109,9 +108,7 @@ export function canCopyTablePng(): boolean {
 export async function copyTablePng(renderPng: () => Promise<Blob>): Promise<void> {
   if (!canCopyTablePng()) throw new Error('Image clipboard unavailable')
 
-  // Safari requires the write to start during the selection event.
   const png = Promise.resolve().then(renderPng)
-  // A clipboard that denies access may reject before it reads the PNG.
   void png.catch(() => {})
   await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
 }

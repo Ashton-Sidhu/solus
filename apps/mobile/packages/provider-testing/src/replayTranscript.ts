@@ -159,7 +159,6 @@ export function decodeProviderReplayNdjson(
   });
 }
 
-/** Use Path to resolve Windows drive/UNC fixture URLs into native paths. */
 export const readProviderReplayTranscript = Effect.fn("readProviderReplayTranscript")(function* (
   file: URL,
 ) {

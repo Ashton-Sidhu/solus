@@ -122,9 +122,7 @@ interface NativeComposerEditorProps extends ViewProps {
 
 const NativeView = requireNativeView<NativeComposerEditorProps>(NATIVE_MODULE_NAME);
 
-// A view command rejects with "Unable to find the view" when the composer's native view is
-// unmounted, which can happen while an open question hides the composer slot. There is nothing
-// to act on then.
+
 function settleViewCommand(command: Promise<void> | undefined): void {
   command?.catch(() => undefined);
 }
@@ -157,10 +155,7 @@ export function ComposerEditor({
   const mostRecentEventCountRef = useRef(0);
   const [mostRecentEventCount, setMostRecentEventCount] = useState(0);
   const [, forceNativeEventRender] = useState(0);
-  // Start history empty so restored drafts or recycled views receive a non-echo controlled payload.
   const nativeEventSnapshotsRef = useRef<ComposerNativeEventSnapshot[]>([]);
-  // Tokens advance from the previous committed value; render-phase state keeps
-  // an abandoned render from leaking a trailing token into the next one.
   const [confirmedTokens, setConfirmedTokens] = useState(() => ({
     value: props.value,
     tokens: collectComposerInlineTokens(props.value, { findMath: markdownMathRanges }),
@@ -208,7 +203,6 @@ export function ComposerEditor({
           token.type === "mention" ? token.value : contextRecordFileName(record),
         );
         return {
-          // Android taps only known token types; a model chip opens like a skill chip.
           type:
             token.type === "model" ? "skill" : token.type === "citation" ? "context" : token.type,
           source: token.source,
@@ -246,10 +240,6 @@ export function ComposerEditor({
     chipTextColor,
     messages,
   ]);
-  // Every render resolves against the snapshot history, so a render whose
-  // (value, selection) lags the acknowledged native state is stamped behind
-  // the native revision and rejected by the editor instead of re-applying a
-  // stale caret or stale text mid-typing.
   /* oxlint-disable react/refs -- Native controlled edits must reconcile against the last acknowledged native event before sending the next payload. */
   const controlledEventCount = resolveComposerControlledEventCount(
     props.value,
@@ -284,7 +274,6 @@ export function ComposerEditor({
   const assumedValue = props.value;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the committed controlled payload as the native editor's assumed state
   useEffect(() => {
-    // Newer native events make this payload stale; do not record it as applied.
     if (isNativeEcho || controlledEventCount !== mostRecentEventCountRef.current) return;
     nativeEventSnapshotsRef.current = assumeComposerControlledState(
       nativeEventSnapshotsRef.current,
@@ -382,7 +371,6 @@ export function ComposerEditor({
             event.nativeEvent.selection,
           );
           if (acknowledgedEventCount === false) return;
-          // Android selection events may precede text changes; publish text and revision together to reject stale drafts.
           if (event.nativeEvent.value !== props.value) {
             onChangeText(event.nativeEvent.value);
           }
@@ -414,7 +402,6 @@ export function ComposerEditor({
             paste.selection,
           );
           if (acknowledgedEventCount === false) return;
-          // Sync before capturing async paste targets; props may lag the last native keystroke.
           onChangeText(paste.value);
           onSelectionChange?.(paste.selection);
           onPasteText?.(paste);

@@ -421,7 +421,6 @@ class T3ReviewDiffView(context: Context, appContext: AppContext) : ExpoView(cont
       }
     }
     visibleRows = filtered
-    // JS selects highlights from the full payload, including collapsed rows.
     visibleRowIndices = indices.copyOf(filtered.size)
     canvasView.rows = filtered
     canvasView.viewedFileIds = viewedFileIds
@@ -546,11 +545,8 @@ internal data class DiffRow(
   val commentText: String,
   val commentRangeLabel: String,
   val commentSectionTitle: String,
-  /** A notice drawn in the warning colors. */
   val tone: String = "",
-  /** A notice that reports taps through `onPressNotice`. */
   val actionable: Boolean = false,
-  /** Where a cut line's note starts in `content`. */
   val noteStart: Int? = null
 ) {
   val resolvedFileId: String get() = fileId.ifEmpty { id }
@@ -832,7 +828,6 @@ private class DiffCanvasView(context: Context) : View(context) {
       val previous = field
       field = value
       if (style.wordWrap) {
-        // ASCII uses fixed-pitch geometry. Native layouts also carry their painted spans.
         if (codeWrap.needsTokenLayout(previous, value)) {
           rebuildOffsets()
         }
@@ -1000,7 +995,6 @@ private class DiffCanvasView(context: Context) : View(context) {
   }
 
   private fun layoutRows(preserveAnchor: Boolean = true) {
-    // Rows are unchanged here; their old offsets still identify the viewport's code row.
     val anchorIndex = if (preserveAnchor && rows.isNotEmpty()) rowIndexAt(verticalOffset) else null
     val intraRowOffset = anchorIndex?.let { verticalOffset - rowOffsets[it] } ?: 0
     contentWidthPx = drawing.contentWidth(rows, tokensByRowId, style)
@@ -1174,7 +1168,6 @@ private class DiffCanvasView(context: Context) : View(context) {
     return maxHeaderPathOffset(fileHeaderPathLayout(row, top, bottom, iconRect, countsX))
   }
 
-  /** Nonzero counts, additions first; drawing and path layout share it so the path ends where counts start. */
   private fun fileHeaderCounts(row: DiffRow): FileHeaderCounts {
     drawing.configureUiPaint(
       paint = boldTextPaint,
@@ -1334,7 +1327,6 @@ private class DiffCanvasView(context: Context) : View(context) {
     }
     val selected = selectedRowIds.contains(row.id)
     if (selected) {
-      // Source files hide the change bar (width 0); the selection marker still needs to show.
       fill(
         canvas,
         withAlpha(theme.hunkText, 242),
@@ -1345,7 +1337,6 @@ private class DiffCanvasView(context: Context) : View(context) {
       )
     }
 
-    // Wrapped rows keep the line number and first code line in the first row-height band.
     val lines = codeWrap.lines(row)
     val firstLineBottom = top + lines.firstHeight(style.rowHeightPx.toInt())
     drawScrollableCode(canvas, top, bottom) { codeX ->
@@ -1471,7 +1462,6 @@ private fun centeredBaseline(top: Int, bottom: Int, paint: Paint): Float {
   return (top + bottom) / 2f - (metrics.ascent + metrics.descent) / 2f
 }
 
-// A single-line preview never shows this many characters, so longer text is cut before measuring.
 private const val ELLIPSIZE_MAX_CHARS = 500
 private const val FILE_HEADER_COUNT_GAP_DP = 4f
 

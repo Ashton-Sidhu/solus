@@ -29,9 +29,6 @@
   const canInstall = $derived(capabilities?.skillsInstall === true);
   const canManage = $derived(capabilities?.skillsManage === true);
   const canReadSources = $derived(capabilities?.skillsFromSource === true);
-  // The page is the installed list. Adding is a mode the user enters and leaves,
-  // so only one input — filter or the add field — is ever on screen. An install
-  // still running opens on its rows.
   // svelte-ignore state_referenced_locally
   let isAdding = $state(skillAddFlowForHost(serverId).installing);
   let addFlowEl = $state<{ focus(): void } | null>(null);
@@ -42,7 +39,6 @@
   const matchingSkills = $derived(inventory.matching(filter));
   const installedExpanded = $derived(showAllInstalledSkills && matchingSkills.length > LIST_PAGE_SIZE);
   const installedPage = $derived(pageOf(matchingSkills, installedExpanded));
-  // A member's skills are their own, in their seats; the host's reach every agent on it.
   const audience = $derived(inventory.scope === "member" ? `your agents on ${hostLabel}` : `every agent and project on ${hostLabel}`);
   const installedLabel = $derived(inventory.loaded && inventory.skills.length > 0 ? `Installed skills · ${inventory.skills.length}` : "Installed skills");
 
@@ -91,7 +87,6 @@
     void workspace.lifecycle.refreshPluginCommands(cwd, activeTabId || undefined, { onlyIfStale: false });
   }
 
-  /** Installs one chosen skill; null when it installed. An install can take minutes, and the person may have left this page by then. */
   async function installOne(skill: RemoteSkill, githubToken: string | undefined): Promise<string | null> {
     if (await inventory.install(api, skill, canManage, serverConnections.eventsFor(serverId), githubToken)) return null;
     const error = inventory.errors.get(skill.id) ?? "Could not install the skill. Try again.";

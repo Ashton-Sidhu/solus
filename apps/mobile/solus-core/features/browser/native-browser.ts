@@ -18,11 +18,9 @@ import type { HostConnection } from '../hosts/host-connections'
 import { Listeners } from '../../lib/listeners'
 import type { AttachmentIo, PickedFile } from '../conversation/lib/attachments'
 
-/** An agent asked for a page to be shown to the person, as a desktop pane would show it. */
 export interface BrowserReveal {
   readonly browserPageId: string
   readonly sessionId: string | undefined
-  /** Increases on every request, so the same page asked for twice pops again. */
   readonly requestId: number
 }
 
@@ -33,7 +31,6 @@ interface HostBrowser {
   loaded: boolean
   error: string | null
   reveal: BrowserReveal | null
-  /** Bumped on reset, so an answer from the old socket is not adopted. */
   epoch: number
   stop: () => void
 }
@@ -41,7 +38,6 @@ interface HostBrowser {
 interface FrameListener {
   readonly onFrame: BrowserFrameListener
   readonly onError: (error: Error) => void
-  /** Null until the viewer has measured itself. */
   caps: BrowserFrameCaps | null
 }
 
@@ -52,20 +48,11 @@ interface FrameWatch {
   sentCaps: BrowserFrameCaps | null
 }
 
-/** One viewer's watch of a page's frames. */
 export interface BrowserFrameWatch {
   setCaps(caps: BrowserFrameCaps): void
   stop(): void
 }
 
-/**
- * The browser pages of each host, for the phone's browser viewer.
- *
- * Pages belong to the host, not to one session: the desktop pane shows every
- * page too. Frames arrive on the host socket's binary side-channel and are
- * subscribed only while a viewer shows the page, so a page no one watches sends
- * nothing (docs/browser-routing.md).
- */
 export class NativeBrowser {
   readonly changes = new Listeners()
   private readonly hosts = new Map<string, HostBrowser>()
@@ -74,7 +61,6 @@ export class NativeBrowser {
 
   constructor(
     private readonly connectionFor: (hostId: string) => HostConnection | null,
-    /** Sends a picked file's bytes to a signed upload URL; the Expo adapter is `platform/expo.ts`. */
     private readonly uploadFile: AttachmentIo['uploadFile'] | null = null,
   ) {}
 
@@ -135,7 +121,6 @@ export class NativeBrowser {
     this.changes.notify()
   }
 
-  /** Reads the host's pages. A host without a browser answers with an error, which only the viewer shows. */
   async load(hostId: string): Promise<void> {
     let host: HostBrowser
     try { host = this.host(hostId) } catch { return }
@@ -193,11 +178,6 @@ export class NativeBrowser {
     await this.api(hostId).browserAnswerDialog(browserPageId, answer)
   }
 
-  /**
-   * Give the page's file chooser files from this phone, or cancel it with null.
-   * Each file goes to the host first, to the page's own upload folder; the page
-   * gets the host's copies.
-   */
   async answerFileChooser(hostId: string, browserPageId: string, files: readonly PickedFile[] | null): Promise<void> {
     const api = this.api(hostId)
     if (!files) {
@@ -216,7 +196,6 @@ export class NativeBrowser {
     await api.browserAnswerFileChooser(browserPageId, hostPaths)
   }
 
-  /** A link the host signs for one of a page's downloads. */
   async downloadUrl(hostId: string, download: BrowserDownload): Promise<string> {
     const signed = await this.api(hostId).assetCreateUrl(undefined, { assetId: download.assetId, name: download.fileName })
     return new URL(signed.relativeUrl, this.httpBaseOf(hostId)).toString()
@@ -226,16 +205,10 @@ export class NativeBrowser {
     return this.host(hostId).connection.transport.serverUrl.replace(/^ws/, 'http')
   }
 
-  /** Refuses while an agent uses the page, unless `force`; the refusal names the work. */
   close(hostId: string, browserPageId: string, force = false): Promise<BrowserCloseResult> {
     return this.api(hostId).browserClose(browserPageId, force)
   }
 
-  /**
-   * Watch one page's frames. The host streams at most the largest caps any
-   * viewer of the page asked for. `stop` ends the watch; the last one
-   * unsubscribes on the host.
-   */
   watchFrames(
     hostId: string,
     browserPageId: string,
@@ -265,7 +238,6 @@ export class NativeBrowser {
           this.subscribeFrames(hostId, browserPageId)
           return
         }
-        // Only growth is sent: a shrinking viewer keeps its sharper stream rather than restarting it.
         const largest = largestCaps(current)
         const sent = current.sentCaps
         if (!largest || (sent && largest.maxWidth <= sent.maxWidth && largest.maxHeight <= sent.maxHeight)) return
@@ -294,7 +266,6 @@ export class NativeBrowser {
     })
   }
 
-  /** A phone can sleep past the host's client expiry: the host forgot the watch, so it is made again. */
   private restoreFrames(hostId: string): void {
     for (const watch of this.frameWatches.values()) {
       if (watch.hostId !== hostId) continue

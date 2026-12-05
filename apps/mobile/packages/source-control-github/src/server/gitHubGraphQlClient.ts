@@ -19,24 +19,19 @@ import * as GitHubCredentials from "./GitHubCredentials.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 
 const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
-/** Added to the answer, never sent: names the credential an errored answer was given to. */
 const CREDENTIAL_SOURCE_HEADER = "x-t3code-credential-source";
 const isCredentialSource = Schema.is(GitHubCredentials.GitHubCredentialSource);
 
-/** One client serves all hosts; each call must supply its target. */
 export class GitHubGraphQlTarget extends Context.Service<
   GitHubGraphQlTarget,
   {
     readonly host: string;
     readonly operation: string;
-    /** Overrides `SourceControlRateLimit.Interactive` for this one call. */
     readonly allowReserve?: boolean | undefined;
-    /** A longer answer fails as a `GitHubApiResponseError`. Defaults to 8 MB. */
     readonly maxResponseBytes?: number | undefined;
   }
 >()("@t3tools/source-control-github/server/gitHubGraphQlClient/GitHubGraphQlTarget") {}
 
-// Group traces by query without exposing query text.
 function queryHash(query: string): string {
   let hash = 0x811c9dc5;
   for (let index = 0; index < query.length; index++) {
@@ -46,11 +41,6 @@ function queryHash(query: string): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
-/**
- * Whether every error is a NOT_FOUND on a lookup: a root field (with its list items),
- * `repository.pullRequest` or `repository.issueOrPullRequest`. A NOT_FOUND deeper down is one
- * field GitHub could not resolve.
- */
 export const isNotFoundOnly = (error: unknown): boolean =>
   GraphQLClientError.isGraphQLClientError(error) &&
   error.reason._tag === "ResponseError" &&
@@ -64,7 +54,6 @@ export const isNotFoundOnly = (error: unknown): boolean =>
           (path[1] === "pullRequest" || path[1] === "issueOrPullRequest"))),
   );
 
-/** GitHub's message for each error in an answer, with the field it names. */
 export const describeErrors = (error: GraphQLClientError.GraphQLClientError) =>
   error.reason._tag === "ResponseError"
     ? error.reason.errors.map(({ message, path }) =>
@@ -72,7 +61,6 @@ export const describeErrors = (error: GraphQLClientError.GraphQLClientError) =>
       )
     : [];
 
-/** Share REST's credentials/slots/quota/pause; leave non-rate-limit errors to each lookup. */
 export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
   GitHubGraphQlAuth,
   { requires: GitHubGraphQlTarget; error: GitHubRequestPolicy.GitHubApiError }
@@ -113,7 +101,6 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
                     ? { _tag: "RateLimited" as const, status, headers: responseHeaders }
                     : {
                         _tag: "Ok" as const,
-                        // The source is local; never trust one GitHub's answer carries.
                         value: {
                           ...answer,
                           headers:
@@ -138,11 +125,6 @@ export class GitHubGraphQlAuth extends GraphQLMiddleware.Service<
   );
 }
 
-/**
- * What a refusal GitHub sent as an HTTP status means, read the way REST reads one. A
- * failure that never reached GitHub is a request error; one that is not about the transport
- * (an answer that does not decode) is the client's own.
- */
 const refused = Effect.fn("gitHubGraphQlClient.refused")(function* (
   error: GraphQLClientError.GraphQLClientError,
   context: { readonly host: string; readonly operation: string },
@@ -156,7 +138,6 @@ const refused = Effect.fn("gitHubGraphQlClient.refused")(function* (
     return yield* new GitHubRequestPolicy.GitHubApiRequestError({ ...context, cause: error });
   }
   const headers = reason.headers ?? Headers.empty;
-  // A secondary limit is a 403 that only its body names, which the transport read.
   const body =
     reason._tag === "TransportError" &&
     HttpClientError.isHttpClientError(reason.cause) &&
@@ -178,11 +159,6 @@ const refused = Effect.fn("gitHubGraphQlClient.refused")(function* (
   return { _tag: tag, status: status ?? 200, headers } as const;
 });
 
-/**
- * Reads each answer whole, up to the call's byte cap, before the protocol parses it. A body cut
- * at the cap hides any `errors` past the cut and cannot be decoded, so it fails, which the
- * middleware reports as a `GitHubApiResponseError` with the answer's status.
- */
 const capResponse = Effect.fn("gitHubGraphQlClient.capResponse")(function* (
   effect: Effect.Effect<HttpClientResponse.HttpClientResponse, HttpClientError.HttpClientError>,
 ) {
@@ -214,7 +190,6 @@ const capResponse = Effect.fn("gitHubGraphQlClient.capResponse")(function* (
   );
 });
 
-// Endpoint URLs isolate hosts. Disable client tracing to protect SHAs and branches in url.full.
 const layerProtocol = GraphQLProtocol.layerHttp({
   url: ({ context }) =>
     GitHubRequestPolicy.gitHubApiUrls(Context.getUnsafe(context, GitHubGraphQlTarget).host).graphql,
@@ -236,7 +211,6 @@ const layerProtocol = GraphQLProtocol.layerHttp({
 
 export const layer = Layer.merge(GitHubGraphQlAuth.layer, layerProtocol);
 
-/** Isolate credentials/rate-limit scopes; transport URLs already separate hosts. */
 export const batchKey = (context: Context.Context<GitHubGraphQlTarget>) =>
   JSON.stringify([
     Context.getOrElse(context, GitHubRequestPolicy.PinnedGitHubCredential, () => null)
@@ -276,7 +250,6 @@ const fromClientError = (
       });
 };
 
-/** Map response errors to policy errors; callers map decode errors to read errors. */
 export const call: {
   (
     target: GitHubGraphQlTarget["Service"],

@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
-# Build the desktop bundles (main/preload/renderer) and the web client at the
-# same time. They share no inputs and write to different `dist/` subtrees, so
-# running them back to back only serialized two ~15s Rollup passes on an
-# otherwise idle machine.
-#
-# Any arguments are forwarded to the electron-vite build (for example --mode
-# production). Output from each build is buffered and printed as a block so the
-# two logs do not interleave into noise.
+
+
+
+
 set -uo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -14,10 +10,8 @@ desktop_log="$(mktemp)"
 client_log="$(mktemp)"
 trap 'rm -f "$desktop_log" "$client_log"' EXIT
 
-# A build is a production bundle wherever it runs. Vite treats a build as
-# production only when NODE_ENV is unset or `production`, and a shell started
-# from the dev app inherits NODE_ENV=development: that build compiled Svelte in
-# dev mode, which mounts far more slowly (docs/plans/session-open-performance.md).
+
+
 export NODE_ENV=production
 
 bun run electron-vite build --logLevel warn "$@" >"$desktop_log" 2>&1 &

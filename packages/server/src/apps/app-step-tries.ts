@@ -1,20 +1,12 @@
 import { z } from 'zod'
 import type { AppSpan, AppStepTry, AppStepView } from '@solus/contracts/apps'
 
-/**
- * The tries of one `step.do` step (docs/plans/apps.md §8.3). The runner writes
- * one `step` span for each try, in the call that ran the run's function, with
- * the try's number and the step's retry options as attributes. So the tries
- * come from the run's log, and a step's receipt keeps only their count.
- */
 
-/** One call of a run, as the tries read it: when it started, and its spans. */
 export interface AppRunCallSpans {
   startedAt: number
   spans: readonly AppSpan[]
 }
 
-/** The attributes the runner gives a step's span. A span from a runner before the retry options has none of them. */
 const stepAttributesSchema = z.object({ step: z.string(), attempt: z.number().int().min(1) })
 const retryAttributesSchema = z.object({
   'retry.limit': z.number(),
@@ -23,7 +15,6 @@ const retryAttributesSchema = z.object({
   'step.timeout_ms': z.number(),
 })
 
-/** The tries of the step `name`, the oldest first, and its retry options as its newest try said them. */
 export function stepTries(calls: readonly AppRunCallSpans[], name: string): Pick<AppStepView, 'tries' | 'retryPolicy'> {
   const found: { startedAt: number; attempt: number; span: AppSpan }[] = []
   for (const call of calls) {

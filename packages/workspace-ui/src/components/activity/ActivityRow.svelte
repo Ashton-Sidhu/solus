@@ -9,27 +9,16 @@
   import ProviderMark from "../ui/ProviderMark.svelte";
   import { activityLine } from "./lib/activity-line";
 
-  /**
-   * One activity as one sentence (plans/012 §5), wherever it is read: a divider
-   * in the transcript, a line in the task timeline. A person other than the
-   * reader is their user chip; anyone else is named in words ("You", "Your
-   * agent"). The caller owns the frame around it.
-   */
   interface Props {
     activity: Activity;
-    /** The reader on the subject's host; "you" only for them. */
     self: UserId | null;
-    /** Inside a divider: the chip shows the first name only. */
     short?: boolean;
-    /** A divider's emphasised name: the source session, the branch, the plan, the agent, the codebase. */
     title?: string;
-    /** An agent switch's target model as the reader's picker has it now, for the switch still open. */
     targetModel?: string | null;
   }
   let { activity, self, short = false, title, targetModel = null }: Props = $props();
 
   const line = $derived(activityLine(activity, self));
-  /** An agent switch whose two models are known reads as `from → to`. */
   const models = $derived.by(() => {
     if (activity.kind !== "agent_switched" || !activity.fromProvider) return null;
     const from = modelLabelFor(activity.fromProvider, activity.fromModel);
@@ -39,7 +28,6 @@
 </script>
 
 {#snippet agentGlyph(provider: AgentId)}
-  <!-- The same model glyphs the model picker uses, in the accent. -->
   {#if provider === "claude-code"}
     <span class="inline-flex h-4 w-4 flex-shrink-0 items-center justify-center text-(--solus-accent)"><ClaudeIcon size={11} /></span>
   {:else if provider === "codex"}
@@ -51,9 +39,6 @@
   {/if}
 {/snippet}
 
-<!-- In a divider the chip, the words, and the title centre on one line, and
-     the words truncate rather than wrap; the chip's own baseline nudge is tuned
-     for running prose. -->
 <span data-testid="activity-row" data-activity={activity.kind} class={short ? "inline-flex max-w-full min-w-0 items-center gap-1 align-top" : ""}
   >{#if line.person}<UserChip user={line.person} {short} />{" "}{:else if line.who}{line.who}{" "}{/if}{#if models}<span
       class="inline-flex max-w-full min-w-0 items-center gap-1.5 align-middle"

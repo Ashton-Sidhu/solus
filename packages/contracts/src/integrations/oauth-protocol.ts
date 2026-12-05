@@ -1,39 +1,20 @@
 import { z } from 'zod'
 
-/**
- * The MCP authorization protocol, and nothing beyond it
- * (docs/plans/mcp-integrations.md §4.3, plans/020-agent-profile.md §5.3):
- * protected-resource metadata (RFC 9728), authorization-server metadata
- * (RFC 8414 or OpenID Connect Discovery), dynamic client registration
- * (RFC 7591), PKCE with S256, the `resource` indicator (RFC 8707), the
- * authorization-code and refresh-token grants, and revocation. One class over
- * `fetch` and Web Crypto, with no Node import, so a host and Solus Cloud run
- * one implementation. It keeps discovered metadata and nothing else: the
- * caller holds the pending flow, the client, and the token.
- */
 
 const REQUEST_TIMEOUT_MS = 15_000
-/** A token with less than this left is refreshed before use. */
 export const OAUTH_REFRESH_MARGIN_MS = 60_000
 export const OAUTH_CLIENT_REQUIRED_MESSAGE = 'This server does not let Solus register itself. Create an OAuth client at the service, then enter its client ID.'
 
 export type OAuthAuthMethod = 'none' | 'client_secret_post' | 'client_secret_basic'
 
-/** An OAuth client at one server: registered dynamically, or entered by an administrator. */
 export const oauthClientSchema = z.object({
   clientId: z.string().min(1),
   clientSecret: z.string().min(1).optional(),
   tokenEndpointAuthMethod: z.enum(['none', 'client_secret_post', 'client_secret_basic']).optional(),
-  /** The redirect addresses a dynamic registration named. */
   redirectUris: z.array(z.string()).optional(),
 })
 export type OAuthClient = z.infer<typeof oauthClientSchema>
 
-/**
- * A token as the token endpoint answered it. `expiresAt` is epoch milliseconds.
- * `clientId` names the client that received it, for its refresh. A pasted key is
- * a token of type `api-key` with no refresh.
- */
 export const oauthTokenSchema = z.object({
   accessToken: z.string().min(1),
   issuer: z.string().min(1).optional(),
@@ -45,7 +26,6 @@ export const oauthTokenSchema = z.object({
 })
 export type OAuthToken = z.infer<typeof oauthTokenSchema>
 
-/** What discovery found for one server, with every endpoint checked. */
 export interface OAuthMetadata {
   issuer: string
   authorizationEndpoint: URL
@@ -58,7 +38,6 @@ export interface OAuthMetadata {
   authorizationResponseIssParameterSupported?: boolean
 }
 
-/** A failure the person can act on; its message is shown as it is. */
 export class OAuthSignInError extends Error {
   constructor(message: string) {
     super(message)
@@ -66,19 +45,8 @@ export class OAuthSignInError extends Error {
   }
 }
 
-/**
- * The server will not register Solus (no registration endpoint, or it refused
- * the registration), so only a client the person creates there can sign in.
- * Not raised for a limit or an outage, which a retry answers.
- */
 export class OAuthClientRequiredError extends OAuthSignInError {}
 
-/**
- * The token endpoint refused the grant (`invalid_grant`, or a 400 or 401 that
- * names no error): the person must sign in again. A refusal of the client
- * (`invalid_client`, `invalid_request`, and the others in RFC 6749 §5.2) is a
- * fault in the client, not the person's, so it is a plain error.
- */
 export class OAuthGrantRefusedError extends Error {
   constructor(message: string) {
     super(message)
@@ -86,7 +54,6 @@ export class OAuthGrantRefusedError extends Error {
   }
 }
 
-/** A sign-in as it is started: open `url`; the callback carries `state`, and `verifier` proves the code exchange. */
 export interface OAuthAuthorization {
   url: string
   state: string
@@ -99,7 +66,6 @@ export interface OAuthCodeExchange {
   code: string
   redirectUri: string
   verifier: string
-  /** The server URL: the token's audience (RFC 8707). Absent for a Solus server whose vendor takes no `resource` (§13.6). */
   resource?: string
 }
 
@@ -110,11 +76,6 @@ export interface OAuthRefresh {
   resource?: string
 }
 
-/**
- * What a Solus MCP server's code fixes for its vendor's sign-in (§13.6): the
- * scopes to ask for, and parameters such as Google's offline access. A remote
- * MCP server gets none: its metadata decides.
- */
 export interface OAuthSignInOptions {
   scopes?: readonly string[]
   params?: Readonly<Record<string, string>>
@@ -152,7 +113,6 @@ const tokenResponseSchema = z.object({
   scope: z.string().optional(),
 })
 
-/** A token endpoint's error answer (RFC 6749 §5.2). */
 const tokenErrorSchema = z.object({
   error: z.string().min(1),
   error_description: z.string().optional(),
@@ -169,7 +129,6 @@ function isLoopback(hostname: string): boolean {
   return host === 'localhost' || host === '::1' || host.startsWith('127.')
 }
 
-/** Credentials go to HTTPS endpoints only; plain HTTP is allowed on loopback. */
 function endpoint(value: string): URL {
   if (!URL.canParse(value)) throw new OAuthSignInError('The server published a sign-in address Solus cannot read.')
   const url = new URL(value)
@@ -177,7 +136,6 @@ function endpoint(value: string): URL {
   throw new OAuthSignInError('The server published a sign-in address that is not HTTPS.')
 }
 
-/** Where an issuer publishes its metadata: RFC 8414, then OpenID Connect Discovery (the probe's order). */
 function issuerLocations(issuer: URL): URL[] {
   const path = issuer.pathname.replace(/\/$/, '')
   const at = (pathname: string) => new URL(pathname.replace('//', '/'), issuer.origin)
@@ -205,7 +163,6 @@ export class McpOAuth {
     this.now = options.now ?? Date.now
   }
 
-  /** The metadata `address` names: a resource metadata document or an authorization server's own. Kept once read; a failure is asked again. */
   discover(address: string): Promise<OAuthMetadata> {
     const cached = this.metadata.get(address)
     if (cached) return cached
@@ -215,11 +172,9 @@ export class McpOAuth {
     return found
   }
 
-  /** Dynamic client registration (RFC 7591) for these redirect addresses. `OAuthSignInError` when the server offers or accepts none. */
   async register(metadata: OAuthMetadata, redirectUris: string[]): Promise<OAuthClient> {
     if (!metadata.registrationEndpoint) throw new OAuthClientRequiredError(OAUTH_CLIENT_REQUIRED_MESSAGE)
     const method = chooseAuthMethod(metadata.authMethods)
-    // OIDC treats loopback callbacks as native apps and HTTPS host callbacks as web apps.
     const applicationType = redirectUris.every((uri) => isLoopback(new URL(uri).hostname)) ? 'native' : 'web'
     const response = await this.fetch(metadata.registrationEndpoint, {
       method: 'POST',
@@ -260,7 +215,6 @@ export class McpOAuth {
     return client
   }
 
-  /** A fresh sign-in: PKCE, a state, and the authorization URL with the `resource` the token is for. */
   async authorization(request: { metadata: OAuthMetadata; client: OAuthClient; redirectUri: string; resource?: string; options?: OAuthSignInOptions }): Promise<OAuthAuthorization> {
     const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)))
@@ -275,7 +229,6 @@ export class McpOAuth {
     const scopes = request.options?.scopes ?? request.metadata.scopes
     if (scopes?.length) url.searchParams.set('scope', scopes.join(' '))
     if (request.resource) url.searchParams.set('resource', request.resource)
-    // The protocol's own parameters are set above and cannot be replaced.
     for (const [name, value] of Object.entries(request.options?.params ?? {})) {
       if (!url.searchParams.has(name)) url.searchParams.set(name, value)
     }
@@ -293,14 +246,12 @@ export class McpOAuth {
     return this.token(exchange.tokenEndpoint, body, exchange.client, undefined)
   }
 
-  /** `OAuthGrantRefusedError` when the server ended the sign-in; any other error is the server being unreachable or broken, or refusing the client. */
   refresh(refresh: OAuthRefresh): Promise<OAuthToken> {
     const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh.refreshToken })
     if (refresh.resource) body.set('resource', refresh.resource)
     return this.token(refresh.tokenEndpoint, body, refresh.client, refresh.refreshToken)
   }
 
-  /** Revocation (RFC 7009) when the metadata names an endpoint: the status, or null when there is none to call. */
   async revoke(metadata: OAuthMetadata, client: OAuthClient, token: OAuthToken): Promise<number | null> {
     if (!metadata.revocationEndpoint) return null
     const body = new URLSearchParams({ token: token.refreshToken ?? token.accessToken, token_type_hint: token.refreshToken ? 'refresh_token' : 'access_token' })
@@ -359,7 +310,6 @@ export class McpOAuth {
     return { status: 200, document: await response.json().catch(() => undefined) }
   }
 
-  /** A form POST with the client's authentication (RFC 6749 §2.3). */
   private post(target: URL, body: URLSearchParams, client: OAuthClient): Promise<Response> {
     const headers = new Headers({ 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' })
     const method = client.tokenEndpointAuthMethod ?? (client.clientSecret ? 'client_secret_basic' : 'none')
@@ -372,14 +322,12 @@ export class McpOAuth {
     return this.fetch(target, { method: 'POST', headers, body, redirect: 'manual', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
   }
 
-  /** The token endpoint's answer as a token. `previousRefresh` is kept when a refresh answer omits a new one. */
   private async token(target: URL, body: URLSearchParams, client: OAuthClient, previousRefresh: string | undefined): Promise<OAuthToken> {
     const response = await this.post(target, body, client)
     const document: unknown = await response.json().catch(() => null)
     const parsed = response.ok ? tokenResponseSchema.safeParse(document) : null
     if (!parsed?.success) {
       if (response.status === 400 || response.status === 401) {
-        // RFC 6749 §5.2. The code and description name no secret; they say why, in the log.
         const refusal = tokenErrorSchema.safeParse(document)
         const code = refusal.success ? refusal.data.error : undefined
         const reason = refusal.success ? [code, refusal.data.error_description?.slice(0, 200)].filter(Boolean).join(': ') : ''

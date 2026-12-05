@@ -18,7 +18,6 @@ export function useCommandOutputStreaming(environmentId: EnvironmentId): boolean
   );
 }
 
-/** Mount only while useCommandOutputStreaming holds; unmount to stop subscriptions for collapsed rows or other threads. */
 export function ThreadCommandOutput(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
@@ -82,7 +81,6 @@ export function ThreadCommandOutput(props: {
             span.style === null ? (
               span.text
             ) : (
-              // Spans are rebuilt from scratch on every update and never reorder.
               // oxlint-disable-next-line react/no-array-index-key
               <Text key={index} style={span.style}>
                 {span.text}

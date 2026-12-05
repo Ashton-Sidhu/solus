@@ -8,7 +8,6 @@ import { stageServerRelease } from './server-release'
 import { runtimePaths } from './runtime'
 import { activateVersion, currentVersionDir, finalizeStagedVersion, removeVersion, versionDir } from './version-store'
 
-/** How long a Windows server has to shut down after its IPC channel closes, before it is killed. */
 const WINDOWS_STOP_TIMEOUT_MS = 30_000
 
 interface SupervisorOptions {
@@ -17,19 +16,14 @@ interface SupervisorOptions {
   env: NodeJS.ProcessEnv
   stage?: typeof stageServerRelease
   startupTimeoutMs?: number
-  /** Start the server again after it crashes. Windows' logon task has no
-   *  service manager to do it, as systemd and launchd do elsewhere. */
   restartOnCrash?: boolean
 }
 
-/** The download progress that the server is told about moves in steps of 1/PROGRESS_STEPS. */
 const PROGRESS_STEPS = 50
 
-/** The wait before the first restart after a crash; it doubles up to the cap. */
 const RESTART_FIRST_MS = 2_000
 const RESTART_MAX_MS = 60_000
 
-/** The original `solus start` process remains the service manager's child. */
 export async function superviseServer(options: SupervisorOptions): Promise<number> {
   const initial = prepareSupervisorState(options.runtimeDir, options.dataDir)
   let paths = runtimePaths(options.dataDir, initial.launchInstallDir)
@@ -39,7 +33,6 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
   const persist = () => writeUpdateReceipt(options.runtimeDir, operation, previousVersion)
 
   let child: ChildProcess | null = null
-  /** Downloaded and verified, but not yet finalized into `versions/`. */
   let staged: string | null = null
   let stopping = false
   let updating = false
@@ -47,7 +40,6 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
   let startupTimer: ReturnType<typeof setTimeout> | null = null
   let shutdownTimer: ReturnType<typeof setTimeout> | null = null
   let restartTimer: ReturnType<typeof setTimeout> | null = null
-  /** Crashes since the server last reported ready. */
   let crashesInRow = 0
   let finish!: (code: number) => void
   const finished = new Promise<number>((resolve) => { finish = resolve })
@@ -87,7 +79,6 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
     child = launched
     if (candidate) {
       startupTimer = setTimeout(() => {
-        // Only the child we spawned can be stopped. Wait for exit before rollback.
         launched.kill('SIGKILL')
       }, options.startupTimeoutMs ?? 60_000)
     }
@@ -126,7 +117,6 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
         operation = { ...message.operation, phase: 'downloading' }
         persist()
         publish()
-        // Each whole step is sent to the server; the receipt does not keep it.
         const reportProgress = (fraction: number) => {
           if (stopping || child !== launched || operation?.phase !== 'downloading') return
           const progress = Math.floor(fraction * PROGRESS_STEPS) / PROGRESS_STEPS
@@ -191,10 +181,7 @@ export async function superviseServer(options: SupervisorOptions): Promise<numbe
   }
   const stop = (signal: NodeJS.Signals) => {
     stopping = true
-    // Between a crash and its restart there is no server to stop.
     if (!child || restartTimer) { clearTimers(); finish(0); return }
-    // A signal on Windows is TerminateProcess, so the server would never shut
-    // down. It stops on its own when the IPC channel closes.
     if (process.platform === 'win32' && child.connected) {
       const stopped = child
       stopped.disconnect()

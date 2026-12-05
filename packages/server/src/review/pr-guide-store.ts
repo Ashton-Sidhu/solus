@@ -2,7 +2,6 @@ import { reviewGuideKeyForTarget, type ReviewGuide } from '@solus/contracts/revi
 import type { PrGuideTarget } from './pr-guide-context'
 import { readJson, reviewGuidePath, writeJsonAtomic } from './review-store'
 
-/** A PR belongs to its remote repository, not the checkout used to read it. */
 export function prGuideRepository(target: PrGuideTarget): string {
   return `pr:${target.host.toLowerCase()}/${target.owner.toLowerCase()}/${target.repo.toLowerCase()}`
 }

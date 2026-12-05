@@ -1,8 +1,6 @@
 import type { WireSessionLoadMessage } from '@solus/contracts/session-history'
 import type { Message } from '@solus/contracts/types'
 
-/** The host already removed ordinary tool output. Keep the recorded child rows
- * and correlate results so a saved child reads like the live child feed. */
 export function providerSubagentMessages(rows: WireSessionLoadMessage[]): Message[] {
   const messages: Message[] = []
   const tools = new Map<string, Message>()

@@ -17,8 +17,6 @@ interface TrackedGuide {
   ctx: IpcContext
   identity: ReviewGuideIdentity
   scope: ReviewScope | ReviewGuideTarget
-  /** Set when a PR list last probed this guide, so a reconnect re-probes it
-   * in that list's batch rather than one code-host check per row. */
   listed?: boolean
 }
 
@@ -40,11 +38,7 @@ export function prGuideIdentity(repoRoot: string, target: PrTarget): ReviewGuide
 export interface ReviewGuideIdentity {
   repoRoot: string
   key: string
-  /** Set by surfaces that know the target they asked about. It, not `key`,
-   * then identifies the entry — the key embeds the live branch, which the host
-   * reads from the checkout and a client outside a worktree cannot. */
   target?: ReviewGuideTarget
-  /** Present when the renderer already knows the checkout HEAD. */
   headSha?: string
 }
 
@@ -72,20 +66,7 @@ export function branchGuideIdentity(environment: {
   return identity
 }
 
-/**
- * One entry per guide. Identified by target where the caller knows one, because
- * the host's key embeds the live branch: a session outside a Solus worktree has
- * no `gitContext`, so that client can name the target but never the key.
- *
- * Scope-shaped callers (the Git section) pass no target
- * and keep keying by the key they can compute. Both sides of a given entry
- * always agree, so there is no second index to drift.
- */
 function statusKey(identity: Pick<ReviewGuideIdentity, 'repoRoot' | 'key' | 'target'>): string {
-  // A typed target is portable across projects. In particular, an arbitrary PR
-  // URL resolves to a managed checkout whose repoRoot cannot match the session
-  // that requested it. The host partition plus target identity is sufficient;
-  // scope-shaped entries still need their project root and guide key.
   return identity.target
     ? `target::${reviewGuideTargetId(identity.target)}`
     : `${identity.repoRoot}::${identity.key}`
@@ -95,8 +76,6 @@ function targetOptions(scope: ReviewScope | ReviewGuideTarget): { scope: ReviewS
   return scope === 'branch' ? { scope } : { target: scope }
 }
 
-/** What a probe asked about. Two probes with the same version share one
- * in-flight request. */
 function loadVersion(identity: ReviewGuideIdentity): string {
   return `${identity.headSha ?? ''}::${identity.target?.kind === 'pr' ? identity.target.baseSha ?? '' : ''}`
 }
@@ -121,9 +100,6 @@ function matchesGuideProbe(
     && (identity.target?.kind === 'pr' || !identity.headSha || event.headSha === identity.headSha)
 }
 
-/** Review-guide generation state shared by every mounted surface. Components
- * may unmount while a guide is queued or generating; the store remains bound
- * to the host API and receives the eventual ready/failed event. */
 export class ReviewGuideStore {
   private statusesByServer = new SvelteMap<string, SvelteMap<string, ReviewGuideStatusEvent>>()
   private subscribedServerIds = new Set<string>()
@@ -173,9 +149,6 @@ export class ReviewGuideStore {
     })
   }
 
-  /** Observe guides that become ready through a live host event. Cached status
-   * probes deliberately do not notify: reopening Solus must not replay old
-   * completion toasts. */
   onReady(listener: ReadyListener): () => void {
     this.readyListeners.add(listener)
     return () => this.readyListeners.delete(listener)
@@ -213,9 +186,6 @@ export class ReviewGuideStore {
     return this.settle(api, serverId, ctx, identity, scope, () => api.reviewGuideStatus(ctx, targetOptions(scope)))
   }
 
-  /** Probe the saved guides of many listed pull requests with one request.
-   * The host reads only its own storage; `PrGuidesStore.statusFor` marks a
-   * guide outdated when its head is not the head the list holds. */
   loadPrs(
     api: SolusApi,
     serverId: string,
@@ -259,18 +229,8 @@ export class ReviewGuideStore {
       && (this.eventVersions.get(requestKey) ?? 0) === eventVersion
     const promise = (async () => { try {
       const event = await fetch()
-      // A newer load for the same stable guide key owns the entry now. Keep
-      // this response under its original target instead of letting it replace
-      // the newer checkout/revision state.
       if (!current()) return
       this.loadErrors.delete(requestKey)
-      // A request made by target is answered by target: the host's key may embed
-      // a branch this client cannot read, so matching on it would discard the
-      // very answer that reveals it. A request made by scope has no target to
-      // match, and keeps the key check. `event.target` is optional in the
-      // contract, so fall back to the target we asked about rather than
-      // treating its absence as a mismatch — that would strand the card on
-      // "Preparing" for good, a worse failure than the one this fixes.
       if (matchesGuideProbe(event, identity, scope)) {
         this.set(serverId, !isReviewScope(scope) && !event.target ? { ...event, target: scope } : event)
       } else {
@@ -343,7 +303,6 @@ export class ReviewGuideStore {
     this.eventVersions.set(requestKey, (this.eventVersions.get(requestKey) ?? 0) + 1)
     this.startingRequests.delete(requestKey)
     this.loadErrors.delete(requestKey)
-    // A replacement job does not remove the saved PR guide.
     if (event.target?.kind === 'pr' && !event.generatedAt && previous?.generatedAt) {
       event = { ...event, generatedAt: previous.generatedAt }
     }
@@ -365,9 +324,6 @@ export class ReviewGuideStore {
     return event
   }
 
-  /** Status presented in navigation. A ready mark is an unread affordance: it
-   * disappears after that exact generated guide has been opened, while the
-   * durable ready status remains available to the review action itself. */
   indicatorStatusFor(
     serverId: string,
     identity: ReviewGuideIdentity | null,

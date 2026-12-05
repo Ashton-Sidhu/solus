@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** Everything this host needs before it can clone a repo and push it back:
-   *  an account, the two pieces of plumbing that carry its token, and a name
-   *  to sign commits with. */
   import { Button } from "../ui/button";
   import { Input } from "../ui/input";
   import SettingsSection from "../settings/SettingsSection.svelte";
@@ -15,7 +12,6 @@
   }
 
   let { setup }: Props = $props();
-  /** Null until the user types: until then the host's own answer is the truth. */
   let identityDraft = $state<GitCommitIdentity | null>(null);
 
   const readiness = $derived(setup.readiness);
@@ -31,7 +27,6 @@
 
   async function saveIdentity() {
     await setup.setGitIdentity({ ...identity });
-    // Fall back to whatever the host now reports, rather than to what was typed.
     identityDraft = null;
   }
 </script>

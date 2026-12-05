@@ -13,7 +13,6 @@ export interface GitHubRepositoryLocator {
 export function parseFetchRemotes(
   remotes: string,
 ): ReadonlyArray<{ readonly name: string; readonly url: string }> {
-  // Partial clones append the promisor filter, e.g. `(fetch) [blob:none]`.
   return remotes
     .split("\n")
     .map((line) => /^(\S+)\s+(\S+)\s+\(fetch\)(?:\s+\[[^\]]+\])?$/u.exec(line.trim()))
@@ -21,7 +20,6 @@ export function parseFetchRemotes(
     .map((match) => ({ name: match[1]!, url: match[2]! }));
 }
 
-/** gh priority: marked default, upstream/github/origin, sole remote. Null if ambiguous. */
 export function selectGitHubBaseRepository(input: {
   readonly remotes: string;
   readonly resolved: string;
@@ -49,7 +47,6 @@ export function selectGitHubBaseRepository(input: {
     const [owner, name, ...rest] = mark[2]!.toLowerCase().split("/");
     return owner && name && rest.length === 0 ? { owner, name } : null;
   }
-  // gh ranks these names case-insensitively; a top-ranked tie has no defined winner.
   const score = (remoteName: string) =>
     ["origin", "github", "upstream"].indexOf(remoteName.toLowerCase()) + 1;
   const ranked = [...repositories.entries()].toSorted(
@@ -61,7 +58,6 @@ export function selectGitHubBaseRepository(input: {
     : null;
 }
 
-/** Check GH_REPO first; host is available even without a repository. */
 export function resolveGitHubRepository(input: {
   readonly remotes: string;
   readonly resolved: string;
@@ -83,7 +79,6 @@ export function resolveGitHubRepository(input: {
     host,
   });
   if (selected !== null) return { host, locator: { host, ...selected } };
-  // Match gh's host-filtered priority: upstream, github, origin, then the first remote.
   const rank = (name: string) => ["upstream", "github", "origin"].indexOf(name.toLowerCase());
   const candidates = fetchRemotes
     .filter(
@@ -107,7 +102,6 @@ export function parseGitHubRepositorySelector(
   selector: string,
   defaultHost: string,
 ): GitHubRepositoryLocator | null {
-  // Like gh, a clone URL's `.git` comes off the path, before any trailing slash, query or fragment.
   const withoutGitSuffix = (path: string) => path.replace(/\.git\/*$/i, "");
   const trimmed = selector.trim();
   if (/^https?:\/\//i.test(trimmed)) {
@@ -154,7 +148,6 @@ export function parsePullRequestReference(
   return { kind: "branch", headSelector: trimmed };
 }
 
-// An additional dot is a real DNS host, never a github.com SSH alias.
 const GITHUB_DOT_COM_SSH_ALIAS = /^github\.com-[a-z0-9_-]+$/u;
 
 function apiHostForSshAlias(host: string): string | null | undefined {
@@ -162,7 +155,6 @@ function apiHostForSshAlias(host: string): string | null | undefined {
   return GITHUB_DOT_COM_SSH_ALIAS.test(host) ? "github.com" : undefined;
 }
 
-/** Recognized GitHub SSH aliases use github.com for API requests. */
 export function gitHubApiHostForRemote(remoteUrl: string): string | null {
   const remote = parseGitRemoteHost(remoteUrl);
   if (remote === null) return null;
@@ -182,8 +174,6 @@ function apiHostForHint(host: string, remotes: ReadonlyArray<{ readonly url: str
     const matching = remotes.filter(
       (remote) => normalizeGitRemoteUrl(remote.url).split("/")[0] === normalized,
     );
-    // A hint carries no transport; an HTTPS remote or missing evidence must not select
-    // the github.com endpoint and credentials for a dotted host.
     if (matching.length === 0 || matching.some((remote) => !isSshRemoteUrl(remote.url)))
       return normalized;
   }

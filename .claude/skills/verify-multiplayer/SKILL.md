@@ -91,5 +91,5 @@ Lab-issuer runs stop their own hosts when they exit and delete their temp data d
 
 ## Not covered here
 
-- Client UIs (desktop window, web, mobile app): the Lab drives the same RPCs and cloud routes the UIs call, not the screens. Desktop-only parts (`LocalClient`, the loopback sign-in, the keychain store) and mobile-only parts are covered by unit tests (`tests/unit/local-client.test.ts`, `desktop-local-host-client.test.ts`, `loopback-authorizer.test.ts`, `native-mobile-*`).
+- Client UIs (desktop window, web, mobile app): the Lab drives the same RPCs and cloud routes the UIs call, not the screens. It does not drive desktop-only or mobile-only behavior.
 - Production and real third-party providers (real Cloudflare tunnels and containers, real MCP servers such as PlanetScale, real agent providers): only a deploy proves them.

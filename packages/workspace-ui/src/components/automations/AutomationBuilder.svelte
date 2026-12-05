@@ -73,11 +73,8 @@
   interface Props {
     automation: Automation | null;
     onDone: () => void;
-    /** Rendered inside a pane: the breadcrumb returns to the automations list
-     *  and Esc closes the slot, instead of the full-page host owning both. */
     inline?: boolean;
     onClose?: () => void;
-    /** Host of the session surface that opened a new builder. */
     originServerId?: string;
   }
   let {
@@ -88,15 +85,11 @@
     originServerId,
   }: Props = $props();
 
-  // Sidebar background — also used by the inline pane container. Kept a hair
-  // warmer than the page so the pane reads as its own surface.
   const SIDEBAR_PANEL_BG =
     "bg-[color:color-mix(in_srgb,var(--solus-container-bg)_90%,color-mix(in_srgb,var(--solus-input-pill-bg)_70%,var(--solus-surface-primary))_10%)]";
 
   const session = getWorkspaceContext();
   const store = session.automationsStore;
-  // With no owning automation and no origin, the picker starts on the
-  // Run on host; the menu lists every execution machine.
   const defaultServerId = serverConnections.runOnHostId() ?? undefined;
   let selectedServerId = $state(
     untrack(
@@ -107,9 +100,6 @@
         "",
     ),
   );
-  // Automations live on execution machines (plan 004, item 2). A connected
-  // machine is offered once it says it stores automations; a Solus-provisioned
-  // machine that is not ready is listed with its state and cannot be chosen.
   const onlineMachines = $derived(
     serversStore.executionServers.filter((machine) => machine.readiness === "ready"),
   );
@@ -118,7 +108,6 @@
       hosts.get(serverId)?.supports("automations") === true,
     ),
   );
-  // Only a new automation needs a machine to save to; a saved one keeps its own.
   const canSaveNew = $derived(canSaveAutomationTo(hostOptions, selectedServerId));
   const selectedHostLabel = $derived.by(
     () =>
@@ -142,17 +131,11 @@
     selectedServerId = selectableAutomationMachine(hostOptions, selectedServerId);
   });
 
-  // Inline (pane) breadcrumb: leave the builder and reopen the full-page list.
   function paneBackToList() {
     onClose?.();
     session.openAutomations();
   }
 
-  // Editor-mode builder renders as an artifact-viewer pane rather than the
-  // `automationsOpen` overlay, so the full-page AutomationsPage scope (and its
-  // Esc-to-close) never mounts here. Push the same scope for the pane so Esc
-  // closes it. Gated on `inline` to avoid double-binding when the builder is
-  // rendered inside the full-page list.
   useScope("automations", { active: () => inline });
   useKeybinding("automations.close", () => onClose?.(), {
     enabled: () => inline,
@@ -160,47 +143,24 @@
   const agentContext = getAgentContext();
   const planStore = getPlanStore();
 
-  // The live automation, read from the store by id so pushed changes (scheduler
-  // fires, run transitions) update this view without a save. A brand-new
-  // automation (prop === null) is created lazily on the first edit, so an
-  // untouched "New" view leaves nothing behind.
   let currentId = $state<string | null>(untrack(() => automation?.id ?? null));
-  // Fallback for the window between a save and the store echoing it (and for
-  // rows the store list hasn't loaded).
   let savedSnapshot = $state<Automation | null>(untrack(() => automation));
   const current = $derived<Automation | null>(
     currentId ? (store.get(currentId) ?? savedSnapshot) : null,
   );
-  // A saved automation is changed by its owner or an administrator, and run by
-  // the same people (docs/plans/access-model.md §2.7). A new one is the reader's own.
   const automationRef = $derived(current ? { kind: "automation" as const, id: current.id, role: current.role } : null);
   const canEdit = $derived(!automationRef || (hosts.get(selectedServerId)?.me.may("edit", automationRef) ?? true));
   const canRun = $derived(!automationRef || (hosts.get(selectedServerId)?.me.may("drive", automationRef) ?? true));
 
 
-  // ── Editable action drafts ──
-  // Seeded once from the prop; `untrack` makes the one-time snapshot explicit so
-  // the initializers don't read the reactive prop directly. `current` (above)
-  // stays live for everything that should track later saves.
   const initial = untrack(() => automation);
   let name = $state(initial?.name ?? "");
   let prompt = $state(initial?.action.prompt ?? "");
-  // Plan/work references the prompt embeds (via `#` / `%`). `composerPlanRefs`
-  // mirrors the editor's tokens; `planSources` carries each plan's resolved
-  // file path / content so a headless run can find it — seeded from the saved
-  // automation so re-edits never lose a source the plan store hasn't reloaded.
   let composerPlanRefs = $state<PlanReference[]>([]);
   let workRefs = $state<WorkReference[]>(initial?.action.workRefs ?? []);
   const planSources = new Map<string, AutomationPlanRef>(
     (initial?.action.planRefs ?? []).map((r) => [r.planId, r]),
   );
-  // What the model picker edits in place. A new automation starts on an agent
-  // this host can actually run, so a single-provider machine never saves one
-  // whose provider is not installed. A saved automation keeps the agent it
-  // holds — it may belong to another host. `modelId: null` means "the provider's
-  // default model": the picker shows it without writing it back. Pinning and
-  // saving here used to fire on mount, creating a ghost "Untitled automation"
-  // the moment the New view opened.
   let selection = $state<PickerSelection>({
     provider:
       initial?.action.agentProvider ??
@@ -218,19 +178,12 @@
   let useWorktree = $state(initial?.action.useWorktree ?? false);
   let enabled = $state(initial?.enabled ?? true);
 
-  // Read by default: the instructions are prose to be read, not a form to be
-  // filled. A brand-new automation has nothing to read, so it opens writing.
   let isEditing = $state(untrack(() => automation === null));
   let titleEl = $state<HTMLInputElement | null>(null);
 
-  // Mirrors the stored trigger; the rail's "Repeats" row drives which of its
-  // fields are live, and `build()` compiles them back to a trigger.
   const schedule = new ScheduleDraft(initial?.trigger);
 
   const projectName = $derived(hostPathBaseName(cwd) || cwd);
-  // Run history for the live automation. Keyed on the id (not `current`, which
-  // is replaced on every save/push) so history only reloads when the id changes;
-  // subsequent run updates arrive through `automation.changed`.
   const runsKey = $derived(current?.id ?? null);
   const runs = $derived(runsKey ? (store.runs.get(runsKey) ?? []) : []);
   let isRunHistoryExpanded = $state(false);
@@ -239,15 +192,12 @@
     if (runsKey) void store.loadRuns(runsKey);
   });
 
-  // Minute-ish ticker so "Next run" / "Last ran" stay truthful while the
-  // detail sits open (a fired schedule also pushes a fresh nextRunAt).
   let nowTick = $state(Date.now());
   $effect(() => {
     const t = setInterval(() => (nowTick = Date.now()), 30_000);
     return () => clearInterval(t);
   });
 
-  // ── The strip of machine facts under the title ──
   const lastRun = $derived(runs[0] ?? null);
 
   const nextRunLabel = $derived(
@@ -260,8 +210,6 @@
           : "Not scheduled",
   );
 
-  /** The "· next run in 4h 12m" tail on the state line. Times are human here,
-   *  never ISO — the exact instant is one line down in the Next stat. */
   const scheduleNote = $derived.by(() => {
     if (!enabled) return "";
     if (schedule.kind === "manual") return "runs on demand";
@@ -311,13 +259,7 @@
     workRefs = nextWorkRefs;
   }
 
-  /** Map the editor's plan tokens to storable refs, resolving each plan's source
-   *  (file path preferred, content as fallback) from the plan store the first
-   *  time we see it. Prunes sources for plans no longer referenced. */
   function resolvePlanRefs(): AutomationPlanRef[] {
-    // Only the prompt editor reports these tokens, and it only exists in writing
-    // mode. In reading mode a rail change (model, worktree, project) must not be
-    // read as "the prompt references no plans" and wipe the saved refs.
     if (!isEditing) return [...planSources.values()];
     const refs = composerPlanRefs.map((r) => {
       const cached = planSources.get(r.planId);
@@ -342,16 +284,7 @@
     return refs;
   }
 
-  // ── Persistence (auto-save) ──
-  // Header save indicator — mirrors DocumentShell's auto-save status: a spinner
-  // + "Saving…" while a write is in flight, then a check + self-refreshing
-  // "Last saved …" once it lands. `savedStatusNow` is ticked on an interval so
-  // the relative timestamp stays current without an edit.
   let isSaving = $state(false);
-  // Seeded from the automation's own `updatedAt`, so an automation that already
-  // exists — a template the launchpad just created, a row reopened from the list
-  // — reads "Last saved …" the moment it opens. There is no Save button here, so
-  // an empty header was the only cue, and it said nothing at all.
   let lastSavedAt = $state<number | null>(
     untrack(() => {
       const saved = automation ? Date.parse(automation.updatedAt) : NaN;
@@ -367,12 +300,8 @@
     return () => clearInterval(interval);
   });
 
-  /** Materialize a brand-new automation from the current drafts. The create call
-   *  captures the full draft, so callers that just triggered it can skip a follow-up
-   *  update. Returns the id, or null on failure. */
   async function ensureCreated(): Promise<string | null> {
     if (current) return current.id;
-    // No machine to save to: the rail says "Choose a machine" and nothing is written.
     if (!canSaveNew) return null;
     const trigger = schedule.build();
     const created = await store.create(
@@ -393,15 +322,11 @@
     action?: Partial<AutomationAction>;
     trigger?: AutomationTrigger;
   }) {
-    // A new automation with no name and no prompt is an untouched draft —
-    // don't materialize it just because a field blurred or a select changed.
-    // (Run now still creates via ensureCreated: running IS an intent to keep it.)
     if (!current && !name.trim() && !prompt.trim()) return;
     if (!current && !canSaveNew) return;
     if (!canEdit) return;
     isSaving = true;
     try {
-      // First edit on a new automation: the lazy create already saved every draft.
       if (!current) {
         await ensureCreated();
       } else {
@@ -439,22 +364,15 @@
 
   function beginEdit() {
     isEditing = true;
-    // Land focus where writing starts — the title, with the prompt editor one
-    // Tab away.
     void tick().then(() => titleEl?.focus());
   }
 
-  /** Leave writing mode. Field blur already auto-saves, so only commit what the
-   *  click-through actually left dirty. */
   function endEdit() {
-    // Commit before leaving writing mode: `currentAction()` reads the prompt
-    // editor's live plan tokens, which are only trustworthy while it's mounted.
     if (name.trim() !== (current?.name ?? "")) commitName();
     if (prompt.trim() !== (current?.action.prompt ?? "")) commitAction();
     isEditing = false;
   }
 
-  // ── Run now ──
   let running = $state(false);
   const isRunning = $derived(running || current?.lastRunStatus === "running");
 
@@ -485,7 +403,6 @@
     }
   }
 
-  // ── Directory picker (Project) ──
   let pickerOpen = $state(false);
   let pickerTriggerEl: HTMLButtonElement | null = $state(null);
 
@@ -503,8 +420,6 @@
   function openRunSession(run: AutomationRun) {
     if (!run.sessionId) return;
     const automationCwd = current?.action.cwd ?? cwd;
-    // Resume the spawned run as a session so the user can inspect what it did,
-    // under the exact directory used by that run (drafts may hold unsaved edits).
     void session.opening.resumeSession({
       provider: current?.action.agentProvider ?? selection.provider,
       serverId: selectedServerId,
@@ -516,7 +431,6 @@
       cwd: automationRunCwd(run, automationCwd, hosts.get(selectedServerId)?.machineInfo?.homePath),
       projectPath: "",
     });
-    // Leave the detail: close the pane or return to the mobile full-page list.
     if (inline) onClose?.();
     else session.router.close("automations");
   }
@@ -540,9 +454,6 @@
   </span>
 {/snippet}
 
-<!-- ── Chrome: the sub page band every record shares, with the save indicator
-     in its action slot. In a pane the close / open-in-split live in the
-     floating PaneChrome cluster, which the band reserves room for. -->
 {#snippet chromeBar()}
   <SubPageCrumbLine
     page="automations"
@@ -553,7 +464,6 @@
   />
 {/snippet}
 
-<!-- ── State line + title + the two actions ── -->
 {#snippet titleBlock()}
   <div
     class="flex items-start justify-between gap-7 @max-[43.75rem]:flex-col @max-[43.75rem]:items-start @max-[43.75rem]:gap-3.5"
@@ -572,8 +482,6 @@
         {/if}
       </div>
       {#if isEditing}
-        <!-- The title, editable in place: same 2.125rem type as the h1 it
-             replaces, so entering edit mode doesn't reflow the page. -->
         <Input
           bind:ref={titleEl}
           bare
@@ -650,7 +558,6 @@
   </div>
 {/snippet}
 
-<!-- ── Next / Last / Recent runs: the three facts worth reading before the prose ── -->
 {#snippet statStrip()}
   <div
     class="mt-6 grid grid-cols-[auto_auto_1fr] items-center gap-x-10 gap-y-3.5 border-y border-border/60 py-4 @max-[43.75rem]:grid-cols-1 @max-[43.75rem]:gap-4"
@@ -672,7 +579,6 @@
   </div>
 {/snippet}
 
-<!-- ── The reading column: what the agent is told, every run ── -->
 {#snippet instructionsBlock()}
   <div class="mt-8.5 flex flex-col gap-4.5">
     <div class="flex items-baseline gap-2.5">
@@ -683,8 +589,6 @@
     </div>
 
     {#if isEditing}
-      <!-- One tall field at the prose column's own measure, so the writing view
-           and the reading view sit on the same grid. -->
       <div class="-ml-2 flex min-h-[16rem] w-full flex-col rounded-lg bg-transparent px-2 [outline:0.0625rem_solid_transparent] transition-[outline-color,background-color] duration-120 [&_[data-testid=message-input]]:flex [&_[data-testid=message-input]]:min-h-0 [&_[data-testid=message-input]]:flex-1 [&_.cm-editor]:min-h-0 [&_.cm-editor]:flex-1 [&_.cm-scroller]:max-h-none! [&_.cm-content]:min-h-full [&_.cm-content]:![font-weight:400] [&_.cm-content]:![font-size:var(--text-sm)] [&_.cm-content]:![line-height:1.75]">
         <PromptEditor
           value={prompt}
@@ -721,7 +625,6 @@
   </div>
 {/snippet}
 
-<!-- ── The rail: machine facts, set like data ── -->
 {#snippet railCard()}
   <div
     class="flex flex-col rounded-2xl bg-(--solus-menu-bg) shadow-[shadow:var(--solus-menu-shadow)] @max-[65rem]:flex-row @max-[65rem]:flex-wrap @max-[65rem]:gap-x-4"
@@ -759,8 +662,6 @@
           />
         {/if}
 
-        <!-- A row like the menu-backed ones, minus the caret: this one opens the
-             directory picker, and a caret would promise a menu. -->
         <button
           bind:this={pickerTriggerEl}
           type="button"
@@ -775,8 +676,6 @@
 
         <div class={ROW}>
           <span class={LABEL}>Model</span>
-          <!-- The input bar's own picker, set flush like the rail's other values:
-               agent, model and reasoning are one decision there and here. -->
           <SessionChip
             bind:selection
             agents={automationAgents(agentContext.agents)}
@@ -818,22 +717,12 @@
   </div>
 {/snippet}
 
-<!-- The detail view is a reading surface, so it pins the readable chrome rung
-     rather than inheriting the automations list's compact one: the same builder
-     must not change size because the mobile layout renders it inside that list. -->
 <div
   class="@container flex min-h-0 flex-1 flex-col text-workspace-chrome {inline
  ? `h-full ${SIDEBAR_PANEL_BG}`
  : ''}"
 >
   {@render chromeBar()}
-  <!-- One page, two voices: a reading column of author-written instructions
-       set like prose, and a rail of machine facts set like data. Whitespace and
-       the single card edge do the dividing — no vertical rules, no card around
-       the steps. Below 65rem the rail unstacks under the prose as a row of
-       blocks. `justify-center` centers the two columns horizontally while
-       they're a row; once stacked it would center them *vertically*, so it is
-       reset to start. -->
   <div class="flex min-h-0 flex-1 items-start justify-center gap-16 overflow-y-auto px-14 pt-12 pb-18 overscroll-y-contain pointer-coarse:gap-7.5 pointer-coarse:px-5 pointer-coarse:pt-5.5 pointer-coarse:pb-9 @max-[65rem]:flex-col @max-[65rem]:items-stretch @max-[65rem]:justify-start @max-[65rem]:gap-7.5 @max-[65rem]:px-7 @max-[65rem]:pt-7 @max-[65rem]:pb-11 @max-[43.75rem]:px-5 @max-[43.75rem]:pt-5.5 @max-[43.75rem]:pb-9">
     <main class="flex w-full min-w-0 max-w-[53.75rem] flex-1 flex-col @max-[65rem]:max-w-none @max-[65rem]:flex-none">
       {@render titleBlock()}

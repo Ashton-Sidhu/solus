@@ -12,16 +12,43 @@ import type { HostBooleanCapability } from '@solus/client-core/host-capabilities
 import { hostRolesOf, type HostRole } from '@solus/client-core/host-roles'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { createSubscriber } from 'svelte/reactivity'
+import { z } from 'zod'
 import { HostStanding } from './host-standing.svelte'
 
 const FACT_KEYS: readonly HostFactKey[] = ['capabilities', 'serverInfo', 'machine', 'usage', 'voiceModel', 'tools', 'policy', 'load']
+const VOICE_MODEL_STORAGE_KEY = 'solus-host-voice-model'
+const rememberedVoiceModelSchema = z.array(z.object({ hostId: z.string(), supported: z.boolean() }))
+type RememberedVoiceModel = z.infer<typeof rememberedVoiceModelSchema>[number]
 
-/**
- * The client's reactive view of one host (docs/plans/host-model.md §3.2). It
- * reads its `HostFacts` directly; each fact has its own subscriber, so a change
- * to one invalidates only its readers. Reading a fact asks its host for it; the
- * request runs outside the read, so a `$derived` may read any fact.
- */
+function readRememberedVoiceModels(): RememberedVoiceModel[] {
+  try {
+    const raw = globalThis.localStorage?.getItem(VOICE_MODEL_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = rememberedVoiceModelSchema.safeParse(JSON.parse(raw))
+    return parsed.success ? parsed.data : []
+  } catch {
+    return []
+  }
+}
+
+function rememberedVoiceModel(hostId: string): boolean | undefined {
+  return readRememberedVoiceModels().find((entry) => entry.hostId === hostId)?.supported
+}
+
+function rememberVoiceModel(hostId: string, supported: boolean): void {
+  try {
+    const storage = globalThis.localStorage
+    if (!storage) return
+    const entries = readRememberedVoiceModels()
+    const index = entries.findIndex((entry) => entry.hostId === hostId)
+    if (index !== -1 && entries[index]!.supported === supported) return
+    if (index === -1) entries.push({ hostId, supported })
+    else entries[index] = { hostId, supported }
+    storage.setItem(VOICE_MODEL_STORAGE_KEY, JSON.stringify(entries))
+  } catch {
+  }
+}
+
 export class Host {
   #facts: HostFacts
   #usageWatchers = 0
@@ -39,11 +66,11 @@ export class Host {
   constructor(
     readonly id: string,
     facts: HostFacts,
-    /** The roles this client assumes before the host says (a cloud row is collaboration-only). */
     private readonly assumedRoles: () => readonly HostRole[],
   ) {
     this.#facts = facts
     this.me = new HostStanding(id, () => this.serverInfo, () => this.presence === 'gone')
+    this.#rememberVoiceCapability()
     this.#stopFacts = facts.subscribe((key) => this.#emit(key))
     for (const key of FACT_KEYS) {
       this.#subscribers.set(key, createSubscriber((update) => {
@@ -54,12 +81,8 @@ export class Host {
     }
   }
 
-  /** This client's standing here: what it may do (docs/plans/permissions.md). */
   readonly me: HostStanding
 
-  /** Whether this client knows the host. A `gone` host was deleted or never
-   *  listed here: it has no roles, and every call to it fails
-   *  (docs/plans/workspace-and-machines.md §6). */
   get presence(): HostPresence {
     this.#subscribePresence()
     return this.#facts.presence
@@ -71,56 +94,44 @@ export class Host {
   get usage(): HostFact<AgentUsageLimits[]> { return this.#read('usage') }
   get voiceModel(): HostFact<VoiceModelStatus> { return this.#read('voiceModel') }
   get tools(): HostFact<DetectedTools> { return this.#read('tools') }
-  /** Reading it watches the machine's load while the connection is open. */
   get load(): HostFact<HostLoad> { return this.#read('load') }
-  /** The policies that govern work here (plans/030 §7). */
   get policy(): HostFact<HostPolicies> { return this.#read('policy') }
 
-  /** The policy summary once read; undefined while it loads or on a host that has none. */
   get policies(): HostPolicies | undefined {
     const fact = this.policy
     return fact.state === 'ready' ? fact.value : undefined
   }
 
-  /** The capability record once read; undefined while it loads. */
   get capabilityRecord(): HostCapabilities | undefined {
     const fact = this.capabilities
     return fact.state === 'ready' ? fact.value : undefined
   }
 
-  /** True only when the host says so: an absent key or an unread record hides the action. */
   supports(key: HostBooleanCapability): boolean {
     return this.capabilityRecord?.[key] === true
   }
 
-  /** The desktop main process registered its handlers here (screenshots, design
-   *  mode, native dialogs). Assumed until the host says otherwise. */
   get hasDesktopHandlers(): boolean {
     return this.capabilityRecord?.desktopHandlers !== false
   }
 
-  /** The machine's startup facts once read; undefined while they load or failed. */
   get machineInfo(): StartInfo | undefined {
     const fact = this.machine
     return fact.state === 'ready' ? fact.value : undefined
   }
 
-  /** Which planes this host serves: its own answer, else what the client assumes. */
   get roles(): readonly HostRole[] {
     if (this.presence === 'gone') return []
     const fact = this.serverInfo
     return hostRolesOf(fact.state === 'ready' ? fact.value : null, this.assumedRoles())
   }
 
-  /** This host transcribes: show the mic while that is still unknown, so it never
-   *  flashes out of a composer on a host that has it. */
   get transcribes(): boolean {
     const fact = this.capabilities
-    return fact.state !== 'ready' || fact.value.voiceModel === true
+    if (fact.state === 'ready') return fact.value.voiceModel === true
+    return rememberedVoiceModel(this.id) ?? true
   }
 
-  /** The voice model's status as the mic shows it: `checking` until the host
-   *  answers, and an error on a host that does not transcribe. */
   get voiceStatus(): VoiceModelStatus {
     const fact = this.voiceModel
     if (fact.state === 'ready') return fact.value
@@ -132,7 +143,6 @@ export class Host {
     return this.voiceStatus.state === 'ready'
   }
 
-  /** Download progress, 0–100, while the model downloads; else null. */
   get voiceProgressPct(): number | null {
     const status = this.voiceStatus
     return status.totalBytes && status.receivedBytes !== undefined
@@ -140,20 +150,15 @@ export class Host {
       : null
   }
 
-  /** Ask the host to download or install its voice model again. */
   async retryVoiceModel(): Promise<void> {
     if (this.capabilityRecord?.voiceModel !== true) return
     this.#facts.set('voiceModel', await serverConnections.apiFor(this.id).voiceModelRetry())
   }
 
-  /** Read a fact again. With `maxAgeMs`, a recent read stays. With `force`, bypasses usage cache. */
   refresh(key: HostFactKey, opts?: { maxAgeMs?: number; force?: boolean }): Promise<void> {
     return this.#facts.refresh(key, opts)
   }
 
-  /** Hold the host's usage watch while a reader shows its quota
-   *  (`HostFacts.watchUsage`). The watch follows a replaced connection.
-   *  Answers the release. */
   watchUsage(): () => void {
     if (this.#usageWatchers++ === 0) this.#releaseUsageWatch = this.#facts.watchUsage()
     let released = false
@@ -166,12 +171,10 @@ export class Host {
     }
   }
 
-  /** The fact once it is ready (see `HostFacts.when`). */
   when<K extends HostFactKey>(key: K): Promise<HostFactValues[K]> {
     return this.#facts.when(key)
   }
 
-  /** Write an answer a mutation returned, such as a new projects folder. */
   patchCapabilities(patch: Partial<HostCapabilities>): void {
     const current = this.#facts.value('capabilities')
     if (current) this.#facts.set('capabilities', { ...current, ...patch })
@@ -181,11 +184,11 @@ export class Host {
     return this.#facts === facts
   }
 
-  /** The connection was replaced (a new transport for the same host): follow its facts. */
   bind(facts: HostFacts): void {
     if (facts === this.#facts) return
     this.#stopFacts()
     this.#facts = facts
+    this.#rememberVoiceCapability()
     this.#stopFacts = facts.subscribe((key) => this.#emit(key))
     if (this.#usageWatchers > 0) {
       this.#releaseUsageWatch?.()
@@ -200,14 +203,19 @@ export class Host {
     this.#subscribers.get(key)?.()
     if (!this.#requested.has(key)) {
       this.#requested.add(key)
-      // Asking writes state; a `$derived` that reads a fact must not.
       const facts = this.#facts
       queueMicrotask(() => facts.ensure(key))
     }
     return this.#facts.get(key)
   }
 
+  #rememberVoiceCapability(): void {
+    const capabilities = this.#facts.value('capabilities')
+    if (capabilities !== undefined) rememberVoiceModel(this.id, capabilities.voiceModel === true)
+  }
+
   #emit(key: HostFactKey): void {
+    if (key === 'capabilities') this.#rememberVoiceCapability()
     for (const listener of Array.from(this.#listeners)) listener(key)
   }
 }

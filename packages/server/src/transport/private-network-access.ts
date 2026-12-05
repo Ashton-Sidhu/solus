@@ -5,7 +5,6 @@ import { createLogger } from '../logger'
 
 const log = createLogger('main', 'private-network-access')
 
-/** An address from the socket, never a forwarded header. */
 export function allowsRemoteAddress(mode: RemoteAccessMode, address: string | undefined): boolean {
   if (mode !== 'private') return true
   if (!address) return false
@@ -16,7 +15,6 @@ export function allowsRemoteAddress(mode: RemoteAccessMode, address: string | un
     && parts[0] === 100 && parts[1]! >= 64 && parts[1]! <= 127
 }
 
-/** One count per minute for HTTP and socket refusals, even during a flood. */
 export function remoteAddressAdmission(mode: () => RemoteAccessMode): (address: string | undefined) => boolean {
   let refused = 0
   let timer: ReturnType<typeof setTimeout> | null = null

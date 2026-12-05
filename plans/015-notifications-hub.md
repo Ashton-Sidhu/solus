@@ -12,10 +12,6 @@
 
 Read AGENTS.md and the live files below before implementation. Compare committed and uncommitted changes; never reset or stash another person's work:
 
-```sh
-git status --short
-git diff --stat d1ae9bc43..HEAD -- packages/contracts packages/server packages/client-core packages/workspace-ui apps/client apps/desktop apps/mobile tests/unit plans
-git diff --stat -- packages/contracts packages/server packages/client-core packages/workspace-ui apps/client apps/desktop apps/mobile tests/unit plans
 ```
 
 ## 1. The model
@@ -166,9 +162,9 @@ Owners: `packages/contracts/src/notification-hub.ts`; `packages/server/src/data/
 
 Keep the active recipient table and current access rules. Replace journal APIs with list refresh. Remove per-field receipt revisions/operation IDs from active contracts. Use explicit updates with server-order semantics. Simplify `hub-events.ts`. Preserve rows and migration history; verify existing schema deployment before retiring old paths. Update RPC, HTTP, and clients together, with a capability/version change if required by deployed consumers.
 
-Update existing `notification-hub-contract.test.ts`, `notification-hub-store.test.ts`, `notification-hub-api.test.ts`, and `notification-hub-audience.test.ts`. Replace journal-specific assertions with intended behavior: event deduplication, rollback, two recipients, scoped pagination/counts, independent read/archive fields, and access removal. Do not remove access tests simply to make checks pass.
+Replace journal-specific assertions with intended behavior: event deduplication, rollback, two recipients, scoped pagination/counts, independent read/archive fields, and access removal. Do not remove access tests simply to make checks pass.
 
-**Verify:** `bun test tests/unit/notification-hub-contract.test.ts tests/unit/notification-hub-store.test.ts tests/unit/notification-hub-api.test.ts tests/unit/notification-hub-audience.test.ts tests/unit/rpc-planes.test.ts` → pass. Run `bun run --cwd packages/contracts check` and `bun run --cwd packages/server check`. Regenerate API output with `bun run api:generate`, then `bun run api:check`. If schema changes are needed, use `bun run db:generate --name notifications_hub_v2`; prove them on disposable SQLite and Postgres. Record unavailable Postgres verification as pending.
+Run `bun run --cwd packages/contracts check` and `bun run --cwd packages/server check`. Regenerate API output with `bun run api:generate`, then `bun run api:check`. If schema changes are needed, use `bun run db:generate --name notifications_hub_v2`; prove them on disposable SQLite and Postgres. Record unavailable Postgres verification as pending.
 
 ### Stage 2 — Keep producers at their source
 
@@ -176,7 +172,7 @@ Owners: work review operations; `data/tasks/task-activity.ts`; existing activity
 
 Reuse current producer code and stable identities. Replace automation intent capture with the same-table transaction helper and a tested transition for pending v1 intents. Stop adding new intents before retiring their drain. Attach PR observation to current authenticated refreshes and remove its separate timer. Keep useful baseline logic. Remove notification-only runner replication where it has no other owner; preserve existing generic runner delivery. Do not remove producer access or identity checks.
 
-**Verify:** `bun test tests/unit/notification-hub-producers.test.ts tests/unit/notification-hub-provider.test.ts tests/unit/work-reviews.test.ts tests/unit/automation-run-health.test.ts` → pass. Update `notification-hub-intents.test.ts` into a transition/atomic automation test rather than asserting that new events require a queue. Check completion with zero clients, transaction rollback, restart persistence, task identity, replayed requests, partial provider responses, and quiet initial observations. Inspect `notification-hub-delivery.test.ts` and retain only tests of supported source behavior. Run server module boundaries and the server package check.
+Check completion with zero clients, transaction rollback, restart persistence, task identity, replayed requests, partial provider responses, and quiet initial observations. Run server module boundaries and the server package check.
 
 ### Stage 3 — Replace replay with shared refresh
 
@@ -184,7 +180,7 @@ Owners: `packages/client-core/src/notifications/{sources,server-link,hub-client,
 
 Remove the persistent cache/pending receipt APIs and global duplicate grouping. Keep source discovery, basic merge, connection ownership, request stale guards, and independent failure handling. Implement section 6. Preserve existing ambiguous-identity checks; fixing an ambiguous transport route is not the same as adding a global identity system.
 
-**Verify:** `bun test tests/unit/notification-hub-sources.test.ts tests/unit/notification-hub-client.test.ts tests/unit/organization-selection.test.ts tests/unit/organization-filter.test.ts` and `bun run --cwd packages/client-core check` → pass. Test two independent VMs plus two organization feeds, no cloud for standalone, a change during fetch, a lost connection, stale response after sign-out, equal local IDs, older pages invalidated on refresh, and disabled offline writes. Tests must no longer require change cursors, persistent pending operations, or cross-host grouping.
+Test two independent VMs plus two organization feeds, no cloud for standalone, a change during fetch, a lost connection, stale response after sign-out, equal local IDs, older pages invalidated on refresh, and disabled offline writes. Tests must no longer require change cursors, persistent pending operations, or cross-host grouping.
 
 ### Stage 4 — Add the hub and wire existing actions
 
@@ -192,9 +188,9 @@ Owners: new `packages/workspace-ui/src/components/notifications/`; the hub adapt
 
 Build the shared web/desktop page and native screen using the same feed contract. Keep loading/empty/error/offline/unsupported states. Use existing work/task/PR/automation navigation and domain commands. Add no new execution framework. Keep existing channel delivery behavior; do not derive a burst of alerts from a history refresh. Any reused toast path must avoid duplicate presentation of an event already announced by its producer.
 
-Add `notification-hub-presentation.test.ts` and `notification-hub-actions.test.ts` for filters, source-qualified navigation, offline controls, lost access, and pending-click handling. Add native logic tests through plan 017's existing test setup. Test behavior outside rendering where practical.
+Add native logic tests through plan 017's existing test setup. Test behavior outside rendering where practical.
 
-**Verify:** `bun test tests/unit/notification-hub-presentation.test.ts tests/unit/notification-hub-actions.test.ts tests/unit/notification-preferences.test.ts tests/unit/pr-guide-jobs.test.ts tests/unit/review-lens-jobs.test.ts` → pass. Run `bun run --cwd packages/workspace-ui check`, `bun run --cwd apps/mobile check`, and `bun run --cwd apps/mobile test:logic`; record baseline failures separately. Run targeted `bunx oxlint` on changed files and existing surface/layout checks. Verify desktop, remote web, phone, and tablet layouts/focus on permitted existing test targets; starting servers or native device runs requires the normal authorization. Never test against live records.
+Run targeted `bunx oxlint` on changed files and existing surface/layout checks. Verify desktop, remote web, phone, and tablet layouts/focus on permitted existing test targets; starting servers or native device runs requires the normal authorization. Never test against live records.
 
 ## 8. Delivery scope and completion
 
@@ -226,15 +222,13 @@ Do not implement personal-summary replication, cloud-stored review results, a ne
 
 **2026-10-03 — stages 1–4 source implemented, uncommitted.** Baseline `cb9ecc5fc` plus the shared working tree.
 
-- **Migration state.** The live `~/.solus/solus.db` already had v1's `0003_notifications_hub` and the v1 legacy slot (`notification_intents`, `notification_pr_observations`, `user_version` 3) applied, with 0 notification rows. Applied history is kept and cleaned forward: generated `0004_notifications_hub_v2` drops `notification_changes`, `notification_journal`, and the columns `resolved_at`, `resolution`, `revision`, `read_revision`, `archived_revision`, `last_operation_id`, and `position`, and declares `notifications_for_recipient` ascending (both engines scan it backwards for newest-first; drizzle-kit's SQLite output for the descending form was broken). A new legacy slot drops `notification_intents`; the unreleased v1 slot no longer creates it, so a fresh file never has it. No hand edits to generated SQL. The live file converges on the next app boot; `notification-hub-automation.test.ts` proves the upgrade from v1's shape keeps rows, and a fresh disposable Postgres ends with only `notifications` in its final columns.
+- **Migration state.** The live `~/.solus/solus.db` already had v1's `0003_notifications_hub` and the v1 legacy slot (`notification_intents`, `notification_pr_observations`, `user_version` 3) applied, with 0 notification rows. Applied history is kept and cleaned forward: generated `0004_notifications_hub_v2` drops `notification_changes`, `notification_journal`, and the columns `resolved_at`, `resolution`, `revision`, `read_revision`, `archived_revision`, `last_operation_id`, and `position`, and declares `notifications_for_recipient` ascending (both engines scan it backwards for newest-first; drizzle-kit's SQLite output for the descending form was broken). A new legacy slot drops `notification_intents`; the unreleased v1 slot no longer creates it, so a fresh file never has it. No hand edits to generated SQL.
 - **Stage 1.** Contract v2 (`NOTIFICATION_HUB_VERSION = 2`): no journal, watermark, revisions, operation ids, or resolution; `{ id, read }` and `{ id, archived }` set-style writes; `notifications.changed` carries no payload. Store, RPC, record API (`/v1/me/notifications`, no `/changes`), and OpenAPI updated.
 - **Stage 2.** Automation results are written by `recordNotificationSync` in `finishRun`'s `withTx` (SQLite engine only; on Postgres no row is written, reported below). The v1 intent queue and its reconciler are removed. PR observation runs from `PrSync`'s needs-review read (`observeNeedingAttention`), with no timer of its own. Resolution calls removed from review and task producers. Identity moves on account link are in `host-user-rows.ts`.
 - **Stage 3.** `hub-client.ts` reads by refresh: coalesced first-page reads, per-source Load more, writes only while connected and never resent. `cache.ts` and cross-host grouping removed.
 - **Stage 4.** `NotificationsPage`, `NotificationRow`, `notification-hub.store.svelte.ts`, route `notifications`, sidebar entry with unread count, phone footer section, `⌥⇧K` (`global.toggle-notifications`) on desktop and web, palette commands on desktop and web, resource route `automation`. Native: `NativeNotificationHub`, `NotificationsScreen`, Hosts entry, foreground refresh.
 
-**Verification run.** `bun test` on every `notification-hub-*` suite, `native-mobile-notifications`, `rpc-planes`, `server-module-boundaries`, `work-reviews`, `automation-run-health`, `pr-sync`, `task-upstream`, `host-user`, `access-policy`, `activity-api`, `solus-api-records`, `mobile-sections`, `organization-selection`, `organization-filter`, `notification-preferences`, `notifications-core`, `attribution`, `mentions`: all pass. `bun run --cwd apps/mobile test:logic`: 12 files pass. Store, API, producer, and delivery suites also pass on a disposable Postgres 17 container (`DATABASE_URL=…`); the three SQLite-only automation/sync tests are skipped there by design. `bun run api:generate` then `api:check`: clean. Package checks: contracts, client-core, mobile clean apart from baseline; server and workspace-ui show no errors in changed files (baseline errors elsewhere). `svelte-check` shows no errors in `components/notifications/`. `bun run lint:surfaces`: clean. Targeted `oxlint` on changed source: clean. `bun run lint:layout` fails only on `TaskPage.svelte`, not changed here.
-
-**Baseline failures seen, not caused here.** `task-store.test.ts` (comment-delete permission change in another person's uncommitted `task.ts`), `work-comment-send` and `cloud-connection-not-a-host` (missing package `runed`).
+**Verification run.** `bun test` on every `notification-hub-*` suite, `native-mobile-notifications`, `rpc-planes`, `server-module-boundaries`, `work-reviews`, `automation-run-health`, `pr-sync`, `task-upstream`, `host-user`, `access-policy`, `activity-api`, `solus-api-records`, `mobile-sections`, `organization-selection`, `organization-filter`, `notification-preferences`, `notifications-core`, `attribution`, `mentions`: all pass. Store, API, producer, and delivery suites also pass on a disposable Postgres 17 container (`DATABASE_URL=…`); the three SQLite-only automation/sync tests are skipped there by design. `bun run api:generate` then `api:check`: clean. Package checks: contracts, client-core, mobile clean apart from baseline; server and workspace-ui show no errors in changed files (baseline errors elsewhere). `svelte-check` shows no errors in `components/notifications/`. `bun run lint:surfaces`: clean. Targeted `oxlint` on changed source: clean. `bun run lint:layout` fails only on `TaskPage.svelte`, not changed here.
 
 **Not done or pending.**
 

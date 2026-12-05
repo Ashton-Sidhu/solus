@@ -13,14 +13,8 @@
   import type { ReachPath } from "./lib/fleet-reach";
   import type { FannedRoutes } from "./lib/fleet-routes";
 
-  /** What the map draws, in the map's own coordinates: this device at the center,
-   *  a zone for your machines, for Solus Cloud, and for the hosts shared with you,
-   *  the routes to each host, and the lines between your hosts. The frame around
-   *  it (`FleetMap`) scales and pans it. A zone too full for cards shows tiles, and
-   *  can open in place to show a card for each host. */
   interface Props {
     map: MapLayout;
-    /** Every host, this device among them. */
     machines: FleetMachine[];
     colorMode: TileColorMode;
     query: string;
@@ -29,14 +23,11 @@
     selectedId: string | null;
     pickedIds: ReadonlySet<string>;
     selectedEdgeId: string | null;
-    /** The one host Tab reaches. */
     currentId: string | null;
     wires: ReadonlyMap<string, FannedRoutes>;
     reachPaths: ReachPath[];
-    /** The host whose handle is being dragged: it keeps its handle and a ring. */
     dragSourceId: string | null;
     dropStateOf: (serverId: string) => "ok" | "no" | null;
-    /** The found machine a dragged handle is over: a drop there adds it. */
     dropFoundKey: string | null;
     canIntroduce: (serverId: string) => boolean;
     labelOf: (serverId: string) => string;
@@ -66,7 +57,6 @@
   const isGroupLit = (hosts: FleetMachine[]) => !focusId || hosts.some((machine) => isLit(machine.serverId));
 </script>
 
-<!-- Zones, each as tall as its rows. A full zone holds one tile for each host, by organization or owner. -->
 {#each map.zones as { zone, hosts, isFull, isOpen, moreFound, box } (zone.id)}
   {@const summary = rollup(hosts)}
   <div
@@ -80,7 +70,6 @@
   >
     <div class="flex shrink-0 items-center gap-1 px-1" style:height="{ZONE_HEADER}rem">
       <p class="min-w-0 flex-1 truncate text-chrome-dense font-medium text-(--solus-text-secondary)">{zone.label}</p>
-      <!-- The found machines the zone has no row for: the Add page lists them all. -->
       {#if moreFound}
         <button
           type="button"
@@ -157,16 +146,13 @@
 <FleetRouteWires {map} {wires} {isLit} {focusId} />
 <FleetReachLines paths={reachPaths} {selectedEdgeId} {focusId} {labelOf} {onSelectEdge} />
 
-<!-- The status of the fleet on one line, above this device, where no line passes. -->
 <div class="absolute z-20 w-max -translate-x-1/2 -translate-y-full" style:left="{map.hub.x}%" style:top="calc({map.hub.y}% - 2.5rem)">
   <FleetStatusLine {machines} />
 </div>
 
-<!-- This device: the center. A web client has no host of its own, so its center is the browser. -->
 <div class="absolute z-20 -translate-1/2" style:left="{map.hub.x}%" style:top="{map.hub.y}%" style:width="{map.hub.w}%">
   {#if device}
     {@const dropState = dropStateOf(device.serverId)}
-    <!-- The outline of a pick or a drop is on the wrapper: the button's own outline stays off for its focus ring. -->
     <div
       class="group relative rounded-xl
         {dropState === 'ok' ? 'outline-2 outline-offset-2 outline-(--success)' : dropState === 'no' ? 'outline-2 outline-offset-2 outline-dashed outline-(--solus-status-error)' : pickedIds.has(device.serverId) ? 'outline-2 outline-offset-2 outline-dashed outline-foreground' : ''}"
@@ -219,7 +205,6 @@
   {/if}
 </div>
 
-<!-- The rows of a zone with room: a card for each host, then room to grow. -->
 {#each map.zones as { zone, rows } (zone.id)}
   {#each rows as { slot, at } (slotKey(slot))}
     {#if slot.kind === "host"}
@@ -272,7 +257,6 @@
   {/each}
 {/each}
 
-<!-- Room to grow is a dashed outline, not a card: it is not a host yet. -->
 {#snippet foundCard(machine: FoundMachine, at: Point)}
   <button
     type="button"
@@ -300,7 +284,6 @@
   </button>
 {/snippet}
 
-<!-- A zone whose hosts are not read yet: nothing is kept from an earlier start. -->
 {#snippet unreadCard(zoneId: FleetZoneId, label: string, state: "loading" | "failed", at: Point)}
   {#if state === "loading"}
     <p

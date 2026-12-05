@@ -23,15 +23,11 @@
   } = $props()
   const element = $derived(node.type === 'element' ? node : null)
   const alert = $derived(element ? alertKind(element) : null)
-  // Only a local document can name a file on its host.
   const localVideo = $derived(element && policy === 'local' ? paragraphLocalVideoSource(element) : '')
   const checkbox = $derived(element ? taskCheckbox(element) : undefined)
   const mermaid = $derived(element ? mermaidFenceSource(element) : null)
   const fence = $derived(element ? fencedCode(element) : null)
-  // Only a local document stores mentions of organization members.
   const mention = $derived(element && policy === 'local' ? personMentionOf(element) : null)
-  // A pull request surface signs GitHub media on its host, so a private
-  // repository's images and videos show.
   const mediaLocation = getGithubMediaLocation()
   const mediaServerId = $derived(policy === 'remote' ? (mediaLocation?.().serverId ?? null) : null)
   const mediaRepository = $derived(mediaLocation?.().repository)
@@ -47,7 +43,6 @@
   })
   const signsImage = $derived(!!mediaServerId && !!imageSource && githubMediaFetchUrl(imageSource) !== null)
   const signsMedia = $derived(!!mediaServerId && !!mediaSource && githubMediaFetchUrl(mediaSource) !== null)
-  // The signed copy did not load: show the author's URL instead.
   function signedImageFailed(serverId: string, src: string | null) {
     if (src && src !== imageSource) githubMediaSources.refuse(serverId, imageSource, mediaRepository)
   }
@@ -83,7 +78,6 @@
   {:else if checkbox}
     <MarkdownListItem task checked={!!checkbox.properties.checked}>{@render children()}</MarkdownListItem>
   {:else if hideTaskCheckbox && element.tagName === 'input' && element.properties.type === 'checkbox'}
-    <!-- The parent list item supplies the accessible, read-only checkbox. -->
   {:else if element.tagName === 'code' && parentTag !== 'pre'}
     <CodeSpan text={nodeText(element)} />
   {:else if element.tagName === 'img' && policy === 'local'}
@@ -104,8 +98,6 @@
   {:else if element.tagName === 'a' && policy === 'local'}
     <MarkdownLink href={String(element.properties.href ?? '')} text={nodeText(element)}>{@render children()}</MarkdownLink>
   {:else if element.tagName === 'table'}
-    <!-- A table wider than its column scrolls instead of pushing past the
-         comment's edge. -->
     <div class="max-w-full overflow-x-auto"><table {...attributes}>{@render children()}</table></div>
   {:else if voidElements.has(element.tagName)}
     <svelte:element this={element.tagName} {...attributes} />

@@ -4,19 +4,9 @@ import { join } from 'path'
 import type { z } from 'zod'
 import { dataDir } from '../platform/paths'
 
-/**
- * HMAC capabilities for URLs a client uses without a bearer token: signed asset
- * reads and streamed attachment uploads. A leaf, so the asset and attachment
- * modules can both sign without importing each other.
- *
- * The signature proves only that this host minted the payload. Each caller
- * parses the payload with its own strict schema, and the schemas do not
- * overlap, so a token minted for one purpose cannot be spent on the other.
- */
 
 let cachedSecret: { path: string; value: Buffer } | null = null
 
-/** One random asset-capability secret per host data directory. */
 export function getAssetSigningSecret(): Buffer {
   const stateDir = join(dataDir(), 'state')
   const secretPath = join(stateDir, 'asset-signing-secret')
@@ -46,8 +36,6 @@ export function signToken<T>(payload: T, secret: Buffer): string {
   return `${encoded}.${signature}`
 }
 
-/** The payload of a token this host signed, parsed by the caller's schema, or
- *  null when the signature or the shape is wrong. */
 export function readSignedToken<T>(token: string, secret: Buffer, schema: z.ZodType<T>): T | null {
   const separator = token.lastIndexOf('.')
   if (separator <= 0 || separator === token.length - 1) return null

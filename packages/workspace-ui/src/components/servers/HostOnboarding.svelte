@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * The setup of a new host, as a modal drawn like first-run onboarding
-   * (docs/plans/one-page-onboarding.md) without its projects: pair the host,
-   * connect its agents, then GitHub (`lib/host-stage.ts`). The footer has Skip
-   * (`esc`) and the one primary (`↵`), as onboarding does.
-   */
   import { tick } from "svelte";
   import { Dialog } from "bits-ui";
   import { X as XIcon } from "@lucide/svelte";
@@ -21,7 +15,6 @@
   import { onboardingHeading, SETUP_PROVIDERS } from "./lib/host-onboarding";
   import { githubFollowThroughFailure, hostStage, hostStageCopy, hostStageFooter, hostStageProgress, type HostStageStep } from "./lib/host-stage";
 
-  // The setup lives on the host, not on this modal: the steps read the host's own session.
   const setup = $derived(store.setup);
   const isPairing = $derived(store.phase === "pairing");
   const hostName = $derived(store.hostName || store.host?.label || "this host");
@@ -43,7 +36,6 @@
   );
   const githubFailure = $derived(githubFollowThroughFailure(setup?.readiness ?? null, setup?.stepError));
 
-  // One primary carries the whole handshake: each pairing view names what pressing it does.
   const pairingAction = $derived.by(() => {
     switch (store.pairingView) {
       case "ssh-target":
@@ -83,7 +75,6 @@
     void focusPrimary();
   }
 
-  /** Skip leaves the open step for later; nothing comes before pairing, so there it closes. */
   function runSecondary() {
     if (stage.open === null || stage.open === "pair") return close();
     store.skipStep(stage.open);
@@ -99,29 +90,22 @@
     const target = event.target instanceof HTMLElement ? event.target : null;
     if (event.key === "Escape") {
       event.preventDefault();
-      // Escape in a field leaves the field first.
       if (target && isTypingTarget(target)) target.blur();
       else runSecondary();
       return;
     }
     if (event.key !== "Enter" || event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-    // Fields of the pairing forms submit themselves; buttons and links answer Enter themselves.
     if (target && (target.closest("form") || target.closest("button, a"))) return;
     event.preventDefault();
     runPrimary();
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => store.isOpen && !store.isEmbedded && !!(store.host || store.pairingTarget) });
 </script>
 
 {#if store.isOpen && !store.isEmbedded && (store.host || store.pairingTarget)}
-  <!-- A bits-ui dialog, so its focus scope stacks over an open Settings, whose trap would otherwise take focus back from every field here.
-       Above Settings (z-[10000]). Escape and outside clicks stay with `onKeydown`: Escape leaves a field first, then skips. -->
   <Dialog.Root open>
     <Dialog.Portal>
-      <!-- A dim layer, not modal-backdrop's blur: the stage opens over Settings, which already blurs the workspace,
-         and a second full-window blur over the live host map made every interaction slow. -->
       <Dialog.Overlay class="pointer-events-auto fixed inset-0 z-[10001] bg-[color-mix(in_srgb,var(--background)_60%,transparent)] dark:bg-[color-mix(in_srgb,var(--background)_64%,transparent)]" />
       <Dialog.Content
         bind:ref={content}
@@ -150,7 +134,6 @@
         </Button>
       </header>
 
-      <!-- flex-auto, not flex-1: the stage sizes to its content and scrolls only once the viewport cap bites. -->
       <div class="min-h-0 flex-auto overflow-y-auto px-8 pt-6 pb-8">
         <ol class="m-0 list-none border-t border-(--hairline) p-0" aria-label="Setup steps">
           {#each stage.entries as entry, index (entry.step)}

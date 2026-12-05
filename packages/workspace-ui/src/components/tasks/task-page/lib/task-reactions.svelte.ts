@@ -6,8 +6,6 @@ import type { TaskReaction } from '@solus/contracts/task-data';
 import { toasts } from '../../../../lib/toasts';
 import type { ReactionWrites } from '../../../prs/lib/pr-reactions.svelte';
 
-/** The reactions of one target (the issue or one comment) in the shape the
- *  pull request reaction bar draws. The provider does not say who reacted. */
 export function taskReactions(
   reactions: readonly TaskReaction[],
   targetId: string,
@@ -26,9 +24,6 @@ interface Overlay {
   value: PrReactions;
 }
 
-/** The reaction writes of one issue page. A write shows at once and stays
- *  until `TaskDataStore.react` has read the provider again. A target of
- *  `null` is the issue itself. */
 export class TaskPageReactions implements ReactionWrites {
   #overlays = new SvelteMap<string, Overlay>();
 
@@ -59,7 +54,6 @@ export class TaskPageReactions implements ReactionWrites {
         }),
       )
       .finally(() => {
-        // A later toggle of this target is still waiting; its look stands.
         if (this.#overlays.get(key) === overlay) this.#overlays.delete(key);
       });
   }

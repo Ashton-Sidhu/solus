@@ -17,7 +17,6 @@
   let saving = $state(false);
   let error = $state<string | null>(null);
 
-  /** The URLs box takes focus once it holds the chosen folder's URLs; until then it is disabled. */
   function focusWhenLoaded(element: HTMLTextAreaElement): void {
     if (loading || loadedPath !== checkoutPath) return;
     element.focus();

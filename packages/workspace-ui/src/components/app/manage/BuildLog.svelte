@@ -5,7 +5,6 @@
   import { Button } from "../../ui/button";
   import MarkdownAlert from "../../ui/MarkdownAlert.svelte";
 
-  /** The text of one version's build (docs/plans/apps.md §1). A build that still runs has more text later: the owner reads it again. */
   interface Props {
     serverId: string;
     appId: string;
@@ -15,8 +14,6 @@
   let { serverId, appId, version, isBuilding }: Props = $props();
 
   let attempt = $state(0);
-  // Read when the person opens it, again when they ask, and once more when the build ends:
-  // not when the app's row changes.
   const readKey = $derived([serverId, appId, version, isBuilding, attempt].join("\n"));
   const log = $derived.by(() => {
     void readKey;

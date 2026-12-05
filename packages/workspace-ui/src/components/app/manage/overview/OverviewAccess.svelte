@@ -5,15 +5,9 @@
   import { hostFoldersText } from "../lib/overview";
   import StateIcon from "../StateIcon.svelte";
 
-  /**
-   * What the active version may use, plain on the page: the network hosts, the
-   * integrations with whether the reader has each one connected, and the host
-   * folders it reads and writes.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
-    /** Undefined until the host answers with the app's state. */
     state: AppState | undefined;
   }
   let { serverId, app, state: appState }: Props = $props();

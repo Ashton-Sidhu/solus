@@ -3,16 +3,8 @@ import type { IntegrationPrompt, IntegrationPromptSignIn } from "@solus/contract
 import { GLYPH } from "./kinds";
 import type { MenuItem } from "./rows";
 
-/**
- * The `/` menu's MCP band (docs/plans/mcp-first-class.md §10): one row for
- * each MCP prompt, with its description and argument hint, then one row for
- * each server whose prompts wait on the person's sign-in. A prompt whose
- * command a Solus or provider command already has is left out: the command
- * wins, so a typed line always means one thing.
- */
 export function mcpPromptItems(
   list: { prompts: readonly IntegrationPrompt[]; signIn: readonly IntegrationPromptSignIn[] },
-  /** The titles of the menu's other commands, without the leading `/`. */
   commandTitles: readonly string[],
 ): MenuItem[] {
   const prompts = promptsBesideCommands(list.prompts, commandTitles.map((title) => `/${title}`));

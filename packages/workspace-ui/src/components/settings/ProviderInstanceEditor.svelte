@@ -19,13 +19,10 @@
   import { workPolicy } from "../../contexts/policy/work-policy.svelte";
 
   let { serverId, instance, revision, client, saving }: { serverId: string; instance: ProviderInstance; revision: number; client: ProviderInstancesClient; saving: boolean } = $props();
-  // The launch fields the policy of the window's organization's work owns (plans/030 §6.4).
   const launch = $derived(launchLockNotes(launchLock(workPolicy(serverId), instance.provider)));
   let draft = $state(untrack(() => structuredClone(instance)));
   const hostAgent = $derived(hosts.get(serverId).machineInfo?.agents?.find((agent) => agent.id === instance.provider));
-  // The executable an empty binary path starts, as the host resolved it. A guest reads no path.
   const defaultBinary = $derived(hostAgent?.binaryPath ?? DEFAULT_INSTANCE_BINARIES[instance.provider]);
-  // Google Antigravity's list is the models agy offered this account; a saved custom model is the instance's own.
   const offered = $derived.by(() => {
     const profiles = offeredModelProfiles(hostAgent);
     if (!profiles) return undefined;
@@ -44,7 +41,6 @@
   }
   const isDirty = $derived(JSON.stringify(draft) !== JSON.stringify(instance));
   function discard() { draft = structuredClone(instance); expectedRevision = revision; }
-  // Leave the field out for the default, so that an older host still accepts the save.
   function setAutoMemory(value: "default" | "off") { if (value === "off") draft.autoMemory = value; else delete draft.autoMemory; }
   function addVariable() { draft.environment.push({ name: "", value: "", sensitive: true }); }
 </script>

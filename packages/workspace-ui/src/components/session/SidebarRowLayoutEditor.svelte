@@ -19,6 +19,7 @@
     Type as TypeIcon,
     User as UserIcon,
   } from "@lucide/svelte";
+  import TaskIcon from "../ui/TaskIcon.svelte";
   import type { Component } from "svelte";
   import { getSettingsContext } from "../../contexts";
   import { chosenSkyScene, type SkyScene } from "../../lib/sky-scene";
@@ -56,25 +57,14 @@
   import { SidebarRowLayoutDrag } from "./lib/sidebar-row-layout-drag.svelte";
   import { sidebarRowPreviews } from "./lib/sidebar-row-preview";
 
-  /**
-   * The Session rows dialog's two floating cards (docs/plans/sidebar-row-layout.md):
-   * on the left, a copy of the sidebar with real rows on sample sessions; on
-   * the right, a lane for each line of the row and one for the hidden items,
-   * then Row height, Row spacing, the hover actions, and the tooltip. A chip moves by drag, or by the arrow keys while it has
-   * focus; every change saves at once to the synced personal setting.
-   * `header` is the dialog's title and close button, `footer` its actions.
-   */
   let { header, footer }: { header: Snippet; footer: Snippet } = $props();
 
   const settings = getSettingsContext();
   const layout = $derived(sidebarRowLayoutOf(settings.sidebarRowLayout));
 
-  // The preview's own choices: what the samples look like, never saved.
   const now = Date.now();
   let isSeveralHosts = $state(false);
   let seed = $state(0);
-  // Opens on the sky the sidebar shows now; trying another one here changes
-  // only the preview (Sidebar sky, below in Appearance, is the setting).
   let skyScene = $state<SkyScene>(chosenSkyScene(settings.skySceneChoice, new Date()));
   const SKY_CHOICES = [
     { scene: "dawn", label: "Dawn", icon: DawnIcon },
@@ -91,7 +81,6 @@
     () => lanesEl,
     (key, lane, insertion) => commit(dropSidebarRowToken(layout, key, lane, insertion), key, lane),
   );
-  // While a chip is dragged, the preview shows the row as the drop would leave it.
   const previewLayout = $derived(
     drag.draggedKey && drag.target
       ? dropSidebarRowToken(layout, drag.draggedKey, drag.target.lane, drag.target.insertion)
@@ -108,6 +97,7 @@
     host: LaptopIcon,
     branch: GitBranchIcon,
     pullRequest: GitPullRequestIcon,
+    issues: TaskIcon,
     startedSessions: ListTreeIcon,
     provider: ProviderIcon,
     spacer: SpacerIcon,
@@ -119,7 +109,6 @@
     truncate: "One line",
     wrap: "Up to two lines",
   } satisfies Record<SidebarRowItemForm, string>;
-  // The host's default form drops its name in a narrow sidebar; full keeps it.
   const formLabel = (id: SidebarRowItemId, form: SidebarRowItemForm) => (id === "host" && form === "wide" ? "Auto" : FORM_LABELS[form]);
   const LINE_COUNTS = Array.from({ length: MAX_SIDEBAR_ROW_LINES }, (_, index) => index + 1);
 
@@ -142,7 +131,6 @@
     save(next);
     const token = findSidebarRowToken(next, key)?.token;
     announcement = token ? `${itemLabel(token.id)} moved to ${laneLabel(lane).toLowerCase()}` : `${itemLabel("spacer")} removed`;
-    // The chip may now render in another lane: give it its focus back.
     await focusChip(key);
   }
 
@@ -188,7 +176,6 @@
     announcement = count === 1 ? "The row has one line" : `The row has ${count} lines`;
   }
 
-  // The Lines radio group: the arrow keys step the count and keep focus on it.
   async function onLinesKeydown(event: KeyboardEvent) {
     const step = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : 0;
     if (step === 0) return;
@@ -216,8 +203,6 @@
 />
 
 <div class="flex min-h-0 flex-1 gap-4 @max-[52rem]:flex-col @max-[52rem]:overflow-y-auto">
-  <!-- The preview: a floating copy of the sidebar, with the controls for its
-       samples above it. -->
   <section class="flex w-[clamp(22rem,34%,32rem)] shrink-0 flex-col gap-3 @max-[52rem]:h-[36rem] @max-[52rem]:w-full" aria-label="Preview">
     <div class="flex items-center justify-between gap-2.5 pt-1.5 pr-1 pl-2.5">
       <span class="text-[13px] leading-[1.125rem] font-medium text-(--solus-text-tertiary)">Preview</span>
@@ -262,7 +247,6 @@
     <SidebarPreview layout={previewLayout} {previews} scene={skyScene} />
   </section>
 
-  <!-- The editor, on its own floating card. -->
   <div class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-[1.125rem] bg-(--solus-popover-bg) shadow-[0_0_0_1px_color-mix(in_oklch,var(--foreground)_8%,transparent),0_12px_32px_color-mix(in_oklch,var(--foreground)_12%,transparent)] @max-[52rem]:shrink-0 @max-[52rem]:overflow-visible">
   <div class="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto pt-9 pr-9 pb-9 pl-10 @max-[76rem]:gap-6 @max-[76rem]:pt-7 @max-[76rem]:pr-7 @max-[76rem]:pb-7 @max-[76rem]:pl-8 @max-[52rem]:overflow-visible">
     {@render header()}

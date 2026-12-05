@@ -1,8 +1,3 @@
-/**
- * Scope-aware in-memory LRU cache bounded by entry count, total UTF-8 bytes,
- * and maximum single-entry bytes. Shared across desktop, web, and mobile
- * L1 history caches so account switches drop prior-account entries atomically.
- */
 export interface MemoryByteLruLimits {
   maxEntries: number
   maxBytes: number
@@ -21,14 +16,12 @@ export class MemoryByteLru<T> {
 
   constructor(private readonly limits: MemoryByteLruLimits) {}
 
-  /** Switch active scope, clearing all entries if the scope changed. */
   ensureScope(scope: string): void {
     if (this.scope === scope) return
     this.scope = scope
     this.clear()
   }
 
-  /** Read and promote an entry to most-recently-used. */
   get(key: string): T | undefined {
     const entry = this.entries.get(key)
     if (!entry) return undefined
@@ -37,7 +30,6 @@ export class MemoryByteLru<T> {
     return entry.value
   }
 
-  /** Read without changing recency order. */
   peek(key: string): T | undefined {
     return this.entries.get(key)?.value
   }
@@ -46,7 +38,6 @@ export class MemoryByteLru<T> {
     return this.entries.has(key)
   }
 
-  /** Store `value` if `bytes <= maxEntryBytes`, evicting oldest entries to stay within limits. */
   set(key: string, value: T, bytes: number): boolean {
     if (bytes > this.limits.maxEntryBytes) return false
     const previous = this.entries.get(key)

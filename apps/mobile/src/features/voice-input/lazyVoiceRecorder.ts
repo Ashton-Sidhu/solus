@@ -36,7 +36,6 @@ export interface LazyVoiceRecorder<TRecorderState> extends VoiceRecorder {
   release(): void;
 }
 
-/** Construct lazily: cold startup blocks JS for tens of milliseconds and most composers never record. */
 export function createLazyVoiceRecorder<TStatus, TRecorderState>(input: {
   readonly getDestination: () => RecordingDestination;
   readonly create: (
@@ -101,7 +100,6 @@ export function createLazyVoiceRecorder<TStatus, TRecorderState>(input: {
           }
           if (!selected) return;
           const uid = selected.uid;
-          // Expo never settles a canceled coroutine function's promise, so stop waiting on abort.
           const abandoned = Promise.withResolvers<void>();
           const abandon = () => {
             prepared.cancelInputSelection?.();

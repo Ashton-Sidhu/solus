@@ -126,8 +126,6 @@ export function PullRequestChecksRow(props: RowProps) {
   const m = useMessages();
   const checks = pullRequestChecksSummary(props.pr, m);
   const action = usePullRequestAction(props.params, props.pr);
-  // Open the row when workflows start to wait for this viewer's approval, so
-  // the approval is in view. The reader can fold it again.
   const canApprove = action.available("approve-workflows");
   const [seenApproval, setSeenApproval] = useState(false);
   if (canApprove !== seenApproval) {

@@ -27,7 +27,6 @@ import type { SessionRuntime } from '../session-runtime'
 
 const log = createLogger('SessionSync', 'session-sync.ts')
 
-/** The sub-steps of the `sync` setup step (`SESSION_SYNC_SETUP_STEP`), in order. */
 const SYNC_STEPS = [
   { id: 'fetch', label: 'Fetching session repository' },
   { id: 'preflight', label: 'Checking provider' },
@@ -41,35 +40,26 @@ export type SourceBundle =
   | { state: 'ready'; repositoryPath: string; head: string; source?: 'cloud' | 'host' | 'push' }
   | { state: 'current' | 'diverged' | 'no-repository' | 'commit-failed' }
 
-/** What a host asks a source of a session repository for. */
 export interface SessionSourceRequest {
   sessionId: string
-  /** The head of the local copy; null when this host has none. */
   have: string | null
-  /** The head the client named; null when it named none. */
   wantedHead: string | null
-  /** The host to pull from: the newer copy note's host, else the last run host the client named. */
   sourceHostId: string | undefined
-  /** Where the source writes what it fetched. */
   outFile: string
   signal: AbortSignal
   actor: Actor
 }
 
-/** A place a session repository comes from: the cloud copy or the last run host. */
 export type SessionSource = (request: SessionSourceRequest) => Promise<SourceBundle>
 
-/** What a host needs to make itself current: the prepare request, or the options of a prompt. */
 export interface SessionSyncRequest {
   sessionId: string
   knownHead: string | null
   sourceHostId?: string
   receivedTransferId?: string
-  /** The project's repository, when the client named one: a host with no checkout clones it. */
   repository?: DispatchRepository
 }
 
-/** Where the session is on this host after a sync that changed it. */
 export interface SyncedSession {
   head: string
   cwd: string
@@ -77,7 +67,6 @@ export interface SyncedSession {
   checkout: GitCheckout | null
   provider: AgentId
   threadId: string
-  /** The project folder of the session on its last host, when it differs from here. */
   pathNote?: { from: string; to: string }
 }
 
@@ -92,31 +81,18 @@ export class SessionSyncError extends Error {
 export interface SessionSyncDeps {
   repositories: SessionRepositories
   providerInstalled(provider: AgentId): Promise<boolean>
-  /** The cloud copy, else the host the request names. */
   fetchBundle: SessionSource
-  /** The bundle file of a push this host received; null when it has none with that id for the session. */
   receivedBundle?(transferId: string, sessionId: string): string | null
-  /** Tell the host this sync pulled from that this host has the newer copy now. Best effort. */
   sessionNewerCopy?(sourceHostId: string, sessionId: string, actor: Actor): Promise<void>
   prepareCheckout: PrepareDispatchCheckout
   claimSession?: (sessionId: string, principal: Principal, isProject: boolean) => Promise<void>
-  /** Make a restored member a folder of the session on this host. */
   adoptFolder?: (sessionId: string, path: string, actor: Actor) => Promise<void>
 }
 
-/** A change of the sub-steps, for the card that shows the sync. */
 export type SyncProgress = (substeps: StatusCardSubstep[], failure?: SessionSyncFailure) => void
 
-/**
- * Makes one host current for a session (docs/plans/continue-on-another-host.md
- * decision 13). A turn that needs it runs it as its `sync` setup step
- * (`run-launcher.ts`); `sessionPrepare` runs it only to warm a host. Two syncs
- * of one session run one after the other: the second finds the host current.
- */
 export class SessionSync {
-  /** The last sync of each session, which the next one waits for. */
   private readonly tails = new Map<string, Promise<unknown>>()
-  /** The syncs that `prepare` started, so Stop can end them. */
   private readonly warmups = new Map<string, { id: string; controller: AbortController }>()
 
   constructor(private readonly rt: SessionRuntime, private readonly deps: SessionSyncDeps) {}
@@ -125,27 +101,19 @@ export class SessionSync {
     return readSessionStorage(sessionId)?.head ?? null
   }
 
-  /**
-   * Note that another host has a newer copy of the session (docs/plans/continue-on-another-host.md
-   * decision 14): this host served or pushed it there. A prompt here syncs from that host first.
-   * A host with no copy of the session keeps no note.
-   */
   markNewerCopy(sessionId: string, hostId: string): void {
     getDb().prepare('UPDATE session_storage SET newer_copy_host_id = ? WHERE session_id = ?').run(hostId, sessionId)
   }
 
-  /** The host with a newer copy of the session; null when this host has no note. */
   newerCopyOf(sessionId: string): string | null {
     return readSessionStorage(sessionId)?.newerCopyHostId ?? null
   }
 
-  /** Whether a turn with these options must sync first: a pushed file, the newer copy note, or a head this host does not have. */
   isBehind(sessionId: string, options: Pick<PromptOptions, 'knownHead' | 'receivedTransferId'>): boolean {
     if (options.receivedTransferId || this.newerCopyOf(sessionId)) return true
     return !!options.knownHead && options.knownHead !== this.localHead(sessionId)
   }
 
-  /** Warm this host before a prompt. The prompt itself syncs as its own setup when the host is still behind. */
   prepare(request: SessionPrepareRequest, actor: Actor, deviceId?: string): SessionPrepareResult {
     const { sessionId } = request
     if (!this.isBehind(sessionId, request)) return { state: 'current', head: this.localHead(sessionId) }
@@ -162,7 +130,6 @@ export class SessionSync {
     return this.warmups.get(sessionId)?.id
   }
 
-  /** Stop a sync that `prepare` started. False when none runs. */
   stopWarmup(sessionId: string): boolean {
     const controller = this.warmups.get(sessionId)?.controller
     if (!controller) return false
@@ -170,7 +137,6 @@ export class SessionSync {
     return true
   }
 
-  /** Make this host current for the session. It never throws: a failure is its result. */
   async sync(request: SessionSyncRequest, actor: Actor, deviceId: string | undefined, signal: AbortSignal, progress: SyncProgress): Promise<SessionSyncResult> {
     const { sessionId } = request
     const previous = this.tails.get(sessionId)
@@ -186,7 +152,6 @@ export class SessionSync {
     }
   }
 
-  /** The card of a sync that `prepare` started: no turn owns it. */
   private warmupCard(sessionId: string, sourceHostId: string | undefined): SyncProgress {
     return (substeps, failure) => {
       const isDone = substeps.every((substep) => substep.status === 'done' || substep.status === 'skipped' || substep.status === 'warning')
@@ -199,7 +164,6 @@ export class SessionSync {
     }
   }
 
-  // The ordered sync owns its cleanup across all five stages.
   // eslint-disable-next-line complexity
   private async run(request: SessionSyncRequest, actor: Actor, deviceId: string | undefined, signal: AbortSignal, progress: SyncProgress): Promise<SessionSyncResult> {
     const { sessionId } = request
@@ -221,7 +185,6 @@ export class SessionSync {
     let currentStep: Step = 'fetch'
     const newWorktrees: Array<{ projectRoot: string; path: string }> = []
     try {
-      // The manifest is in the source bundle. Nothing local changes before it is read.
       set('fetch', 'active')
       signal.throwIfAborted()
       const fetched = await this.fetch(request, sourceHostId, local?.head ?? null, join(scratch, 'source.bundle'), signal, actor)
@@ -232,7 +195,6 @@ export class SessionSync {
         set('fetch', 'done')
         return { state: 'current', head: local.head }
       }
-      // Where the bytes came from: a pushed file, the cloud copy, or a host this one dialed.
       if (fetched.state === 'ready') log.info('session_sync_fetched', { sessionId, source: fetched.source, sourceHostId: fetched.source === 'host' ? sourceHostId ?? null : null })
       if (fetched.state !== 'ready') throw new SessionSyncError(fetched.state === 'diverged' ? 'diverged' : fetched.state === 'commit-failed' ? 'commit-failed' : 'no-repository', `The source returned ${fetched.state}.`)
       const repository = local?.repository ?? sessionRepositoryName('staging', sessionId)
@@ -269,7 +231,6 @@ export class SessionSync {
       let gitCheckout: GitCheckout | null = null
       const previousManifest = local?.head ? await this.deps.repositories.named(local.repository, signal).readManifest(local.head).catch(() => null) : null
       const members: string[] = []
-      // The working repository first: a member that cannot be restored must not leave the session without its own.
       for (const entry of [...manifest.repositories].sort((a, b) => Number(b.working) - Number(a.working))) {
         const root = await this.checkoutOf(entry, request, actor, deviceId, signal)
         if (!root) {
@@ -288,8 +249,6 @@ export class SessionSync {
           members.push(restored.worktreePath)
         }
       }
-      // A member the session never changed is copied from its remote at the commit it had (decision 11).
-      // One that cannot be is a warning row: the session goes on without it.
       for (const member of manifest.unchangedMembers) {
         const copied = await this.copyUnchanged(member, sessionId, actor, deviceId, signal)
         if (copied.made) newWorktrees.push(copied.made)
@@ -333,14 +292,12 @@ export class SessionSync {
       await this.deps.repositories.named(finalRepository, signal).fetchBundle(fetched.repositoryPath, wasRefused)
       getDb().prepare('INSERT INTO session_storage (session_id, repository, head, turn_count) VALUES (?, ?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET head = excluded.head, turn_count = excluded.turn_count')
         .run(sessionId, finalRepository, head, manifest.turns.length)
-      // A fetched cloud head is already pushed, with all the bytes of its history.
       if (fetched.source === 'cloud') {
         const pushedBytes = await this.deps.repositories.named(finalRepository, signal).newObjectBytes(null, head)
         getDb().prepare('UPDATE session_storage SET pushed_head = ?, reported_head = ?, pushed_bytes = ?, push_refused_head = NULL, push_error_reason = NULL WHERE session_id = ?').run(head, head, pushedBytes, sessionId)
       }
       clearNewerCopy(sessionId)
       if (gitCheckout) this.rt.sessionCheckouts.setSessionGitEnvironment(sessionId, cwd, gitCheckout)
-      // The source keeps running only what it ran before: it holds a note that this host is newer now.
       if (fetched.source === 'host' && sourceHostId) {
         void this.deps.sessionNewerCopy?.(sourceHostId, sessionId, actor).catch((error) => log.warn('session_newer_copy_report_failed', { sessionId, sourceHostId, error: error instanceof Error ? error.message : String(error) }))
       }
@@ -360,7 +317,6 @@ export class SessionSync {
     }
   }
 
-  /** The bundle of the sync: a pushed file this host received, else the cloud copy or the host that has the newer copy. */
   private async fetch(request: SessionSyncRequest, sourceHostId: string | undefined, have: string | null, outFile: string, signal: AbortSignal, actor: Actor) {
     const { sessionId, receivedTransferId } = request
     if (!receivedTransferId) return this.deps.fetchBundle({ sessionId, have, wantedHead: request.knownHead, sourceHostId, outFile, signal, actor })
@@ -369,7 +325,6 @@ export class SessionSync {
     return { state: 'ready' as const, repositoryPath: path, head: '', source: 'push' as const }
   }
 
-  /** Each provider of the session's threads can take its thread here, and the person has a seat for it. */
   private async preflight(manifest: SessionManifest, actor: Actor): Promise<Map<AgentId, TurnSeat | null>> {
     const active = manifest.lineage.at(-1) ?? manifest.threads.at(-1)!
     const metadata = this.rt.getMetadataFor(providerOf(active.provider))
@@ -392,19 +347,12 @@ export class SessionSync {
     return seats
   }
 
-  /**
-   * The checkout of a repository on this host: the one it has, else a clone of
-   * the project the client named, else a clone of its remote. A repository with
-   * no remote starts empty: its bundles carry its whole history.
-   */
   private async checkoutOf(entry: SessionManifestRepository, request: SessionSyncRequest, actor: Actor, deviceId: string | undefined, signal: AbortSignal): Promise<string | null> {
     const existing = entry.repositoryKey ? existingDispatchCheckout(projectsRootFor(actor.principal), entry.repositoryKey) : null
     if (existing) return existing
     const repository = entry.working && request.repository ? request.repository : entry.remoteUrl ? { cloneUrl: entry.remoteUrl } : null
     if (repository) return this.deps.prepareCheckout(repository, { principal: actor.principal, deviceId }, { signal, onOutput: () => {} }, 'repository')
     if (entry.working) return null
-    // A member with no remote gets a repository of its own on this host, next to the clones. Its
-    // folder stays on an unborn branch of its own, so the session's worktree can take any branch.
     const root = join(projectsRootFor(actor.principal), `${entry.name}-${request.sessionId.slice(0, 8)}`)
     if (!existsSync(join(root, '.git'))) {
       await mkdir(root, { recursive: true })
@@ -413,12 +361,6 @@ export class SessionSync {
     return root
   }
 
-  /**
-   * A copy of a member the session never changed, in a worktree of its own at the
-   * commit the member had: the checkout this host has (fetched), else a clone of
-   * its remote. A commit that the remote does not have gives the tip of its branch
-   * and a warning. A member with no remote stays on its host.
-   */
   private async copyUnchanged(member: SessionManifestUnchangedMember, sessionId: string, actor: Actor, deviceId: string | undefined, signal: AbortSignal): Promise<{ path?: string; made?: { projectRoot: string; path: string }; warning?: string }> {
     const existing = member.repositoryKey ? existingDispatchCheckout(projectsRootFor(actor.principal), member.repositoryKey) : null
     if (!existing && !member.remoteUrl) return { warning: NO_REMOTE_DETAIL }
@@ -432,7 +374,6 @@ export class SessionSync {
     }
     const { sha, warning } = await unchangedCommitIn(root, member, signal)
     if (!sha) return { path: root, warning }
-    // A branch of this host at another commit is not moved: the session gets a branch of its own.
     const local = member.branch ? await commitIn(root, `refs/heads/${member.branch}`, signal) : null
     const branch = member.branch && (!local || local === sha) ? member.branch : `solus/session-${sessionId}`
     try {
@@ -444,7 +385,6 @@ export class SessionSync {
     }
   }
 
-  /** The worktree and the tree the working repository had after the last sync to this host. */
   private async previousWorktree(sessionId: string, organizationId: string, previousManifest: SessionManifest | null, name: string, hasLocalHead: boolean): Promise<{ path: string; treeSha: string } | undefined> {
     const previousCode = previousManifest ? lastTreeOf(previousManifest, name) : null
     if (!previousCode) return undefined
@@ -454,7 +394,6 @@ export class SessionSync {
     return path ? { path, treeSha: previousCode } : undefined
   }
 
-  /** Restore one repository from its bundles: each turn's, then the checkpoint's when it is newer than the last turn. */
   private async restore(manifest: SessionManifest, entry: SessionManifestRepository, staged: SessionRepository, projectRoot: string, scratch: string, signal: AbortSignal, sessionId: string, previousWorktree: { path: string; treeSha: string } | undefined) {
     const captures = manifest.turns.flatMap((turn) => turn.code.filter((code) => code.repository === entry.name))
     const checkpoint = checkpointIsNewer(manifest) ? manifest.checkpoint!.code.find((code) => code.repository === entry.name) : undefined
@@ -497,7 +436,6 @@ export class SessionSync {
   }
 }
 
-/** The commit of an unchanged member to check out in `root`: its own, else the tip of its branch with a warning. */
 async function unchangedCommitIn(root: string, member: SessionManifestUnchangedMember, signal: AbortSignal): Promise<{ sha: string | null; warning?: string }> {
   if (member.headSha && await commitIn(root, member.headSha, signal)) return { sha: member.headSha }
   const short = member.headSha?.slice(0, 7) ?? 'of the member'
@@ -507,24 +445,20 @@ async function unchangedCommitIn(root: string, member: SessionManifestUnchangedM
     : { sha: null, warning: `Commit ${short} is not on the remote. The member stays as this host has it.` }
 }
 
-/** The commit `revision` names in `root`; null when the repository does not have it. */
 async function commitIn(root: string, revision: string, signal: AbortSignal): Promise<string | null> {
   return runAsync('git', ['rev-parse', '--verify', '--quiet', `${revision}^{commit}`], root, { signal }).then((sha) => sha || null, () => null)
 }
 
-/** This host is current: its newer copy note goes. */
 function clearNewerCopy(sessionId: string): void {
   getDb().prepare('UPDATE session_storage SET newer_copy_host_id = NULL WHERE session_id = ?').run(sessionId)
 }
 
-/** The provider a manifest names, when this release knows it. */
 function providerOf(name: string): AgentId {
   const parsed = agentIdSchema.safeParse(name)
   if (!parsed.success) throw new SessionSyncError('provider-unavailable', `The ${name} provider is not supported on this host.`)
   return parsed.data
 }
 
-/** The tree a repository had at the last capture of `manifest`. */
 function lastTreeOf(manifest: SessionManifest, name: string): string | null {
   const checkpoint = checkpointIsNewer(manifest) ? manifest.checkpoint!.code.find((code) => code.repository === name) : undefined
   if (checkpoint) return checkpoint.treeSha

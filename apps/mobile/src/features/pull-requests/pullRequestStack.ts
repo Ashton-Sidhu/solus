@@ -42,7 +42,6 @@ export function pullRequestStackMerge(
   return { position: position + 1, layers, heads, reason };
 }
 
-/** Saved membership supplies navigation while offline, never revisions for a merge. */
 export function savedPullRequestStack(
   links: readonly ThreadPullRequestLink[],
   reference: PullRequestRef,
@@ -83,7 +82,6 @@ export function savedPullRequestStack(
   };
 }
 
-/** The list summary describes the layer it was opened from, so another layer's route drops it. */
 export function pullRequestLayerParams<Params extends { readonly initialSummary?: unknown }>(
   params: Params,
   number: number,

@@ -7,7 +7,6 @@ import { startsAtHome } from '../../../files/host-path'
 import type { AgentTool } from './agent-tool'
 import type { PersonRpcHost } from './person-rpc'
 
-/** The admitted turn's caller, forwarded to the same RPC gate the clients use. */
 export interface ProjectToolCaller {
   clientId: string
   principal: Principal
@@ -17,24 +16,16 @@ export interface ProjectToolCaller {
 export interface ProjectToolHost {
   create(request: Parameters<SolusAPI['setupCreateProject']>[0], caller: ProjectToolCaller): ReturnType<SolusAPI['setupCreateProject']>
   clone(request: Parameters<SolusAPI['setupCloneProject']>[0], caller: ProjectToolCaller): ReturnType<SolusAPI['setupCloneProject']>
-  /**
-   * Make the new folder a folder of the calling session, and a root of its
-   * codebase when `addToCodebase` is true and no root holds it
-   * (docs/plans/codebases.md decision 11).
-   */
   adopt(sessionId: string, path: string, addToCodebase: boolean): Promise<{ addedToCodebase: boolean }>
-  /** The RPCs of a person's client that the project and codebase record tools send, through its gate. */
   rpc: PersonRpcHost
 }
 
 let host: ProjectToolHost | null = null
 
-/** Bound to this host's project handlers at boot. */
 export function setProjectToolHost(next: ProjectToolHost | null): void {
   host = next
 }
 
-/** The host the project tools act through; null before boot. */
 export function projectToolHost(): ProjectToolHost | null {
   return host
 }
@@ -55,9 +46,7 @@ const cloneFields = {
   add_to_codebase: addToCodebase,
 }
 
-/** Where the new folder is for the calling session, as fields of the tool result. */
 interface SessionFolderResult {
-  /** The calling session works in the new folder now. */
   sessionFolder: boolean
   addedToCodebase: boolean
   sessionFolderError?: string
@@ -68,7 +57,6 @@ async function adoptInSession(projectHost: ProjectToolHost, sessionId: string | 
   try {
     return { sessionFolder: true, ...await projectHost.adopt(sessionId, path, addToCodebase) }
   } catch (error) {
-    // The project exists. The agent can still call attach_folder for it.
     return { sessionFolder: false, addedToCodebase: false, sessionFolderError: error instanceof Error ? error.message : String(error) }
   }
 }

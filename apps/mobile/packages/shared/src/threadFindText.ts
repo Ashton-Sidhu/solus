@@ -43,7 +43,6 @@ import {
   type ChatMarkdownImageProperties,
 } from "./markdownPipeline.ts";
 
-// Inline wrappers (including Shiki token spans) must not split a search phrase.
 
 function assistantTextProcessor(lineBreaks = false, renderInsights = false) {
   return unified()
@@ -128,7 +127,6 @@ function markdownThreadFindText(
     const citation =
       node.tagName === "a" && typeof href === "string" ? parseAssistantCitationHref(href) : null;
     if (citation) {
-      // The quote card is not searched, and it splits the text before it from its comment.
       flush();
       text += (citation.comment ?? "").replace(/\r?\n/g, " ");
       return;
@@ -206,7 +204,6 @@ function markdownThreadFindText(
   return segments;
 }
 
-/** Plans render `$skill` tokens literally (no skill chips), so they are indexed as written. */
 export function searchablePlanSegments(
   markdown: string,
   cwd?: string,
@@ -225,7 +222,6 @@ export function searchableMessageSegments(
   theme?: "dark" | "light",
 ): readonly string[] | null {
   if (message.role === "user") {
-    // Clients hide this prompt, so find must not match text nobody can see.
     if (isAttachmentOnlyBootstrapPrompt(message.text)) return [];
     const text = message.context ? message.text : upgradeLegacyContextMessage(message.text).text;
     return markdownThreadFindText(text, { userMessage: true, cwd, skills, theme });

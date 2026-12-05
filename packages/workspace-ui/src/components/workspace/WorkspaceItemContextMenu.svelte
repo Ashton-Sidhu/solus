@@ -39,11 +39,8 @@
     onTogglePin: () => void;
     onOpenSession?: () => void;
     onOpenSessionSplit?: () => void;
-    /** Works only: open the Share dialog, which uploads a Local work first (organization-scope §7). */
     onShare?: () => void;
-    /** Works only: open the work with its Review popover. */
     onRequestReview?: () => void;
-    /** Works only: copy the link people outside the organization review through. */
     onCopyReviewLink?: () => void;
     onDelete?: () => void;
     onClose: () => void;

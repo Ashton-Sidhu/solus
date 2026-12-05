@@ -165,8 +165,6 @@ export function useEnrichedLinkVariants(
       ),
     [chipForegrounds, links],
   );
-  // A link that shows its own text wraps with its icon in front; a pill is one unbreakable box,
-  // so only links that swap in a short label become pills.
   const linkVariants = useMemo<MarkdownStyle["linkVariants"]>(
     () =>
       Object.fromEntries(

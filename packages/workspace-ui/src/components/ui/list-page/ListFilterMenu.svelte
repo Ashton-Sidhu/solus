@@ -10,7 +10,6 @@
     children,
   }: {
     activeCount?: number;
-    /** Puts every counted filter back to its default. Offered only while one is active. */
     onClear?: () => void;
     children: Snippet;
   } = $props();
@@ -33,7 +32,6 @@
           <ListFilterIcon size={16} class="shrink-0 text-muted-foreground" />
           <span class="@max-[40rem]/pane:hidden">Filters</span>
           {#if activeCount > 0}
-            <!-- The count is the only sign of a narrowed list, so it shows at every width. -->
             <span class="text-xs text-muted-foreground tabular-nums">{activeCount}</span>
           {/if}
           <span
@@ -43,9 +41,6 @@
         </button>
       {/snippet}
     </DropdownMenu.Trigger>
-    <!-- Reserve the widest submenu to the right of this column. Without the
-         alignment offset, the filter trigger sits at the window edge
-         and Floating UI correctly flips every submenu to the left. -->
     <DropdownMenu.Content
       side="bottom"
       align="end"

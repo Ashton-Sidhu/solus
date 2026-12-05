@@ -27,13 +27,8 @@ import { installCodeIntelTool } from './tool-installer'
 
 const log = createLogger('code-intel', 'code-intel-manager.ts')
 
-/** scip-java needs a build; the four we ship do not, but a large monorepo can
- *  still take minutes. Past this the run is a hang, not a slow index. */
 const INDEX_TIMEOUT_MS = 15 * 60_000
-/** A branch switch touches many files at once; one rebuild covers them all. */
 const STALE_REINDEX_DEBOUNCE_MS = 2_000
-/** A file the indexer skips (generated, excluded) reads stale on every click;
- *  without this floor that click would rebuild the index forever. */
 const AUTO_REINDEX_MIN_INTERVAL_MS = 60_000
 const STDERR_TAIL_CHARACTERS = 4_000
 const HASH_CONCURRENCY = 32
@@ -54,7 +49,6 @@ interface LanguageState {
   indexedAt: number | null
   error: string | null
   store: CodeIntelIndex | null
-  /** Content hash per indexed document at index time; the staleness oracle. */
   fileHashes: Map<string, string>
   run: IndexRun | null
   lastAutoReindexAt: number
@@ -105,12 +99,6 @@ function cacheDirFor(root: string): string {
   return join(solusDir(), 'code-intel', createHash('sha256').update(root).digest('hex').slice(0, 16))
 }
 
-/**
- * Builds and serves SCIP indexes per project root. Indexes live on disk under
- * the Solus data dir and in memory once a root is first asked about. A query
- * on a file whose contents no longer match the index answers anyway, marks
- * the answer stale, and rebuilds in the background.
- */
 export class CodeIntelManager {
   private readonly roots = new Map<string, RootState>()
   private readonly listeners = new Set<StatusListener>()
@@ -177,8 +165,6 @@ export class CodeIntelManager {
       return { ok: true, symbol: null, language: this.languageStatus(languageState), freshness: 'fresh' }
     }
     if (!languageState.store) {
-      // First use of a root is the moment to build: the user has asked a
-      // question only an index can answer, and the tool is present.
       if (languageState.state === 'not-indexed' && resolveToolBinary(languageState.adapter, rootState.root)) {
         this.startIndex(rootState, languageState, 'first-query')
       }
@@ -335,7 +321,6 @@ export class CodeIntelManager {
     this.listeners.clear()
   }
 
-  // ─── Root lifecycle ───
 
   private async rootState(root: string): Promise<RootState> {
     const key = await realpath(root).catch(() => root)
@@ -378,12 +363,9 @@ export class CodeIntelManager {
             readFile(this.indexPath(rootState, language)),
             readFile(this.metaPath(rootState, language), 'utf-8'),
           ])
-          // SAFETY: this process wrote the file from an IndexMeta in runIndex; a
-          // foreign or corrupt file fails in adoptIndex and is treated as absent.
           const meta = JSON.parse(metaText) as IndexMeta
           this.adoptIndex(languageState, bytes, meta)
         } catch {
-          // No cached index yet, or an unreadable one; the first query builds it.
         }
       }),
     )
@@ -398,7 +380,6 @@ export class CodeIntelManager {
     languageState.error = null
   }
 
-  // ─── Indexing ───
 
   private startIndex(rootState: RootState, languageState: LanguageState, reason: 'first-query' | 'requested' | 'stale'): void {
     if (languageState.run) return
@@ -446,7 +427,6 @@ export class CodeIntelManager {
     } catch (error) {
       if (signal.aborted) return
       const message = error instanceof Error ? error.message : String(error)
-      // A failed rebuild keeps the previous index answering; only its label changes.
       languageState.state = languageState.store ? 'stale' : 'error'
       languageState.error = message
       log.warn('code_intel_index_failed', { root: rootState.root, language, error: message })
@@ -498,7 +478,6 @@ export class CodeIntelManager {
     return files
   }
 
-  // ─── Staleness ───
 
   private async freshnessOf(rootState: RootState, languageState: LanguageState, path: string): Promise<'fresh' | 'stale'> {
     const indexed = languageState.fileHashes.get(path)
@@ -519,7 +498,6 @@ export class CodeIntelManager {
     languageState.reindexTimer.unref()
   }
 
-  // ─── Status ───
 
   private snapshot(rootState: RootState): CodeIntelStatus {
     return {
@@ -581,7 +559,6 @@ export class CodeIntelManager {
     }
   }
 
-  // ─── Paths ───
 
   private indexPath(rootState: RootState, language: CodeIntelLanguage): string {
     return join(rootState.cacheDir, `${language}.scip`)

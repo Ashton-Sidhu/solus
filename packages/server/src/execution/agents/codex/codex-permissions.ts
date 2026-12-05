@@ -92,22 +92,13 @@ function parsedString<Value>(value: Value): string | undefined {
   return parsed.success ? parsed.data : undefined
 }
 
-/** A pending request and the app-server that asked it. */
 interface PendingEntry {
   req: CodexPendingServerRequest
   client: CodexAppServerClient
 }
 
-/**
- * Holds the requests every app-server is waiting on. With seats there is one
- * app-server per member, and each numbers its requests from the start, so a
- * question id names the app-server as well as the request (`codexQuestionId`):
- * two sessions on different seats never share an id, and an answer goes back
- * on the app-server that asked.
- */
 export class CodexPermissionResponder implements PermissionResponder {
   private pending = new Map<string, PendingEntry>()
-  /** A person accepted a request for the session. The backend attaches the folders that the request names. */
   onAcceptedForSession: ((req: CodexPendingServerRequest) => void) | null = null
 
   add(questionId: string, req: CodexPendingServerRequest, client: CodexAppServerClient): void {
@@ -126,7 +117,6 @@ export class CodexPermissionResponder implements PermissionResponder {
     return req ? { toolName: req.method, sessionId: req.sessionId } : undefined
   }
 
-  /** The app-server settled a request itself. `questionId` is `codexQuestionId` for it. */
   resolveServerRequest(questionId: string): { questionId: string; sessionId: string | null } | null {
     const entry = this.pending.get(questionId)
     if (!entry) return null
@@ -140,7 +130,6 @@ export class CodexPermissionResponder implements PermissionResponder {
     const { req, client } = entry
     this.pending.delete(questionId)
 
-    // A Solus tool the endpoint asked about: the endpoint waits on the decision.
     if (req.execute) {
       void req.execute(isAllowDecision(normalizeDecision(decision)))
       return true
@@ -193,7 +182,6 @@ export class CodexPermissionResponder implements PermissionResponder {
   }
 }
 
-// ── Permission request helpers ──
 
 export function permissionToolName(method: string, params: any): string {
   const network = networkApprovalContext(params)
@@ -273,14 +261,6 @@ const approvalPathsSchema = z.object({
 })
 const fileChangePathSchema = z.object({ path: z.string().min(1) })
 
-/**
- * The absolute paths that an approval request names, or null when it does not
- * name its paths. A patch names each file it changes (`changes`, which Codex
- * sent with the item) and the root it asks for. A permissions request names
- * the folders it wants. A command names no path. A request that also wants
- * network access, or that gives its folders in a shape Solus does not read,
- * is not only about these paths, so the answer is null.
- */
 export function approvalPaths(method: string, params: any, changes: readonly unknown[] | undefined, cwd: string): string[] | null {
   const parsed = approvalPathsSchema.safeParse(params)
   if (!parsed.success) return null
@@ -417,7 +397,6 @@ export function normalizeQuestionItems(params: any): QuestionItem[] {
   }]
 }
 
-// ── Internal helpers ──
 
 type CodexApprovalDecision = 'accept' | 'acceptForSession' | 'decline' | 'cancel' | 'acceptWithExecpolicyAmendment'
 
@@ -548,10 +527,8 @@ export function mcpElicitationResponse(params: any, answers: Record<string, stri
   return { action: 'accept', content }
 }
 
-/** One value of an accepted elicitation form, as the MCP SDK takes it. */
 const elicitValueSchema = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())])
 
-/** The Codex answer shape as the MCP SDK's: no null content, only the value kinds a form may hold. */
 export function mcpElicitResult(response: ElicitationResponse): ElicitResult {
   const fields = z.record(z.string(), z.json()).safeParse(response.content)
   if (response.action !== 'accept' || !fields.success) return { action: response.action }
@@ -582,11 +559,6 @@ function questionOptionsForSchema(prop: McpProperty): Array<{ label: string; des
   return []
 }
 
-/**
- * The choices of an enum property. The person reads a choice's `title` when it
- * has one (MCP's titled enum; agy's `ask_question` gives its options as
- * `{ const: "1", title: "<the option>" }`), and the form gets its value.
- */
 function schemaChoices(prop: McpProperty | undefined): Array<{ value: string; label: string; description?: string }> {
   const choices = schemaType(prop) === 'array' ? prop?.items : prop
   const variants = choices?.oneOf ?? choices?.anyOf ?? []
@@ -601,7 +573,6 @@ function schemaChoices(prop: McpProperty | undefined): Array<{ value: string; la
   })
 }
 
-/** A field's answer as the form takes it: the values of the chosen labels, else the typed text. */
 function mcpAnswerValue(answer: string, prop: McpProperty | undefined): McpAnswerValue {
   const choices = schemaChoices(prop)
   const labels = choices.length > 0 ? chosenLabels(answer, choices.map((choice) => choice.label)) : null
@@ -633,8 +604,6 @@ function schemaType(prop: McpProperty | undefined): string | undefined {
   return type
 }
 
-/** A question id unique across every app-server: the app-server's number on
- *  this host, then its own JSON-RPC request id. */
 export function codexQuestionId(clientNumber: number, requestId: string | number): string {
   return `codex-${clientNumber}-${String(requestId)}`
 }

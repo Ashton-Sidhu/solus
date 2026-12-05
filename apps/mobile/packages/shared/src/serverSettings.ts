@@ -37,7 +37,6 @@ import {
   resolveBackgroundActivitySettings,
 } from "./backgroundActivitySettings.ts";
 
-// Only observability: a value the server migrates on load elsewhere in the file must not drop it.
 const ServerObservabilitySettingsJson = fromLenientJson(
   Schema.Struct({ observability: ServerSettings.fields.observability }),
 );
@@ -72,14 +71,12 @@ const TEXT_GENERATION_FALLBACK_DRIVERS = [
   "antigravity",
 ].map((driver) => ProviderDriverKind.make(driver));
 
-/** Configured instances come after every default instance, so they only win when no default qualifies. */
 export function fallbackTextGenerationModelSelection(
   providerInstances: ServerSettings["providerInstances"],
   isEnabled: (instanceId: ProviderInstanceId, driver: ProviderDriverKind, model: string) => boolean,
   options?: { readonly defaultModelSelection?: ModelSelection | null },
 ): ModelSelection | null {
   const threadDefault = options?.defaultModelSelection;
-  // The thread default's custom model wins on its instance; the driver default still serves when that model is unusable.
   const selectionsFor = (instanceId: ProviderInstanceId, driver: ProviderDriverKind) => {
     const config = providerInstances[instanceId]?.config as { customModels?: unknown } | undefined;
     const driverDefault = { instanceId, model: defaultTextGenerationModel(driver) };
@@ -116,7 +113,6 @@ function defaultTextGenerationModel(driver: ProviderDriverKind): string {
   );
 }
 
-/** A text generator, or a provider whose snapshot can generate text; no snapshots trusts settings. */
 function isTextGenerationTargetUsable(
   settings: ServerSettings,
   providers: ReadonlyArray<ServerProvider> | undefined,
@@ -152,7 +148,6 @@ export function resolveReviewGuideModelSelection(
   projectId: ProjectId | null,
 ): ModelSelection {
   const selection = settings.reviewGuideModelSelection;
-  // Text generators cannot investigate a checkout, so they never write review guides.
   return selection &&
     textGeneratorForSelection(settings, selection.instanceId) === undefined &&
     resolveProjectProviderInstanceEnabled(settings, projectId, selection.instanceId) &&
@@ -161,7 +156,6 @@ export function resolveReviewGuideModelSelection(
     : resolveSourceControlWriterModelSelection(settings, providers, projectId);
 }
 
-/** Transcript cleanup follows the text generation model unless its own usable model is set. */
 export function resolveSpeechPostProcessingModelSelection(
   settings: ServerSettings,
   providers?: ReadonlyArray<ServerProvider>,
@@ -250,7 +244,6 @@ function mergeSettingsEntries<Value>(
   return Object.fromEntries(next);
 }
 
-// Secret persistence keys tokens by trimmed, lowercased host, so merge on the same key.
 const byHost = (tokens: unknown) =>
   Object.fromEntries(
     Object.entries(Predicate.isObject(tokens) ? tokens : {}).map(([host, token]) => [
@@ -269,7 +262,6 @@ function pickOverrideKeys(entry: ProjectSettingsOverrides | undefined, known: bo
   );
 }
 
-// Older clients omit providerInstances during whole-entry replacement; preserve it to avoid wiping overrides.
 function mergeProjectSettingsOverridesPatch(
   current: Readonly<Record<string, ProjectSettingsOverrides>>,
   patch: Readonly<Record<string, ProjectSettingsOverrides | null>>,
@@ -282,7 +274,6 @@ function mergeProjectSettingsOverridesPatch(
     }
     const storedProviderInstances = current[projectId]?.providerInstances;
     next.set(projectId, {
-      // Preserve downgraded storage, but reject new unknown writes so clients can detect unsupported settings.
       ...pickOverrideKeys(current[projectId], false),
       ...pickOverrideKeys(entry, true),
       ...(Object.hasOwn(entry, "providerInstances") || storedProviderInstances === undefined
@@ -338,7 +329,6 @@ function translateLegacyProjectOverridePatch(
   const entries = new Map<string, ProjectSettingsOverrides | null>(
     Object.entries(rest.projectSettingsOverrides ?? {}),
   );
-  // Canonical entries outrank legacy maps, including deliberately omitted keys.
   const canonicalProjectIds = new Set(Object.keys(rest.projectSettingsOverrides ?? {}));
   const applyKey = <K extends ProjectScopedServerSettingKey>(
     map: Readonly<Record<string, ProjectSettingsOverrides[K] | null>> | undefined,
@@ -367,10 +357,6 @@ function translateLegacyProjectOverridePatch(
   } as ServerSettingsPatch;
 }
 
-/**
- * A client from before `idleCompaction` patches the old boolean switch. Turning
- * it off keeps "Never" rather than reverting to the default.
- */
 function patchedIdleCompaction(
   current: ServerSettings,
   patch: ServerSettingsPatch,
@@ -400,14 +386,12 @@ export function applyServerSettingsPatch(
     backgroundActivityProfile,
     backgroundActivity,
     worktreeCleanup: worktreeCleanupPatch,
-    // Merged per entry below; its `null` removals must not reach deepMerge.
     usageLimitSources: usageLimitSourcesPatch,
     textGenerators: textGeneratorsPatch,
     secretProviders: secretProvidersPatch,
     sourceControlHosts: sourceControlHostsPatch,
     usagePriceOverrides: usagePriceOverridesPatch,
     usageModelAliases: usageModelAliasesPatch,
-    // Entry replacement: deepMerge would keep keys the client meant to clear.
     projectSettingsOverrides: projectSettingsOverridesPatch,
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
@@ -558,7 +542,6 @@ export function applyServerSettingsPatch(
           ],
         }
       : {}),
-    // Per host, a patched field replaces the saved one: deepMerge would keep a cleared account pin.
     ...(sourceControlHostsPatch !== undefined
       ? {
           sourceControlHosts: {
@@ -571,8 +554,6 @@ export function applyServerSettingsPatch(
                   {
                     ...saved,
                     ...fields,
-                    // Older clients send the whole token map; a host missing from it keeps its saved
-                    // token. An empty map still clears them all.
                     ...(Predicate.isObject(fields.tokens) && Object.keys(fields.tokens).length > 0
                       ? {
                           tokens: {
@@ -695,7 +676,6 @@ export function resolveModelPreferences(
   };
 }
 
-/** Empty legacy values do not claim ownership before another client can migrate its saved list. */
 export function modelPreferencesMigrationPatch(
   settings: Pick<ServerSettings, "favorites" | "providerModelPreferences">,
   legacy: Partial<ModelPreferences>,

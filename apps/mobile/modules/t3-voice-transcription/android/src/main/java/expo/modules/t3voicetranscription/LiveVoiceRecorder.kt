@@ -38,7 +38,7 @@ internal class LiveVoiceRecorder(
   private var inferenceStarted = false
   val uri: String? get() = capture?.file?.let { Uri.fromFile(it).toString() }
 
-  @Suppress("TooGenericExceptionCaught") // Release native handles for every setup failure.
+  @Suppress("TooGenericExceptionCaught")
   fun prepare() {
     check(capture?.isRecording != true) { "Another voice recording is active." }
     capture?.abort()
@@ -133,7 +133,6 @@ internal class LiveVoiceRecorder(
       selection?.join()
       recording?.stop()
     } finally {
-      // Recognition can start after Stop and still needs the captured PCM pipe.
       if (recording?.hasStarted != true) output?.close()
     }
   }
@@ -152,7 +151,6 @@ internal class LiveVoiceRecorder(
     inputs.map { getMapFromDeviceInfo(it, inputs) }
   }
 
-  // Release the preferred route on cancellation as well as selection errors.
   @Suppress("TooGenericExceptionCaught")
   suspend fun setInput(uid: String) {
     val job = currentCoroutineContext().job

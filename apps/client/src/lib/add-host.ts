@@ -6,11 +6,8 @@ import { mergeRoutes, routeForUrl } from '@solus/contracts/host-routes'
 import { track } from '@solus/workspace-ui/lib/analytics'
 import { classifyConnectInput, probeServer, type ProbedServer } from './connect'
 
-/** The Solus host serving this page, as one `/health` read tells it. */
 export interface ServingOrigin {
-  /** The host's entry when it admits this browser with no pairing (loopback, a proxied bind). */
   entry: KnownHost | null
-  /** The host as this browser knows it: paired here, or at this address; null when it knows none. */
   known: KnownHost | null
 }
 
@@ -18,7 +15,6 @@ export async function probeServingOrigin(origin: string): Promise<ServingOrigin 
   const health = await probeServer(origin)
   if (!health.ok) return null
   const normalizedOrigin = normalizeServerUrl(origin)
-  // The page's host is dialed before the person's list is read there, so its credential alone names it.
   const known = (health.installationId ? hostCatalog.pairedHost(health.installationId) : null)
     ?? hostCatalog.hosts().find((server) => server.routes.some((route) => normalizeServerUrl(route.url) === normalizedOrigin))
   const entry: KnownHost | null = health.requireAuth === false && health.installationId
@@ -27,12 +23,10 @@ export async function probeServingOrigin(origin: string): Promise<ServingOrigin 
   return { entry, known: known ?? null }
 }
 
-/** Why a typed address gave no Solus host, from what the probe saw (docs/plans/tailscale-support.md D2). */
 export function unreachableMessage(url: string, health: ProbedServer, pageProtocol: string): string {
   if (!health.unreachable) {
     return `A server answered at ${urlHost(url)}, but it is not a Solus host. Check the port shown in Settings → Hosts → Access on the host.`
   }
-  // A browser hides a mixed-content block as a plain network error.
   if (health.unreachable === 'insecure-blocked' || (pageProtocol === 'https:' && url.startsWith('http://'))) {
     return `This page is served over https, so it cannot reach ${urlHost(url)} over plain http. Open Solus from the host's own address instead.`
   }
@@ -46,17 +40,12 @@ export function unreachableMessage(url: string, health: ProbedServer, pageProtoc
 }
 
 export interface AddHostRequest {
-  /** The smart field: a pairing link, or a bare address. */
   input: string
-  /** The 6-digit code, required only when `input` is an address the host
-   *  does not trust this device at. */
   code?: string
-  /** Friendly name for the host; falls back to the name it reports. */
   serverLabel?: string
   deviceLabel?: string
 }
 
-/** Pairs this browser with the host the input names. The caller keeps the host (`hostCatalog.pair`). */
 export async function addHostFromInput({
   input,
   code = '',
@@ -83,7 +72,6 @@ export async function addHostFromInput({
     } else {
       const health = await probeServer(classified.url)
       if (!health.ok) throw new Error(unreachableMessage(classified.url, health, location.protocol))
-      // A host that trusts this device by network position pairs without a code.
       const trusted = health.requireAuth === false
       if (!trusted && !/^\d{6}$/.test(trimmedCode)) {
         throw new Error('Enter the 6-digit code from the server')

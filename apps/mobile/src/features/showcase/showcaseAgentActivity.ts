@@ -41,7 +41,6 @@ const ACTIVE_PHASES: ReadonlySet<AgentActivityPhase> = new Set([
   "waiting_for_input",
 ]);
 
-/** Returns null until every staged thread and its project have loaded. */
 export function buildShowcaseAgentActivity(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   projects: ReadonlyArray<EnvironmentProject>,
@@ -91,7 +90,6 @@ function showcaseAgentAlert(activity: AgentActivityProps) {
   };
 }
 
-/** Matches the relay's androidActivityData FCM map for native rendering. */
 export function showcaseAndroidActivityData(
   activity: AgentActivityProps,
   now: number,

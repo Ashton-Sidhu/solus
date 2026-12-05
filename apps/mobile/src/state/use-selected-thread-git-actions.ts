@@ -49,8 +49,7 @@ function refreshFailureMessage(cause: Cause.Cause<unknown>): string {
   return errorDisplayMessage(error, m) ?? m(msg("Failed to refresh git status."));
 }
 
-// Selecting a thread or reconnecting its environment refreshes the checkout's
-// status once, shared by every sheet that shows it.
+
 const selectedThreadStatusRevalidation = createVcsStatusRevalidationAtomFamily({
   refreshStatus: vcsEnvironment.refreshStatus,
   connected: environmentConnectedAtom,
@@ -60,10 +59,6 @@ const selectedThreadStatusRevalidation = createVcsStatusRevalidationAtomFamily({
     ),
 });
 
-/**
- * Git actions for the selected thread's own folder, or for `repository` when given. A repository
- * keeps the thread as the owner of the work but never writes its branch back onto the thread.
- */
 export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
@@ -90,7 +85,6 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     AuthOrchestrationOperateScope,
   );
   const canChangeThreadBranch = canWriteSourceControl && canOperateThread;
-  // Only the thread's own folder has a branch the thread records, which takes operating the thread.
   const followsThreadBranch = repository === undefined;
   const canCreateFeatureBranch = followsThreadBranch
     ? canChangeThreadBranch
@@ -274,7 +268,6 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
       readonly worktreePath?: string | null;
     };
   }): Promise<AtomCommandResult<void, unknown>> => {
-    // Git already changed; refresh even if metadata updates fail so the sheet shows the current branch.
     const updateResult =
       input.nextThreadState && followsThreadBranch
         ? await updateThreadGitContext(input.thread, input.nextThreadState)
@@ -342,7 +335,6 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
     readonly baseBranch: string;
     readonly newBranch: string;
   }) => {
-    // A worktree moves the thread, which a repository beside it never does.
     if (!followsThreadBranch) return null;
     return runSelectedThreadGitMutation(
       "create_worktree",

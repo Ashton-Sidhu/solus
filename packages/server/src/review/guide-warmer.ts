@@ -29,7 +29,6 @@ const PREFETCH_COUNT = 3
 interface GuideWarmerInput {
   checkouts: CheckoutService
   dispatcher: AgentDispatcher
-  /** The provider login of the person whose list started the warming. */
   seatFor: SeatResolver
   ctx: IpcContext
   repoRoot: string
@@ -46,7 +45,6 @@ interface HeadObservation {
 }
 
 interface RepoWarmState {
-  /** The latest list, with the scope of the person who read it: warming acts for them (plans/019). */
   latest: GuideWarmerInput & { scope: ActingScope }
   heads: Map<number, HeadObservation>
 }
@@ -58,27 +56,17 @@ let prefetchTail = Promise.resolve()
 
 export interface PrGuideRequest {
   dispatcher: AgentDispatcher
-  /** The requester's own provider login for each backend. */
   seatFor: SeatResolver
   ctx: IpcContext
   repo: RepoRef
   guides: ReviewGuideJobs
-  /** Review instructions for these runs, as text after `/review pr`. */
   instructions?: string
 }
 
-/** One pull request of an explicit request: its run, and whether the request joined a run that was already going; or why no run started. */
 export type PrGuideStart =
   | { number: number; joined: boolean; instructionsDropped?: boolean; status: ReviewGuideStatusEvent }
   | { number: number; error: string }
 
-/**
- * Explicit request (the `prGenerateGuides` RPC and the `pull_request_guide_write`
- * tool): generate guides for these PRs now, regardless of the background-warming
- * opt-in or an existing cached guide. A request for a PR whose guide is already
- * being written joins that run. Shares the warmer's serialized queue so only one
- * guide generates at a time. Resolves when each run is queued, not when it ends.
- */
 export function requestPrGuides(request: PrGuideRequest, numbers: number[]): Promise<PrGuideStart[]> {
   return Promise.all([...new Set(numbers)].map(async (number): Promise<PrGuideStart> => {
     try {
@@ -95,8 +83,6 @@ export function requestPrGuides(request: PrGuideRequest, numbers: number[]): Pro
   }))
 }
 
-/** Metadata reads use the same PR identity and both provider revisions as the
- * pane. No checkout is required to read an existing guide. */
 export async function readPrGuideMetadata(
   repo: RepoRef,
   request: PrGuideMetadataRequest,
@@ -113,11 +99,6 @@ export async function readPrGuideMetadata(
   }
 }
 
-/**
- * Observe the complete open-PR list. A head
- * must remain unchanged for a minute before it enters the serialized model
- * queue; `updatedAt` lets an already-settled PR warm immediately on first sight.
- */
 export function scheduleGuideWarming(input: GuideWarmerInput): void {
   const enabled = warmsReviews(input.ctx)
   const eligible = input.openPullRequests.filter((pr) => pr.state === 'open' && !pr.draft)
@@ -216,8 +197,6 @@ async function prefetchWorktree(repoRoot: string, number: number, headSha: strin
 }
 
 async function prefetchWorktreeAs(input: GuideWarmerInput, repoRoot: string, number: number, headSha: string): Promise<void> {
-  // Prefetch is creation-only. An existing worktree may back a live review or
-  // agent session, so leave all existing checkouts to their foreground owner.
   const detail = await prIndex.pullRequest(input.repo, input.provider, number).read()
   if (detail.state !== 'open' || detail.draft || detail.headSha !== headSha) return
   if (findPrWorktree(repoRoot, detail)) return
@@ -248,7 +227,6 @@ function errorMessage(err: Parameters<typeof String>[0]): string {
   return err instanceof Error ? err.message : String(err)
 }
 
-/** The review agent, model, and reasoning of the person the current call acts for (plans/030 §6.6 locks included). */
 function reviewChoices(ctx: IpcContext) {
   const preferences = actingPreferences(ctx.session.organizationId)
   return {
@@ -258,7 +236,6 @@ function reviewChoices(ctx: IpcContext) {
   }
 }
 
-/** Whether this host warms review guides for the project: its own setting, by project path. */
 function warmsReviews(ctx: IpcContext): boolean {
   return getHostConfig().config.reviewWarmingByProject[ctx.session.projectPath] === true
 }

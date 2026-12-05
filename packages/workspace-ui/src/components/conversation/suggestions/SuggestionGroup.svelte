@@ -13,11 +13,6 @@
   }
   let { tabId }: Props = $props();
 
-  /**
-   * A session's suggestions (docs/plans/custom-roles.md §7), under the queue: what a
-   * guest proposed, with Send and Dismiss for whoever may prompt, and what became of
-   * a guest's own. Send runs the suggestion as the reader's own turn.
-   */
   const session = getWorkspaceContext();
   const sess = $derived(session.sessionFor(tabId));
   const serverId = $derived(runHost(sess?.run));
@@ -55,7 +50,6 @@
     {#each rows as row (row.suggestion.id)}
       {@const suggestion = row.suggestion}
       {#if row.isOwnPending}
-        <!-- The reader's own and nothing in it needs them: a faint message on their side, not a card. -->
         <article class="flex max-w-[85%] flex-col items-end gap-1 self-end" data-testid="session-suggestion" data-state={suggestion.state}>
           <p class="rounded-2xl border-[0.0625rem] border-dashed border-border px-3.5 py-2 text-pretty whitespace-pre-wrap break-words text-(--solus-text-secondary)">{suggestion.text}</p>
           {#if suggestion.attachments.length > 0}

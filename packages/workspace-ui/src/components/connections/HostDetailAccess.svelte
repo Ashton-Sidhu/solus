@@ -1,11 +1,4 @@
 <script lang="ts">
-  /** How this host is reached, below the outside apps, addresses, and devices
-   *  of Sharing & access: its network and the machines it reaches over SSH or
-   *  that reach it. `connectionsStore` is read for this host by the page. Its
-   *  Solus Cloud link and organizations are on Settings → Solus Cloud
-   *  (`SolusCloudPage`). Only a
-   *  local owner (the desktop on the machine or a paired device) may change how
-   *  the host is reached; anyone else sees the state and where to change it. */
   import { Check as CheckIcon, Copy as CopyIcon } from "@lucide/svelte";
   import { connectionsStore } from "../../contexts";
   import { Button } from "../ui/button";
@@ -30,7 +23,6 @@
   let { serverId, hasPairing, canChangeNetwork }: Props = $props();
 
   const connections = connectionsStore;
-  // Machine-wide keys a policy locks on this host (plans/030 §6.7).
   const remoteAccessLock = $derived(hostLock(serverId, "remoteAccess"));
   const trustLocalNetworkLock = $derived(hostLock(serverId, "trustLocalNetwork"));
   let addressCopied = $state(false);
@@ -39,7 +31,6 @@
   const info = $derived(connections.serverInfo);
   $effect(() => { if (info?.tailscaleServe) servePort = info.tailscaleServe.port; });
   const servePreview = $derived(tailscaleServePreview(info?.tailscaleServe?.url ?? null, servePort));
-  // Watched here, not in its rows: the SSH card shows once the forwards are read.
   $effect(() => forwardedHostsStore.watch(serverId));
   const forwarded = $derived(forwardedHostsStore.hostsFor(serverId));
   const networkDescription = $derived(
@@ -48,8 +39,6 @@
       : "Reading this host…",
   );
 
-  // The address worth handing to another device is the one that isn't loopback:
-  // copying 127.0.0.1 to a phone pairs it with the phone.
   const reachableAddress = $derived.by(() => {
     const endpoint =
       connections.endpoints.find((candidate) => candidate.kind !== "loopback") ??
@@ -183,15 +172,11 @@
   </SettingsSection>
 {/if}
 
-<!-- The machines this host reaches through a forward, over SSH or into WSL.
-     After the network setting on purpose: a forward needs no open port (D4,
-     D7). Pair codes and approval requests are under Devices above. -->
 <SettingsSection
   label="Machines over SSH"
   description="Machines this host reaches over SSH or in WSL. Your other machines then reach them too."
   visible={!!forwarded}
 >
-  <!-- Keyed so another host's list is read afresh. -->
   {#key serverId}
     <ForwardedHostRows {serverId} />
   {/key}

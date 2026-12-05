@@ -14,13 +14,10 @@ import { createLogger } from '../logger'
 
 const log = createLogger('main', 'session-suggestions')
 
-/** Decided suggestions a session keeps, so their authors can still see what became of them. */
 const DECIDED_KEPT = 20
 
 interface StoredSuggestion extends Omit<SessionSuggestion, 'isMine'> {
-  /** The author's person key (`ownerKeyOf`): a guest's is its guest id. */
   authorKey: string
-  /** Whether a link guest wrote it: closing that link ends it. */
   byGuest: boolean
 }
 
@@ -38,25 +35,16 @@ export class SuggestionError extends Error {
 }
 
 export interface SessionSuggestionsDeps {
-  /** A session's suggestions changed: its watchers read them again. */
   onChanged(sessionId: string): void
   attachmentsDir?: string
   now?: () => number
 }
 
-/**
- * The suggestions of every session on this host (docs/plans/custom-roles.md §7).
- * It holds them in memory: a waiting suggestion does not survive a restart of the
- * host, as a draft in a composer does not. It decides nothing about access; the
- * gate already asked for `drive.propose` or `drive.prompt`. Sending one is the
- * caller's: this store marks it sent and gives back its text and files once.
- */
 export class SessionSuggestions {
   private readonly bySession = new Map<string, StoredSuggestion[]>()
 
   constructor(private readonly deps: SessionSuggestionsDeps) {}
 
-  /** All of a session's suggestions to someone who may prompt it; a person's own to anyone else. */
   list(sessionId: string, viewer: { key: string | null; seesAll: boolean }): SessionSuggestion[] {
     return (this.bySession.get(sessionId) ?? [])
       .filter((stored) => viewer.seesAll || stored.authorKey === viewer.key)
@@ -87,7 +75,6 @@ export class SessionSuggestions {
     return this.view(stored, author.key)
   }
 
-  /** Its author takes back one that still waits. */
   async withdraw(sessionId: string, suggestionId: string, authorKey: string | null): Promise<boolean> {
     const stored = this.waiting(sessionId, suggestionId)
     if (!stored || stored.authorKey !== authorKey) return false
@@ -103,11 +90,6 @@ export class SessionSuggestions {
     return true
   }
 
-  /**
-   * Marks one waiting suggestion sent and gives back what to send, once: a second
-   * Send of the same suggestion, from another client, gets null. `author` is the
-   * person who wrote it, for the transcript to name.
-   */
   take(sessionId: string, suggestionId: string, senderName: string): (Pick<StoredSuggestion, 'text' | 'attachments' | 'authorName'> & { author: User }) | null {
     const stored = this.waiting(sessionId, suggestionId)
     if (!stored) return null
@@ -124,7 +106,6 @@ export class SessionSuggestions {
     }
   }
 
-  /** A send that failed after `take`: the suggestion waits again, so nobody loses it. */
   restore(sessionId: string, suggestionId: string): void {
     const stored = this.bySession.get(sessionId)?.find((candidate) => candidate.id === suggestionId)
     if (!stored || stored.state !== 'sent') return
@@ -133,7 +114,6 @@ export class SessionSuggestions {
     this.deps.onChanged(sessionId)
   }
 
-  /** The session's link was removed or replaced: what its guests suggested and nobody sent ends with it. */
   async endGuestSuggestions(sessionId: string): Promise<void> {
     const ended = (this.bySession.get(sessionId) ?? []).filter((stored) => stored.byGuest && stored.state === 'waiting')
     for (const stored of ended) await this.close(stored, 'dismissed', false)
@@ -144,7 +124,6 @@ export class SessionSuggestions {
     return this.bySession.get(sessionId)?.find((stored) => stored.id === suggestionId && stored.state === 'waiting')
   }
 
-  /** A suggestion that will never be sent: its files go too. */
   private async close(stored: StoredSuggestion, state: 'dismissed' | 'withdrawn', announce = true): Promise<void> {
     stored.state = state
     for (const attachment of stored.attachments) {
@@ -159,7 +138,6 @@ export class SessionSuggestions {
     if (announce) this.deps.onChanged(stored.sessionId)
   }
 
-  /** Waiting ones are all kept; of the decided ones, the latest few. */
   private trim(sessionId: string): void {
     const all = this.bySession.get(sessionId)
     if (!all) return
@@ -168,10 +146,6 @@ export class SessionSuggestions {
     if (dropped.size) this.bySession.set(sessionId, all.filter((stored) => !dropped.has(stored)))
   }
 
-  /**
-   * A suggestion names only files uploaded to its own session: a path from a
-   * client is untrusted, and a sent suggestion hands its files to the agent.
-   */
   private assertUploadedHere(sessionId: string, attachment: SuggestionAttachment): void {
     const folder = join(this.deps.attachmentsDir ?? attachmentsRoot(), uploadFolderName(sessionId))
     const inside = relative(folder, resolve(attachment.hostPath))

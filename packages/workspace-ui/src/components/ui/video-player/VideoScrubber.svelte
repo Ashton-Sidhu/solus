@@ -6,23 +6,11 @@
     scrubFraction,
   } from "./video-player";
 
-  /**
-   * The scrub track of the floating controls.
-   *
-   * The transform hint is set only during playback: a long transcript can hold
-   * many idle players, and each hint would keep a layer for nothing.
-   *
-   * The playhead moves with `transform` only, written straight to the DOM on
-   * one animation frame loop that runs while the video plays. Nothing reactive
-   * changes per frame, so a playing video never invalidates the transcript
-   * around it or makes it lay out again.
-   */
   interface Props {
     video: HTMLVideoElement;
     duration: number;
     isPlaying: boolean;
     buffered: readonly { end: number }[];
-    /** Whole seconds, for assistive technology. */
     currentSecond: number;
     onScrubChange: (isScrubbing: boolean) => void;
   }
@@ -48,8 +36,6 @@
     if (thumbEl) thumbEl.style.transform = `translateX(${share * 100}%)`;
   }
 
-  // A paused video moves only when it seeks; a playing one is painted once a
-  // frame and only while it plays.
   $effect(() => {
     const el = video;
     const repaint = () => paint();
@@ -108,8 +94,6 @@
   }
 </script>
 
-<!-- The 24px hit area keeps the 4px track easy to grab. Arrow keys reach
-     the player's own key handler, which seeks. -->
 <span
   bind:this={trackEl}
   role="slider"
@@ -136,8 +120,6 @@
       class="absolute inset-0 origin-left rounded-full bg-white {isPlaying ? 'will-change-transform' : ''}"
     ></span>
   </span>
-  <!-- The thumb rides a full-width layer, so a percent translate is a share
-       of the track. -->
   <span
     bind:this={thumbEl}
     class="pointer-events-none absolute inset-y-0 left-0 w-full {isPlaying ? 'will-change-transform' : ''}"

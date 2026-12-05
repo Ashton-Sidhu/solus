@@ -694,7 +694,6 @@ export const WS_METHODS = {
   pullRequestsLabelCandidates: "pullRequests.labelCandidates",
   pullRequestsSetLabels: "pullRequests.setLabels",
 
-  // Issue tracking methods
   issuesList: "issues.list",
   issuesDetail: "issues.detail",
   issuesComments: "issues.comments",
@@ -770,34 +769,13 @@ export const WsServerRefreshProvidersRpc = Rpc.make(WS_METHODS.serverRefreshProv
     instanceId: Schema.optional(ProviderInstanceId),
     cwd: Schema.optional(TrimmedNonEmptyString),
     fresh: Schema.optional(Schema.Boolean),
-    /** Bypass model caches; explicit rediscovery may open sessions, background refreshes must not. */
     refreshModels: Schema.optional(Schema.Boolean),
-    /**
-     * A model picker opened: refetch a model manifest older than a few minutes and probe providers
-     * only when it changed. The other fields are ignored and the config stream carries the result.
-     */
     modelCatalogOnly: Schema.optional(Schema.Boolean),
-    /** Read secret references again; unlocking a vault can prompt on the host, so only explicit user refreshes ask. */
     reloadSecrets: Schema.optional(Schema.Boolean),
-    /**
-     * Reply without snapshots, or with only the requested instance's cwd snapshot. Snapshots then
-     * reach the client only through these replies, so another client's scan shows on its next
-     * refresh, at most one TTL later.
-     */
     workspaceSnapshotsOnDemand: Schema.optional(Schema.Boolean),
-    /** As on `subscribeServerConfig`: add /usage-limits to the replied snapshot. */
     usageLimitsCommand: Schema.optional(Schema.Boolean),
-    /** As on `subscribeServerConfig`: a failed cwd scan replies with the machine catalog as a pending snapshot. */
     providerCatalogsOnDemand: Schema.optional(Schema.Boolean),
-    /**
-     * Reply with no providers; the config stream carries the result. For callers that only wait
-     * for the refresh. Ignored with `instanceId` and `cwd`, whose reply is the snapshot.
-     */
     omitProviders: Schema.optional(Schema.Boolean),
-    /**
-     * With `providerCatalogsOnDemand`, a cwd reply also carries the machine slash command names
-     * and skills with their `catalogDigest`. Sent by a client whose held lists are not current.
-     */
     machineCatalog: Schema.optional(Schema.Boolean),
   }),
   success: ServerProviderUpdatedPayload,
@@ -958,7 +936,6 @@ const WsPeerLinksListRpc = Rpc.make(WS_METHODS.peerLinksList, {
   error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
 });
 
-/** The unexpired links' names, readable with thread read access. */
 const WsPeerLinksNamesRpc = Rpc.make(WS_METHODS.peerLinksNames, {
   payload: Schema.Struct({}),
   success: Schema.Struct({ links: Schema.Array(PeerLinkName) }),
@@ -977,7 +954,6 @@ const WsPeerLinksUnlinkRpc = Rpc.make(WS_METHODS.peerLinksUnlink, {
   error: Schema.Union([PeerLinkError, EnvironmentAuthorizationError]),
 });
 
-/** A linked environment's thread, as its own thread subscription streams it. */
 const WsPeerLinksSubscribeThreadRpc = Rpc.make(WS_METHODS.peerLinksSubscribeThread, {
   payload: PeerLinkThreadInput,
   success: OrchestrationV2RpcSchemas.subscribeThread.output,
@@ -1014,7 +990,6 @@ const WsPeerLinksAnswerRequestRpc = Rpc.make(WS_METHODS.peerLinksAnswerRequest, 
   error: Schema.Union([PeerLinkRequestError, EnvironmentAuthorizationError]),
 });
 
-// No in-tree caller; installed Swift TestFlight builds still request it.
 const WsServerGetSettingsRpc = Rpc.make(WS_METHODS.serverGetSettings, {
   payload: Schema.Struct({}),
   success: ServerSettings,
@@ -1219,7 +1194,6 @@ const WsPullRequestsListRpc = Rpc.make(WS_METHODS.pullRequestsList, {
   error: PullRequestRpcError,
 });
 
-// GitHub line counts cost 40-60% of the listing read; fetch separately so rows arrive first.
 const WsPullRequestsListStatsRpc = Rpc.make(WS_METHODS.pullRequestsListStats, {
   payload: PullRequestListStatsInput,
   success: PullRequestListStatsResult,
@@ -1330,7 +1304,6 @@ const WsPullRequestsSetFilesViewedRpc = Rpc.make(WS_METHODS.pullRequestsSetFiles
 
 const WsPullRequestsRunActionRpc = Rpc.make(WS_METHODS.pullRequestsRunAction, {
   payload: PullRequestActionInput,
-  // Undefined unless asked for with replyWithSummary, or when the host's reply lacked it.
   success: Schema.UndefinedOr(PullRequestSummary),
   error: PullRequestRpcError,
 });
@@ -1396,7 +1369,6 @@ const WsPullRequestsSubscribeRefreshesRpc = Rpc.make(WS_METHODS.pullRequestsSubs
   stream: true,
 });
 
-// Separate from the refreshes above so linked-thread changes don't refetch forge-backed reads.
 const WsPullRequestsSubscribeLinkedThreadRefreshesRpc = Rpc.make(
   WS_METHODS.pullRequestsSubscribeLinkedThreadRefreshes,
   {
@@ -1407,7 +1379,6 @@ const WsPullRequestsSubscribeLinkedThreadRefreshesRpc = Rpc.make(
   },
 );
 
-// Fetch reviewer candidates only when the menu opens to avoid unused host requests.
 const WsPullRequestsReviewerCandidatesRpc = Rpc.make(WS_METHODS.pullRequestsReviewerCandidates, {
   payload: PullRequestReviewerCandidatesInput,
   success: PullRequestReviewerCandidateList,
@@ -1450,7 +1421,6 @@ const WsIssuesDetailRpc = Rpc.make(WS_METHODS.issuesDetail, {
   error: IssueRpcError,
 });
 
-/** Older comments, one page at a time, past the cursor the detail handed over. */
 const WsIssuesLinkedThreadsRpc = Rpc.make(WS_METHODS.issuesLinkedThreads, {
   payload: ThreadIssueKey,
   success: IssueLinkedThreadsResult,
@@ -1469,7 +1439,6 @@ const WsIssuesTemplatesRpc = Rpc.make(WS_METHODS.issuesTemplates, {
   error: IssueRpcError,
 });
 
-/** Read when a label or assignee picker opens, not with every issue. */
 const WsIssuesCandidatesRpc = Rpc.make(WS_METHODS.issuesCandidates, {
   payload: IssueScopeRef,
   success: IssueCandidates,
@@ -1511,17 +1480,12 @@ const IssueTrackerRpcError = Schema.Union([
   EnvironmentAuthorizationError,
 ]);
 
-/** Every standalone tracker this server ships, each with its connection probed afresh. */
 const WsIssueTrackersListRpc = Rpc.make(WS_METHODS.issueTrackersList, {
   payload: Schema.Struct({}),
   success: IssueTrackerConnectionList,
   error: IssueTrackerRpcError,
 });
 
-/**
- * Verifies the credential against the tracker before storing it; the result is the new status.
- * A null token disconnects, which also unbinds every project that pointed at the tracker.
- */
 const WsIssueTrackersConnectRpc = Rpc.make(WS_METHODS.issueTrackersConnect, {
   payload: IssueTrackerConnectInput,
   success: IssueTrackerConnection,
@@ -1546,21 +1510,18 @@ const WsSourceControlCloneRepositoryRpc = Rpc.make(WS_METHODS.sourceControlClone
   error: Schema.Union([SourceControlRepositoryError, EnvironmentAuthorizationError]),
 });
 
-// Starts a device-flow sign-in the server finishes on its own, so a client can leave meanwhile.
 const WsSourceControlSignInStartRpc = Rpc.make(WS_METHODS.sourceControlSignInStart, {
   payload: SourceControlSignInInput,
   success: SourceControlSignInPrompt,
   error: Schema.Union([SourceControlSignInError, EnvironmentAuthorizationError]),
 });
 
-// Resolves when the sign-in `signInStart` began ends, however long the user takes.
 const WsSourceControlSignInWaitRpc = Rpc.make(WS_METHODS.sourceControlSignInWait, {
   payload: SourceControlSignInInput,
   success: SourceControlSignInResult,
   error: Schema.Union([SourceControlSignInError, EnvironmentAuthorizationError]),
 });
 
-// Ends the sign-in `signInStart` began, so approving the code afterwards signs nothing in.
 const WsSourceControlSignInCancelRpc = Rpc.make(WS_METHODS.sourceControlSignInCancel, {
   payload: SourceControlSignInInput,
   success: Schema.Void,
@@ -1573,21 +1534,18 @@ const WsSourceControlAppAccessRpc = Rpc.make(WS_METHODS.sourceControlAppAccess, 
   error: EnvironmentAuthorizationError,
 });
 
-// False when the server's forge account has not starred the repository or the forge cannot say.
 const WsSourceControlStarredRpc = Rpc.make(WS_METHODS.sourceControlStarred, {
   payload: SourceControlStarredInput,
   success: Schema.Boolean,
   error: EnvironmentAuthorizationError,
 });
 
-// Stars the repository as the server's forge account. False when the forge refused or cannot star.
 const WsSourceControlStarRpc = Rpc.make(WS_METHODS.sourceControlStar, {
   payload: SourceControlStarredInput,
   success: Schema.Boolean,
   error: EnvironmentAuthorizationError,
 });
 
-// Returns when the project exists and cloning starts; progress uses the subscription.
 const WsProjectCloneStartRpc = Rpc.make(WS_METHODS.projectCloneStart, {
   payload: ProjectCloneStartInput,
   success: ProjectCloneStartResult,
@@ -1882,7 +1840,6 @@ const WsVcsListRefsRpc = Rpc.make(WS_METHODS.vcsListRefs, {
 });
 
 const WsVcsCreateWorktreeRpc = Rpc.make(WS_METHODS.vcsCreateWorktree, {
-  // Worktrees use the managed folder; required null path preserves compatibility with older servers.
   payload: Schema.Struct({ ...VcsCreateWorktreeInput.fields, path: Schema.Null }),
   success: VcsCreateWorktreeResult,
   error: Schema.Union([GitCommandError, EnvironmentAuthorizationError]),
@@ -2283,21 +2240,12 @@ const WsSubscribeTerminalMetadataRpc = Rpc.make(WS_METHODS.subscribeTerminalMeta
 
 export const WsSubscribeServerConfigRpc = Rpc.make(WS_METHODS.subscribeServerConfig, {
   payload: Schema.Struct({
-    /** Opt-in protects older clients that reject unknown theme event types. */
     environmentThemes: Schema.optional(Schema.Boolean),
     usageLimitSources: Schema.optional(Schema.Boolean),
-    /** Advertise client handling before the server offers /usage-limits, or older clients send it as a prompt. */
     usageLimitsCommand: Schema.optional(Schema.Boolean),
-    /** Omit per-cwd provider snapshots; the client fetches its cwd through `server.refreshProviders`. */
     workspaceSnapshotsOnDemand: Schema.optional(Schema.Boolean),
-    /** With on-demand snapshots, also omit machine slash commands and skills a cwd snapshot replaces. */
     providerCatalogsOnDemand: Schema.optional(Schema.Boolean),
-    /**
-     * With on-demand catalogs, send a `catalogDigest` in place of the machine slash command names
-     * and skills. The client keeps the lists it holds and loads new ones with a cwd snapshot.
-     */
     providerCatalogDigests: Schema.optional(Schema.Boolean),
-    /** Send provider changes as `providerStatusDeltas`; older clients reject the event type. */
     providerStatusDeltas: Schema.optional(Schema.Boolean),
   }),
   success: ServerConfigStreamEvent,

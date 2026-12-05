@@ -29,13 +29,11 @@
   import { worktreeDisplayName } from "../../../lib/git-context";
 
   interface Props {
-    /** The tab or draft whose environment this composer commits — see `GitSection`. */
     sourceId: string;
     action: Extract<GitAction, "commit" | "commit_push">;
     session: WorkspaceContext;
     environmentStore: SessionEnvironmentStore;
     actions: GitActions;
-    /** A session folder to commit in, in place of the working directory of the run. */
     folder?: SessionFolderPlace | null;
     onClose: () => void;
   }
@@ -47,7 +45,6 @@
   );
   const api = $derived(session.apiFor(sourceId));
 
-  // Portal to the app-root layer so the dialog stays centred in the app window.
   const layer = getPopoverLayer();
 
   const composer = new CommitComposerState();
@@ -60,8 +57,6 @@
 
   const selectedTotals = $derived(changedFileTotals(composer.selectedFiles));
 
-  // A short list is read at a glance; the filter earns its row only when
-  // scanning would take longer than typing.
   const FILTER_MIN_FILES = 8;
 
   let messageEl = $state<HTMLTextAreaElement | null>(null);
@@ -80,11 +75,7 @@
     action === "commit_push" ? "Commit and push" : "Commit",
   );
 
-  // The dialog owns how far the commit travels: the primary button commits as
-  // far as the row does, while "Commit only" stops at the local commit.
   const canCommitOnly = $derived(action === "commit_push");
-  // Which button the user pressed, so the spinner sits on that button rather
-  // than on whichever one happens to be primary.
   let submittingAction = $state<GitAction | null>(null);
 
   async function submit(runAction: GitAction = action) {
@@ -107,7 +98,6 @@
     }
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true });
 </script>
 
@@ -173,8 +163,6 @@
       </Button>
     </header>
 
-    <!-- The message comes first: it is the one thing a commit always asks for,
-         and the field takes focus when the dialog opens. -->
     <div class="shrink-0 px-4 pb-3">
       <Textarea
         bind:ref={messageEl}
@@ -223,8 +211,6 @@
           </span>
         {/if}
         {#if composer.files.length >= FILTER_MIN_FILES}
-          <!-- `pointer-coarse:text-base` is load-bearing, not taste: iOS zooms
-               the page on focus for any field under 16px. -->
           <SearchField
             bind:value={composer.query}
             placeholder="Filter"
@@ -314,7 +300,6 @@
       </div>
     {/if}
 
-    <!-- On a phone the buttons stack full width, primary on top. -->
     <footer
       class="flex shrink-0 items-center justify-end gap-2 border-t border-(--solus-popover-border) px-4 py-3 max-md:flex-col-reverse max-md:items-stretch"
     >
@@ -351,8 +336,6 @@
 {/if}
 
 <style>
-  /* Scoped, unlayered, and therefore ahead of the utility classes that carry
-     these animations: a reduced-motion reader gets the finished dialog. */
   @media (prefers-reduced-motion: reduce) {
     div {
       animation: none !important;

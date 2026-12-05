@@ -12,22 +12,13 @@
 
   interface Props {
     headings: PlanHeading[]
-    /** Render the labelled list directly in a popover or mobile sheet. */
     standalone?: boolean
     activePos?: number | null
-    /** Threads per heading position — the amber count each row carries. */
     threadCounts?: Map<number, number>
-    /** Held open by the reader (⌥⌘\), independent of the pointer. */
     pinned?: boolean
-    /** Held open while a keyboard jump is in flight. */
     jumping?: boolean
-    /** Full at the top; folded to measure bars once the document scrolls. */
     atTop?: boolean
-    /** The fit rule: false where 262px + clearance do not fit left of the
-     *  measure, and the gutter is bars only however it is reached. */
     canRevealPanel?: boolean
-    /** Put the caret in the filter on mount — the reader opened this panel to
-     *  search it. Never on a rail that unfolds under the pointer. */
     autoFocusFilter?: boolean
     onScrollTo: (pos: number) => void
   }
@@ -52,16 +43,12 @@
     [...(threadCounts?.values() ?? [])].reduce((sum, n) => sum + n, 0),
   )
 
-  // ── Long documents. A hundred sections are searched, not scanned, so past
-  // the threshold the panel gains a field and the rows become its matches.
-  // That is the only thing length changes: no folding, no second model.
   const isLong = $derived(headings.length >= OUTLINE_LONG_MIN)
   let query = $state("")
   let filterEl = $state<HTMLInputElement>()
   const searching = $derived(isLong && query.trim().length > 0)
   const rows = $derived(outlineRows(headings, isLong ? query : ""))
 
-  /** Enter takes the first match. The rest of them are a Tab away. */
   function onFilterKeydown(e: KeyboardEvent) {
     if (e.key === "Enter" && rows[0]) {
       e.preventDefault()
@@ -83,16 +70,9 @@
     void tick().then(() => filterEl?.focus())
   })
 
-  // Reasons the outline is currently showing its labels. A set, because
-  // several can hold at once — pinning while hovering must survive the pointer
-  // leaving. Starts at the top, where the full contents remain visible.
   let reasons = $state<Set<OutlineReason>>(new Set<OutlineReason>(['top']))
   const open = $derived(standalone || isOutlineVisible(reasons, atTop, canRevealPanel))
 
-  // Where there is no room for the panel, the ticks carry the contents one row
-  // at a time: the hovered — or focused — bar names its own section, and
-  // nothing else does. `top` is measured against the rail so the label can live
-  // outside the ticks' scroller, which would otherwise clip it.
   let railEl = $state<HTMLElement>()
   let itemsEl = $state<HTMLDivElement>()
 
@@ -103,7 +83,6 @@
     void tick().then(() => {
       if (cancelled) return
       untrack(() => {
-        // Do not move the list while the reader is choosing a section.
         if (reasons.has("focus") || reasons.has("hover")) return
         revealActiveOutlineRow(itemsEl)
       })
@@ -143,8 +122,6 @@
     untrack(() => hold('top', held))
   })
 
-  // The dwell. Two seconds after the last transient reason goes, the labels
-  // dissolve — unless something sticky (a pin, keyboard focus) still holds.
   $effect(() => {
     if (!open || holdsWithoutDwell(reasons) || reasons.has('hover')) return
     const timer = setTimeout(() => (reasons = afterDwell(reasons)), OUTLINE_DWELL_MS)
@@ -158,8 +135,6 @@
 {/snippet}
 
 {#if headings.length >= 2}
-  <!-- The collapsed overview covers the whole document in at most 12 marks.
-       The labelled list retains every heading. -->
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <nav
     bind:this={railEl}
@@ -173,9 +148,6 @@
     onfocusin={() => hold('focus', true)}
     onfocusout={() => hold('focus', false)}
   >
-    <!-- With no margin for the panel the bars are the contents, so each one
-         becomes its own row: hovering names that section and clicking jumps to
-         it. One label at a time is a margin note the measure can carry. -->
     {#if !standalone}
     <div
       class="doc-outline__ticks"
@@ -212,8 +184,6 @@
 
     {/if}
 
-    <!-- The label is anchored to the rail rather than to the tick, because the
-         ticks column scrolls and a scroller clips both axes. -->
     {#if namedTick && !canRevealPanel}
       <span
         class="doc-outline__tick-label text-workspace-chrome"
@@ -223,9 +193,6 @@
       >{namedTick.text}</span>
     {/if}
 
-    <!-- `--outline-rows` divides the cascade across however many sections this
-         document has, so the dissolve lands in its 160ms whether there are
-         three headings or thirty. -->
     <div class="doc-outline__panel" style="--outline-rows:{rows.length}">
       <div class="doc-outline__head" style="--row:0">
         <span class="doc-outline__label">Contents</span>
@@ -238,7 +205,6 @@
         </span>
       </div>
 
-      <!-- Past sixteen headings, scanning stops being the fast way in. -->
       {#if isLong}
         <div class="doc-outline__filter" style="--row:0">
           <MagnifyingGlassIcon size={12} class="shrink-0 opacity-60" />
@@ -313,10 +279,6 @@
     min-height: 0;
     pointer-events: none;
   }
-  /* A hundred sections take every row the reading viewport can spare. The
-     sleeve is already the height of that viewport, so the cap simply comes
-     off: the contents becomes a full-height column beside the prose instead of
-     a 24rem window onto a list twenty times longer. */
   .doc-outline--long {
     max-height: 100%;
   }
@@ -324,7 +286,6 @@
   .doc-outline__panel {
     pointer-events: auto;
   }
-  /* The overview never scrolls. More headings share the same finite marks. */
   .doc-outline__ticks {
     flex: 0 0 auto;
     display: flex;
@@ -347,9 +308,6 @@
   .doc-outline__tick--pickable {
     cursor: pointer;
   }
-  /* The one-label contents. It hangs off the rail's right edge rather than
-     widening it, so naming a section costs the prose no layout — and only the
-     row under the pointer is ever named. */
   .doc-outline__tick-label {
     position: absolute;
     left: calc(100% + 0.5rem);
@@ -370,9 +328,6 @@
   :global(.dark) .doc-outline__tick-label {
     box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.35);
   }
-  /* The numeral is transparent at rest; the hovered row earns its own. `:not`
-     keeps the section you are in accented — `:hover` would otherwise outrank
-     the active rule below on specificity alone. */
   .doc-outline__tick--pickable:not(.doc-outline__tick--active):hover .doc-outline__numeral,
   .doc-outline__tick--pickable:not(.doc-outline__tick--active):focus-visible .doc-outline__numeral {
     color: var(--solus-text-tertiary);
@@ -385,8 +340,6 @@
     outline-offset: 0.1875rem;
     border-radius: 0.25rem;
   }
-  /* Transparent rather than absent: the numeral holds its column so the bars
-     stay on one right edge whether or not a section is active. */
   .doc-outline__numeral {
     font-family: 'Geist Mono', var(--solus-code-font-family);
     font-size: var(--text-xs);
@@ -413,20 +366,9 @@
     background: var(--solus-accent);
   }
 
-  /* The labelled outline. Anchored to the rail's own left edge and lifted out
-     of flow, so unfolding it costs the text column nothing — expanding is a
-     fade and a widen, never a re-layout of the page.
-
-     Collapsing runs the other way and in two beats, 160ms end to end: each
-     label dissolves over 120ms, cascading bottom-up so the section you are in
-     is the last thing to go, and only once they are gone does the card follow.
-     Row height and the bars never move, so nothing reflows either way. */
   .doc-outline__panel {
     --outline-panel-w: 16.375rem;
-    /* The width of the gutter the rail rests in — where the widen starts. */
     --outline-rail-w: 5.5rem;
-    /* The cascade is 40ms wide however many sections there are: 120ms of label
-       fade + 40ms of stagger is the 160ms the design budgets for the collapse. */
     --outline-step: calc(40ms / max(var(--outline-rows) - 1, 1));
     position: absolute;
     top: -0.625rem;
@@ -440,9 +382,6 @@
     overscroll-behavior: contain;
     padding: 0.9375rem 0.875rem 0.875rem 1rem;
     border-radius: 1rem;
-    /* This panel deliberately unfolds over the document. Use the shell's solid
-       canvas rather than the slightly translucent popover token so text and
-       table rules underneath can never show through it. */
     background: var(--solus-container-bg);
     border: 0.0625rem solid var(--solus-popover-border);
     box-shadow:
@@ -456,10 +395,6 @@
       opacity 120ms var(--ease-premium) 40ms,
       visibility 0s linear 160ms;
   }
-  /* `.no-scrollbar` in markup, never `scrollbar-width` here: in Chromium any
-     non-`auto` value opts the element out of ::-webkit-scrollbar and it falls
-     back to the chunky native bar (index.css). The contents is a margin note —
-     a rule drawn down the side of it is one element too many. */
   .doc-outline__items {
     min-height: 0;
     overflow-y: auto;
@@ -469,8 +404,6 @@
   .doc-outline--standalone {
     height: min(24rem, 55dvh);
   }
-  /* Stays inside the mobile sheet's own 70% cap, so the sheet never grows a
-     second scroller around the one the list already has. */
   .doc-outline--standalone.doc-outline--long {
     height: min(44rem, 66dvh);
   }
@@ -502,9 +435,6 @@
       0 0.125rem 0.25rem rgba(0, 0, 0, 0.25),
       0 0.625rem 1.5rem rgba(0, 0, 0, 0.3);
   }
-  /* Every row is laid out at the panel's full width even while it is narrow,
-     so the widen reveals the labels rather than re-wrapping and re-ellipsing
-     them on every frame of it. */
   .doc-outline__head,
   .doc-outline__filter,
   .doc-outline__item,
@@ -528,8 +458,6 @@
     margin-bottom: 0.6875rem;
     padding-left: 0.6875rem;
   }
-  /* Micro label — mono, the same face the section numerals hang in, so the
-     rail reads as part of the document's own furniture. */
   .doc-outline__label {
     font-family: 'Geist Mono', var(--solus-code-font-family);
     font-size: var(--text-xs);
@@ -545,10 +473,6 @@
     color: color-mix(in srgb, var(--solus-text-tertiary) 75%, transparent);
     font-variant-numeric: tabular-nums;
   }
-  /* Flat rows: the only mark on an active one is a 2px leading rule — no
-     filled background, so the panel still reads as a margin note. The rule is
-     an element rather than a border so it can be shorter than the row, which
-     keeps a run of sub-items from reading as one continuous line. */
   .doc-outline__item {
     display: flex;
     align-items: flex-start;
@@ -569,11 +493,6 @@
     opacity: 1;
     transition-delay: 0s, calc(var(--row) * var(--outline-step));
   }
-  /* Structure without an interaction to learn: the section you are inside
-     stays at the top of the list while its own sub-headings scroll under it,
-     so a long list always says which part of the document it is showing. The
-     panel's own canvas is the mask — invisible until something scrolls behind
-     it. A set of filter matches is flat, so nothing pins there. */
   .doc-outline__item--section {
     position: sticky;
     top: 0;
@@ -595,7 +514,6 @@
     font-size: var(--text-xs);
     color: var(--solus-text-tertiary);
   }
-  /* Thread count: amber, because amber is annotation everywhere in the page. */
   .doc-outline__count {
     flex: 0 0 auto;
     min-width: 1rem;
@@ -634,9 +552,6 @@
     outline-offset: 0.0625rem;
     border-radius: 0.25rem;
   }
-  /* A name clipped to "2.3 The existing queue and.." is only half a table of
-     contents, and a tooltip that answers it lands on the rows around it. Two
-     lines instead: long titles simply read, and nothing has to be hovered. */
   .doc-outline__text {
     min-width: 0;
     flex: 1 1 auto;
@@ -651,7 +566,6 @@
     padding: 0.5rem 0.375rem;
     color: var(--solus-text-tertiary);
   }
-  /* The filter. A hundred sections are searched, not scanned. */
   .doc-outline__filter {
     display: flex;
     align-items: center;

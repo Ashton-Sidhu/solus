@@ -1,7 +1,5 @@
-// drizzle-kit's SQLite entry: everything `solus.db` holds — the host tables
-// (`./host`) and every ported table as a `sqlite-core` table. drizzle-kit reads
-// named exports only, so each table is listed by hand; a ported domain adds its
-// tables here and in `postgres.ts`, a host table in `./host`.
+
+
 export * from './host'
 import * as activitySchema from '../../data/activity/schema'
 import * as codebasesSchema from '../../data/codebases/schema'
@@ -14,7 +12,6 @@ import * as linksSchema from '../../data/links/schema'
 import * as outboxSchema from '../../sync/outbox/schema'
 import * as plansSchema from '../../plans/schema'
 import * as personalStateSchema from '../../data/personal-state/schema'
-import * as projectsSchema from '../../projects/schema'
 import * as receiptsSchema from '../../data/receipts/schema'
 import * as sessionsSchema from '../../data/sessions/schema'
 import * as transcriptSchema from '../../data/sessions/transcript-schema'
@@ -52,7 +49,6 @@ export const session_turn_diffs = transcriptSchema.sessionTurnDiffs.sqlite
 export const insight_spans = insightSchema.insightSpans.sqlite
 export const insight_span_texts = insightSchema.insightSpanTexts.sqlite
 export const insight_log_events = insightSchema.insightLogEvents.sqlite
-export const workspace_projects = projectsSchema.workspaceProjects.sqlite
 export const codebases = codebasesSchema.codebases.sqlite
 export const personal_documents = personalDocumentsSchema.personalDocuments.sqlite
 export const activity = activitySchema.activity.sqlite

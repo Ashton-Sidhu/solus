@@ -7,29 +7,18 @@ import { intentInProgress } from './activity-phrase'
 import { parseSubagentInput, subagentTitle } from '@solus/contracts/subagent-input'
 import { z } from 'zod'
 
-/**
- * §18 — a fan-out is one object, not n cards. Everything the group card and its
- * rows print is derived here, so the markup stays geometry.
- */
 
 export type SubagentRowState = 'running' | 'done' | 'failed'
 
 export interface SubagentRow {
   id: string
-  /** The surface the agent owns — its own description, never a number. */
   name: string
   state: SubagentRowState
-  /** The dot mark of the step a running agent is on; null once it settled. */
   liveMark: DotMarkName | null
-  /** Participle while live, the agent's result as a fact once it lands. */
   activity: string
-  /** What the live step is on. Mono, truncates, empty once settled. */
   target: string
-  /** The backend the agent runs on, for its mark on the card line. */
   provider: AgentId
-  /** The model's display name, or empty when nothing names one. */
   modelLabel: string
-  /** The reasoning effort's display name, or empty when nothing names one. */
   effortLabel: string
   elapsedMs: number
 }
@@ -38,12 +27,9 @@ export interface SubagentGroupSummary {
   total: number
   running: number
   failed: number
-  /** Agents that are neither running nor failed. */
   done: number
   elapsedMs: number
-  /** The group header's label: `3 subagents`. */
   title: string
-  /** Counts, never names. */
   chip: string
 }
 
@@ -60,8 +46,6 @@ export interface SubagentLiveStep {
 const reasoningEffortSchema = z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode'])
 
 export function subagentState(message: Message): SubagentRowState {
-  // toolStatus tracks the agent, not its tool call: a backgrounded agent's
-  // tool_result lands at launch, so only toolStatus says "still working".
   if (message.toolStatus === 'running') return 'running'
   if (message.toolStatus === 'error') return 'failed'
   return 'done'
@@ -74,11 +58,6 @@ function lastRunningTool(subs: Message[]): Message | undefined {
   return undefined
 }
 
-/**
- * What the agent is doing this second: the sentence for the call in flight and
- * the target that call names. A backgrounded agent describes its own step, and
- * that description wins — it is the agent's word for the work, not ours.
- */
 export function subagentLiveStep(message: Message): SubagentLiveStep {
   const progress = message.backgroundTaskProgress
   const description = progress?.description?.trim() ?? ''
@@ -89,10 +68,7 @@ export function subagentLiveStep(message: Message): SubagentLiveStep {
   return { activity: step.label, target: step.target }
 }
 
-/** The agent's answer as a fact — one line, never the whole result. */
 function resultSummary(message: Message, subs: Message[]): string {
-  // A backgrounded agent never returns a tool_result, so fall back to the last
-  // thing it said in its own transcript — that is its answer.
   const text =
     message.report ||
     subs.findLast((m) => m.role === 'assistant' && m.content.trim())?.content ||
@@ -131,18 +107,12 @@ export function subagentRow(
   }
 }
 
-/** The backend a sub-agent's type names, or '' when it names none. */
 function subagentBackend(subagentType: string | undefined): AgentId | '' {
   if (subagentType === 'codex') return 'codex'
   if (subagentType === 'claude') return 'claude-code'
   return subagentType === 'antigravity' ? 'antigravity' : ''
 }
 
-/**
- * Which backend a sub-agent runs on and its model's name. The Agent call names
- * the backend when it is not the parent's; otherwise the model says which
- * provider's profile it belongs to.
- */
 export function subagentIdentity(
   message: Message,
   fallback: SubagentModelFallback,
@@ -153,10 +123,6 @@ export function subagentIdentity(
   return { provider, modelLabel: modelLabelFor(provider, model) ?? '', effortLabel }
 }
 
-/**
- * Model and effort for a sub-agent: whatever the Agent call asked for, else the
- * default of the backend it names, else what the parent session is running.
- */
 export function subagentModelMeta(message: Message, fallback: SubagentModelFallback): string[] {
   const parsed = parseSubagentInput(message.toolInput)
   const backend = subagentBackend(message.subagentType)

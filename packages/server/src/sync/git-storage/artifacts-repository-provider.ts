@@ -5,7 +5,6 @@ import type { RepositoryProvider } from './repository-provider'
 const repositorySchema = z.object({ success: z.literal(true), result: z.object({ remote: z.string().url() }) })
 const tokenSchema = z.object({ success: z.literal(true), result: z.object({ plaintext: z.string().min(1) }) })
 
-/** The variables that name the Artifacts account. Each feature has its own namespace. */
 export interface ArtifactsEnvironment {
   SOLUS_ARTIFACTS_ACCOUNT_ID?: string
   SOLUS_ARTIFACTS_NAMESPACE?: string
@@ -13,7 +12,6 @@ export interface ArtifactsEnvironment {
   SOLUS_ARTIFACTS_API_TOKEN?: string
 }
 
-/** One Cloudflare Artifacts namespace. Account credentials remain in this server-side control-plane client only. */
 export class ArtifactsRepositoryProvider implements RepositoryProvider {
   readonly storageScope: string
   private readonly base: string
@@ -23,7 +21,6 @@ export class ArtifactsRepositoryProvider implements RepositoryProvider {
     this.base = `https://api.cloudflare.com/client/v4/accounts/${accountId}/artifacts/namespaces/${namespace}`
   }
 
-  /** The namespace that the environment names for one feature. `feature` starts the error for a missing variable. */
   static fromEnvironment(
     env: ArtifactsEnvironment,
     namespaceVariable: 'SOLUS_ARTIFACTS_NAMESPACE' | 'SOLUS_SESSION_ARTIFACTS_NAMESPACE',

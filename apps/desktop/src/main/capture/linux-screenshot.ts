@@ -30,7 +30,6 @@ export function screenshotPath(uri: string): string {
   return fileURLToPath(url)
 }
 
-/** Subscribe before requesting capture: a portal may respond before its method returns. */
 export function requestLinuxScreenshot(signal?: AbortSignal, createBus = () => dbus.createClient({}), timeoutMs = 120_000): Promise<string | null> {
   const bus = createBus()
   const token = `solus_${crypto.randomUUID().replaceAll('-', '')}`
@@ -44,11 +43,9 @@ export function requestLinuxScreenshot(signal?: AbortSignal, createBus = () => d
       signal?.removeEventListener('abort', abort)
       bus.connection.removeListener('message', response)
       bus.connection.removeListener('error', failed)
-      // Closing a disconnected D-Bus socket can emit another error.
       bus.connection.on('error', () => {})
       if (requestPath) {
         bus.invoke({ destination: PORTAL, path: requestPath, interface: 'org.freedesktop.portal.Request', member: 'Close' }, () => bus.connection.stream.end())
-        // A broken portal must not keep the application alive waiting for Close.
         bus.connection.stream.end()
       } else bus.connection.stream.end()
       if (error) reject(error)

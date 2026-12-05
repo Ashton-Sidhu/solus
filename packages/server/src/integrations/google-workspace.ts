@@ -12,7 +12,6 @@ interface WorkspaceService {
   replaces?: string
 }
 
-// Google's generally available endpoints; their scopes are in `@solus/contracts/integrations/google-workspace`.
 const SERVICES: WorkspaceService[] = [
   { slug: 'gmail', name: 'Gmail', host: 'gmailmcp.googleapis.com', description: 'Search mail, manage drafts and labels, and send and reply to messages.', category: 'communication', replaces: 'gmail' },
   { slug: 'google-calendar', name: 'Google Calendar', host: 'calendarmcp.googleapis.com', description: 'Find available times, manage events, and respond to invitations.', category: 'productivity', replaces: 'google-calendar' },
@@ -28,7 +27,6 @@ const SERVICES: WorkspaceService[] = [
 const servicesByUrl = new Map(SERVICES.map((service) => [googleWorkspaceUrl(service.host), service]))
 const replacements = new Map<string, string>([...servicesByUrl].flatMap(([url, service]) => service.replaces ? [[`solus:${service.replaces}`, url] as const] : []))
 
-/** Old records stay removable, but their sign-ins cannot be used with the new endpoint. */
 export function retiredGoogleConnectorMessage(url: string): string | undefined {
   const replacement = replacements.get(url)
   if (replacement) return `This Google connector was replaced. In Settings → MCP, connect the Google-hosted server at ${replacement} and remove the old entry.`
@@ -48,11 +46,6 @@ export const GOOGLE_WORKSPACE_CATALOG: CatalogEntry[] = [...servicesByUrl].map((
   authHelp: SETUP_GUIDE,
 }))
 
-/**
- * Google takes only an agentic client it issued: Solus's, which Solus Cloud
- * holds, or one the owner enters. Its OAuth server is known even if the MCP
- * endpoint answers an anonymous discovery request.
- */
 export function googleWorkspaceAuth(url: string): Extract<RemoteIntegrationAuth, { kind: 'oauth' }> | undefined {
   const scopes = googleWorkspaceScopes(url)
   if (!scopes) return undefined

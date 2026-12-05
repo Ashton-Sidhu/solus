@@ -120,11 +120,6 @@ export function analyzeDiffNoise(file: FileDiffMetadata): DiffNoiseAnalysis {
   return result
 }
 
-/**
- * Omits only format-only hunks. Which hunks are noise is this module's call;
- * keeping the survivors' line arrays and row offsets consistent afterwards is
- * `collapseHunks`', so the renderer contract has one owner.
- */
 export function collapseFormatOnlyHunks(file: FileDiffMetadata): FileDiffMetadata {
   const analysis = analyzeDiffNoise(file)
   if (

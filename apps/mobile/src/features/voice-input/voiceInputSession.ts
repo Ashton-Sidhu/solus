@@ -40,11 +40,8 @@ export type VoiceInputSessionDependencies = Omit<
   VoiceInputControllerDependencies,
   "readDraft" | "commitDraft" | "onStateChange"
 > & {
-  /** Reads the live recorder, or null when it is not capturing. */
   readonly sampleRecording: () => VoiceRecordingSample | null;
-  /** Levels change every metering tick, so they bypass React state. */
   readonly publishAudioLevels: (levels: ReadonlyArray<number>) => void;
-  /** Holds the screen awake while recording; returns the release. */
   readonly keepAwake: () => () => void;
 };
 
@@ -64,10 +61,6 @@ export function createVoiceInputTarget(
   };
 }
 
-/**
- * The app's single voice input: it owns the controller, the recording-only
- * side effects (keep-awake, metering) and publishes what the UI renders.
- */
 export class VoiceInputSession {
   readonly controller: VoiceInputController;
   private readonly dependencies: VoiceInputSessionDependencies;
@@ -92,7 +85,6 @@ export class VoiceInputSession {
       resolve: m,
       ...dependencies,
       onStateChange: (state) => this.handleStateChange(state),
-      // The target's selection is fixed at start, so a draft changed since refuses the transcript.
       readDraft: () => {
         const draft = this.target?.readDraft() ?? null;
         return draft?.text === this.startText ? draft : null;

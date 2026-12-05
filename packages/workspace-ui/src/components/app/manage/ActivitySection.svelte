@@ -39,25 +39,15 @@
     type QuickQuery,
   } from "./lib/activity";
 
-  /**
-   * The call log (docs/plans/apps.md §9.2), as a log explorer: a query bar,
-   * the chart of every call that passes the query — a drag across it zooms
-   * the query to that time — and one list of events, the calls of
-   * operations and the model calls together, the newest first. The Fields
-   * list beside the events opens from the toolbar. The host applies the
-   * query; a row opens its call in a sheet over the page.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
-    /** Undefined until the host answers with the app's state. */
     state: AppState | undefined;
     onOpenRun: (runId: string) => void;
   }
   let { serverId, app, onOpenRun }: Props = $props();
 
   const workspace = getWorkspaceContext();
-  // A view that opens again starts from the query it left, or from the filter another section opened it on.
   const firstView = untrack(() => activityViewOf(serverId, app.id, appsStore.calls.queryFor(serverId, app.id)));
   let view = $state(firstView);
   let draftText = $state(firstView.text);
@@ -74,11 +64,9 @@
   $effect(() => {
     const hostId = serverId;
     const appId = app.id;
-    // A plain copy: a read crosses to the host, and a proxy does not.
     const statsQuery = callStatsQuery($state.snapshot(view), Date.now());
     const query = { ...statsQuery, limit };
     return untrack(() => {
-      // A webhook caller goes by its declared name.
       if (!appsStore.webhooks.get(hostId, appId)) void appsStore.webhooks.load(hostId, appId);
       const releaseCalls = appsStore.calls.watch(hostId, appId, query);
       const releaseStats = appsStore.callStats.watch(hostId, appId, statsQuery);
@@ -93,8 +81,6 @@
   const stats = $derived(appsStore.callStats.get(serverId, app.id));
   const webhooks = $derived(appsStore.webhooks.get(serverId, app.id) ?? []);
 
-  // A new query keeps the rows it had in view, dimmed, until the host answers: the
-  // log does not blink empty on each run. A failed read shows its error, never the old rows.
   let lastCalls: AppCallView[] | undefined;
   const shownCalls = $derived.by(() => {
     if (calls) lastCalls = calls;
@@ -122,7 +108,6 @@
     openCallId = null;
   }
 
-  /** Puts back every narrowing of the log: the query, its chips, the filters, the zoom, and the find text. */
   function clearFilters() {
     rowFilter = "";
     draftText = "";
@@ -152,7 +137,6 @@
     setView(() => (view.text = query.text));
   }
 
-  // A filter from the sheet or the Fields list keeps the open call open: the reader goes on from it.
   function addChip(term: AppCallTerm) {
     view.chips = withChip(view.chips, term);
     limit = CALL_FIRST_PAGE;
@@ -168,7 +152,6 @@
     openChatDraft(workspace, "click", { serverId, prompt: callFixPrompt(app, call) });
   }
 
-  // `/` finds in the calls in view while the keyboard is in the section, as the list pages do.
   function onSectionKey(event: KeyboardEvent) {
     if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.closest("input, textarea, select"))) return;
@@ -232,7 +215,6 @@
       {noRows}
     >
       {#snippet toolbar()}
-        <!-- The narrowing band of the list pages: the count, the search field, the toggle chips, and Filters. -->
         <div class="flex min-w-0 flex-wrap items-center gap-2">
           <h3 class="m-0 flex shrink-0 items-baseline gap-2 pr-1.5 text-sm font-normal">
             <span class="font-medium tabular-nums text-foreground">{shownCalls.length.toLocaleString()}</span>
@@ -270,7 +252,6 @@
   {/if}
 </div>
 
-<!-- No call in view: a blank slate for an empty range, no medallion when filters hide every call. -->
 {#snippet noRows()}
   {@const isNarrowed = rowFilter.trim() !== "" || view.zoom !== null || isActivityFiltered(view)}
   <PageEmpty icon={isNarrowed ? undefined : ACTIVITY_EMPTY.icon} compact title={isNarrowed ? "No calls match" : activityEmptyTitle(view.range)}>
@@ -284,7 +265,6 @@
   </PageEmpty>
 {/snippet}
 
-<!-- The Kibana field list: the columns of the rows, then the fields available. -->
 {#snippet fieldsList()}
   <CallFields calls={shownCalls ?? []} {columns} onFilter={addChip} onToggleColumn={toggleColumn} />
 {/snippet}

@@ -26,36 +26,17 @@
     active: boolean;
     spacious?: boolean;
     showDestination?: boolean;
-    /** The tab whose session these controls edit. Unset by a composer with no
-     *  session yet, which supplies `run`/`onRun`/`selection` instead — the
-     *  controls then edit that draft rather than borrowing the active tab's. */
     tabId?: string;
-    /** This row belongs to the workspace's own composer, so dismissing a menu
-     *  returns focus to it. */
     isPrimary?: boolean;
-    /** The session draft these controls compose for, when there is no tab yet.
-     *  The destination cluster is addressed by it, so it names the draft's own
-     *  project, host, and branch rather than the workspace defaults. */
     draftId?: string;
-    /** A session draft's run and the model selection over it. */
     run?: RunConfig;
     onRun?: (next: RunConfig) => void;
     selection?: PickerSelection;
     onAttachFile: () => void;
     onScreenshot?: (() => void) | null;
-    /** Extra controls appended to the right cluster (web: push bell, logout). */
     trailingActions?: Snippet;
-    /** The tab or draft id when this composes a chat that has not started. A
-     *  chat has no destination strip (docs/plans/projectless-chat.md): its host
-     *  choice sits in this row, and its project list opens from the + menu. */
     chatSourceId?: string | null;
-    /** Editing is not permitted here (a viewer on a shared session). The row
-     *  stays, so the bar keeps its shape, but every control in it is inert:
-     *  the host would refuse a model, mode, or attachment change anyway. */
     readOnly?: boolean;
-    /** The reader may only suggest (docs/plans/custom-roles.md §7): the run
-     *  controls are inert, but files can go with the suggestion when the link
-     *  allows `drive.attach`. */
     suggestsOnly?: boolean;
   }
   let {
@@ -106,11 +87,9 @@
           ? "The link does not allow files."
           : unsupportedOnHost("File attachments", hostLabel),
   );
-  /** A reader who only suggests changes nothing about the run. */
   const runLocked = $derived(readOnly || suggestsOnly);
   const chatRun = $derived(chatSourceId ? (run ?? sess?.run ?? null) : null);
 
-  // A chat's Run on list opens from the + menu, when there is a host to choose.
   const chatHostId = $derived(chatRun ? runHost(chatRun) : null);
   const chatOffersHosts = $derived(
     !tabId &&
@@ -132,7 +111,6 @@
     runOnOpen = true;
   }
 
-  /** The chat's project list lives in its header, which has no strip to click. */
   function addProject(anchor: HTMLElement) {
     window.dispatchEvent(new CustomEvent("solus:add-project", { detail: { sourceId: chatSourceId, anchor } }));
   }
@@ -157,44 +135,6 @@
 
 </script>
 
-<!--
-  Single input-bar toolbar row: add-files + model pill on the left, the
-  project/server cluster pushed right (before the bar's mic/send). Fed to
-  InputBar via its `leadingActions` slot so it shares the row with mic/send.
-
-  The row is a declared disclosure ladder against the `composer` container, not a
-  flexbox negotiation. Flexbox decides who shrinks and it decides badly: the
-  model chip used to shrink past its own glyphs and paint over its neighbour
-  while the send button was pushed off the card edge and clipped.
-
-  Floor = text well + mic + send ≈ 9rem. Below it the composer is absent, not
-  degraded, which is why mic and send appear in no rung here and must never be
-  added to one — they are the reverse-state guarantee that you can always send
-  and always stop dictating. Rungs, widest first:
-
-    ≥ 34rem  everything
-    < 34rem  context usage meter            (StatusBarControls)
-    < 31rem  reasoning label on the chip    (SessionChip)
-    < 25rem  status cluster                 (this file)
-    < 22rem  model chip → brand glyph only  (SessionChip)
-
-  The ladder opens higher than the row strictly needs, but not by much. It used
-  to start at 30rem, which is already past the width where the meter paints over
-  the mic — a rung that fires after the collision it exists to prevent is
-  decoration. The meter is the rung to keep honest: 34rem is the first width at
-  which it can leave without the row having looked crowded first, and everything
-  else is spaced back from it.
-
-  The model chip sheds its labels well before the row is in trouble: a chip
-  whose glyph already says which model is on spends nothing by dropping the word
-  beside it, and the width it returns is what keeps the project and branch chips
-  readable a rung longer.
-
-  Every rung hides; none unmounts. A control that unmounts loses its state and
-  pays a re-mount on every frame of a pane drag. The same ladder serves wide,
-  split-pane, and phone layouts because a container query does not care why it
-  got narrow.
--->
 <div
   data-testid="input-toolbar"
   class="flex flex-1 min-w-0 items-center gap-1 {spacious
@@ -219,7 +159,6 @@
     <SessionChip {tabId} {draftId} {isPrimary} {run} {onRun} allowPermissionMode bind:selection returnFocusOnClose class="border-0" />
   </div>
   {#if chatSourceId && chatRun && chatOffersHosts && onRun}
-    <!-- No button of its own: the chat's + menu opens this list above itself. -->
     <RunOnPicker
       run={chatRun}
       requesterId={chatSourceId}
@@ -230,10 +169,6 @@
     />
   {/if}
 
-  <!-- Rungs 1 and 4 live inside StatusBarControls, which hides its own readouts and
-       keeps `trailingActions` — connection retry and push bell — reachable at
-       every width. `ml-auto` is inert once a row overflows,
-       which is why the ladder acts before the row can overflow, not after. -->
   <div class="ml-auto flex min-w-0 items-center" inert={suggestsOnly}>
     <StatusBarControls
       {active}

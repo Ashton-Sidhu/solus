@@ -54,8 +54,6 @@ export const githubIssueIdentity = z.object({
 })
 export type GitHubIssueProviderSelection = z.infer<typeof githubIssueIdentity> & GitHubIssueMetadataSelection
 
-/** Follow only the closing-PR connection when its first page is incomplete.
- *  The newest page of history comes with the selection, so it costs no read. */
 export async function githubIssueMetadata(
   taskId: string, selection: GitHubIssueMetadataSelection, graphql: GraphQLClient
 ): Promise<TaskProviderMetadata | undefined> {

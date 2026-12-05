@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * The caller's process of one command (docs/plans/mcp-first-class.md §7.7):
-   * what the host said, the last standard error, and why a start is off. The add
-   * dialog shows the state in words too. In the server card, the header shows the
-   * state and the actions (`McpCommandActions`), so this shows only what they do not.
-   */
   import { ChevronRight, CircleCheck, LoaderCircle } from "@lucide/svelte";
   import type { Integration } from "@solus/contracts/integration-types";
   import { mcpStore } from "../../contexts/mcp";
@@ -13,7 +7,6 @@
     serverId: string;
     integration: Integration;
     mayRunCommands: boolean;
-    /** In the server card: the header has the state and the actions, so the reason a start is off shows here. */
     inCard?: boolean;
   }
 

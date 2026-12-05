@@ -26,9 +26,7 @@ import Icon from "@iconify/svelte";
   import { repoNameFromPath } from "../../servers/lib/clone-url";
 
   interface Props {
-    /** The tab or draft whose project this dialog publishes — see `GitSection`. */
     sourceId: string;
-    /** A session folder to publish, in place of the working directory of the run. */
     folder?: SessionFolderPlace | null;
     onClose: () => void;
   }
@@ -46,7 +44,6 @@ import Icon from "@iconify/svelte";
     session.ctxForEnvironment(env.cwd, env.checkout, sourceId),
   );
 
-  // Portal to the app-root layer so the dialog stays centred in the app window.
   const layer = getPopoverLayer();
 
   const githubConnected = $derived(
@@ -74,10 +71,6 @@ import Icon from "@iconify/svelte";
   let isPrivate = $state(true);
   let useSsh = $state(false);
 
-  // The project folder names the repository, so the form opens ready to submit.
-  // Owner is left blank on purpose: empty means "my account", which the host
-  // resolves from the credential the checkout actually publishes with — for a
-  // dispatched session that is the device that dispatched it, not the host.
   let prefilled = false;
   $effect(() => {
     if (prefilled || !api || !cwd || cwd === "~" || githubConnected === false) return;
@@ -124,7 +117,6 @@ import Icon from "@iconify/svelte";
     }
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true });
 </script>
 

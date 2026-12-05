@@ -23,16 +23,10 @@
   const serverId = $derived(workspace.serverIdFor(tabId));
   const identity = $derived.by((): ReviewGuideIdentity | null => {
     const root = checkoutGit(conversation?.run)?.repoRoot ?? checkoutPlace(conversation?.run)?.path;
-    // Identified by target, not by `ref.key`: that key was computed when the
-    // tool call was parsed, from whatever branch the renderer could see then —
-    // nothing, for a session outside a worktree.
     return root
       ? { repoRoot: worktreeProjectRoot(root), key: ref.key, target: ref.target }
       : null;
   });
-  // Read only: the workspace's `startDirectReview` tracked this guide when it
-  // queued it, and the store keeps its status through host events and
-  // reconnects. The card never asks the host itself.
   const status = $derived(reviewGuideStore.statusFor(serverId, identity));
   const targetLabel = $derived(reviewGuideTargetLabel(ref.target));
   const presentation = $derived(reviewGuideCardPresentation(status));
@@ -46,7 +40,6 @@
   );
   const isWorking = $derived(status?.status === "queued" || status?.status === "generating");
   const isReady = $derived(status?.status === "ready");
-  // A stopped guide says why in the type slot; a live one says what it does.
   const typeWord = $derived(
     isReady
       ? "review guide"
@@ -83,9 +76,6 @@
       return;
     }
     if (status) {
-      // The status target is host-resolved and carries the exact PR base/head.
-      // The durable tool input can contain only the portable repository + PR
-      // number, which is not enough to load Map or Diff.
       workspace.openReviewGuide(status.target ?? ref.target, tabId, {
         repoRoot: status.repoRoot,
         key: status.key,

@@ -1,18 +1,12 @@
 import type { HubSourceState } from "@solus/client-core/notifications/hub-client";
 import { sourceStatusNote } from "@solus/client-core/notifications/presentation";
 
-/**
- * One source problem, said once per visit as an info toast. A saved host that is
- * off is a normal state, not a failure of what the reader did.
- */
 export interface SourceNotice {
-  /** Changes when the problem changes, so a new problem is said again. */
   key: string;
   message: string;
   description: string;
 }
 
-/** The problems of the sources that could not give their notifications. A source that is still loading has none yet. */
 export function sourceNotices(states: readonly HubSourceState[], conflicts: readonly string[]): SourceNotice[] {
   const notices: SourceNotice[] = [];
   for (const state of states) {

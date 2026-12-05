@@ -11,7 +11,6 @@ import type {
 import type { DocumentSyncState } from "@solus/client-core/document-sync";
 import type { AppearanceMode } from "@solus-mobile/features/settings/appearance";
 
-/** The words the settings screens show for each choice. */
 
 export const APPEARANCE_LABELS = {
   system: "System",
@@ -19,7 +18,6 @@ export const APPEARANCE_LABELS = {
   dark: "Dark",
 } as const satisfies Record<AppearanceMode, string>;
 
-/** In the desktop's words (`SettingsTabGeneral.svelte`). */
 export const STREAMING_CHOICES: readonly {
   mode: ResponseStreamingMode;
   label: string;
@@ -33,14 +31,12 @@ export const STREAMING_CHOICES: readonly {
   { mode: "buffered", label: "Buffered", description: "Wait for each segment." },
 ];
 
-/** In the desktop's order and words (`SettingsTabChat.svelte`). */
 export const ARTIFACT_CHIP_SIZE_CHOICES: readonly { size: ArtifactChipSize; label: string }[] = [
   { size: "small", label: "Small" },
   { size: "medium", label: "Medium" },
   { size: "large", label: "Large" },
 ];
 
-/** In the desktop's order and words (`RateLimitSetting.svelte`). */
 export const RATE_LIMIT_CHOICES: readonly { mode: RateLimitBehavior; label: string }[] = [
   { mode: "ask", label: "Ask" },
   { mode: "queue", label: "Queue" },
@@ -48,14 +44,12 @@ export const RATE_LIMIT_CHOICES: readonly { mode: RateLimitBehavior; label: stri
   { mode: "continue", label: "Continue" },
 ];
 
-/** How a host's notifications reach a person, in the desktop's words. */
 export const NOTIFICATION_CHANNEL_LABELS = {
   system: "System notifications",
   sound: "Sound",
   toast: "In-app banners",
 } as const satisfies Record<NotificationChannel, string>;
 
-/** What an agent did; delivered through the channels above. */
 export const SESSION_EVENT_LABELS = {
   needs_approval: "Needs approval",
   question: "Asks a question",
@@ -68,7 +62,6 @@ export const SESSION_EVENT_LABELS = {
   agent_conversation: "Agents talking to each other",
 } as const satisfies Record<SessionNotificationEvent, string>;
 
-/** What happened around the workspace; always an in-app notice. */
 export const APP_NOTICE_LABELS = {
   review_guide_ready: "Review guide ready",
   review_lens_ready: "Review lens ready",
@@ -78,7 +71,6 @@ export const APP_NOTICE_LABELS = {
   share_revoked: "Share revoked",
 } as const satisfies Record<AppNoticeEvent, string>;
 
-/** Personal sync on this device, in one or two words (plans/018 §5). Never "Synced" for an unconfirmed edit. */
 export const SYNC_STATE_LABELS = {
   "signed-out": "Signed out",
   loading: "Checking…",

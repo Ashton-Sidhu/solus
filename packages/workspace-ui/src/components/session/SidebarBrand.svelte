@@ -1,10 +1,4 @@
 <script lang="ts">
-  /** The Solus mark and wordmark in the sidebar's title bar. The wordmark's
-   *  ink is the theme's text colour warmed with the mark's own colour: plain
-   *  text colour reads as a black slab beside the mark. With `onclick`
-   *  the lockup is a button that opens a new draft; a reader who may not
-   *  start a session gets the same lockup as plain decoration. The wordmark
-   *  drops in a narrow sidebar so the title bar's controls keep their room. */
   import { Button } from "../ui/button";
   import * as TooltipUI from "../ui/tooltip";
 
@@ -12,7 +6,6 @@
     onDarkSky = false,
     onclick,
   }: {
-    /** The lockup sits on a sky that is dark in both themes. */
     onDarkSky?: boolean;
     onclick?: () => void;
   } = $props();

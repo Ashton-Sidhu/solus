@@ -11,14 +11,10 @@
   } from "@lucide/svelte";
   import type { FleetState } from "./lib/fleet-model";
 
-  /** A host's state as one icon: the word is in the
-   *  tooltip and the accessible name, never on the page, and there is no dot. */
   interface Props {
     state: FleetState | "online" | "update" | "signin";
-    /** The sessions running, beside the running icon; or any count a summary gives. */
     count?: number;
     size?: number;
-    /** A more precise word for the state, such as "Needs pairing" for a host that is unreachable because it refuses this device. */
     label?: string;
   }
 

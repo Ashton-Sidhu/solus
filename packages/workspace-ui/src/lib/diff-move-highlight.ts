@@ -69,7 +69,6 @@ function wrapRange(line: HTMLElement, side: 'old' | 'new', start: number, length
   }
 }
 
-/** Applies paint-only move metadata after Pierre has rendered/recycled a host. */
 export function decorateMovedLines(
   renderedItems: RenderedDiffHost[],
   analysis: DiffMoveAnalysis,

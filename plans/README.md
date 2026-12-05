@@ -154,12 +154,11 @@ Account-free personal VMs keep records on the VM. Organization linking changes
 new work to API storage; existing personal sessions stay in place and can continue.
 Personal Insights may sync under organization policy without publishing content
 or registering the machine for organization execution. Cloud-created work retains
-existing organization visibility. `solus setup` is the end-to-end wizard;
-`solus connect` reuses its linking steps. As implemented, setup is entered at the
+existing organization visibility. `solus setup` starts a personal server for direct pairing. An organization can enroll a fresh server with its code. As implemented, setup is entered at the
 account plane (`--cloud-url`, hosted default), which names the Solus API the link
 then fixes; a link code (`<ticket>@<host>`) carries the account plane, and
 `--link CODE` is the unattended path (009 §9 replaces the earlier `--api-url` design).
 
-009 is the current guidance for this scope. Turnkey control-plane packaging and new
+See [Cloud machines](../docs/cloud-machines.md) for current enrollment instructions. Turnkey control-plane packaging and new
 private-route enrollment remain separate. Implemented in the working trees; not
 committed or deployed.

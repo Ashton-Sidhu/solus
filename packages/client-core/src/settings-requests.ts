@@ -31,15 +31,7 @@ import { httpClient, sentOf } from './http-request'
 
 export type { AccountSettingsResult, PolicyApiResult, SettingsRequestFailure }
 
-/**
- * The account-plane settings calls (plans/018 §4), one typed method each. Every
- * client owns its credential differently — the web client its page's sign-in,
- * desktop main a bearer token it never gives the renderer, the native app a bearer
- * token in the keychain — so each has an adapter. All of them decode with the
- * contract schemas here, so a status means the same thing on every client.
- */
 
-/** The policy API calls (plans/030 §5.2), on behalf of the signed-in account. */
 export const POLICY_REQUEST_METHODS = [
   'organizationPolicyGet',
   'organizationPolicyPut',
@@ -54,27 +46,17 @@ export const POLICY_REQUEST_METHODS = [
 ] as const satisfies readonly (keyof NativeSolusAPI)[]
 export type PolicyCloudRequests = Pick<NativeSolusAPI, (typeof POLICY_REQUEST_METHODS)[number]>
 
-/**
- * The account settings calls and the policy calls. The desktop preload bridge
- * (`localApi` on desktop) has exactly these methods; `accountSettingsDelete`
- * clears the synced document and advances its generation.
- */
 export type SettingsCloudRequests = Pick<NativeSolusAPI,
   | 'accountSettingsGet'
   | 'accountSettingsPatch'
   | 'accountSettingsDelete'> & PolicyCloudRequests
 
-/** One request as an adapter sends it. The path is always one of the settings or policy paths. */
 export interface SettingsHttpRequest {
   method: 'GET' | 'PATCH' | 'PUT' | 'POST' | 'DELETE'
   path: string
   body?: AccountSettingsPatchRequest | PolicyWriteRequest | HostPolicyCreateRequest | HostPolicyAssignRequest | OrganizationSettingsPatchRequest
 }
 
-/**
- * Builds the calls over one authenticated `send`. `send` returns null when the
- * website did not answer and 'signed-out' when there is no session to send with.
- */
 export function settingsCloudRequests(
   send: (request: SettingsHttpRequest) => Promise<Response | null | 'signed-out'>,
   takeStartupSettings?: () => Promise<AccountSettingsResponse | null>,
@@ -84,7 +66,6 @@ export function settingsCloudRequests(
     if (response === 'signed-out') return { kind: 'signed-out' }
     if (!response) return { kind: 'offline' }
     const result = await accountSettingsResult(response)
-    // A clear may answer without a body; the document it left is one read away.
     if (request.method === 'DELETE' && result.kind === 'error' && result.code === 'invalid_response' && response.ok) {
       return account({ method: 'GET', path: ACCOUNT_SETTINGS_PATH })
     }
@@ -141,13 +122,8 @@ export async function accountSettingsResult(response: Response): Promise<Account
   return parsed.success ? { kind: 'ok', settings: parsed.data } : { kind: 'error', code: 'invalid_response', message: null }
 }
 
-/** A delete answers 204 or a body it does not need. */
 const noBodySchema = z.unknown().transform(() => null)
 
-/**
- * One policy API answer, the same on every client: 409 is a conflict with what
- * the other owner saved, 422 a refusal with its issues, 403 and 404 forbidden.
- */
 export async function policyApiResult<Value>(response: Response, schema: z.ZodType<Value>): Promise<PolicyApiResult<Value>> {
   const body: unknown = response.status === 204 ? null : await response.json().catch(() => null)
   if (response.status === 401) return { kind: 'signed-out' }
@@ -175,12 +151,6 @@ function refusal(status: number, parsed: z.ZodSafeParseResult<z.infer<typeof upl
     : { kind: 'error', code: `http_${status}`, message: null }
 }
 
-/**
- * The web client served at the account origin: the page's sign-in gives an
- * account-plane access token for each call (docs/adr/0001-standard-authentication.md
- * §2.2); the website's cookie is not sent. The first read takes the settings the page's
- * HTML carried (`takeShellSettings`), with no request.
- */
 export function webSettingsRequests(
   origin: string,
   session: Pick<WebTokenSession, 'accessToken'>,

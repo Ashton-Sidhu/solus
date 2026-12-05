@@ -21,9 +21,6 @@ type SolusToken =
   | typeof FOOTNOTE_SECTION_TOKEN
   | typeof FILE_CHIP_GROUP_TOKEN;
 
-/** How an agent's reply renders each markdown token. A Markdown fence that
- *  the reader previews renders with the same map, so the preview reads as
- *  the reply would. */
 export const replyMarkdownRenderers: Partial<Renderers> & { [token in SolusToken]: RendererComponent } = {
   code: FencedBlock,
   codespan: CodeSpan,

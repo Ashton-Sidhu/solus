@@ -18,7 +18,7 @@
 - **Supersedes:** structural guidance from deleted plans 005/006 and the earlier
   mixed feature/refactor version of 007. Do not restore the deleted plans.
 
-> **2026-11-10.** [Provider-owned tasks](../docs/plans/provider-owned-tasks.md) replaced the task model. GitHub and Jira own every task; Solus has no local task, no task in an organization and no task sharing. In this plan, the task sharing files and `task-store.test.ts` that the layout tables name are history. `data/tasks/` now holds the task cache and the attachments.
+> **2026-11-10.** [Provider-owned tasks](../docs/plans/provider-owned-tasks.md) replaced the task model. GitHub and Jira own every task; Solus has no local task, no task in an organization and no task sharing. `data/tasks/` now holds the task cache and the attachments.
 
 Make existing responsibilities easier to find and change. Keep domain rules and
 persistence together, give the execution coordinator an accurate internal name,
@@ -152,8 +152,7 @@ Other limits:
    `git diff --stat bf4e8fe7..HEAD -- packages apps tests` in Solus and
    `git diff --stat d879934..HEAD -- src` in solus-cloud.
    Include working-tree diffs in the review; HEAD alone is not the baseline.
-3. Repair the stale `works-store-move-to-cloud.test.ts` fixture to use current
-   `worksCloudExport/worksCloudImport/worksCloudRemove` calls. Do not change
+3. Do not change
    product behavior to fit old mocks.
 4. Run the baseline tests and affected package checks below. Record unrelated
    pre-existing diagnostics. Changed paths must have no new diagnostics.
@@ -201,8 +200,7 @@ re-export files; no provider behavior or emitted telemetry schema changes.
    them without pulling in WebSocket mechanics. Do not change policy decisions.
 4. Update boot wiring and path-dependent mocks. Keep what each role initializes
    and exposes identical to the baseline.
-5. Add `tests/unit/server-module-boundaries.test.ts` for the dependency boundaries
-   actually achieved. Name remaining exceptions explicitly; do not weaken the
+5. Name remaining exceptions explicitly; do not weaken the
    test with a broad wildcard or claim all dependencies are separated.
 
 **Gate:** mirror/intake/delivery/admission tests, boundary test, and package checks
@@ -234,19 +232,14 @@ after every edit. The isolated runner provides temporary data per file.
 
 ```sh
 # Baseline.
-bun scripts/test-unit.ts principal.test.ts access-policy.test.ts works-store-move-to-cloud.test.ts
 
 # Data.
-bun scripts/test-unit.ts session-records.test.ts task-store.test.ts work-export-payload.test.ts
 
 # Execution.
-bun scripts/test-unit.ts session-runtime-observability.test.ts session-runtime-claude-observability.test.ts agent-runner-observability.test.ts session-emitter.test.ts
 
 # Sync and Transport.
-bun scripts/test-unit.ts transcript-mirror.test.ts insight-mirror.test.ts mirror-sinks.test.ts runner-delivery.test.ts runner-intake.test.ts outbox-changed.test.ts principal.test.ts access-policy.test.ts
 
 # New architecture test, after creating it.
-bun scripts/test-unit.ts server-module-boundaries.test.ts
 
 bun run --cwd packages/contracts check
 bun run --cwd packages/server check
@@ -282,7 +275,6 @@ export default {
 
 ```sh
 # From /Users/sidhu/solus-cloud; substitute the real temporary config path.
-SOLUS_REPO=/Users/sidhu/solus node node_modules/vitest/vitest.mjs run --config <config> src/lib/shared/uplink.test.ts src/lib/server/uplink/grants.test.ts
 ```
 
 Expected: exit 0, selected tests pass, contract content unchanged. Remove the
@@ -322,12 +314,10 @@ class could take the `SessionRuntime` name. The `file` and `tag` values the
 runtime writes on its own log lines and dispatch steps now name
 `session-runtime.ts`; no span service name, column, or field changed.
 
-Tests named after the old class were renamed (`control-plane-*.test.ts` →
-`session-runtime-*.test.ts`, and the two `*-control-plane.test.ts` files).
 The test build alias for the mock backend registry, the Codex type generator
 path, the tsconfig exclude, and the oxlint rule roots follow the new paths.
 
-**Boundary exceptions** (`tests/unit/server-module-boundaries.test.ts`), each
+**Boundary exceptions**, each
 assigned to the original feature plan:
 
 - `data/tasks/task-applier.ts` and `data/works/work-applier.ts` register into
@@ -345,7 +335,7 @@ reads host-local session indexes.
 and after (provider SDK type drift in `execution/agents/`; identical message
 set). Contracts, CLI: clean. Client-core, workspace-ui, apps/client: only
 pre-existing diagnostics, none naming the server package. `bun run lint` and
-`bun run lint:rules` pass. Full unit suite: 805 files pass; the 34 failing
+lint checks pass. Full unit suite: 805 files pass; the 34 failing
 files fail identically at `bf4e8fe7` (missing `runed` package, Svelte runes
 outside the compiler, `node:sqlite` in the runner, git and GitHub environment).
 `git diff --check` clean. solus-cloud is untouched: `packages/contracts` has no

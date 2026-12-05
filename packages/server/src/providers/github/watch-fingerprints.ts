@@ -2,20 +2,12 @@ import { z } from 'zod'
 import type { PullRequestWatchFingerprint } from '../types'
 import { HostBatches, pullRequestByNumber, type RepositoryRows } from './host-batches'
 
-/**
- * The fingerprint of a watched pull request (docs/plans/pr-watch.md §11): one
- * aliased GraphQL query reads up to 25 pull requests, of every repository one
- * account watches, for about one point (host-batches.ts). The selection is
- * T3 Code's, which runs in production (`gitHubPullRequestJson.ts` at `611132c171`).
- */
 
 const EDITS = 'totalCount nodes { lastEditedAt }'
 const CHECK_COUNTS = 'checkRunCountsByState { state count } statusContextCountsByState { state count }'
 
-/** The rows are as Octokit hands them over; the decoder checks their shape. */
 export const fingerprintRows = new HostBatches<object>({
   operation: 'PrWatchFingerprints',
-  // GitHub prices a query by its nodes, not its aliases, up to this many.
   perDocument: 25,
   field: pullRequestByNumber(() => `
         state mergeable headRefOid
@@ -48,8 +40,6 @@ const pullRequestSchema = z.object({
   }),
 })
 
-/** The fingerprint of each number GitHub answered; a number it did not
- *  answer, or answered in a shape this does not know, is left out. */
 export function decodeWatchFingerprints(rows: RepositoryRows<object>, numbers: number[]): Map<number, PullRequestWatchFingerprint> {
   const aliases = z.object(Object.fromEntries(numbers.map((number) => [`p${number}`, pullRequestSchema.nullable().catch(null)])))
   const repository = aliases.parse(rows)

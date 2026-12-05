@@ -32,14 +32,12 @@ const EMPTY_PENDING: ReadonlyMap<PullRequestReactionContent, PendingPullRequestR
   new Map();
 const PILL = "min-h-8 flex-row items-center gap-1 rounded-full border px-2.5 active:opacity-70";
 
-/** Reaction pills for any subject; `onReact` resolves false when the host refused the change. */
 export function ReactionPills(props: {
   readonly reactions: ReadonlyArray<PullRequestReaction>;
   readonly canReact: boolean;
   readonly onReact: (content: PullRequestReactionContent, reacted: boolean) => Promise<boolean>;
   readonly onChanged?: () => void;
 }) {
-  // Keyed by what the host last reported, so a refresh that lands the change drops the overlay.
   const gt = useGT();
   const messages = useMessages();
   const locale = useLocale();
@@ -130,7 +128,6 @@ function usePullRequestReact(params: PullRequestParams, subjectId?: string) {
     );
 }
 
-/** Reactions on the change request itself, which is where its description's reactions live. */
 export function PullRequestReactions(props: { readonly params: PullRequestParams }) {
   const target = pullRequestTarget(props.params);
   const detail = useEnvironmentQuery(composerPullRequests.detail(target));

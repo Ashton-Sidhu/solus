@@ -13,11 +13,6 @@ import { mintMediaTicket } from "./deviceHubAccess.ts";
 
 const TICKET_REFRESH_MARGIN_MS = 30_000;
 
-/**
- * Reads an environment's loopback tunnel URL (`/api/preview/tunnel` with a media ticket) for a
- * native webview proxy. Tickets are reused until shortly before they expire, and reading the
- * prepared connection re-mints for the route in use after a route switch.
- */
 export function createPreviewTunnelUrlReader<R, E>(input: {
   readonly runtime: Atom.AtomRuntime<HttpClient.HttpClient | R, E>;
   readonly registry: AtomRegistry.AtomRegistry;
@@ -29,9 +24,7 @@ export function createPreviewTunnelUrlReader<R, E>(input: {
     input.runtime
       .atom((get) => {
         const prepared = Option.getOrNull(get(input.preparedConnectionAtom(environmentId)));
-        // Mid-reconnect, wait for the connection rather than refuse the page; the read times out.
         if (prepared === null) return Effect.never;
-        // The proxy cannot send cookies, so only ticketed connections tunnel.
         if (prepared.httpAuthorization === null) return Effect.succeed(null);
         return mintMediaTicket(prepared).pipe(
           Effect.map((ticket) => {

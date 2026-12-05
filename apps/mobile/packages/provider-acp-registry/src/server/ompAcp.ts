@@ -22,7 +22,6 @@ const isCompanion = Schema.is(
   Schema.Struct({ type: Schema.Literal("string"), title: Schema.Literal("Other (type your own)") }),
 );
 
-/** OMP askDialog pairs qN choices with qN__other and puts the question in title. */
 export const extractOmpElicitationForm: NonNullable<
   AcpAdapterV2Flavor["extractElicitationForm"]
 > = (request) => {
@@ -45,7 +44,6 @@ export const extractOmpElicitationForm: NonNullable<
       })),
     });
   }
-  // Do not hide unknown fields or partially reinterpret a different form.
   if (questions.length === 0 || Object.keys(properties).length !== questions.length * 2)
     return undefined;
   return {

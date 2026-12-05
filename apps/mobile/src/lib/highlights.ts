@@ -20,18 +20,15 @@ export interface HighlightedToken {
 export type HighlightedLines = ReadonlyArray<ReadonlyArray<HighlightedToken>>;
 
 const LINE_END = 0xffffffff;
-// Longer lines stay one plain token so a minified line does not become
-// thousands of native text runs.
+
 const MAX_HIGHLIGHTED_LINE_LENGTH = 1_000;
 
-// @pierre/highlights compiled to native code (modules/t3-highlights). Missing
-// from binaries built before it shipped, where code renders as plain text.
+
 const nativeHighlights = NitroModules.hasHybridObject("T3Highlights")
   ? NitroModules.createHybridObject<T3Highlights>("T3Highlights")
   : undefined;
 
 export interface TokenizedCode {
-  /** Retained UTF-16 source, compact native records, and line indexes. */
   readonly byteLength: number;
   readonly lineCount: number;
   readonly highlightLine: (
@@ -40,7 +37,6 @@ export interface TokenizedCode {
   ) => ReadonlyArray<HighlightedToken> | undefined;
 }
 
-/** Keep native records compact; expand only lines a client will display. */
 export function tokenizeCode(code: string, language: string): TokenizedCode {
   const id = highlightLanguageId(language);
   const buffer = id === 0 ? null : (nativeHighlights?.tokenize(code, id) ?? null);
@@ -87,14 +83,12 @@ export function tokenizeCode(code: string, language: string): TokenizedCode {
   };
 }
 
-/** Shell commands also color the scripts they embed, such as heredocs and `python -c`. */
 export function highlightCommand(
   code: string,
   language: "shellscript" | "powershell",
   scheme: HighlightScheme,
 ): HighlightedLines {
   const tokenize = (text: string, lang: string) => {
-    // A missing grammar keeps the shell colors, as on web.
     if (highlightLanguageId(lang) === 0) throw new Error(`No grammar for ${lang}`);
     return withOffsets(text, highlightCode(text, lang, scheme));
   };
@@ -127,7 +121,6 @@ function withOffsets(code: string, lines: HighlightedLines): SyntaxToken[][] {
   });
 }
 
-/** LF and CRLF split lines; a trailing line break yields a final empty line. */
 export function highlightCode(
   code: string,
   language: string,

@@ -7,7 +7,6 @@ export type { KeyboardSheetBodyProps } from "./KeyboardSheetBody.types";
 
 const TOOLBAR_CLEARANCE = 72;
 
-/** The toolbar sticks to the keyboard on its own, over the body's bottom edge. */
 export function KeyboardSheetBody(props: KeyboardSheetBodyProps) {
   const insets = useSafeAreaInsets();
   return (

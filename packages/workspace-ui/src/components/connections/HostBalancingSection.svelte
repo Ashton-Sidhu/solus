@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** Auto balance is a choice about hosts, so it lives with the list of them. It
-   *  appears once there are two to choose between. Choices are personal: they
-   *  follow the person to each client (docs/plans/resource-telemetry.md D5). */
   import { HOST_BALANCE_LABELS, hostBalancePreference, withHostBalancePreference } from "@solus/client-core/host-balance";
   import { HOST_BALANCE_PREFERENCES, type HostBalancePreference } from "@solus/contracts/settings";
   import { getSettingsContext, serversStore, type ServerItem } from "../../contexts";

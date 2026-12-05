@@ -1,18 +1,6 @@
-/* ─── Prose ───────────────────────────────────────────────────────────────
-   The one style for markdown a person reads: replies, messages, task and pull
-   request descriptions, comments, and documents (docs/plans/unified-prose.md).
-   Do not add a second prose ruleset. A surface sets `--prose-size` and its own
-   container; every size below is an `em` of the body, so that one variable
-   scales the column.
-
-   Layered, so a Tailwind utility on a prose element still wins. Shared parts
-   that render inside prose (the code block, reference tokens) keep their own
-   unlayered rules and are not restyled here. */
 @layer components {
   .prose {
     --prose-size: var(--text-body);
-    /* Structure (headings, strong, code) at full ink; running text a step
-       back. A surface changes the ink, never the element rules. */
     --prose-ink-strong: var(--solus-text-primary);
     --prose-ink: color-mix(in oklch, var(--prose-ink-strong) 90%, transparent);
     font-size: var(--prose-size);
@@ -20,24 +8,19 @@
     font-weight: 400;
     color: var(--prose-ink);
     font-feature-settings: var(--solus-font-features);
-    /* Resolves to the body face's x-height ratio and is inherited as that
-       number, so inline code in another face sets at the body's x-height. */
     font-size-adjust: from-font;
     overflow-wrap: break-word;
     text-wrap: pretty;
-    /* The app shell disables selection; prose is always selectable. */
     user-select: text;
     -webkit-user-select: text;
   }
 
-  /* One gap between blocks. Margins collapse, so a pair reads as one gap. */
   .prose :is(p, ul, ol, blockquote, table, hr, details, .prose-callout) {
     margin: 0.65em 0;
   }
   .prose > :first-child { margin-top: 0; }
   .prose > :last-child { margin-bottom: 0; }
 
-  /* Headings: full ink, one weight, a compact ladder off the body. */
   .prose :is(h1, h2, h3, h4, h5, h6) {
     margin: 1.4em 0 0.45em;
     font-weight: 600;
@@ -58,8 +41,6 @@
     text-decoration-color: color-mix(in oklch, var(--foreground) 30%, transparent);
   }
 
-  /* Links read by colour alone; a dotted rule shows on hover and focus. A
-     reference token keeps its own treatment. */
   .prose a:not(.solus-token, :has(> .solus-token)) {
     color: color-mix(in oklab, LinkText 85%, black);
     text-decoration: none;
@@ -71,13 +52,6 @@
     background-size: 4px 2px;
   }
 
-  /* Inline code is mono and nothing else: no fill, no border. `1em` with the
-     inherited `font-size-adjust` puts its x-height on the body's. Weight 440,
-     a step over the body's 400: a mono face's even strokes already read
-     heavier, so a run of spans looks bold at 450 and up. The mono face keeps its own
-     spacing, and a small side margin puts air between a span and the text
-     beside it, so a run of spans in one sentence still reads as separate
-     words. */
   .prose :not(pre) > code {
     font-family: var(--solus-code-font-family);
     font-size: 1em;
@@ -87,7 +61,6 @@
     font-feature-settings: 'calt' 1, 'liga' 0;
   }
 
-  /* Lists: native markers, muted. */
   .prose :is(ul, ol) { padding-inline-start: 1.25em; }
   .prose ul { list-style: disc; }
   .prose ul ul { list-style: circle; }
@@ -99,9 +72,7 @@
   .prose li > p + p { margin-top: 0.375em; }
   .prose li > :is(ul, ol) { margin: 0.25em 0 0; }
 
-  /* A task item: the box replaces the marker. */
   .prose li:has(> input[type="checkbox"]) { list-style: none; }
-  /* The editor puts its box in a label beside the item's text. */
   .prose li > :is(input, label > input)[type="checkbox"] {
     appearance: none;
     width: 0.8125rem;
@@ -121,13 +92,10 @@
     box-shadow: none;
   }
   .prose li:has(> input[type="checkbox"]:checked) { color: var(--solus-text-tertiary); }
-  /* The editor's task list: each item lays out its own box (workspace.css). */
   .prose ul[data-type="taskList"] {
     padding-inline-start: 0;
     list-style: none;
   }
-  /* The same box for a GitHub task item, which draws its own read-only box
-     (`MarkdownListItem`). */
   .prose li.markdown-task-item {
     display: flex;
     align-items: baseline;
@@ -155,19 +123,11 @@
   .prose .markdown-task-content { min-width: 0; flex: 1; }
   .prose .markdown-task-content > p { margin: 0; }
 
-  /* A quote is a quoted reply, not a note: a quiet bar. Its text keeps the
-     prose colour, so it reads in every theme; only the bar is a tint of it. */
   .prose blockquote {
     padding-inline-start: 0.8em;
     border-inline-start: 0.125rem solid color-mix(in oklch, currentcolor 35%, transparent);
   }
 
-  /* A callout (`> [!NOTE]` and its kin) is a tinted card: the kind's icon in
-     its own column, the kind's name above the text. The fill and the border
-     are the kind's colour over the page, so one recipe holds in light and
-     dark. The icon is drawn here, so every renderer (replies, the editor's
-     node view, a document's HTML) keeps the same markup: label, then body.
-     Callouts next to each other keep the one block gap. */
   .prose-callout {
     --prose-callout-color: var(--solus-callout-note);
     --prose-callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.3' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6.25'/%3E%3Cpath d='M8 7.25V11'/%3E%3Ccircle cx='8' cy='5.1' r='.8' fill='black' stroke='none'/%3E%3C/svg%3E");
@@ -215,13 +175,10 @@
     font-size: 0.929em;
     font-weight: 500;
     line-height: 1.692;
-    /* Pulled toward the text so amber and green hold contrast in light mode. */
     color: color-mix(in oklch, var(--prose-callout-color) 82%, var(--solus-text-primary));
     user-select: none;
   }
   .prose-callout-body { grid-column: 2; min-width: 0; }
-  /* In the editor the label is the button that changes the kind. At rest it
-     reads as the label; on hover it shows that it steps through the kinds. */
   button.prose-callout-label {
     display: inline-flex;
     align-items: center;
@@ -254,7 +211,6 @@
   .prose-callout-body > :first-child { margin-top: 0; }
   .prose-callout-body > :last-child { margin-bottom: 0; }
 
-  /* Tables: a header rule and hairlines between rows. */
   .prose table {
     width: 100%;
     border-collapse: collapse;
@@ -275,15 +231,11 @@
     border-bottom: 0.0625rem solid var(--hairline-strong);
   }
   .prose tbody td { border-bottom: 0.0625rem solid var(--hairline); }
-  /* A long cell wraps at 24rem, so one wide column cannot push the others
-     out. `break-word`, not `anywhere`: `anywhere` lets a column shrink to one
-     character, so a short cell such as "10" breaks into "1" and "0". */
   .prose :is(thead th, tbody td) {
     max-width: 24rem;
     overflow-wrap: break-word;
   }
   .prose tbody tr:last-child td { border-bottom: none; }
-  /* GitHub keeps a cell's column alignment (`:---:` in the source). */
   .prose :is(th, td)[align="center"] { text-align: center; }
   .prose :is(th, td)[align="right"] { text-align: right; }
 
@@ -293,14 +245,8 @@
     border-top: 0.0625rem solid var(--hairline-strong);
   }
 
-  /* Inline, as on GitHub: a status icon or badge in a sentence stays on its
-     line. Preflight makes every img a block. */
   .prose img { display: inline; vertical-align: middle; max-width: 100%; height: auto; }
 
-  /* A disclosure: a chevron row; the body indents under the summary. The
-     summary is one run of text with the chevron hung in its indent, not a
-     flex row: a flex row makes each bold run, icon, and text node its own
-     item, and they wrap apart ("Merge Risk: ⚪ Minimal · up to 36a38"). */
   .prose details { border-block: 0.0625rem solid var(--hairline); }
   .prose details[open] { padding-bottom: 0.75em; }
   .prose details > :not(summary) { padding-inline-start: 1.5em; }
@@ -318,7 +264,6 @@
     content: "";
     position: absolute;
     left: 0.25rem;
-    /* Centred on the first line. */
     top: calc(0.5em + 0.5lh - 0.1875rem);
     width: 0.375rem;
     height: 0.375rem;
@@ -334,7 +279,6 @@
     border-radius: 0.25rem;
   }
 
-  /* An `@login` reads as a person, not a word in the sentence. */
   .prose .markdown-mention {
     color: var(--prose-ink-strong);
     font-weight: 600;
@@ -344,46 +288,27 @@
     .prose summary::before { transition: none; }
   }
 
-  /* Right-to-left text: each paragraph, heading, and item takes its direction
-     from its own first letter. Lists and quotes get `dir="auto"` from their
-     renderers, because only a direction on the element moves a marker, an
-     indent, or a rule. Code and tables stay left to right. */
   .prose :is(p, h1, h2, h3, h4, h5, h6, li) { unicode-bidi: plaintext; }
   .prose :is(pre, code, table) {
     direction: ltr;
     unicode-bidi: isolate;
   }
 
-  /* ─── Surfaces ───
-     A surface changes the size, the ink, or a part it does not show. It never
-     restates an element's style. These come after the element rules: they tie
-     on specificity, so source order decides. */
 
-  /* An assistant reply takes the Appearance opacity on its running text, as
-     the value the setting shows. Headings keep full ink, so a reply's
-     structure stays visible. */
   .prose-transcript-main {
     --prose-ink: color-mix(in oklch, var(--prose-ink-strong) var(--solus-assistant-text-opacity, 100%), transparent);
   }
 
-  /* The person's own message: the bubble sets the colour, and the prose
-     follows it at every level. */
   .prose-user {
     --prose-ink-strong: currentColor;
     --prose-ink: currentColor;
   }
 
-  /* The agent's reasoning, opened from its row: context for the answer, so
-     one step down in size and tone. */
   .prose-thought {
     --prose-size: var(--text-caption);
     --prose-ink: var(--solus-text-secondary);
   }
-  /* Both providers lead a summary with a `**title**`. In a thought that bold
-     is structure, not emphasis. */
   .prose-thought strong { font-weight: inherit; }
-  /* Inside a tool group a thought takes the steps' face, size, and tone, so
-     opening it does not change how it reads beside the commands. */
   .prose-thought.is-step {
     font-family: var(--solus-code-font-family);
     --prose-size: var(--text-tool-step);
@@ -391,9 +316,6 @@
     opacity: 0.8;
   }
 
-  /* A question the model writes into a card: the card title is the heading,
-     so headings drop to the body size, and an image would out-weigh the
-     options. Hand-drawn ASCII in an unfenced body keeps its indentation. */
   .prose-question :is(h1, h2, h3, h4, h5, h6) {
     margin: 0 0 0.375em;
     font-size: 1em;

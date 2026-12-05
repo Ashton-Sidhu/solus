@@ -7,14 +7,7 @@ import { EnvironmentId } from '@t3tools/contracts'
 import { attachmentUploadError, createAttachmentUploadRegistry, type AttachmentUploadStatus } from '@t3tools/client-runtime/state/attachment-uploads'
 import * as Effect from 'effect/Effect'
 
-/**
- * Attachments from the phone, uploaded to the session's host the way the web
- * client does it (`ws-browser-api.ts`, `prompt-composer.ts`). A phone's file
- * path is never sent as a host path: the bytes go to the host, and the prompt
- * names the path the host stored them at.
- */
 
-/** A file the person picked, as the platform picker reports it. */
 export interface PickedFile {
   draftAttachmentId?: string
   uri: string
@@ -30,10 +23,7 @@ export interface UploadedAttachment {
   hostPath: string
   mimeType: string
   size: number
-  /** Images only: the bytes as a data URL, for a host that cannot read refs. */
   dataUrl: string | null
-  /** The picked media file on this phone, for the composer's thumbnail.
-   *  Never sent: the prompt names `hostPath`. */
   localUri?: string
   pending?: {
     keep(): Promise<UploadedAttachment>
@@ -41,10 +31,8 @@ export interface UploadedAttachment {
   }
 }
 
-/** Reading and sending the picked bytes; the Expo adapter is `platform/expo.ts`. */
 export interface AttachmentIo {
   readBase64(uri: string): Promise<string>
-  /** POSTs the file's raw bytes; answers the HTTP status. */
   uploadFile(url: string, uri: string, transfer?: AttachmentTransfer): Promise<number>
   manageUpload?(url: string, method: 'HEAD' | 'POST' | 'DELETE'): Promise<number>
 }
@@ -99,7 +87,6 @@ export interface AttachmentUploadDeps {
   stage?: boolean
 }
 
-/** Why these files cannot join the prompt, or null when they can. */
 export function attachmentSizeProblem(files: readonly PickedFile[]): string | null {
   for (const file of files) {
     const video = videoMimeType({ name: file.name, mimeType: file.mimeType ?? '' })
@@ -120,7 +107,6 @@ export async function uploadAttachment(file: PickedFile, deps: AttachmentUploadD
   const transfer = (control: AttachmentTransfer) => {
     checkTransfer(deps, control)
     const inlineUpload = async () => {
-      // The host takes standard base64 with no line breaks.
       dataUrl = `data:${mime};base64,${(await deps.io.readBase64(file.uri)).replace(/\s+/g, '')}`
       checkTransfer(deps, control)
       return deps.api.attachUpload(deps.ctx, { name: file.name, mime, dataUrl })
@@ -167,7 +153,6 @@ function checkTransfer(deps: AttachmentUploadDeps, control: AttachmentTransfer):
   deps.checkAccess?.()
 }
 
-/** Raw file bytes over HTTP, with the RPC fallback for hosts without upload tokens. */
 async function streamUpload(
   file: PickedFile,
   mime: string,
@@ -215,14 +200,8 @@ export interface ComposedPrompt {
   imageAttachmentRefs?: PromptImageRef[]
 }
 
-/**
- * The prompt the host runs: non-image files are named before the text by
- * their host path; images travel as host refs, or inline for a host that
- * takes no uploads (`attachUpload`).
- */
 export function composePrompt(text: string, attachments: readonly UploadedAttachment[], hostReadsImageRefs: boolean): ComposedPrompt {
   const files = attachments.filter((attachment) => attachment.kind === 'file')
-  // A host chip in the text gets the same note for the agent as on desktop.
   const hostContext = hostReferenceContext(text)
   const typed = hostContext ? `${text}\n\n${hostContext}` : text
   const prompt = files.length

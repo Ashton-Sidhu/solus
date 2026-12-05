@@ -1,12 +1,9 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { connectionsNav } from "./connections-nav.svelte";
-  /** One host, in full. The onboarding rail is for arrival and asks one thing
-   *  at a time; this is where a host set up last week can be looked at, and
-   *  every part of it changed, in whatever order the user wants. */
   import { ArrowLeft, Plus } from "@lucide/svelte";
   import { isSessionBusyStatus } from "@solus/contracts/types";
-  import { getWorkspaceContext, managedHostsStore, serversStore, uplinkStore, type ServerItem } from "../../contexts";
+  import { getWorkspaceContext, managedHostsStore, serversStore, type ServerItem } from "../../contexts";
   import { runHost } from "../../contexts/workspace/run-location";
   import HostOperatingSystemIcon from "../servers/HostOperatingSystemIcon.svelte";
   import { Button } from "../ui/button";
@@ -38,7 +35,6 @@
   const setup = $derived(hostSetupStore.sessionFor(host.id));
   const workspace = getWorkspaceContext();
 
-  // A host is a host: every kind gets this header and these numbers.
   const busySessions = $derived(
     Object.values(workspace.sessions.byId).filter((session) => runHost(session.run) === host.id && isSessionBusyStatus(session.status)).length,
   );
@@ -57,7 +53,6 @@
     }),
   );
 
-  // The page reads this host's load while it is open.
   $effect(() => {
     const serverId = host.id;
     return untrack(() => fleetStore.hold([serverId]));
@@ -67,27 +62,22 @@
     workspace.drafts.openSessionDraft({ freshTask: true, serverId: host.id, via: "click" });
   }
 
-  // Setup events belong to the host, so the page holds its subscription open
-  // for as long as it is showing that host — and hands it back on the way out.
   $effect(() => {
     const serverId = host.id;
     return untrack(() => {
       const session = hostSetupStore.sessionFor(serverId);
       session.retain();
       void session.refreshReadiness();
-      void uplinkStore.refresh(serverId);
       return () => session.release();
     });
   });
 
-  // What the host is, in its own terms: where it answers and what it runs.
   const meta = $derived(
     [host.url, setup.readiness?.platform].filter(Boolean).join(" · "),
   );
 </script>
 
 <div class="flex flex-col gap-6">
-  <!-- A conversation waits on a sign-in here; it comes back by itself when the sign-in ends (docs/host-provider-sign-in.md). -->
   {#if signInReturns.pending?.serverId === host.id}
     <div role="status" class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-(--solus-accent-soft) py-2 pr-2 pl-3.5">
       <p class="m-0 min-w-0 flex-1 text-workspace-chrome text-pretty text-(--solus-text-secondary)">
@@ -143,8 +133,6 @@
   {/if}
 
   <Tabs.Root bind:value={connectionsNav.tab}>
-    <!-- The active tab colors its own segment of the list's hairline: same
-         thickness, same place, so the divider reads as one line. -->
     <Tabs.List variant="line" class="w-full justify-start gap-5 border-b border-border p-0 group-data-horizontal/tabs:h-auto">
       {#each [["overview", "Overview"], ["resources", "Resources"], ["git", "Git"], ["providers", "AI providers"], ["environment", "Environment"]] as [value, label] (value)}
         <Tabs.Trigger {value} class="h-auto flex-none rounded-none px-0 pt-0 pb-2.5 text-workspace-chrome group-data-[orientation=horizontal]/tabs:after:bottom-[-1px] group-data-[orientation=horizontal]/tabs:after:h-px data-active:text-foreground">{label}</Tabs.Trigger>
@@ -155,7 +143,6 @@
       <HostRoutesSection serverId={host.id} />
       <HostDetailOverview {host} {setup} onOpenTab={(next) => (next === "cloud" ? openHostSettings(workspace.router, host.id, "cloud") : (connectionsNav.tab = next))} />
     </Tabs.Content>
-    <!-- Mounted only while selected: the tab holds the watch that makes the host sample. -->
     {#if connectionsNav.tab === "resources"}
       <Tabs.Content value="resources" class="mt-5 flex flex-col gap-7">
         {#await import("./HostDetailResources.svelte") then { default: HostDetailResources }}

@@ -9,28 +9,15 @@ import { codexWritingModel } from './codex/listed-models'
 
 const log = createLogger('main', 'writing-backend')
 
-/** The backends that have a cheap writing model. */
 export type WritingProvider = keyof typeof DEFAULT_TEXT_GENERATION_MODELS
 
 export interface WritingBackend {
   provider: WritingProvider
   model: string
-  /** Absent for the host login. */
   seat?: TurnSeat
-  /** The organization the text is for; its policies govern the run (plans/030 §6.5). */
   organizationId: string
 }
 
-/**
- * The backend a background writing run (a name, a commit message, a pull
- * request) uses for one caller: the host's chosen model, else the other
- * backend's writing model. A backend counts only when it is installed and the
- * caller can run it and the policies of `organizationId` allow it. A cloud host
- * installs both CLIs, but a member may be signed in to only one. A signed-out
- * host login gives way to the next backend, and is used only when no other
- * counts: the CLI can hold a credential the login check does not see. Null when
- * no backend counts.
- */
 export async function writingBackendFor(
   selection: TextGenerationModelSelection,
   seatFor: SeatResolver | undefined,
@@ -58,7 +45,6 @@ export async function writingBackendFor(
       throw error
     }
     if (seat && seat.seat.kind !== 'host-login') return { provider, model, seat, organizationId }
-    // The host's Codex lists the models of the host login, not of a member's.
     const hostModel = provider === 'codex' ? codexWritingModel(model) : model
     const hostBackend: WritingBackend = seat ? { provider, model: hostModel, seat, organizationId } : { provider, model: hostModel, organizationId }
     if (seat?.envToken || await providerLoginConnected(provider, null)) return hostBackend

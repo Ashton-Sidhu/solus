@@ -15,7 +15,6 @@ type ThreadSelection = NonNullable<WorkspaceSelections["threads"]>;
 type PullRequestSelection = NonNullable<WorkspaceSelections["pullRequests"]>;
 type IssueSelection = NonNullable<WorkspaceSelections["issues"]>;
 
-/** Opened when Settings has columns and none of its pages has been opened yet. */
 export const DEFAULT_SETTINGS_PAGE = "SettingsEnvironments" satisfies SettingsPageTarget;
 
 export function workspaceTabColumns(
@@ -26,8 +25,7 @@ export function workspaceTabColumns(
   return columns && (platform === "ios" || (platform === "android" && tab === "settings"));
 }
 
-// Pages a Settings row opens, minus Project overview: it shows the project chosen in the
-// Settings scope, which resets whenever Settings closes.
+
 const REMEMBERED_SETTINGS_PAGES: ReadonlySet<string> = new Set(
   SETTINGS_PAGE_TARGETS.filter((page) => page !== "SettingsProjectOverview"),
 );
@@ -39,7 +37,6 @@ export function rememberedSettingsPage(selections: WorkspaceSelections): Setting
     : DEFAULT_SETTINGS_PAGE;
 }
 
-/** Whether a remembered chat, pull request or issue can still be opened. */
 export interface WorkspaceSelectionCheck {
   readonly thread: (selection: ThreadSelection) => boolean;
   readonly pullRequest: (selection: PullRequestSelection) => boolean;
@@ -109,10 +106,6 @@ function sameIssue(left: IssueSelection | undefined, right: Omit<IssueSelection,
   );
 }
 
-/**
- * The page each tab shows in a root route chain: the newest chat, pull request and issue, and
- * the Settings page directly above the Settings route. Returns `previous` when nothing changed.
- */
 export function workspaceSelectionsIn(
   routes: readonly RouteLike[],
   previous: WorkspaceSelections,
@@ -173,14 +166,12 @@ function identityOf<Selection extends { readonly key?: string }>({
 
 let routeKeys = 0;
 
-/** New routes get their key here, so the caller knows which route it is about to show. */
 function keyed<Route extends RouteLike>(route: Route): Route & { readonly key: string } {
   if (route.key !== undefined) return route as Route & { readonly key: string };
   routeKeys += 1;
   return { ...route, key: `${route.name}-workspace-${routeKeys}` };
 }
 
-// A hidden tab renders the page it would open under this key, so opening it reuses that screen.
 function keyedPage<Route extends RouteLike>(route: Route): Route & { readonly key: string } {
   return route.key === undefined
     ? { ...route, key: `${route.name}-workspace-page` }
@@ -245,12 +236,6 @@ function detailRoute(
   );
 }
 
-/**
- * The root stack for opening a workspace tab. With columns the detail column must show
- * something, so the tab reopens the page it last showed (Settings falls back to its default);
- * without columns the tab opens on its list. Routes already on screen keep their keys, and
- * `overlays` (open sheets) stay on top.
- */
 export function workspaceTabNavigationState<
   State extends { readonly routes: readonly RouteLike[] },
 >(
@@ -290,7 +275,6 @@ export function workspaceTabNavigationState<
   return { ...state, index: routes.length - 1, routes };
 }
 
-/** The page opening `tab` would show beside its list, which the hidden tab renders ahead. */
 export function workspaceTabPage(
   state: { readonly routes: readonly RouteLike[] },
   tab: WorkspaceTab | "settings",

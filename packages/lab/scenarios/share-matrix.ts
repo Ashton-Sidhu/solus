@@ -4,21 +4,12 @@ import type { LabClient } from '../src/client'
 import { checkNoOwnerOnCloudMachine, checkOwnership, checkWorkListing } from '../src/oracle'
 import { ORGANIZATION_ID, PERSONAS, TEAM_A } from '../src/personas'
 
-/**
- * Phase 1 exit (plan §9): every persona against the role matrix (§3.5) on one work,
- * on the Solus API. Alice creates; bob is org-only; cara is in team A; dan has no
- * row; maya arrives by link. A share is a scope (decision 2026-09-16): a member holds
- * what the rows give them, and the organization's own space (its Solus API, or a cloud
- * machine) starts a resource shared with the organization while a personal host starts
- * it private.
- */
 export default cloudScenario('share matrix: rows decide, owner, guest, and a link on one work', async (ctx) => {
   const alice = await ctx.as('alice')
   const bob = await ctx.as('bob')
   const cara = await ctx.as('cara')
   const dan = await ctx.as('dan')
   const aliceUserId = PERSONAS.alice.kind === 'org-member' ? PERSONAS.alice.userId : ''
-  // On her own machine alice is the host's user; the host names her key (plans/012 §1).
   const aliceOwnerId = ctx.hostKind === 'personal' ? (await alice.rpc('connectionsGetServerInfo')).userId ?? '' : aliceUserId
   const teamHost = ctx.hostKind !== 'personal'
 
@@ -66,18 +57,16 @@ export default cloudScenario('share matrix: rows decide, owner, guest, and a lin
 
   await checkNoOwnerOnCloudMachine(ctx, ['alice', 'bob', 'cara', 'dan'])
 
-  // Ownership never moves to another person (plans/029 decision 2): the creator owns the work to its end.
   ctx.step('owner: alice, who created it, stays its owner; an editor still cannot delete it')
   const aliceNow = await expectOk(ctx, 'alice reads the share list', alice.rpc('shareGet', { resource }))
   ctx.check('alice is still the owner', aliceNow?.callerRole === 'owner', aliceNow?.callerRole)
   await expectRefused(ctx, 'bob, an editor through the organization, cannot delete', bob.records.deleteWork(work.id), 'NOT_FOUND')
-  await alice.records.loadWork(work.id) // bob saved since alice last read it; a delete names the version it removes
+  await alice.records.loadWork(work.id)
   await expectOk(ctx, 'alice, the owner, deletes the work', alice.records.deleteWork(work.id))
   await expectRefused(ctx, 'the deleted work is gone for maya too', maya.api.request('getWork', { id: work.id }), 'NOT_FOUND')
   maya.close()
 })
 
-/** A guest arrives by a viewer link: one resource, one role, no host (§3.4, §3.5). Returns the connected guest. */
 async function guestStep(ctx: ScenarioContext, resource: { kind: 'work'; id: string }, alice: LabClient): Promise<LabClient> {
   ctx.step('guest: maya arrives by a viewer link')
   const link = await alice.rpc('shareSetLink', { resource, role: 'viewer' })
@@ -92,7 +81,6 @@ async function guestStep(ctx: ScenarioContext, resource: { kind: 'work'; id: str
   if (read) await expectRefused(ctx, 'maya cannot save', maya.records.saveWork(resource.id, { content: 'x' }, read), 'NOT_FOUND')
   const mayaWorks = await expectOk(ctx, 'maya lists works', maya.records.listWorks())
   ctx.check('maya lists nothing beyond her resource', !!mayaWorks && mayaWorks.every((work) => work.id === resource.id))
-  // The Solus API serves no execution method at all (plans/013-unified-cloud-application.md §4).
   await expectNotServed(ctx, 'maya cannot list projects', maya.rpc('listProjects'))
   await expectRefused(ctx, 'maya cannot read the share list beyond her own resource', maya.rpc('shareGet', { resource: { kind: 'work', id: 'other' } }))
   const mayaList = await expectOk(ctx, 'maya reads her resource\'s share list', maya.rpc('shareGet', { resource }))

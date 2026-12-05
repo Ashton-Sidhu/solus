@@ -1,11 +1,5 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
-/**
- * A queued-message edit ends on save, cancel, or when its run leaves the queue.
- * The store owns one watcher per edit, so "run left the queue" is handled exactly
- * once, when the projection reports it, wherever the user is in the app. It also
- * owns the edit's save, because a save outlives the view that started it.
- */
 import type { RunId } from "@t3tools/contracts";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
@@ -14,7 +8,6 @@ export interface QueuedRunStatus {
   readonly status: string;
 }
 
-/** The thread's runs, or null while they are unknown (detail not loaded yet). */
 export type QueuedRunsAtom = Atom.Atom<ReadonlyArray<QueuedRunStatus> | null>;
 
 interface ShellThreadPresence {
@@ -22,12 +15,6 @@ interface ShellThreadPresence {
   readonly deletedAt: unknown;
 }
 
-/**
- * The edited thread's runs. A deleted thread (shell `deletedAt` or detail status
- * `deleted`) reads as no runs, so its edit ends. Absence from the shell is not
- * deletion: archived threads are dropped there but keep an editable queue, so
- * everything else reads the detail's runs, unknown until it loads.
- */
 export function makeQueuedRunsAtom(input: {
   readonly threadId: string;
   readonly snapshot: Atom.Atom<{ readonly threads: ReadonlyArray<ShellThreadPresence> } | null>;
@@ -49,12 +36,6 @@ function runLeftQueue(runs: ReadonlyArray<QueuedRunStatus> | null, runId: RunId)
   return !runs.some((run) => run.id === runId && run.status === "queued");
 }
 
-/**
- * What happens to an open edit when its run leaves the queue: an unchanged
- * edit just closes; a changed one moves into the thread's own draft when that
- * draft is empty, and is dropped otherwise so it never overwrites the user's
- * other work.
- */
 export function resolveQueuedEditExit(input: {
   readonly editChanged: boolean;
   readonly threadDraftEmpty: boolean;
@@ -63,11 +44,6 @@ export function resolveQueuedEditExit(input: {
   return input.threadDraftEmpty ? "kept" : "discarded";
 }
 
-/**
- * Why a queued message can't be opened in the composer now, or null when it
- * can. An open question takes the composer over for its answer, so an edit
- * begun then would happen out of sight and could be sent before it is seen.
- */
 export function queuedRunEditBlockedReason(
   input: {
     readonly openQuestionCount: number;
@@ -86,11 +62,6 @@ interface ExitWatch<E> {
   cancel: (() => void) | null;
 }
 
-/**
- * Settles a save from `startSave`. False, changing nothing, when the edit was
- * ended or begun again meanwhile. Success ends the edit; failure resumes its
- * exit watch and returns whether the edit survived it.
- */
 export type FinishQueuedRunEditSave = (succeeded: boolean) => boolean;
 
 export function makeQueuedRunEditStore<E extends { readonly runId: RunId }>(options: {
@@ -106,7 +77,6 @@ export function makeQueuedRunEditStore<E extends { readonly runId: RunId }>(opti
     Atom.keepAlive,
     Atom.withLabel(`${options.label}-saving`),
   );
-  // Each begin creates a new watch, so the watch is the edit's identity.
   const watches = new Map<string, ExitWatch<E>>();
 
   const setSaving = (threadKey: string, saving: boolean) => {
@@ -162,14 +132,8 @@ export function makeQueuedRunEditStore<E extends { readonly runId: RunId }>(opti
 
   return {
     atom,
-    /** Thread keys whose edit has a save in flight. */
     savingAtom,
     get,
-    /**
-     * Starts an edit, replacing any edit already open on the thread. When the
-     * run leaves the queue the edit is removed and `onRunLeftQueue` receives
-     * it; if the run already left, that happens immediately.
-     */
     begin(
       threadKey: string,
       edit: E,
@@ -192,12 +156,6 @@ export function makeQueuedRunEditStore<E extends { readonly runId: RunId }>(opti
       stopWatch(threadKey);
       write(threadKey, null);
     },
-    /**
-     * Claims the open edit for a save, or returns null when there is no edit
-     * or a save is in flight. The exit watch pauses so the save's result decides
-     * the edit's fate. The claim outlives the edit: the server orders saves by
-     * arrival, so an overlapping older save could overwrite a newer one.
-     */
     startSave(threadKey: string): FinishQueuedRunEditSave | null {
       const watch = watches.get(threadKey);
       if (watch === undefined || threadKey in registry.get(savingAtom)) return null;

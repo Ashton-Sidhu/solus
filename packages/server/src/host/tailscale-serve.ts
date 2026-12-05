@@ -17,21 +17,17 @@ const serveConfigSchema = z.object({
 const serveStatusSchema = serveConfigSchema.extend({
   Services: z.record(z.string(), serveConfigSchema).optional(),
   Foreground: z.record(z.string(), serveConfigSchema).optional(),
-  /** Funnel is on for each `name:port` here that is true. */
   AllowFunnel: z.record(z.string(), z.boolean()).optional(),
 }).nullable()
 
-/** Tailscale Funnel listens only on these HTTPS ports. */
 export const FUNNEL_PORTS: readonly number[] = [443, 8443, 10000]
 
 const FUNNEL_PORT_RULE = 'Tailscale Funnel uses only HTTPS port 443, 8443, or 10000.'
 
-/** Why Funnel cannot use this HTTPS port; null when it can. */
 export function funnelPortError(port: number): string | null {
   return FUNNEL_PORTS.includes(port) ? null : `${FUNNEL_PORT_RULE} Change the Tailscale HTTPS port from ${port}, then turn on Funnel.`
 }
 
-/** Whether Funnel is on for the address `name:port` in `tailscale serve status --json`. */
 export function funnelAllowed(raw: string, name: string, port: number): boolean {
   const parsed = serveStatusSchema.safeParse(JSON.parse(raw))
   return parsed.success && parsed.data?.AllowFunnel?.[`${name.replace(/\.$/, '')}:${port}`] === true
@@ -55,7 +51,7 @@ function otherRootLoopbackTarget(raw: string, servePort: number): { host: string
     try {
       const target = new URL(/^\d+$/.test(proxy) ? `http://127.0.0.1:${proxy}` : /^[a-z]+:\/\//i.test(proxy) ? proxy : `http://${proxy}`)
       if (['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) return { host: target.hostname.replace(/^\[|\]$/g, ''), port: Number(target.port) }
-    } catch { /* An unknown target remains another owner's mapping. */ }
+    } catch {  }
   }
   return null
 }
@@ -94,7 +90,6 @@ function mappingsToPort(raw: string, localPort: number): ServeMapping[] {
 }
 
 export function serveError(error: string, platform = process.platform): string {
-  // Funnel's own refusals come first: their text also names https addresses.
   if (/not allowed for funnel|funnel.*allowed ports/i.test(error)) return `${FUNNEL_PORT_RULE} Change the Tailscale HTTPS port, then turn on Funnel.`
   const enableFunnel = /https:\/\/login\.tailscale\.com\/f\/funnel\S*/.exec(error)?.[0]
   if (enableFunnel) return `Funnel is off for your tailnet. Turn it on at ${enableFunnel.replace(/[.,;]+$/, '')}, then try again.`
@@ -113,7 +108,6 @@ export function serveUrl(name: string, port: number): string {
   return `https://${name.replace(/\.$/, '')}${port === 443 ? '' : `:${port}`}`
 }
 
-/** Root handlers only. A path or a TCP forward on the port is another owner's mapping. */
 export function serveOwnership(raw: string, servePort: number, localPort: number): 'none' | 'ours' | 'other' {
   const parsed = serveStatusSchema.safeParse(JSON.parse(raw))
   if (!parsed.success) throw new Error('Tailscale Serve status is invalid.')
@@ -168,7 +162,6 @@ export class TailscaleServe {
     try {
       const raw = await this.command(['serve', 'status', '--json'])
       const owner = await this.ownerOf(raw, port, localPort)
-      // Funnel counts only on the mapping to this host: another owner's Funnel is not this host's address.
       const funnel = owner === 'ours' && funnelAllowed(raw, name, port)
       return { enabled, funnel, port, state: owner === 'ours' ? 'active' : owner === 'other' ? 'other' : 'ready', url, error: owner === 'other' ? 'Another service uses this HTTPS port.' : null }
     } catch (error) {
@@ -176,7 +169,6 @@ export class TailscaleServe {
     }
   }
 
-  /** Who owns the root mapping of `port`. A loopback mapping whose target no longer listens is free to take. */
   private async ownerOf(raw: string, port: number, localPort: number): Promise<'none' | 'ours' | 'other'> {
     const owner = serveOwnership(raw, port, localPort)
     if (owner !== 'other') return owner
@@ -184,11 +176,6 @@ export class TailscaleServe {
     return target && !(await this.listenerExists(target.host, target.port)) ? 'none' : 'other'
   }
 
-  /**
-   * Serve this host at `port`. A mapping that this call makes has Funnel on when
-   * `funnel` is true (the person's saved choice); a mapping that is already there
-   * keeps its Funnel as it is.
-   */
   async enable(port: number, localPort: number, funnel = false): Promise<TailscaleServeStatus> {
     const current = await this.status(true, port, localPort)
     if (current.state === 'error' || current.state === 'other') throw new Error(current.error ?? 'Tailscale Serve is unavailable.')
@@ -203,12 +190,6 @@ export class TailscaleServe {
     return next
   }
 
-  /**
-   * Funnel on or off for the mapping to this host, at the same HTTPS port and
-   * target, so the address stays the same. Only the mapping to this host is
-   * changed: Serve must be on and the mapping this host's own. Off sets the
-   * mapping again with `tailscale serve`, which removes only its Funnel.
-   */
   async setFunnel(enabled: boolean, port: number, localPort: number): Promise<TailscaleServeStatus> {
     if (enabled) {
       const portError = funnelPortError(port)
@@ -245,7 +226,6 @@ export class TailscaleServe {
     } catch { return false }
   }
 
-  /** Every 30 seconds, makes the mapping again when it is gone, with Funnel when `wantsFunnel` says the person chose it. */
   startRepair(port: number, localPort: number, onChanged?: (status: TailscaleServeStatus) => void, wantsFunnel: () => boolean = () => false): void {
     this.stopRepair()
     let lastState: TailscaleServeStatus['state'] = 'active'
@@ -260,7 +240,7 @@ export class TailscaleServe {
         if (status.state !== lastState || status.error !== lastError) onChanged?.(status)
         lastState = status.state
         lastError = status.error
-      })().catch(() => { /* A later check retries. */ })
+      })().catch(() => {  })
     }, 30_000)
     this.repairTimer.unref?.()
   }
@@ -275,7 +255,6 @@ export class TailscaleServe {
     if (this.madePort !== null) await this.disable(this.madePort, localPort)
   }
 
-  /** Called before bind when policy forbids remote access. */
   async removeMappingsToPort(localPort: number): Promise<void> {
     let raw: string
     try { raw = await this.command(['serve', 'status', '--json']) }

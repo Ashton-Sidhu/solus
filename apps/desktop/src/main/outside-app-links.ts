@@ -1,11 +1,5 @@
 import { z } from 'zod'
 
-/**
- * The app links of the outside app guides (`OUTSIDE_APP_GUIDES`) that the
- * desktop app may hand to the operating system: Grok Bot's prompt link and
- * Cursor's MCP install link, in exactly the forms the guides make. Other deep
- * links of these apps stay out.
- */
 export function outsideAppLinkUrl(href: string): string | null {
   let url: URL
   try { url = new URL(href.trim()) } catch { return null }
@@ -22,11 +16,6 @@ export function outsideAppLinkUrl(href: string): string | null {
   return null
 }
 
-/**
- * A Cursor install config may also name a command for Cursor to run. The guide's
- * config names only the server's web address, so only that passes. The base64
- * must be canonical, so Cursor's decoder cannot read other bytes than this one.
- */
 function isUrlOnlyConfig(base64: string): boolean {
   const bytes = Buffer.from(base64, 'base64')
   if (bytes.toString('base64') !== base64) return false

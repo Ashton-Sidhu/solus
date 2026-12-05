@@ -48,19 +48,11 @@
   } from "./video-commands";
 
   interface Props {
-    /** The URL to play. Null while it resolves. A new value for the same video
-     *  (a renewed signed URL) keeps the playhead; key the player on the video's
-     *  identity when it can show a different video. */
     src: string | null;
-    /** Names the video for assistive technology. */
     label: string;
     poster?: string;
-    /** Width over height of the slot. Every state keeps it, so nothing below
-     *  moves when the video loads. Pass the video's own shape when it is known. */
     aspectRatio?: number;
-    /** The source could not be resolved at all, so there is nothing to load. */
     sourceFailed?: boolean;
-    /** Get a fresh source after a failure. Rejects when there still is none. */
     onRetry?: () => Promise<void>;
     class?: string;
   }
@@ -82,11 +74,8 @@
   let failedSrc = $state<string | null>(null);
   let isRetrying = $state(false);
   let loadAttempt = $state(0);
-  // Where the user left the playhead. Not reactive: only the next load reads it.
   let savedTime = 0;
 
-  // Element state, read back through bindings and events. The playhead itself
-  // is not here: the scrubber paints it without a reactive update per frame.
   let paused = $state(true);
   let muted = $state(false);
   let playbackRate = $state(1);
@@ -127,11 +116,6 @@
     `${formatVideoDuration(currentSecond) ?? "0:00"} / ${durationLabel ?? "0:00"}`,
   );
 
-  // A player loads once it is near the viewport and the scroll has stopped.
-  // The transcript is virtual, so a player mounts again each time its turn
-  // scrolls into view; a load would start a media pipeline in the middle of
-  // the scroll, every time. Loaded once is enough: a loaded player stops
-  // watching.
   $effect(() => {
     const el = videoEl;
     if (!el || hasSettledInView) return;
@@ -149,7 +133,6 @@
       { rootMargin: VIDEO_PRELOAD_ROOT_MARGIN },
     );
     observer.observe(el);
-    // Scroll events do not bubble; a capture listener sees every scroller.
     document.addEventListener("scroll", settle, { capture: true, passive: true });
     return () => {
       observer.disconnect();
@@ -175,9 +158,6 @@
     };
   });
 
-  // Solus tabs stay mounted with display:none. That does not send a document
-  // visibility event. Observe only playing videos to pause hidden tabs without
-  // keeping an observer for every video in the transcript.
   $effect(() => {
     const el = videoEl;
     if (!el || !playingSrc) return;
@@ -233,7 +213,6 @@
     try {
       el.currentTime = seekTo;
     } catch {
-      // A refused seek must leave the Play control usable.
     }
   }
 
@@ -243,7 +222,6 @@
     syncCurrentSecond();
   }
 
-  /** The time label changes once a second, not on every frame. */
   function syncCurrentSecond() {
     if (videoEl) currentSecond = Math.floor(videoEl.currentTime);
   }
@@ -259,7 +237,6 @@
     playingSrc = null;
   }
 
-  /** A finished video starts over next time, not at its last frame. */
   function handleEnded() {
     savedTime = 0;
     playingSrc = null;
@@ -281,7 +258,6 @@
       failedSrc = null;
       loadAttempt += 1;
     } catch {
-      // Still no source: the error state stays, with its Retry.
     } finally {
       isRetrying = false;
     }
@@ -365,13 +341,10 @@
   function handleKeydown(event: KeyboardEvent) {
     const video = videoEl;
     if (!video) return;
-    // A focused button takes Space and Enter as its own press.
     if ((event.key === " " || event.key === "Enter") && event.target instanceof HTMLButtonElement) return;
-    // The browser leaves full screen on Escape by itself.
     if (event.key === "Escape" && isFullscreen) return;
     const command = videoKeyCommand(event);
     if (!command) return;
-    // The player's keys are its own: workspace shortcuts listen on the document.
     event.preventDefault();
     event.stopPropagation();
     if (command.kind !== "release-focus") wakeControls();
@@ -389,9 +362,6 @@
   }
 </script>
 
-<!-- A span, so the player is valid where Markdown puts an image: inside a
-     paragraph. Every state keeps the same slot, so nothing below moves when the
-     video loads, fails, or is retried. -->
 <span class={cn("relative block w-full", className)}>
   {#if hasFailed}
     <span
@@ -433,10 +403,6 @@
       </span>
     </span>
   {:else if currentSrc}
-    <!-- The player owns its paint and layout: the playhead, the fading bar,
-         and the decoded frames repaint inside it and never make the
-         transcript around it lay out again. -->
-    <!-- The group takes focus so its keys work after a click on the video. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <span
       bind:this={playerEl}
@@ -512,8 +478,6 @@
         </span>
       {/if}
 
-      <!-- The floating bar. It fades with opacity only and stays mounted, so
-           showing it costs no layout. -->
       <!-- svelte-ignore a11y_no_static_element_interactions -->
       <span
         class="absolute inset-x-2 bottom-2 flex h-9 items-center gap-0.5 rounded-xl bg-black/65 px-1 text-white shadow-lg ring-1 ring-white/10 transition-[opacity,translate] duration-200 ease-(--ease-premium) motion-reduce:transition-none pointer-coarse:h-11 {controlsShown

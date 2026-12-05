@@ -5,9 +5,6 @@
   import { getMentionContext } from "./lib/mention-context";
   import { mentionsWithoutAccess } from "./lib/mention-scope.svelte";
 
-  // A mention never grants access. When a mentioned person cannot open the
-  // record, the composer says so and offers the share dialog; the mention is
-  // saved either way.
   let { people }: { people: readonly PersonMention[] } = $props();
 
   const scope = getMentionContext().scope;

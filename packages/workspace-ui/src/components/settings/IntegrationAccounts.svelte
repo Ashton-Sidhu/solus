@@ -22,8 +22,6 @@
   let { serverId }: Props = $props();
 
   type IntegrationId = "github" | "atlassian" | "linear";
-  /** Where each integration sits on the page: still checking, hidden because
-   *  this build cannot connect it, or in one of the two lists. */
   type Placement = "checking" | "unavailable" | "connected" | "available";
   type AccountIntegration = { name: string; logo: string; purpose: string; status: AccountConnectionStatus | null };
 
@@ -33,7 +31,6 @@
   const linearConnection = $derived(keyConnectionFor(serverId, { kind: "provider", provider: "linear" }));
   let linear = $state(untrack(() => linearConnection.current));
 
-  // A signed-in person manages their GitHub and Jira connections in Solus Cloud.
   $effect(() => {
     void accountStore.state;
     const targetServerId = serverId;
@@ -50,8 +47,6 @@
     }),
   );
 
-  // The page reads every status, so a row can move between the lists without
-  // asking again.
   $effect(() => {
     if (cloudConnectionsUrl) return;
     const targetServerId = serverId;
@@ -65,8 +60,6 @@
     linear = store.current;
     return store.subscribe(() => { linear = store.current; });
   });
-  // A Linear key belongs to the account when one is signed in, so the
-  // connection is read again whenever the account changes.
   const accountIdentity = $derived.by(() => {
     const account = accountStore.state;
     return account.kind === "signed-in" ? `${account.consoleUrl}:${account.identity.sub}` : account.kind;
@@ -100,8 +93,6 @@
       : linear.location === "none" ? "unavailable"
       : linear.location === null && !linear.error ? "checking" : "available"],
   ]);
-  // A status read again keeps its row where it was, so a refresh does not
-  // blink the row out of its list.
   const answeredPlacements = new Map<IntegrationId, Placement>();
   const placements = $derived(statusPlacements.map(([id, placement]): [IntegrationId, Placement] => {
     if (placement !== "checking") answeredPlacements.set(id, placement);
@@ -135,7 +126,6 @@
 {/snippet}
 
 {#snippet list(label: string, ids: IntegrationId[])}
-  <!-- Drawn as the MCP catalog: a small muted label and its count, then plain rows in two columns. -->
   <section class="flex flex-col gap-1" aria-label={label}>
     <div class="flex min-h-7 items-center gap-2">
       <h2 class="text-chrome-dense font-medium text-muted-foreground">{label}</h2>
@@ -147,7 +137,6 @@
   </section>
 {/snippet}
 
-<!-- The Integrations page: the accounts Solus acts on your behalf with. -->
 <div class="@container/integrations flex flex-col gap-6">
   <p class="max-w-xl text-pretty text-[13px] leading-[1.45] text-(--solus-text-secondary)">
     {cloudConnectionsUrl
@@ -155,7 +144,6 @@
       : "These connect on this host. Sign in to Solus to keep them in your account for every host."}
   </p>
   {#if isChecking}
-    <!-- The shape of the rows, so the lists do not jump as each status arrives. -->
     <ul class="grid grid-cols-1 gap-x-14 pt-8 @min-[56rem]/integrations:grid-cols-2" aria-busy="true" aria-label="Checking connections">
       {#each { length: cloudConnectionsUrl ? 3 : 4 } as _, index (index)}
         <li class="flex items-center gap-3.5 py-3" aria-hidden="true">

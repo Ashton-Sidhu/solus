@@ -1,4 +1,3 @@
-// What the task page's move menu offers.
 import type { Issue, IssueMoveTarget, IssueSourceState, IssueState, IssueStatusOptions } from '@solus/contracts/task-types'
 import type { IssueStatusCategory } from '@solus/contracts/task-sources'
 import { CATEGORY_META, TASK_CATEGORIES, taskPlacementLabels } from '../../lib/tasks-api'
@@ -6,29 +5,17 @@ import { CATEGORY_META, TASK_CATEGORIES, taskPlacementLabels } from '../../lib/t
 export interface TaskMoveOption {
   id: string
   label: string
-  /** Draws the option's glyph and colour. */
   category: IssueStatusCategory
-  /** The task is here now. */
   current: boolean
   target: IssueMoveTarget
 }
 
 export interface TaskMoveGroup {
   id: string
-  /** The source that owns the columns. Null for the status categories. */
   label: string | null
   options: TaskMoveOption[]
 }
 
-/**
- * The places a task can move to.
- *
- * A column belongs to one source, and the columns of two sources do not line
- * up. So each source that lists the task gets a group with its own columns, in
- * the provider's order. When no source of the task has columns that this
- * client knows (a task that only a session link brought here), the menu offers
- * the three status categories and the host chooses the column.
- */
 export function taskMoveGroups(
   task: Pick<Issue, 'category' | 'placements'> & { state?: IssueState },
   sourceByKey: ReadonlyMap<string, Pick<IssueSourceState, 'label' | 'columns'> & Partial<Pick<IssueSourceState, 'source'>>>,

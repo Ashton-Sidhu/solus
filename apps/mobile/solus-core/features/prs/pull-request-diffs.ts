@@ -1,4 +1,3 @@
-// Adapted from T3 Code apps/mobile/src/features/pull-requests/usePullRequestDiff.ts (MIT, see UPSTREAM.md).
 import type { PrDiffChangeType, PrDiffFileContents, PullRequest } from '@solus/contracts/providers'
 import { Listeners } from '../../lib/listeners'
 import type { HostConnection } from '../hosts/host-connections'
@@ -7,15 +6,8 @@ import { memoryOfflineCacheDatabase, OfflineCache } from '@solus/client-core/off
 import { detailKey, type PullRequestDirectory, type PullRequestRef } from './pull-request-directory'
 import { HostReads, IDLE, UNREACHABLE, type LoadState } from './pull-request-reads'
 
-/**
- * The diff of one pull request, or of one of its commits, in pages. The
- * diff is read for the revision the person was shown (`baseSha`/`headSha`
- * from the overview): the host refuses a head that moved, so a diff never
- * mixes two revisions.
- */
 
 export interface PullRequestDiffRef extends PullRequestRef {
-  /** One commit of the pull request; absent for the whole pull request. */
   commitSha?: string
 }
 
@@ -47,7 +39,6 @@ export class PullRequestDiffs {
 
   constructor(
     private readonly connectionFor: (hostId: string) => HostConnection | null,
-    /** Names the pull request with its project's repository. */
     private readonly directory: Pick<PullRequestDirectory, 'prRef'>,
     private readonly cache: OfflineCache = new OfflineCache(memoryOfflineCacheDatabase()),
   ) {
@@ -56,8 +47,6 @@ export class PullRequestDiffs {
 
   diffOf = (ref: PullRequestDiffRef): LoadState<PullRequestDiff> => this.diffs.get(diffKey(ref)) ?? IDLE
 
-  /** The first page for this revision. Pages read before are dropped, as a
-   *  pull to refresh does. */
   async load(ref: PullRequestDiffRef, revision: PullRequestRevision): Promise<void> {
     await this.reads.read(this.diffs, diffKey(ref), ref.hostId, diffCacheKey(ref), async (connection) => {
       const slice = await connection.api.prGetDiff({ ...await this.directory.prRef(ref, connection), ...revision, commitSha: ref.commitSha })
@@ -65,13 +54,11 @@ export class PullRequestDiffs {
     })
   }
 
-  /** True when the provider has another page after the pages read. */
   canLoadMore(ref: PullRequestDiffRef): boolean {
     const state = this.diffOf(ref)
     return state.kind === 'loaded' && nextDiffCursor(state.value.pages) !== null
   }
 
-  /** The next page, added after the pages already read. */
   async loadMore(ref: PullRequestDiffRef): Promise<void> {
     await this.reads.read(this.diffs, diffKey(ref), ref.hostId, diffCacheKey(ref), async (connection, previous) => {
       const cursor = previous ? nextDiffCursor(previous.pages) : null
@@ -81,10 +68,6 @@ export class PullRequestDiffs {
     })
   }
 
-  /**
-   * Both sides of one file at the diff's revision, to show more context
-   * than the patch has. The device copy answers when the host cannot.
-   */
   async fileContents(ref: PullRequestDiffRef, file: DiffFile): Promise<PrDiffFileContents> {
     const state = this.diffOf(ref)
     const diff = state.kind === 'loaded' ? state.value : state.kind === 'idle' ? null : state.previous

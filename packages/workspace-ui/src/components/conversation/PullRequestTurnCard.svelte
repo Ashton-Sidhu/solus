@@ -12,20 +12,10 @@
   import TranscriptCardRow from "./TranscriptCardRow.svelte";
   import { pullRequestCardMeta, pullRequestRowTarget } from "./lib/pull-request-card";
 
-  /**
-   * A pull request the session linked during a turn: its state, its size, and
-   * the session's watch on it (docs/plans/pr-watch.md). The card opens the
-   * pull request; the footer turns the watch on or off. Grouped, it is one row
-   * of a group card (`ReplyPullRequestGroup`), and the eye at its end is the
-   * watch.
-   */
   interface Props {
     card: PullRequestCard;
-    /** A row of a group card, which draws the surface around all its rows. */
     grouped?: boolean;
-    /** The viewer may change the session's watches. */
     canWatch: boolean;
-    /** A watch request is in flight. */
     isWatchBusy: boolean;
     onOpen: () => void;
     onSetWatch: (watching: boolean) => void;
@@ -40,9 +30,7 @@
   const Icon = $derived(badge?.Icon ?? GitPullRequestIcon);
   const meta = $derived(pullRequestCardMeta(card));
   const isWatching = $derived(card.watch === "watching");
-  // A viewer who may not change the watch still sees one that runs.
   const showsWatch = $derived(isWatching || (card.watch === "available" && canWatch));
-  // The glyph shows the state, so a screen reader hears it here.
   const ariaLabel = $derived(
     `Open pull request ${card.reference}${card.stateLabel ? `, ${card.stateLabel.toLowerCase()}` : ""}: ${card.title}`,
   );
@@ -77,8 +65,6 @@
       {@render size()}
     {/snippet}
     {#snippet trailing()}
-      <!-- Every row keeps the slot, so the sizes line up down the group. A
-           merged or closed pull request has nothing to watch. -->
       {#if showsWatch && canWatch}
         <TranscriptCardAction
           kind="icon"

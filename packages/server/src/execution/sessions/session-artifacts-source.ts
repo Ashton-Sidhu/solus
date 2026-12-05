@@ -12,11 +12,9 @@ import { storedCodeBundles } from '../../sync/sessions/session-manifest'
 import { SessionSyncError, type SessionSource, type SessionSourceRequest, type SourceBundle } from './session-sync'
 
 export type SessionReadAccess = (sessionId: string, actor: Actor, signal: AbortSignal) => Promise<SessionRepositoryTokenResponse | null>
-/** A signed read URL of one code bundle of the session; null when Solus Cloud has none. */
 export type SessionCodeReadUrl = (request: { sessionId: string; sha256: string; bytes: number }, actor: Actor, signal: AbortSignal) => Promise<string | null>
 const CLOUD_CATCH_UP_MS = 15_000
 
-/** The cloud source. A failed cloud fetch gives no copy, so the host path is tried. A missing or changed code bundle fails the sync (docs/plans/session-storage.md §7). */
 function tryCloud(cloud: SessionSource, request: SessionSourceRequest): Promise<SourceBundle> {
   return cloud(request).catch((error) => {
     if (error instanceof SessionSyncError && error.reason === 'code-restore') throw error
@@ -24,7 +22,6 @@ function tryCloud(cloud: SessionSource, request: SessionSourceRequest): Promise<
   })
 }
 
-/** Prefer the cloud copy; a missing wanted turn comes from the last run host. */
 export async function chooseSessionRepositorySource(
   cloud: SessionSource | null,
   host: SessionSource,
@@ -55,11 +52,6 @@ export async function chooseSessionRepositorySource(
   }
 }
 
-/**
- * Fetch a cloud copy into a disposable bare repository, with the code bundles
- * that its manifest names (docs/plans/session-storage.md §7). The caller
- * removes its parent directory.
- */
 export async function fetchSessionArtifacts(
   getReadAccess: SessionReadAccess,
   getCodeUrl: SessionCodeReadUrl,
@@ -96,7 +88,6 @@ export async function fetchSessionArtifacts(
   }
 }
 
-/** Download each stored code bundle of the manifest at `head` that neither copy has, and keep it under its code ref. */
 async function fetchCodeBundles(
   getCodeUrl: SessionCodeReadUrl,
   copy: SessionRepository,
@@ -119,7 +110,6 @@ async function fetchCodeBundles(
       done(received > bundle.bytes ? new SessionSyncError('code-restore', 'A session code bundle is larger than its manifest.') : null, chunk)
     } })
     try {
-      // SAFETY: the body of a `fetch` answer is a web stream of bytes, which Node reads as this type.
       await pipeline(Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>), limit, createWriteStream(file))
       const digest = await fileDigest(file)
       if (digest.bytes !== bundle.bytes || digest.sha256 !== bundle.sha256) throw new SessionSyncError('code-restore', 'A session code bundle does not match its manifest.')

@@ -5,8 +5,10 @@ import type { ConversationStore } from "@solus-mobile/features/conversation/conv
 import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 import { Atom } from "effect/reactivity";
 import { scopedThreadKey } from "../lib/scopedEntities";
-import { beginQueuedRunEdit, getQueuedRunEdit, type QueuedRunEdit } from "../state/queued-run-edit";
+import { beginQueuedRunEdit, getQueuedRunEdit, keptQueuedEditAttachments, resolveQueuedEditPayload, type QueuedRunEdit } from "../state/queued-run-edit";
 import type { ComposerDraft } from "../state/use-composer-drafts";
+import { referencedComposerContext } from "../lib/composerContext";
+import { queuedComposer, queuedComposerContext } from "./queued-composer";
 import { sessionPromptText } from "./review-prompt";
 import { queueChatAttachment } from "./upload-images";
 
@@ -29,8 +31,6 @@ function hostQueueAttachments(entry: QueuedPromptSnapshot): readonly QueueAttach
   );
 }
 
-/** A queued suggestion as T3's guest message: the queue names the guest, and
- *  offers Remove but no Edit (docs/plans/turn-request.md §4). */
 function hostQueueContext(entry: QueuedPromptSnapshot): OrchestrationMessageContext | undefined {
   if (!entry.suggestedBy) return undefined;
   return {
@@ -98,17 +98,18 @@ export function beginHostQueuedRunEdit(
   const meta = store.metaSnapshotOf();
   if (meta.questions.some((question) => !question.expired)) return false;
   const entry = meta.queue.entries.find((item) => item.queueId === queueId);
-  // A guest's suggestion keeps the guest's words; the host refuses its edit too.
   if (!entry || entry.suggestedBy) return false;
   const threadKey = scopedThreadKey(environmentId, threadId);
   if (getQueuedRunEdit(threadKey)?.runId === queueId) return false;
   const message = hostQueueMessage(environmentId, threadId, entry, resolvePath);
+  const context = queuedComposerContext(entry.composer);
   beginQueuedRunEdit(
     threadKey,
     {
       runId: RunId.make(queueId),
       messageId: message.messageId,
-      originalText: message.text,
+      originalText: context ? (entry.composer?.text ?? message.text) : message.text,
+      context,
       hostRevision: message.hostQueue.revision,
       existingAttachments: message.hostQueue.attachments,
       hostInitialModel: entry.provider && entry.modelConfig
@@ -131,25 +132,30 @@ export function beginHostQueuedRunEdit(
   return true;
 }
 
-/** Solus keeps the original host files and sends the revision that the composer opened. */
 export function hostQueuedEditMutation(
   edit: QueuedRunEdit,
   entry: QueuedPromptSnapshot,
-  prompt: string,
+  draft: Pick<ComposerDraft, "text" | "context" | "attachments">,
   uploads: readonly QueueAttachment[],
 ): Extract<SessionQueueMutation, { kind: "edit" }> {
+  const draftContext = referencedComposerContext(draft.text, draft.context);
+  const kept = keptQueuedEditAttachments(edit, draftContext);
+  const { context } = resolveQueuedEditPayload({
+    edit, draftContext, draftAttachments: draft.attachments, uploaded: uploads,
+  });
   const mutation = {
     kind: "edit" as const,
     selection: edit.hostModelSelection,
+    ...((context || entry.composer) && { composer: context ? queuedComposer(draft.text, context) : null }),
     queueId: edit.runId,
     revision: edit.hostRevision ?? 0,
     text: restoreAttachmentOnlyBootstrapPrompt(
-      prompt,
-      edit.existingAttachments.length + uploads.length > 0,
+      sessionPromptText(draft.text, context),
+      kept.length + uploads.length > 0,
     ),
   };
-  if (!edit.removedExistingAttachment && uploads.length === 0) return mutation;
-  const keptIds = new Set(edit.existingAttachments.map((attachment) => attachment.id));
+  if (!edit.removedExistingAttachment && kept === edit.existingAttachments && uploads.length === 0) return mutation;
+  const keptIds = new Set(kept.map((attachment) => attachment.id));
   const attachments = [
     ...hostQueueAttachments(entry).filter((attachment) => keptIds.has(attachment.id)),
     ...uploads,
@@ -183,6 +189,6 @@ export function saveHostQueuedRunEdit(
   const entry = store.metaSnapshotOf().queue.entries.find((item) => item.queueId === edit.runId);
   if (!entry) throw new Error("This message already left the queue.");
   return store.controller.changeQueue(
-    hostQueuedEditMutation(edit, entry, sessionPromptText(draft.text, draft.context), uploads),
+    hostQueuedEditMutation(edit, entry, draft, uploads),
   );
 }

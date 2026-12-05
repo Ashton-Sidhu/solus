@@ -1,18 +1,9 @@
 import { z } from 'zod'
 import type { CodeIntelDocsSummary, CodeIntelExternalDocumentation, MdnArticlePath } from '@solus/contracts/code-intel'
 
-/**
- * MDN, read on the host and handed to the card as one sentence. The renderer
- * cannot reach developer.mozilla.org itself — a paired web client is a
- * different origin from the host and a different network from the project — so
- * the fetch, the HTML reduction, and the cache all live here.
- */
 
 const MDN_ORIGIN = 'https://developer.mozilla.org'
-/** The summary fills a description that is already on screen; past this the
- *  reader has moved on and an empty description is the honest answer. */
 const REQUEST_TIMEOUT_MS = 6_000
-/** MDN pages change on a release cadence, not a session one. */
 const CACHE_TTL_MS = 6 * 60 * 60_000
 const MAX_CACHED = 200
 
@@ -53,11 +44,6 @@ function decodeEntities(text: string): string {
   })
 }
 
-/**
- * The page's opening sentence. MDN's lead section is HTML, and the card renders
- * text into a line or two of description, so this takes the first paragraph and
- * flattens it. Code samples are skipped: a `<pre>` block is not a summary.
- */
 export function leadParagraphOf(html: string): string {
   const withoutSamples = html.replace(/<pre\b[\s\S]*?<\/pre>/gi, '')
   const blocks = /<p\b[^>]*>([\s\S]*?)<\/p>/gi
@@ -76,15 +62,11 @@ export function parseMdnArticle(article: MdnArticlePath, payload: unknown): Code
   for (const entry of doc.body ?? []) {
     if (entry.type !== 'prose' || !entry.value?.content) continue
     const summary = leadParagraphOf(entry.value.content)
-    // A page whose lead is a compatibility table or a redirect note describes
-    // nothing; the card shows no description rather than a stray fragment.
     if (summary) return { title: doc.title?.trim() ?? '', summary, url: `${MDN_ORIGIN}/${article}` }
   }
   return null
 }
 
-/** The best match's own summary. MDN's search returns one already flattened,
- *  so the top hit answers in a single request. */
 export function parseMdnSearch(payload: unknown): CodeIntelDocsSummary | null {
   const parsed = searchSchema.safeParse(payload)
   if (!parsed.success) return null
@@ -99,7 +81,6 @@ interface CacheEntry {
   at: number
 }
 
-/** One reader per server. Two clicks on `querySelector` cost one fetch. */
 export class MdnReader {
   private readonly cache = new Map<string, CacheEntry>()
 

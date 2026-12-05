@@ -4,7 +4,6 @@
   let { partial, compact = false }: { partial: VoicePartial; compact?: boolean } = $props();
   let content: HTMLSpanElement | undefined = $state();
 
-  // Keep the newest words in view without moving focus or editing the draft.
   $effect(() => {
     partial;
     if (!content) return;

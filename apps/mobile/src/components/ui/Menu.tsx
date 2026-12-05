@@ -54,20 +54,17 @@ export function Menu(props: MenuProps) {
     /* oxlint-disable react/refs -- Cloning the trigger installs event callbacks; the refs are accessed when those callbacks run. */
     children = cloneElement(child, {
       onTouchStart: (event) => {
-        // onPressIn can repeat within one gesture when a finger leaves and re-enters the row.
         menuPress.current.isPreparing = false;
         menuPress.current.suppressPress = menuPress.current.isOpen;
         pendingPress.current = null;
         child.props.onTouchStart?.(event);
       },
       onPress: (event) => {
-        // Accessibility clicks lack touch identifiers and must ignore previous touch cancellation.
         const isTouch = typeof event.nativeEvent.identifier === "number";
         if (isTouch ? menuPress.current.suppressPress : menuPress.current.isOpen) {
           return;
         }
         if (isTouch && menuPress.current.isPreparing) {
-          // A release can precede native display; let UIKit's display/cancel callback decide its outcome.
           event.persist();
           pendingPress.current = () => child.props.onPress?.(event);
           return;
@@ -90,7 +87,6 @@ export function Menu(props: MenuProps) {
     menuProps.onCloseMenu = () => {
       menuPress.current.isPreparing = false;
       menuPress.current.isOpen = false;
-      // Keep cancellation through finger-up even if the menu dismisses first.
       const press = pendingPress.current;
       pendingPress.current = null;
       props.onCloseMenu?.();

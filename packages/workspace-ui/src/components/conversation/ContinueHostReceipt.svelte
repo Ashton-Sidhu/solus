@@ -3,7 +3,6 @@
   import { continueHostOutcome } from "@solus/contracts/session-continuation";
   import type { Message } from "@solus/contracts/types";
 
-  /** What stays of a `continue_on_host` card once it is answered (docs/plans/continue-on-another-host.md decision 3): one line. */
   let { message }: { message: Message } = $props();
   const outcome = $derived(message.questionAnswer ? continueHostOutcome(message.questionAnswer.answers) : null);
 </script>

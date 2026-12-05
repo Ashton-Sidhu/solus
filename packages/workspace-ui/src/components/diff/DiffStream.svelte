@@ -43,22 +43,11 @@
   import type { DiffReviewThread } from "./lib/interdiff-annotations";
   import { buildViewedToggle, type DiffViewedFiles } from "./lib/viewed-toggle";
 
-  // @pierre/diffs asks us to mount annotations as separate Svelte roots. Carry
-  // this component's contexts into those roots so nested renderers such as
-  // CodeSpan can still reach the workspace.
   const annotationContexts = getAllContexts();
   const ACTION_BAR_SCROLL_GUTTER = 88;
-  // File-header height. Mirrors the CSS in diffTheme.ts (DIFFS_THEME_CSS) — keep
-  // the three tiers in sync so virtualization/sticky math matches the painted
-  // header: a roomy column, a compact one (<48rem), and a stacked one (<30rem).
   const DIFF_HEADER_HEIGHT = 32;
   const DIFF_HEADER_HEIGHT_COMPACT = 30;
   const DIFF_HEADER_HEIGHT_PHONE = 28;
-  // The pane's width, supplied by the panel that measures it — the same box
-  // `diffTheme.ts` queries with `@container pane`. Measuring the stream's own
-  // column instead would be defensible on its own, but then the painted header
-  // and this metric would answer different questions and the virtualiser's row
-  // heights would drift from what is drawn.
   const diffHeaderHeight = $derived(
     isStackedPane(panelWidth)
       ? DIFF_HEADER_HEIGHT_PHONE
@@ -78,8 +67,6 @@
   }
 
   interface Props {
-    /** The pane this stream is drawn in. Its rungs are the ones `diffTheme.ts`
-     *  queries, so the virtualiser's row heights match the painted header. */
     panelWidth: number;
     fileDiffs: FileDiffMetadata[];
     loadDiffFiles?: FileDiffContentsLoader;
@@ -89,15 +76,8 @@
     diffStyle: "unified" | "split";
     tokenHighlight: boolean;
     comments: DiffComment[];
-    /** Where the local comments go when sent: with a PR review, or with the
-     *  session's next message. Shown on each pending comment. */
     commentsSendWith: "review" | "message";
-    /** Hide the line-selection and gutter comment affordances entirely — for
-     *  views whose line numbers no other surface shares (a commit-scoped
-     *  patch), where an anchored comment would point at different code. */
     commentingDisabled?: boolean;
-    /** GitHub PR review threads, anchored at their line. Interactive (reply /
-     *  resolve) when the thread callbacks below are supplied. */
     reviewThreads: DiffReviewThread[];
     onThreadReply?: (threadId: string, body: string) => Promise<ReviewComment>;
     onThreadResolve?: (threadId: string, resolved: boolean) => Promise<void>;
@@ -108,7 +88,6 @@
     onFileActions: (path: string, x: number, y: number) => void;
     canOpenConfiguredEditor: boolean;
     onOpenInEditor: (path: string) => void;
-    /** Promote a markdown file in the diff into a doc work. */
     onSaveAsWork?: (path: string) => void;
     onLineRange: (
       filePath: string,
@@ -125,11 +104,8 @@
     onLineClearSelect?: (filePath: string) => void;
     onEditComment: (c: DiffComment) => void;
     onDeleteComment: (id: string) => void;
-    /** Cmd/Ctrl-click or long press landed on an identifier in `filePath`. */
     onSymbolHit?: (filePath: string, hit: CodeSymbolHit) => void;
-    /** What SCIP can say about the identifier: it decides the hover affordance and whether a gesture opens the card. */
     symbolAvailability?: (filePath: string, hit: CodeSymbolHit) => Promise<CodeSymbolAvailability>;
-    /** The code host's "Viewed" marks, for a pull request whose host keeps them. */
     viewedFiles?: DiffViewedFiles | null;
   }
 
@@ -166,11 +142,8 @@
     viewedFiles = null,
   }: Props = $props();
 
-  // The in-progress draft, provided by the owning DiffPanel.
   const draft = getInlineCommentDraft();
 
-  // Prefer the live draft text, falling back to the edited comment's body —
-  // mirrors DiffPanel's former `pendingFormValue || editingInitialValue()`.
   const draftInitialValue = $derived(
     draft.value ||
       (draft.editingCommentId
@@ -191,9 +164,6 @@
     () => { threadLayoutNonce++; },
   );
 
-  // Find-in-diff: character-span highlighting via the CSS Custom Highlight API.
-  // Ranges are (re)built only for currently rendered hosts, so the repaint is
-  // wired to both onPostRender (item recycle/update) and a scroll subscription.
   const findHighlighter = new DiffFindHighlighter();
   let unsubscribeFindScroll: (() => void) | null = null;
   let findRepaintRaf = 0;
@@ -207,9 +177,6 @@
     });
   }
 
-  // Move decoration walks every rendered host with per-line selector queries
-  // and DOM mutation. onPostRender fires per recycle during fast scroll, so
-  // coalesce to one decoration pass per frame, same as the find repaint above.
   let moveDecorateRaf = 0;
 
   function scheduleMoveDecorations() {
@@ -229,8 +196,6 @@
     return (item.version ?? 0) + 1;
   }
 
-  // Files with no text hunks still get a stream item because CodeView can render
-  // the FileDiffMetadata returned directly from parsePatchFiles.
   type PlaceholderKind = "binary" | "empty";
   let placeholderByPath = new Map<string, PlaceholderKind>();
   let imageAnnotations = new Map<string, DiffImageAnnotation>();
@@ -252,7 +217,6 @@
     imageAnnotations = images;
   }
 
-  // Build structural items (no annotations — those are applied separately).
   function buildStructuralItems(): CodeViewDiffItem<AnnotationMeta>[] {
     placeholderByPath = new Map();
     return fileDiffs.map((fileDiff) => {
@@ -292,13 +256,10 @@
     item.version = nextVersion(item);
     if (!codeView.updateItem(item)) return;
 
-    // If the header has scrolled past the top, bring it back into view
     if (itemTop != null && itemTop < codeView.getScrollTop()) {
       codeView.scrollTo({ type: "item", id: filePath, align: "start" });
     }
   }
-  // As on GitHub, a file folds once it is viewed and unfolds when the mark
-  // is taken back.
   function toggleViewed(filePath: string, viewed: boolean) {
     viewedFiles?.toggle(filePath);
     const item = codeView?.getItem(filePath);
@@ -327,7 +288,6 @@
     const i = path.lastIndexOf("/");
     return i >= 0 ? path.slice(0, i + 1) : "";
   }
-  // Headers are plain DOM because the diff virtualizer owns their lifetime.
   function buildTypeBadge(filePath: string): HTMLElement {
     const span = document.createElement("span");
     span.className = "diff-type-badge";
@@ -335,9 +295,6 @@
     return span;
   }
 
-  // The header's left group, replacing the library's native title chrome (hidden
-  // via diffTheme CSS): collapse chevron + file-type badge + a dir/name split path
-  // (dir muted, filename emphasized) matching the PR review guide's diff cards.
   function buildHeaderPrefix(filePath: string): HTMLElement {
     const wrap = document.createElement("div");
     wrap.className = "diff-file-header";
@@ -449,7 +406,6 @@
   const COPY_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" fill="currentColor" viewBox="0 0 256 256"><path d="M216,32H88a8,8,0,0,0-8,8V80H40a8,8,0,0,0-8,8V216a8,8,0,0,0,8,8H168a8,8,0,0,0,8-8V176h40a8,8,0,0,0,8-8V40A8,8,0,0,0,216,32ZM160,208H48V96H160Zm48-48H176V88a8,8,0,0,0-8-8H96V48H208Z"></path></svg>`;
   const CHECK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" fill="currentColor" viewBox="0 0 256 256"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"></path></svg>`;
 
-  // Copy the file's repo-relative path from the diff header.
   function buildCopyPathButton(filePath: string): HTMLElement {
     const button = document.createElement("button");
     button.type = "button";
@@ -513,9 +469,6 @@
     return wrap;
   }
 
-  // The project tree is transparent over the shared diff-panel surface. Keep
-  // recycled code items transparent too so both panes resolve to the exact same
-  // physical paint layer instead of merely using similarly named color tokens.
   function paintItemBackgrounds() {
     const firstFilePath = fileDiffs[0]?.name;
     for (const item of codeView?.getRenderedItems() ?? []) {
@@ -546,12 +499,7 @@
       ...diffRenderOptions({
         isDark,
         diffStyle,
-        // Token (word-level) highlighting within changed lines; "none" falls back
-        // to plain line-level backgrounds when the user toggles it off.
         lineDiffType: "none",
-        // "line-info-basic" trades the @@-metadata rule for "N unchanged lines"
-        // with up/down/expand-all controls. @pierre/diffs requests full contents
-        // through loadDiffFiles only when the reader expands a partial patch.
         hunkSeparators: "line-info-basic",
         loadDiffFiles,
         disableFileHeader: false,
@@ -619,8 +567,6 @@
     if (!rootEl) return;
     let disposed = false;
 
-    // The hit names a line cell inside one item's shadow root; that root's
-    // host is the rendered item, whose id is the file path.
     const filePathForHit = (hit: CodeSymbolHit): string | null => {
       const shadow = hit.lineElement.getRootNode();
       if (!(shadow instanceof ShadowRoot)) return null;
@@ -647,12 +593,8 @@
 
       void setDiffWorkerPoolTheme(isDark).then(() => {
         if (disposed || !rootEl || codeView) return;
-        // Pass the shared, initialized worker pool so tokenization runs off
-        // the main thread (with an LRU AST cache) instead of blocking scroll frames.
         codeView = new CodeView<AnnotationMeta>(buildOptions(), workerPool);
         codeView.setup(rootEl);
-        // Virtualization recycles pooled nodes on scroll, so highlight ranges
-        // must be rebuilt as matches scroll in/out of the rendered window.
         unsubscribeFindScroll = codeView.subscribeToScroll(() =>
           scheduleFindRepaint(),
         );
@@ -677,11 +619,6 @@
     };
   });
 
-  // Push diffStyle/isDark/header-height/token-highlight changes to the live
-  // CodeView. Theme and lineDiffType are driven through the shared worker pool
-  // (its render options win over per-instance options and it re-renders every
-  // attached instance); setOptions covers the main-thread fallback when no pool
-  // is attached.
   $effect(() => {
     void diffStyle;
     void isDark;
@@ -698,8 +635,6 @@
     untrack(() => syncStickyContainerBackground());
   });
 
-  // Effect A — runs when the parsed diff file list changes.
-  // Rebuilds the item list, then syncs annotations via updateItem.
   $effect(() => {
     if (!codeView) return;
     void moveAnalysis;
@@ -719,8 +654,6 @@
     });
   });
 
-  // Effect B — runs when annotation state changes (comments, draft, selection).
-  // Applies targeted updateItem calls instead of rebuilding the full list.
   $effect(() => {
     for (const comment of comments) { void comment.filePath; void comment.endLine; void comment.side; }
     for (const thread of reviewThreads) { void thread.filePath; void thread.line; void thread.side; void thread.isResolved; }
@@ -741,8 +674,6 @@
     untrack(() => syncStickyContainerBackground());
   });
 
-  // The host's viewed marks change on a toggle and when a read lands. Only the
-  // headers whose mark changed are drawn again.
   const viewedShown = new Map<string, string>();
   $effect(() => {
     const marks = viewedFiles;
@@ -779,8 +710,6 @@
     return focused.id;
   }
 
-  // A pane opened on a file asks for it before the CodeView exists (it waits
-  // for the diff worker pool), so the jump waits for Effect A's first items.
   let pendingFileJump: string | null = null;
   export function scrollToFile(path: string) {
     if (!codeView) {
@@ -790,7 +719,6 @@
     codeView.scrollTo({ type: "item", id: path, align: "start" });
   }
 
-  // Collapse or expand every file in one shot (toolbar "expand/collapse all").
   export function setAllCollapsed(collapsed: boolean) {
     if (!codeView) return;
     for (const fileDiff of fileDiffs) {
@@ -820,7 +748,6 @@
     });
   }
 
-  // ── Find-in-diff exports
   export function setFindMatches(matches: DiffFindMatch[]) {
     findHighlighter.setMatches(matches);
     scheduleFindRepaint();
@@ -839,7 +766,6 @@
     codeView?.setSelectedLines(null);
   }
 
-  // Expand a collapsed file so a match in it can be scrolled to and painted.
   export function ensureExpanded(path: string) {
     if (!codeView) return;
     const item = codeView.getItem(path);
@@ -860,11 +786,6 @@
   class="diff-stream-root flex-1 min-h-0 min-w-0 relative"
 ></div>
 
-<!--
-  Draft form portal — Svelte owns this element's lifecycle, but @pierre/diffs
-  adopts (relocates) it between diff lines when a draft annotation is active.
-  While idle, display:none keeps it invisible wherever it sits in the DOM.
--->
 <div bind:this={draftFormWrapper} class="solus-inline-draft-portal">
   {#if draft.filePath && draft.range}
     <CommentComposer
@@ -885,10 +806,6 @@
   .diff-stream-root {
     overflow-y: auto;
     overscroll-behavior-y: contain;
-    /* The diff component reads these vars for its code font; set them here in the
-       light DOM (not the injected shadow CSS) so they inherit across the shadow
-       boundary and stay live as the "Code font size" setting / screen scale change.
-       Driven off our rem-based code-font token so the diff scales with both. */
     --diffs-font-family: var(--solus-code-font-family);
     --diffs-font-size: var(--solus-code-font-size, 0.75rem);
     --diffs-line-height: calc(var(--solus-code-font-size, 0.75rem) * 1.6);
@@ -933,8 +850,6 @@
     transform: rotate(90deg) scale(0.96);
   }
 
-  /* Custom header prefix (light-DOM slotted content) — collapse chevron +
-     file-type badge + dir/name split path, matching the PR review guide. */
   :global(.diff-file-header) {
     display: flex;
     align-items: center;
@@ -1026,9 +941,6 @@
       color-mix(in srgb, var(--solus-accent) 70%, transparent);
   }
 
-  /* Virtualized items cannot take a real border without changing their measured
-     height. Paint an inset hairline instead, leaving the existing 8px file gap
-     as breathing room around the boundary. */
   :global([data-solus-file-boundary]) {
     background-image: linear-gradient(
       to right,
@@ -1066,9 +978,6 @@
     background: var(--solus-surface-hover);
   }
 
-  /* The labelled variant: a text button rather than a 20px icon target, so it
-     sizes off its content and hovers to plain foreground instead of accent —
-     accent is reserved for the pane's unsent-work signals. */
   :global(.labelled-action-btn) {
     width: auto;
     height: 1.625rem;

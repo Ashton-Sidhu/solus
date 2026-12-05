@@ -62,7 +62,6 @@ function CompletionRow({ completion }: { readonly completion: PullRequestComplet
   );
 }
 
-/** The `@`, `#` and `!` suggestions for a pull request text input, rendered just above it. */
 export function PullRequestCompletionSuggestions({
   completions,
 }: {

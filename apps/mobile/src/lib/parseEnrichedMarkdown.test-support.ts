@@ -10,7 +10,6 @@ export interface EnrichedMarkdownAstNode {
 }
 
 const require = NodeModule.createRequire(import.meta.url);
-// Upstream v1.2+ restricts package exports to the public entry; tests resolve the web WASM parser from package root.
 const parserModuleUrl = NodeURL.pathToFileURL(
   NodePath.join(
     NodePath.dirname(require.resolve("react-native-enriched-markdown/package.json")),

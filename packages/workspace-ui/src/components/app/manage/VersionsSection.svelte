@@ -13,17 +13,9 @@
   import VersionStatus from "./VersionStatus.svelte";
   import { VersionActions } from "./lib/version-actions.svelte";
 
-  /**
-   * The Versions section (docs/plans/apps.md §9.2). A save makes a revision; a
-   * deploy builds a revision into a version and makes it active; a rollback
-   * makes an earlier version active again. The history is on the left; the
-   * save it selects is plain on the right, with what a deploy of it changes
-   * and its diff. The deploys are under them.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
-    /** Opens another section: "Set it" of a secret the save needs opens Secrets. */
     onSelectSection?: (section: AppManageSection) => void;
   }
   let { serverId, app, onSelectSection }: Props = $props();
@@ -48,11 +40,9 @@
   const events = $derived(versions ? deployHistory(versions) : []);
 
   const actions = new VersionActions(() => ({ serverId, appId: app.id }));
-  // One build at a time: a deploy from this page, or a version that another deploy builds.
   const isDeploying = $derived(actions.deployingCommit !== null || (live?.building ?? null) !== null);
 
   let chosenCommit = $state<string | null>(null);
-  // The save that opens first: the newest one that does not run, else the live one.
   const selected = $derived(entries.find((entry) => entry.revision.commit === chosenCommit) ?? entries.find((entry) => entry.position === "ahead") ?? entries.find((entry) => entry.position === "live") ?? entries[0] ?? null);
 
   let now = $state(Date.now());

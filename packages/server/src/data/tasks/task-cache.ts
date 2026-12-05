@@ -9,20 +9,7 @@ import type { TaskAssignment } from './task-assignment'
 import { settleTaskSessions } from './task-settle'
 import type { ProviderTask, SourceRead } from './providers/types'
 
-/**
- * The writes of the task cache. A provider answer is the only thing that
- * changes a task's copy: a read of a source, a read of one task, or the answer
- * of a write that the provider took. Each write here also keeps `Task.category`
- * right and settles or reopens the task's sessions when it becomes or stops
- * being `done`.
- */
 
-/**
- * The column of a task in a source whose columns are the task's own state: a
- * repository, a Jira project (the status), a Jira board
- * (the column that lists the status). Undefined for a GitHub Project: its
- * column is a field of the board item, which a read of the task does not give.
- */
 export function stateColumnOf(source: StoredTaskSource, task: ProviderTask): string | null | undefined {
   switch (source.source.kind) {
     case 'github-repo':
@@ -43,7 +30,6 @@ export function stateColumnOf(source: StoredTaskSource, task: ProviderTask): str
   }
 }
 
-/** Put a task in the columns its new state gives, in each source that lists it. */
 async function followState(db: Db, task: ProviderTask): Promise<void> {
   const taskId = issueKey(task.ref)
   const items = await sourceItemsOfTask(taskId, db)
@@ -59,13 +45,10 @@ async function followState(db: Db, task: ProviderTask): Promise<void> {
 }
 
 export interface StoreTaskOptions {
-  /** The answer is a read of the task with its comments. */
   detail?: boolean
-  /** Also put the task in this source: a task that a write just created or moved there. */
   place?: { sourceKey: string; columnId: string | null; itemId: string | null }
 }
 
-/** Write the provider's answer for one task over the host's copy, and answer the copy. */
 export async function storeProviderTask(task: ProviderTask, options: StoreTaskOptions = {}): Promise<Issue> {
   const taskId = issueKey(task.ref)
   const now = Date.now()
@@ -91,21 +74,11 @@ export async function storeProviderTask(task: ProviderTask, options: StoreTaskOp
   return stored
 }
 
-/** What one read of a source changed in the cache. */
 export interface StoredSourceRead {
-  /** Each task whose row in a list changed, and the tasks that left the source. */
   changed: string[]
-  /** Each task the host had a copy of whose assignee changed, with the new assignee. */
   assigned: TaskAssignment[]
 }
 
-/**
- * Write one read of a source over the cache: its tasks, where it puts each
- * one, and its own label and columns. The items of the source are replaced, so
- * a task the source does not list any more leaves it; its copy is deleted when
- * nothing else holds it, and so is each old copy that nothing holds, such as a
- * task that only a search found (`pruneUnheldTasks`).
- */
 export async function storeSourceRead(source: IssueSource, read: SourceRead, now = Date.now(), append = false): Promise<StoredSourceRead> {
   const sourceKey = issueSourceKey(source)
   const changed = new Set<string>()
@@ -120,7 +93,6 @@ export async function storeSourceRead(source: IssueSource, read: SourceRead, now
     const placed = new Set<string>()
     for (const [position, item] of read.items.entries()) {
       const taskId = issueKey(item.task.ref)
-      // A provider can list one task two times; the first place stands.
       if (placed.has(taskId)) continue
       placed.add(taskId)
       const upsert = await upsertProviderTask(db, item.task, now)
@@ -144,7 +116,6 @@ export async function storeSourceRead(source: IssueSource, read: SourceRead, now
         label = excluded.label, columns = excluded.columns, write_state = excluded.write_state,
         fetched_at = excluded.fetched_at, truncated = excluded.truncated, next_cursor = excluded.next_cursor
     `)
-    // The columns of the source can change the category of a task that left it too.
     categoryChanges = await refreshTaskCategories(db, [...placed, ...before.keys()], created)
     const pruned = new Set(await pruneUnheldTasks(db, [...before.keys()].filter((taskId) => !append && !placed.has(taskId)), now - UNHELD_TASK_MAX_AGE_MS))
     for (const taskId of pruned) changed.add(taskId)
@@ -155,10 +126,6 @@ export async function storeSourceRead(source: IssueSource, read: SourceRead, now
   return { changed: [...changed], assigned }
 }
 
-/**
- * Set the column of a task in one source, after the provider took the move.
- * A draft item has no state of its own: its state is its column.
- */
 export async function storeTaskColumn(taskId: string, sourceKey: string, columnId: string): Promise<void> {
   const changes = await database().transaction(async (db) => {
     await db.run(sql`

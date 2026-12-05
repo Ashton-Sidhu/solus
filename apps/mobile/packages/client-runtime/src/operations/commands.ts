@@ -76,9 +76,7 @@ export interface UpdateProjectInput extends CommandMetadata {
   readonly faviconPath?: string | null;
   readonly defaultThreadEnvMode?: ThreadEnvMode | null;
   readonly scripts?: ReadonlyArray<ProjectScript>;
-  /** Replaces the whole list. Paths only mean something on the project's own environment. */
   readonly trackedFolders?: ReadonlyArray<ProjectTrackedFolder>;
-  /** Added to, and removed by path from, the list as the server has it. */
   readonly trackFolders?: ReadonlyArray<ProjectTrackedFolder>;
   readonly untrackFolders?: ReadonlyArray<string>;
   readonly pinned?: boolean;
@@ -106,7 +104,6 @@ export interface ThreadCommandInput extends CommandMetadata {
 }
 
 export interface DeleteThreadInput extends ThreadCommandInput {
-  /** The server deletes only a thread with no runs and no messages. */
   readonly onlyIfUnused?: boolean;
 }
 export type ArchiveThreadInput = ThreadCommandInput;
@@ -141,7 +138,6 @@ export interface UnsnoozeThreadInput extends ThreadCommandInput {
 
 export interface VisitThreadInput extends ThreadCommandInput {
   readonly visitedAt: string;
-  /** Counts toward search frecency; `searchQuery` is the palette query that picked it. */
   readonly opened?: boolean;
   readonly searchQuery?: string;
 }
@@ -184,7 +180,6 @@ interface StartThreadBootstrap {
     readonly baseBranch: string;
     readonly branch?: string;
     readonly startFromOrigin?: boolean;
-    /** Tracked repositories to give a worktree; absent leaves the choice to the server. */
     readonly repositories?: ReadonlyArray<{ readonly path: string }>;
   };
   readonly runSetupScript?: boolean;
@@ -207,9 +202,7 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly bootstrap?: StartThreadBootstrap;
   readonly sourceProposedPlan?: { readonly threadId: ThreadId; readonly planId: PlanId };
   readonly dispatchMode?: "auto" | "queue" | "steer" | "restart" | "start";
-  /** Start a new provider session; needs the server's `freshContext` capability. */
   readonly freshContext?: boolean;
-  /** Defaults to true. Callers with their own retry queue opt out so a dead socket fails fast. */
   readonly resendAfterSocketLoss?: boolean;
 }
 
@@ -284,10 +277,6 @@ export interface EditQueuedRunInput extends ThreadCommandInput {
   readonly modelSelection?: ModelSelection;
   readonly runId: RunId;
   readonly text: string;
-  /**
-   * Full replacement attachment list for the queued message. Omitted =
-   * text-only edit that leaves attachments untouched.
-   */
   readonly edit?: {
     readonly messageId: MessageId;
     readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
@@ -306,14 +295,11 @@ const allocateCommandId = Effect.fn("EnvironmentCommands.allocateCommandId")(fun
 const dispatch = (command: OrchestrationV2Command) =>
   request(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command);
 
-// The socket can close after the server accepted the frame but before it answered.
-// The server replays an accepted commandId from its receipt, so the same command
-// waits out reconnect backoff until the supervisor stops trying. The resend cap
-// stops a frame that kills the socket from looping.
+
+
 const MAX_LOST_TRANSPORT_RESENDS = 2;
 
-// A live socket can still carry a command the host never answers; the heartbeat
-// alone would leave the send pending forever.
+
 const MESSAGE_DISPATCH_TIMEOUT = "60 seconds";
 
 const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLoss")(function* <
@@ -326,7 +312,6 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
     const attemptSession = yield* SubscriptionRef.get(supervisor.session);
     const exit = yield* Effect.exit(attempt);
     if (Exit.isSuccess(exit)) return exit.value;
-    // Closing the session interrupts the request, which can beat the protocol error.
     const lostTransport =
       Cause.hasInterruptsOnly(exit.cause) ||
       exit.cause.reasons.some((reason) => reason._tag === "Fail" && isRpcClientError(reason.error));
@@ -555,7 +540,6 @@ export interface ResolveGuestMessageInput extends ThreadCommandInput {
   readonly decision: "send" | "dismiss";
   readonly creationSource?: "web" | "mobile";
 }
-/** Send runs the guest's text as a normal turn; the server supplies the text, not the client. */
 export const resolveGuestMessage = Effect.fn("EnvironmentCommands.resolveGuestMessage")(function* (
   input: ResolveGuestMessageInput,
 ) {
@@ -775,8 +759,7 @@ export const setThreadInteractionMode = Effect.fn("EnvironmentCommands.setThread
   },
 );
 
-// Servers without native resume dispatch command.text verbatim; newer ones clear
-// it when manualContinuationOfRunId is set.
+
 const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
 
 export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(function* (
@@ -921,8 +904,6 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
     const projection = yield* getProjection(input.threadId);
     const subagent = projection.subagents.find((agent) => agent.id === input.subagentId);
     if (subagent?.origin === "app_owned" && subagent.childThreadId !== null) {
-      // The parent ends the task even when its child lost track of it. Older
-      // servers reject this for app-owned tasks, so the child stop below still runs.
       if (subagent.runId !== null) {
         yield* dispatch({
           type: "subagent.stop",
@@ -944,13 +925,11 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
       });
     }
   }
-  // A run named by the caller belongs to the parent, not the rerouted child.
   let runId =
     threadId === input.threadId ? (input.runId ?? (input.turnId as RunId | undefined)) : undefined;
   if (runId === undefined) {
     const config = yield* getInitialServerConfig();
     if (config.environment.capabilities.threadStop === true) {
-      // A paginated projection can omit commands still running from earlier turns.
       return yield* dispatch({
         type: "thread.stop",
         commandId: yield* allocateCommandId(input),
@@ -1060,7 +1039,6 @@ export const revertThreadCheckpoint = Effect.fn("EnvironmentCommands.revertThrea
       });
     }
     const projection = yield* getProjection(input.threadId);
-    // A tracked repository's baseline also sits at ordinal zero; it follows the thread's rewind.
     const repositoryScopeIds = repositoryCheckpointScopeIds(projection.checkpointScopes);
     const checkpoint =
       projection.checkpoints.find(
@@ -1075,7 +1053,6 @@ export const revertThreadCheckpoint = Effect.fn("EnvironmentCommands.revertThrea
       );
     if (
       checkpoint === undefined ||
-      // Missing or failed snapshots support conversation rewind only.
       (checkpoint.status !== "ready" &&
         !(input.restoreFiles === false && checkpoint.status !== "stale"))
     ) {
@@ -1132,7 +1109,6 @@ export const forkThreadFromRun = Effect.fn("EnvironmentCommands.forkThreadFromRu
   });
 });
 
-/** Forks the thread's latest stable point into a hidden side chat; works while it runs. */
 export const forkSideChat = Effect.fn("EnvironmentCommands.forkSideChat")(function* (
   input: ForkSideChatInput,
 ) {

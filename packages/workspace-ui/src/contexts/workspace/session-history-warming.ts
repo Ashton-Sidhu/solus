@@ -8,10 +8,8 @@ import { findOpenTabForSession } from '../../lib/sessionUtils'
 import { startupTranscript } from './startup-transcript'
 import type { WorkspaceContext } from './workspace.context.svelte'
 
-/** A session this large opens on its own read; the warm does not read it ahead. */
 const LARGE_SESSION_BYTES = 16 * 1024 * 1024
 
-/** The first page an open of the record asks for, so that the open finds the warmed copy. */
 function warmPageRequest(record: SessionRecord): SessionHistoryPageRequest {
   return {
     sessionId: record.sessionId,
@@ -24,11 +22,6 @@ function warmPageRequest(record: SessionRecord): SessionHistoryPageRequest {
   }
 }
 
-/**
- * The desktop and web warm: after the restored transcript paints, it reads the
- * first pages of the 15 most recent resting sessions of each ready execution
- * host into the device cache, three at a time, while the window is visible.
- */
 export function createSessionHistoryWarmer(workspace: Pick<WorkspaceContext, 'tabs' | 'sessions' | 'tabOrder'>): SessionHistoryWarmer<SessionRecord> {
   const isWarmable = (serverId: string) =>
     hosts.hasExecution(serverId) && serverConnections.readinessFor(serverId).readiness === 'ready'
@@ -46,7 +39,6 @@ export function createSessionHistoryWarmer(workspace: Pick<WorkspaceContext, 'ta
   }, { maxSessions: 15, concurrency: 3, maxCharacters: 8 * 1024 * 1024 })
 }
 
-/** Most recent activity first: the order the warm reads in. */
 export function byRecentActivity(records: readonly SessionRecord[]): SessionRecord[] {
   return [...records].sort((left, right) => right.lastActivityAt - left.lastActivityAt)
 }

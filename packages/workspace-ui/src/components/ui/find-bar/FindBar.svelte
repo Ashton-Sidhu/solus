@@ -21,8 +21,6 @@
     placeholder?: string;
     ariaLabel?: string;
     debounceMs?: number;
-    /** Queries shorter than this are not searched by the host, so the counter
-     *  stays hidden instead of claiming "0/0" for text the content contains. */
     minQueryLength?: number;
     caseSensitive?: boolean;
     onCaseSensitiveChange?: (value: boolean) => void;
@@ -295,7 +293,6 @@
     font-size: var(--text-xs);
     font-variant-numeric: tabular-nums;
   }
-  /* Before a search, the empty count takes no room, so the field reaches the buttons. */
   .find-bar__count:empty {
     min-width: 0;
     padding-inline: 0;

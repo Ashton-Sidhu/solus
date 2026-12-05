@@ -14,11 +14,6 @@
   import type { GuideDiffCommentSave } from "./lib/guide-data";
   import GuideExplanation from "./GuideExplanation.svelte";
 
-  // One concern in the walkthrough: a sticky "why" summary (title, explanation,
-  // file list) on the left, beside the diffs it spans on the right. The reader
-  // scrolls through the diffs while the summary stays pinned; when the diffs end,
-  // the next section comes up. Diffs are heavy, so they lazy-mount near the
-  // viewport. When index/total are set the section shows its place in the guide.
   let {
     section,
     patchByPath,
@@ -36,35 +31,24 @@
     scrollEl: HTMLElement | null;
     patchByPath: Map<string, string>;
     loadDiffFiles?: FileDiffContentsLoader;
-    /** When set, the diff-card "open" action routes here (the PR-review surface
-     *  switches to its Diff tab) instead of opening a separate file editor. */
     onFileJump?: (path: string) => void;
-    /** Review-draft comments across all files; filtered per card by path below.
-     *  When `onCommentSave` is also set, the diff cards become comment-capable. */
     comments?: DiffComment[];
     onCommentSave?: (comment: GuideDiffCommentSave) => void;
     onCommentDelete?: (id: string) => void;
-    /** When set, the section offers a question to an agent about it. The host
-     *  owns where that question opens. */
     onAsk?: (section: GuideSection) => void;
     index?: number;
     total?: number;
   } = $props();
 
-  // Bound mounted file cards even when a saved guide contains thousands of files.
   let requestedPage = $state(0);
   const pageCount = $derived(Math.max(1, Math.ceil(section.files.length / 40)));
   const page = $derived(Math.min(requestedPage, pageCount - 1));
   const pageFiles = $derived(section.files.slice(page * 40, (page + 1) * 40));
-  // The file list in the "why" column stays short; the diffs on the right
-  // still show every file on the page.
   let isFileListExpanded = $state(false);
   const listedFiles = $derived(isFileListExpanded ? pageFiles : pageFiles.slice(0, 4));
 
   const moveAnalysis = $derived(detectMovedBlocksInPatches(patchByPath));
 
-  // Comments for a given card. Derived map so each card reads its slice without
-  // re-filtering the whole list per render.
   const commentsByPath = $derived.by(() => {
     const m = new Map<string, DiffComment[]>();
     for (const c of comments) {
@@ -75,9 +59,6 @@
     return m;
   });
 
-  // Diff cards on the right, keyed by path, so a left chip can scroll to its card.
-  // DOM references are used only by jump commands. Register them in the action
-  // below: thousands of bind:this cleanups form a recursive teardown chain.
   const cards = new Map<string, HTMLElement>();
   function jumpToCard(path: string): void {
     collapsed.delete(path);
@@ -85,7 +66,6 @@
     if (card && scrollEl) scrollGuideTo(scrollEl, card, 24);
   }
 
-  // Per-file collapse for the diff cards; diffs are open by default.
   const collapsed = new SvelteSet<string>();
   const visibleFiles = new SvelteSet<string>();
   function toggleCard(path: string): void {
@@ -127,7 +107,6 @@
   data-guide-section-id={section.id}
   class="text-workspace-chrome grid items-start gap-x-10 gap-y-6 border-b border-(--solus-art-border) py-12 pr-8 pl-14 @5xl:grid-cols-[24rem_minmax(0,1fr)] @7xl:grid-cols-[28rem_minmax(0,1fr)]"
 >
-  <!-- Left: the "why", pinned while the diffs scroll past. -->
   <div class="guide-why flex flex-col gap-5 @5xl:sticky @5xl:top-12 @5xl:self-start">
     {#if (index && total) || onAsk}
       <div class="flex min-h-8 items-center justify-between gap-3">
@@ -221,11 +200,8 @@
     {/if}
   </div>
 
-  <!-- Right: the diffs this section spans, in cards of similar width. -->
   <div class="flex min-w-0 flex-col gap-4">
     {#each pageFiles as file (file.path)}
-      <!-- Prefer the agent's concern-scoped hunks; fall back to the file's full
-           diff (from the whole-episode patch) when they're absent or blank. -->
       {@const patch = file.hunks?.trim() || patchByPath.get(file.path)}
       {@const open = !collapsed.has(file.path)}
       {@const fileVisible = visibleFiles.has(file.path)}
@@ -285,9 +261,6 @@
 </section>
 
 <style>
-  /* Stagger the "why" column in on mount: number → title → explanation → files.
-     opacity+translateY only (no blur/transform-fill) so no compositing layer
-     lingers to blur text — matches the app's msg-in-up convention. */
   .guide-why > :global(*) {
     animation: guide-why-in 0.4s ease-out backwards;
   }
@@ -300,8 +273,6 @@
   .guide-why > :global(*:nth-child(4)) {
     animation-delay: 0.18s;
   }
-  /* Diffs lazy-mount as they scroll near the viewport (and on expand); fade them
-     in so they resolve rather than pop. Opacity-only keeps highlighted code crisp. */
   .guide-diff-in {
     animation: guide-diff-in 0.35s ease-out backwards;
   }

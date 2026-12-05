@@ -19,7 +19,6 @@ export interface EnvironmentQueryView<A> {
   readonly refresh: () => void;
 }
 
-/** What a request cut off by a dropped connection says; it carries no error of its own. */
 export const ENVIRONMENT_REQUEST_INTERRUPTED = msg("The connection dropped before this finished.");
 
 export function formatEnvironmentQueryError(
@@ -42,7 +41,6 @@ export function useEnvironmentQuery<A, E>(
   const resolve = useMessages();
   return {
     data: AsyncResult.getOrElse(result, () => null),
-    // Data may be structurally shared; only a settled success proves a new response.
     successResult: result._tag === "Success" && !result.waiting ? result : null,
     failure: result._tag === "Failure" ? Cause.squash(result.cause) : null,
     error: result._tag === "Failure" ? formatEnvironmentQueryError(result.cause, resolve) : null,

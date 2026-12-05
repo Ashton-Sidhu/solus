@@ -3,18 +3,8 @@
   import { Code as CodeIcon, Eye as EyeIcon, Pencil as PencilIcon } from "@lucide/svelte";
   import SandboxFrame from "../artifact/SandboxFrame.svelte";
 
-  /**
-   * A live ```html fence inside a document or a plan.
-   *
-   * Two ways out, because the block is content the reader may need to change:
-   * Edit reveals the markup in place and commits it back to the node, and
-   * "Show as code" turns the whole block back into a ```html source fence —
-   * the reverse of the Render action on an html code block.
-   */
   interface Props {
     html: string;
-    /** See `HtmlBlockExtensionOptions`: a node view is mounted outside the
-     *  component tree, so the theme arrives as a getter. */
     isDark: () => boolean;
     onCommit: (html: string) => void;
     onShowAsCode: () => void;
@@ -24,8 +14,6 @@
 
   const dark = $derived(isDark());
 
-  // The markup the frame runs. Owned here so an outside edit (undo, a
-  // collaborator, the source editor) can replace it through `setHtml`.
   let current = $state(untrack(() => html));
   let editing = $state(false);
   let draft = $state("");
@@ -96,7 +84,6 @@
       aria-label="HTML source"
     ></textarea>
   {:else}
-    <!-- The frame re-renders on commit, never per keystroke. -->
     <div class="max-h-[70cqh] overflow-auto p-3" contenteditable="false">
       <SandboxFrame html={current} isDark={dark} tooltips={false} />
     </div>

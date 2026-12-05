@@ -122,7 +122,6 @@ Size T3SourceTextShadowNode::measureContent(
   NSMutableAttributedString *convertedAttributedString =
       [RCTNSAttributedStringFromAttributedString(baseAttributedString)
           mutableCopy];
-  // Match React Native's baseline offset in both measurement and rendering.
   RCTApplyBaselineOffset(convertedAttributedString);
 
   const CGFloat maximumWidth =
@@ -168,4 +167,4 @@ void T3SourceTextShadowNode::layout(LayoutContext layoutContext) {
       _attributedString,
   });
 }
-} // namespace facebook::react
+}

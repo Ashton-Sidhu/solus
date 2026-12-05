@@ -1,4 +1,3 @@
-/** Scroll only the outline, so following a section cannot move the document. */
 export function revealActiveOutlineRow(container: HTMLElement | undefined): void {
   if (!container || container.clientHeight === 0) return
   const row = container.querySelector<HTMLElement>('[data-active="true"]')

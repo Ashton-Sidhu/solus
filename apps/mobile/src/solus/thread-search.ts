@@ -13,7 +13,6 @@ import { Atom } from "effect/reactivity";
 import { fileAccountScope, mobileHost } from "../state/mobile-host";
 import { HostOperationError } from "./host-operation-error";
 
-/** Supply Solus host results to T3's existing multi-host search and selection. */
 export const hostThreadSearch = Atom.family((key: string) => {
   const [environmentId, input]: [EnvironmentId, OrchestrationV2SearchThreadsInput] = JSON.parse(key);
   return Atom.make((get) => {

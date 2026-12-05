@@ -13,7 +13,6 @@ const HEADER_SCROLL_EDGE_EFFECTS = nativeHeaderScrollEdgeEffects(Platform.OS, Pl
 export type { SheetProps } from "./Sheet.types";
 import type { SheetProps } from "./Sheet.types";
 
-/** Native presentation. Scrollable children use automatic insets beneath the iOS header. */
 export function Sheet(props: SheetProps) {
   const gt = useGT();
   const containerStyle = useResolveClassNames("bg-sheet");
@@ -29,13 +28,12 @@ export function Sheet(props: SheetProps) {
       detents={formSheetDetents(0.5, 0.9)}
       prefersGrabberVisible
       preventNativeDismiss={props.dismissDisabled}
-      // The header holds the close button, so the Duo needs no rail inside this sheet.
       prefersHorizontalBars
       nativeContainerStyle={containerStyle}
       onDismiss={props.onClose}
       onNativeDismiss={props.onClose}
     >
-      {/* Flex children are not bounded by the FormSheet host, so pin to its edges. */}
+      { }
       <View collapsable={false} className="absolute inset-0 bg-sheet">
         <ScreenStack style={{ flex: 1 }}>
           <NativeScreen

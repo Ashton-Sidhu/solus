@@ -1,11 +1,4 @@
-/**
- * The WebSocket that client-core dials. Desktop and web use the browser's own;
- * a client whose platform socket lacks something the host needs gives its own
- * factory once at startup. The iOS app does this: React Native's socket there
- * never negotiates permessage-deflate (apps/mobile/UPSTREAM.md).
- */
 
-/** The part of the WHATWG WebSocket that client-core uses. Binary frames arrive as an ArrayBuffer, text frames as a string. */
 export interface ClientWebSocket {
   readonly readyState: number
   send(data: string): void
@@ -24,10 +17,8 @@ function browserWebSocket(url: string): ClientWebSocket {
   return socket
 }
 
-/** Dials one socket, through the factory the client gave or the platform's WebSocket. */
 export let openWebSocket: WebSocketFactory = browserWebSocket
 
-/** Dials every later socket through `next`; null restores the platform's WebSocket. */
 export function setWebSocketFactory(next: WebSocketFactory | null): void {
   openWebSocket = next ?? browserWebSocket
 }

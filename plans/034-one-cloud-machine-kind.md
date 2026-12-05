@@ -7,9 +7,7 @@ the maintainer on 2026-11-25 (§2). It finishes the `kind` vocabulary that
 the attachment model of [009](009-organization-vms.md). What is not done is in
 §9. The verification record is in §10.
 
-A follow-up on the same branch made one join path for every machine (§3): the
-link code decides the kind, and the address decides the reach. Rules 2 and 5,
-and §3, §5, §6, §7, and §9 show that state.
+Current setup instructions are in [Cloud machines](../docs/cloud-machines.md). Personal devices use direct pairing. Desktop sign-in registers an account identity without publishing a cloud route.
 
 ## 1. Problem
 
@@ -32,14 +30,13 @@ VMs", so the two models must be one.
 
 1. **A machine kind is `personal` or `cloud`.** A `cloud` machine works for one
    organization. `HostCategory`, `EnrollHostCategory`, the `category` field, and
-   `self-hosted` are gone. A standalone server that a person pairs or links is
+   `self-hosted` are gone. A standalone server that a person pairs is
    `personal`, also when it is shared with an organization: it then behaves as
    a shared desktop does.
 2. **The registration sets the kind.** A registration that names
    `organizationId` is a cloud machine's. Nothing else makes a cloud machine.
-   The link code decides which registration a machine gets: a personal code
-   (`set_…`) makes a personal host, and an organization code (`org_…`) makes a
-   cloud machine. A cloud machine stays one. The kind does not change while
+   A desktop account ticket registers only its identity. An organization enrollment code
+   registers a cloud machine. A cloud machine stays one. The kind does not change while
    the process runs, and the data directory keeps a record of its organization
    (`cloud-machine.json`) after the registration ends. Such a data directory
    refuses a personal code and a registration of another organization.
@@ -48,7 +45,7 @@ VMs", so the two models must be one.
 4. **A cloud machine is nobody's machine.** It has no owner person, no pairing,
    no trusted network position (loopback included), and no Local work. Only a
    member of its organization starts work on it.
-5. **The address decides the reach, for both kinds.** A machine with its own
+5. **The address decides the reach of a cloud machine.** A cloud machine with its own
    HTTPS address (`--address URL`) is reached there, with no tunnel and no
    `cloudflared`. A machine with no address gets a Cloudflare tunnel. A control
    plane with no tunnels refuses an organization code that has no address
@@ -72,30 +69,11 @@ values, because a directory row is never the API service.
 
 ## 3. How a machine joins
 
-There is one join. The machine sends its link code and the public half of a key
-that it made (`POST /v1/hosts/enroll`). Then it turns its link on
-(`POST /v1/hosts/:id/link`). The control plane answers the machine's address
-when it has one, and a tunnel with a connector token when it has none.
-
-- **The code decides the kind.** A personal code (`set_…`) gives a registration
-  that names no organization. An organization code (`org_…`) gives one that
-  names the organization. The host reads the kind from the prefix, so it can
-  refuse a code before it spends the one-use ticket. The control plane decides
-  by its own record of the ticket.
-- **The address decides the reach.** `--address URL` is optional for both
-  kinds. With it, the internet reaches the host at that `https:` origin. The
-  operator's HTTPS front must forward to the Solus server's proxied listener on
-  `127.0.0.1:34118` (`SOLUS_TUNNEL_PORT`). Without it, the host gets a tunnel.
-
-Three cases differ only in who starts the join:
-
-| | A person, at the machine | A person, for an organization | The control plane |
-| --- | --- | --- | --- |
-| Who starts it | The owner of the machine | An operator, in their environment | A member, in the console |
-| How the code arrives | `solus setup --link CODE`, or the device sign-in | `solus setup --link CODE`, or the device sign-in | `SOLUS_LINK_CODE` in the environment, from the compute provider |
-| Code | Personal (`set_…`) | Organization (`org_…`) | Organization (`org_…`) |
-| Address | `--address URL`, or a tunnel | `--address URL`, or a tunnel | The control plane has it from the provider |
-| Registration | Names no organization | Names the organization | Names the organization, `hasManagedCompute: true` |
+A cloud machine sends its organization enrollment code and public key to
+`POST /v1/hosts/enroll`, then publishes its route with `POST /v1/hosts/:id/link`.
+An operator can supply an HTTPS address for an existing proxy. Otherwise the
+cloud machine gets a tunnel. Managed compute receives its code from the provider.
+Desktop sign-in uses the enrollment endpoint for identity only.
 
 ```sh
 solus setup --link CODE [--address https://machine.example.com]
@@ -114,7 +92,6 @@ enrolls at boot (`enrollAtBoot` in `host/host-registration.ts`):
 - While the control plane does not answer, or answers a server error, the boot
   waits and tries again with the same key. A refusal ends the boot.
 - A cloud machine with no stored link asks for its link by itself at each boot.
-  A personal host that enrolled at boot is linked one time, after that boot.
 
 Rules of the join:
 
@@ -129,10 +106,6 @@ Rules of the join:
   pairing door closes at once, and each connection that it admitted as its
   owner ends one second after the answer. After that the command line cannot
   change it.
-- A registered personal host can change its reach. `solus connect --address
-  URL` sets the address (`uplinkLink(address)`), and the address replaces the
-  tunnel. `solus connect unlink` turns the link off, and the control plane
-  forgets the address. A later `solus connect` with no address makes a tunnel.
 
 ## 4. Kind and lifecycle on the host
 
@@ -169,7 +142,6 @@ filter, and removal follow the kind.
   of `DELETE /v1/hosts/:id/organizations/:organizationId`, the `host.category`
   column, the organization list on an enrollment ticket, and the limit of one
   managed host for each organization.
-- CLI: `solus connect remove ORG` and the attach choice.
 - The Sprites provider, its API client, and its boot script.
 - The second join path of a machine that the control plane made:
   `SOLUS_HOST_LINK` and `hostLinkEnvSchema` (the registration record in the
@@ -190,12 +162,8 @@ filter, and removal follow the kind.
 
 - Migration `0002_cloud_machines.sql`: `host.kind` is `personal` or `cloud`,
   `host.machine_address`, one `organization_id` on a ticket.
-- `POST /v1/hosts/enroll` is the one enrollment route. It takes an optional
-  address with a personal ticket and with an organization ticket.
-- `POST /v1/hosts/:id/link` answers the stored address, with no connector
-  token, for each host that has one. It answers a tunnel and a connector token
-  for a host that has none. Its request can set the address of a personal
-  host. `DELETE` on the same path also forgets the address of a personal host.
+- Enrollment accepts a machine address for an organization ticket.
+- Only an organization cloud machine can publish a route at `POST /v1/hosts/:id/link`.
 - A machine with managed compute gets a link code from its provider's boot
   (`HostBootInput`), not a registration record.
 - The directory row of a cloud machine has `kind: 'cloud'` and its one
@@ -215,14 +183,7 @@ filter, and removal follow the kind.
 
 ## 7. CLI and clients
 
-- CLI: `--address` on `solus setup` and `solus connect` is optional for both
-  kinds. The CLI reads the kind from the code. It installs `cloudflared` only
-  when there is no address. `solus connect --address URL` on a registered
-  personal host changes its reach. `solus connect status` on a cloud machine
-  reads the registration and link records from the data directory, because the
-  server refuses the loopback connection. The live status of a personal host
-  does not say which way its link goes, so the CLI reads that one fact (`reach`)
-  from `host-link.json`.
+- CLI: `solus setup --link CODE` enrolls an organization cloud machine. Add `--address URL` to use an existing HTTPS address.
 - Desktop and web: "Cloud host" for each cloud machine, lifecycle controls only
   with managed compute, and "Remove this machine" for a cloud host that its
   operator runs.
@@ -254,10 +215,6 @@ relay. Such a control plane has no tunnels, so each cloud machine there needs
   refuses the command line. It joins again only with a new organization code in
   its environment (`SOLUS_LINK_CODE`) at a restart. The CLI has no command and
   no message for this.
-- **A new address that the control plane refuses.** `solus connect --address
-  URL` on a linked host removes the tunnel before it asks for the new link. If
-  the control plane refuses the address, the host stays unlinked until the
-  person links it again.
 - **The command line on a running cloud machine.** `solus update`,
   `solus policy show`, and `solus host` use the loopback connection, which a
   cloud machine refuses. An organization owner updates the machine from Solus.
@@ -278,15 +235,11 @@ relay. Such a control plane has no tunnels, so each cloud machine there needs
   and `workspace-ui` (40, all in the base).
 - **Unit suite**, all files, on the base commit and on the changed tree: 128
   failing files before and 124 after. Five files that failed before pass now.
-  One file fails only in the second run, `device-feature.test.ts`: it waits two
-  timer ticks for a dynamic import, and it also fails on the base commit when it
-  runs alone.
 - **Lint** (`oxlint`) on the changed files against the base: no new finding.
   `api:check` and `lint:surfaces` pass. `lint:layout` fails the same way on the
   base.
 - **`solus-cloud`**: `bun run check` has the same 11 errors before and after,
-  all in `vault/`. `bun run test`: 12 failing tests before and after (11 in
-  `vault/`, 1 in `hooks/admin.test.ts`), with 534 passing before and 589 after.
+  all in `vault/`.
 - **Not run:** a build, the Lab, a dev server, a browser, a simulator, the
   mobile typecheck and tests, the `solus-cloud` end-to-end scripts, and the
   Cloudflare host Worker.

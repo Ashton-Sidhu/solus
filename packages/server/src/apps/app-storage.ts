@@ -5,14 +5,6 @@ import type { AppConfigValue } from '@solus/contracts/apps'
 import { dataDir } from '../platform/paths'
 import { renameRetrying } from '../platform/rename-retry'
 
-/**
- * An app's own data on the host (docs/plans/apps.md §4.3), under
- * `<data dir>/apps/data/<app id>/`: `storage.json` is its key-value storage,
- * `config.json` is the config values its owner set, `app.sqlite` is the
- * database only its runner opens, and `files/` is the
- * folder its backend may always read and write. The data belongs to the app,
- * not to a viewer.
- */
 
 const MAX_STORAGE_BYTES = 8 * 1024 * 1024
 const MAX_KEYS = 2000
@@ -28,18 +20,15 @@ const STORAGE_FILE = 'storage.json'
 const CONFIG_FILE = 'config.json'
 
 export class AppStorage {
-  /** One writer at a time for each app: a write reads the file, so two at once would lose one. */
   private readonly writes = new Map<string, Promise<void>>()
 
   constructor(private readonly root: () => string = () => join(dataDir(), 'apps', 'data')) {}
 
-  /** The app's folder. An app id is a path segment here, so one that is not is refused. */
   private folder(appId: string): string {
     if (!/^[A-Za-z0-9_-]+$/.test(appId)) throw new Error('This app has no data folder: its id is not a folder name.')
     return join(this.root(), appId)
   }
 
-  /** The app's folder and its `files/` folder, which the backend may always read and write. Made on first use. */
   async folders(appId: string): Promise<{ appFolder: string; filesDir: string }> {
     const appFolder = this.folder(appId)
     const filesDir = join(appFolder, 'files')
@@ -47,13 +36,11 @@ export class AppStorage {
     return { appFolder, filesDir }
   }
 
-  /** The config values the owner set, by name. The declaration decides which of them the app runs with (`resolveAppConfig`). */
   async config(appId: string): Promise<{ [name: string]: AppConfigValue }> {
     await this.writes.get(appId)
     return configFileSchema.parse(await this.read(appId, CONFIG_FILE))
   }
 
-  /** Sets one config value, or removes it with `null` so the field has its default again. */
   setConfig(appId: string, name: string, value: AppConfigValue | null): Promise<void> {
     return this.change(appId, CONFIG_FILE, (stored) => {
       if (value === null) delete stored[name]
@@ -86,7 +73,6 @@ export class AppStorage {
     })
   }
 
-  /** Removes everything the app kept on this host. */
   async remove(appId: string): Promise<void> {
     await this.writes.get(appId)?.catch(() => {})
     await rm(this.folder(appId), { recursive: true, force: true })

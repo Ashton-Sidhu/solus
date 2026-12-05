@@ -449,34 +449,27 @@ What an operating system cannot do, and what Solus does in its place
   with the LauncherEntry D-Bus API (Ubuntu Dock, KDE Plasma, Plank).
 - **System audio** before macOS 13: ScreenCaptureKit has no audio there; the
   permission is `unavailable`.
-- **The Trash** (Linux): a removed desktop entry is deleted (§4).
-Not exercised on a real machine: the Windows shortcut, the Linux desktop
+- **The Trash** (Linux): a removed desktop entry is deleted (§4). Not exercised on a real machine: the Windows shortcut, the Linux desktop
 entry, the two Electron parts (the app window itself and the delivery of an
 app link to Solus), the drawing of an `icon.svg` to the launcher's PNG in a
 renderer (its source, the key, and the refresh are tested; the canvas is
 not), and `shell.trashItem` itself (the tests use a Trash that moves the
-file, and one that refuses it).
-The tests pin their rules with no operating system.
-The shortcut link was not opened from a real browser on any system: the
+file, and one that refuses it). The tests pin their rules with no operating system. The shortcut link was not opened from a real browser on any system: the
 registration of the scheme on Windows and Linux, the browser's question
 before it opens Solus, the web dialog, the offer in the app window, and the
 Add host and account steps were not run. The tests pin the link, its
 parser, the queue of waiting links, the window's request, the host states,
-the check of the address, and the Linux handler entry.
-None of the desktop capabilities was exercised on a real machine: the menus,
+the check of the address, and the Linux handler entry. None of the desktop capabilities was exercised on a real machine: the menus,
 the tray item, the permission dialog, global shortcuts, keep on top, the
 login item on each operating system, the badge, notifications, the
 clipboard, and `getUserMedia` from the app frame (which needs the frame's
-`allow="microphone *; camera *"` and the session's permission handler).
-`tests/unit/app-desktop.test.ts` pins their rules with fakes for each
-Electron part. Not run either: the popover window and its place under a real
+`allow="microphone *; camera *"` and the session's permission handler). Not run either: the popover window and its place under a real
 tray icon, the right click on macOS, the tray icon drawn from the app's icon,
 a capture of system audio on any system (the display-media handler, macOS
 Screen & System Audio Recording, Windows loopback, the PulseAudio loopback
 flag on Linux with PulseAudio or PipeWire), `wasOpenedAtLogin` at a real
 login on macOS, the Windows privacy switch for a device, and the follower
-against a real delete from another client. Their rules are tested.
-On macOS the launcher was made and checked with `plutil`, `iconutil`, and a
+against a real delete from another client. Their rules are tested. On macOS the launcher was made and checked with `plutil`, `iconutil`, and a
 launch of a copy whose program only wrote a file.
 
 ## 8. What Executor does
@@ -548,10 +541,3 @@ launch of a copy whose program only wrote a file.
 - `packages/workspace-ui/src/components/settings/AppPermissionsSection.svelte`
   and `contexts/apps/app-permissions.store.svelte.ts` — Settings → App
   permissions.
-- `tests/unit/app-shortcuts.test.ts`, `tests/unit/app-shortcuts-store.test.ts`,
-  `tests/unit/app-shortcut-ipc.test.ts`, `tests/unit/app-shortcut-commands.test.ts`,
-  `tests/unit/app-shortcut-messages.test.ts`, `tests/unit/app-icons.test.ts`,
-  `tests/unit/app-icons-store.test.ts`, `tests/unit/app-shortcut-link.test.ts`, `tests/unit/app-desktop.test.ts`,
-  `tests/unit/app-desktop-bridge.test.ts`, `tests/unit/app-permissions-store.test.ts`,
-  `tests/unit/app-desktop-follower.test.ts`, `tests/unit/app-menu-bar-page.test.ts`,
-  `tests/unit/app-shortcut-records-file.test.ts`.

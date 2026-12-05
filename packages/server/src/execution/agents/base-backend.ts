@@ -5,10 +5,6 @@ import { createLogger } from '../../logger'
 
 const log = createLogger('AgentBackend', 'base-backend.ts')
 
-/**
- * Shared run-tracking base for ClaudeBackend, CodexBackend, and MockAgentBackend.
- * Owns the three run maps and provides the common lifecycle helpers used by all backends.
- */
 export class BaseAgentBackend<H extends RunHandle = RunHandle> extends EventEmitter {
   protected activeRuns = new Map<string, H>()
   protected pendingRuns: H[] = []
@@ -61,10 +57,6 @@ export class BaseAgentBackend<H extends RunHandle = RunHandle> extends EventEmit
   }
 
   protected promoteToActive(handle: H, sessionId: string): void {
-    // A provider that reports a new thread id mid-run re-keys `activeRuns` here.
-    // The SessionRuntime addresses the run by the id it last saw, so a re-key it
-    // does not also see makes `isSessionRunning` answer false for a live run and
-    // the watchdog kills it. Log the transition so that is visible in dev.log.
     if (handle.agentSessionId && handle.agentSessionId !== sessionId) {
       log.warn('run_session_rekeyed', {
         from: handle.agentSessionId,

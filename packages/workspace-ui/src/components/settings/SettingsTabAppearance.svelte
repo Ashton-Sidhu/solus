@@ -2,9 +2,6 @@
   import { settingVisible } from "@solus/client-core/settings-search";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
   import { appearanceSettings as settingItems } from "./lib/settings-search-data";
-  /** Theme and type are personal: no host frame, and they follow the person to
-   *  every host (and every client, with sync on). An installed font is this
-   *  device's override; Installed fonts shows it and turns it back. */
   import { FONT_PREFERENCE_KEYS, type FontPreferenceKey } from "@solus/contracts/settings";
   import {
     APP_FONT_FAMILIES,
@@ -31,8 +28,6 @@
   import ThemeModeTiles from "./ThemeModeTiles.svelte";
   import ThemeCssField from "./ThemeCssField.svelte";
   import SettingsRow from "./SettingsRow.svelte";
-  // Each font pair (family, then size) closes with the surface it changes, so
-  // a choice is judged on the real thing rather than on the picker's label.
   import InterfaceFontPreview from "./InterfaceFontPreview.svelte";
   import PromptFontPreview from "./PromptFontPreview.svelte";
   import DocumentFontPreview from "./DocumentFontPreview.svelte";
@@ -54,7 +49,6 @@
 
   const theme = getSettingsContext();
 
-  // Presets only; the picker adds every installed family behind them.
   const appFontPresets = APP_FONT_FAMILIES.map(({ id, label }) => ({ id, label }));
   const codeFontPresets = APP_CODE_FONT_FAMILIES.map(({ id, label }) => ({ id, label }));
   const skySceneChoices: ReadonlyArray<{ value: SkySceneChoice; label: string }> = [
@@ -119,8 +113,6 @@
       (fontOverrides.length > 0 && isVisible("installed-fonts")),
   );
 
-  // The two-font view by default; Advanced reveals the per-surface overrides.
-  // A search reveals them too, so a hit on "prompt" has a row to land on.
   const showAdvanced = $derived(theme.typographyAdvanced || searchQuery.length > 0);
 </script>
 
@@ -315,7 +307,6 @@
   </SettingsRow>
 </SettingsSection>
 
-<!-- Decoration on this device: layout keys, not synced (docs/plans/sidebar-places-and-sky.md). -->
 <SettingsSection {...settingsDefinitions["appearance.section-sky"]} visible={["sky-scene", "sidebar-sky", "draft-mark"].some(isVisible)}>
   <SettingsRow
     {...settingsDefinitions["appearance.sky-scene"]}
@@ -506,8 +497,6 @@
     {/snippet}
   </SettingsRow>
 
-  <!-- Only macOS engines honor -webkit-font-smoothing, so the switch would be
-       inert anywhere else. -->
   <SettingsRow
     {...settingsDefinitions["appearance.font-smoothing"]}
     visible={showAdvanced && IS_MAC_OS && isVisible("font-smoothing")}
@@ -523,7 +512,6 @@
   </SettingsRow>
 </SettingsSection>
 
-<!-- Only when a font installed on this device masks a synced choice. -->
 <SettingsSection
   {...settingsDefinitions["appearance.section-installed-fonts"]}
   visible={fontOverrides.length > 0 && isVisible("installed-fonts")}

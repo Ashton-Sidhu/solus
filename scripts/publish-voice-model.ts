@@ -8,8 +8,7 @@ import { pipeline } from 'node:stream/promises'
 import { spawnSync } from 'node:child_process'
 import model from '../resources/transcription/model.json'
 
-// Release CI mirrors the pinned, checksum-verified model before publishing
-// the app that needs it. Runtime downloads continue to use releases.solus.sh.
+
 const key = `models/${model.name}/${model.version}/${model.file}`
 const endpoint = `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`
 const env = {
@@ -29,7 +28,6 @@ if (metadata?.Metadata?.sha256 !== model.sha256) {
     if (!response.ok || !response.body) throw new Error(`Model download failed: ${response.status}`)
     const file = join(directory, model.file)
     const hash = createHash('sha256')
-    // SAFETY: Node and DOM declarations describe the same WHATWG response stream.
     const source = Readable.fromWeb(response.body as import('node:stream/web').ReadableStream<Uint8Array>)
     source.on('data', chunk => hash.update(chunk))
     await pipeline(source, createWriteStream(file))

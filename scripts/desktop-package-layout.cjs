@@ -1,6 +1,5 @@
 const path = require('node:path')
 
-/** electron-builder supplies different bundle roots on macOS, Linux, and Windows. */
 function packageLayout(context) {
   const name = context.packager.appInfo.productFilename
   if (context.electronPlatformName === 'darwin') {

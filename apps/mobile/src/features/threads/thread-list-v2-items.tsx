@@ -97,8 +97,7 @@ import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
 
-// The state marks (docs/plans/session-state-marks.md): working and waiting rows
-// show a dot mark, the others a line glyph. Input, Approval, and Limited add a word.
+
 const STATUS_LABEL_BY_STATUS: Partial<Record<ThreadListV2Status, StateGlyph>> = {
   approval: STATE_GLYPHS.approval,
   input: STATE_GLYPHS.input,
@@ -285,7 +284,6 @@ export const ThreadListV2SettledShelfHeader = memo(function ThreadListV2SettledS
 export const ThreadListV2ShowMoreRow = memo(function ThreadListV2ShowMoreRow(props: {
   readonly pane?: "screen" | "sidebar";
   readonly hiddenCount: number;
-  /** Older settled threads are loading, or their last read failed. */
   readonly state?: "loading" | "failed";
   readonly onPress: () => void;
 }) {
@@ -367,7 +365,6 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
   const metadataTypography = useScaledTextRole("label");
   const projectIconSize = titleTypography.fontSize * 1.25 * fontScale;
   const machineIconSize = metadataTypography.fontSize * fontScale;
-  // Android's nonlinear system text scaling can differ from the fontScale estimate.
   const [androidTitleLineHeight, setTitleLineHeight] = useState(
     titleTypography.lineHeight * fontScale,
   );
@@ -401,7 +398,6 @@ export const ThreadListV2PendingRow = memo(function ThreadListV2PendingRow(props
     [deleteLabel, gt, handleDelete, isDraft, pendingTask.title],
   );
   const projectCwd = props.project?.workspaceRoot || null;
-  // Drafts only; the reads are shared per-project atoms, and queued rows skip them.
   const projectDefaults = useNewTaskProjectDefaults(isDraft ? props.project : null);
   const draftDefaults = {
     canChooseWorkspace: !projectDefaults.isScratch,
@@ -769,7 +765,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     }
     onSelectThread(thread);
   };
-  // A press starts the read of the session's first page; the open takes that read.
   const pressThread = () => solus.pressSession(String(thread.environmentId), String(thread.id));
   const showsWoke = status === "ready" && props.wokeAt !== null;
   const dotMark = resolveThreadListV2DotMark(thread, status);
@@ -780,7 +775,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const statusEntry = STATUS_LABEL_BY_STATUS[status] ?? (isUnread ? STATE_GLYPHS.done : undefined);
   const recede = shouldRecedeThreadRow({ status, selected });
   const isRegeneratingTitle = thread.titleRegeneration != null;
-  // List items keep marked text so they stay the same objects across a language switch.
   const timeLabel = props.timeLabel && m(props.timeLabel);
   const snoozeWakeLabelText =
     props.snoozeWakeLabelText === undefined ? undefined : m(props.snoozeWakeLabelText);
@@ -790,7 +784,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       title: automationMark ? gt("{title}, automation", { title }) : title,
       variant,
       woke: showsWoke,
-      // A dot mark and a glyph without a word are named for speech.
       statusLabel: dotMark
         ? goalLabel
           ? gt("{state}, working toward a goal", { state: m(DOT_MARK_LABEL[dotMark]) })
@@ -815,7 +808,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const handleAcknowledgeWoke = useCallback(() => {
     if (props.wokeAt !== null) void listActions.setRead(thread, true);
   }, [props.wokeAt, thread]);
-  // VoiceOver cannot focus buttons inside the accessible row.
   const rowAccessibilityActions = useMemo(
     () => [
       ...(prBadgeLabel ? [{ name: "openPullRequests", label: prBadgeLabel }] : []),
@@ -829,7 +821,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const canShareWithGuest = useCanShareWithGuest(thread.environmentId, thread.id);
   const canMoveSession = useCanMoveSessionWorkspace(thread.environmentId, thread.id) && thread.archivedAt === null;
   const canContinueOnHost = useCanContinueOnHost(thread.environmentId, thread.id);
-  // As in the header and the palette: no new continuation while one is under way.
   const continueBlock = useOpenContinueBlock(thread.environmentId, thread.id);
   const navigation = useNavigation();
   const handleRegenerateTitle = useCallback(
@@ -838,7 +829,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   );
   const handleSettle = useCallback(() => onSettleThread(thread), [onSettleThread, thread]);
   const [customSnoozeOpen, setCustomSnoozeOpen] = useState(false);
-  // Recycling changes identity without remounting; clear local UI directly because equality may skip the render closure.
   const rowIdentity = `${thread.environmentId}:${thread.id}`;
   const [boundIdentity, setBoundIdentity] = useState(rowIdentity);
   if (boundIdentity !== rowIdentity) {
@@ -862,13 +852,9 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   const handleArchive = useCallback(() => onArchiveThread(thread), [onArchiveThread, thread]);
 
   const canUnsettle = variant === "slim";
-  // The gate's only time-dependent edge is the queued-turn grace window, so its
-  // expiry is known without a clock: evaluate at the message's own timestamp.
-  // A gate held by runtime status has no expiry, and no clock tick opens it.
   const snoozeGateExpiryMs = props.snoozeSupported
     ? resolveThreadListV2SnoozeGateExpiryMs(thread, { now: thread.latestUserMessageAt ?? "" })
     : null;
-  // The window is inclusive, so wake just past it.
   const snoozeGateNowMs = useNowAfter(snoozeGateExpiryMs === null ? null : snoozeGateExpiryMs + 1);
   const snoozeGateNow = new Date(snoozeGateNowMs).toISOString();
   const swipeActions = resolveThreadListV2SwipeActions({
@@ -1296,7 +1282,6 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
       : statusEntry
         ? { kind: "glyph", glyph: statusEntry }
         : null;
-  // The run status takes the time's place in the layout.
   const rowStatus = statusValue ? (
     <ThreadRowStatus environmentId={thread.environmentId} selected={selected} value={statusValue} />
   ) : null;
@@ -1314,13 +1299,10 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
   );
   const prBadge = pr ? (
     <Pressable
-      // Padding cancelled by negative margin grows the touch target into
-      // the row padding without moving the badge.
       className="-m-2.5 flex-row items-center gap-1 p-2.5"
       accessibilityRole="button"
       accessibilityLabel={prBadgeLabel ?? undefined}
       onPress={handleOpenPullRequests}
-      // Handle long-press so opening the iOS row menu cannot also open the PR on release.
       onLongPress={() => undefined}
       style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
@@ -1625,12 +1607,10 @@ export type ThreadRowStatusValue =
       readonly kind: "dot";
       readonly mark: DotMarkName;
       readonly goalLabel: string | null;
-      /** When the working turn started, for the elapsed time beside the dots. */
       readonly startedAt: string | null;
     }
   | { readonly kind: "glyph"; readonly glyph: StateGlyph };
 
-/** A thread row's state mark, shared by the thread list and the Session rows preview. */
 export function ThreadRowStatus(props: {
   readonly environmentId: EnvironmentId;
   readonly selected: boolean;
@@ -1690,7 +1670,7 @@ export function ThreadRowStatus(props: {
             ) : null}
           </Text>
         ) : null}
-        {/* The time, then the mark at the edge, so marks line up in one column. */}
+        { }
         <DotMatrix
           mark={value.mark}
           dotClassName={
@@ -1734,7 +1714,6 @@ export function useThreadRowMetrics() {
   const { fontScale } = useWindowDimensions();
   const titleTypography = useScaledTextRole("body");
   const metadataTypography = useScaledTextRole("label");
-  // Android's nonlinear system text scaling can differ from the fontScale estimate.
   const [androidTitleLineHeight, setTitleLineHeight] = useState(
     titleTypography.lineHeight * fontScale,
   );
@@ -1757,7 +1736,6 @@ export function useThreadRowMetrics() {
   };
 }
 
-/** What a thread row shows for each layout item, so the list and the settings preview match. */
 export interface ThreadRowItemContent {
   readonly environmentId: EnvironmentId;
   readonly title: string;
@@ -1773,7 +1751,6 @@ export interface ThreadRowItemContent {
   readonly branch: string | null;
   readonly issues: ReadonlyArray<{ readonly displayKey: string }> | undefined;
   readonly pr: ThreadPrPresentation | null;
-  /** Makes the pull request badge a button; the settings preview leaves it inert. */
   readonly pullRequestAction?: { readonly label: string; readonly onPress: () => void } | null;
   readonly environmentLabel: string | null;
   readonly environmentMachine?: EnvironmentMachineKind | undefined;
@@ -1781,10 +1758,8 @@ export interface ThreadRowItemContent {
     readonly instance: ThreadRowProviderInstance;
     readonly iconUrl: string | null | undefined;
     readonly nameLabel: string | null;
-    /** Earlier providers of the session, drawn faint before the current one. */
     readonly earlier?: ReadonlyArray<ThreadListProvider>;
   } | null;
-  /** Subagents the thread is running. */
   readonly subagents: number;
   readonly timeLabel: string;
   readonly metrics: ThreadRowMetrics;
@@ -1797,7 +1772,6 @@ export interface ThreadRowItemContent {
   };
 }
 
-/** Null when the thread has nothing to show for the item. */
 export function threadRowItemNode(
   token: SidebarRowToken,
   content: ThreadRowItemContent,
@@ -1844,7 +1818,7 @@ export function threadRowItemNode(
               tintColorClassName={tone.icon}
             />
           ) : null}
-          {/* Icon only needs an icon: a machine of unknown kind shows its name instead. */}
+          { }
           {token.form === "compact" && content.environmentMachine ? null : (
             <Text className={cn("shrink text-xs", tone.text)} numberOfLines={1}>
               {content.environmentLabel}
@@ -1915,13 +1889,10 @@ export function threadRowItemNode(
       );
       return content.pullRequestAction ? (
         <Pressable
-          // Padding cancelled by negative margin grows the touch target into
-          // the row padding without moving the badge.
           className="-m-2.5 flex-row items-center gap-1 p-2.5"
           accessibilityRole="button"
           accessibilityLabel={content.pullRequestAction.label}
           onPress={content.pullRequestAction.onPress}
-          // Handle long-press so opening the iOS row menu cannot also open the PR on release.
           onLongPress={() => undefined}
           style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
         >
@@ -1985,13 +1956,10 @@ const isTextItem = (token: SidebarRowToken) =>
   token.id === "projectName" ||
   ((token.id === "branch" || token.id === "environment") && token.form !== "compact");
 
-/** The lines of a thread card, laid out as `layout` says. */
 export function ThreadRowLines(props: {
   readonly content: ThreadRowItemContent;
   readonly layout: SidebarRowLayout;
-  /** A failed run's error, shown on the line under the title. */
   readonly error?: { readonly text: string; readonly className: string } | null;
-  /** The run status. It takes the Time item's place, or ends the top line when Time is hidden. */
   readonly status?: ReactNode;
   readonly topTrailing?: ReactNode;
   readonly belowTitle?: ReactNode;
@@ -2011,8 +1979,6 @@ export function ThreadRowLines(props: {
     (["top", "middle", "bottom"] as const).find((line) =>
       layout[line].some((token) => token.id === "title"),
     ) ?? "top";
-  // A failed run's error takes the line under the title, as it always has, even when that line
-  // would fold. It replaces the line's text items and keeps its badges.
   const errorLine = props.error ? (titleLine === "bottom" ? "middle" : "bottom") : null;
   const resolvedLines = resolveSidebarRowLines({
     lines: layout,
@@ -2020,20 +1986,15 @@ export function ThreadRowLines(props: {
     keepLines: errorLine ? [...layout.keepLines, errorLine] : layout.keepLines,
     hasContent: (token) => itemNode(token) !== null,
   });
-  // A line with no items still folds, so the error gets an empty one.
   const lines =
     errorLine && resolvedLines[errorLine] === null
       ? { ...resolvedLines, [errorLine]: [] }
       : resolvedLines;
-  // A time that ends the top line sits in the trailing slot. Agents from a folded line join
-  // after it, so the slot reads the layout, not the resolved line.
   const slotTime = layout.top.at(-1)?.id === "time" ? layout.top.at(-1) : undefined;
-  // A hidden time leaves the status in the trailing slot, so a status is never lost.
   const timeShown = (["top", "middle", "bottom"] as const).some((line) =>
     layout[line].some((token) => token.id === "time"),
   );
   const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : status;
-  // Lines under the title start where the title text does.
   const titleTextInset = layout[titleLine]
     .slice(
       0,
@@ -2071,7 +2032,6 @@ export function ThreadRowLines(props: {
             <View
               className={cn("flex-row gap-2", isTitleLine ? "items-start" : "mt-1 items-center")}
               style={{
-                // A kept line holds one line of metadata even when it has nothing to show.
                 minHeight: isTitleLine ? metrics.titleLineHeight : metrics.metadataLineHeight,
                 paddingLeft: isTitleLine ? 0 : titleTextInset,
               }}

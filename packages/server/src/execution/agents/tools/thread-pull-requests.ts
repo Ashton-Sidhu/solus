@@ -28,7 +28,6 @@ function keyOf(link: SessionPullRequestLink) {
   return `${link.repository}#${link.number}`
 }
 
-/** Only a link for this exact PR permits an alternate repository target. */
 export function linkedPullRequestRepository(links: SessionPullRequestLink[], current: RepoRef, selector: string, number: number): RepoRef | undefined {
   const name = selector.toLowerCase()
   const linked = links.find(link => link.number === number &&
@@ -38,8 +37,6 @@ export function linkedPullRequestRepository(links: SessionPullRequestLink[], cur
   if (parsed?.number === number && repositoryKeyOf(parsed.baseRepo) === linked.repository) return parsed.baseRepo
 }
 
-/** The caller must obtain these links through the admitted session read. A
- * cross-repo link uses the caller's account, without borrowing checkout auth. */
 export async function readLinkedMetadata(links: SessionPullRequestLink[], checkout?: CodeHost) {
   const repositories = new Map<string, { target: CodeHost; numbers: number[] }>()
   for (const link of links) {
@@ -83,8 +80,6 @@ function nativeChains(entries: Entry[]): Chain[] {
 
 function collectChains(entries: Entry[]): Chain[] {
   const chains = nativeChains(entries)
-  // Match local branch chains only within one base repository. A fork can have
-  // a branch with the same name and is not evidence of a stack on the base.
   const eligible = entries.filter(entry => entry.known && !entry.known.stack)
   const heads = new Map<string, Entry[]>()
   for (const entry of eligible) {

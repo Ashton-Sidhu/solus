@@ -6,11 +6,6 @@ import type { PickerRecord } from './picker-records'
 
 type WorkspaceContext = ReturnType<typeof getWorkspaceContext>
 
-/**
- * Open a record where its own page opens it: a work in the work pane, a pull
- * request in its review, an automation in its builder. A project has no page,
- * so it opens a new session in that project, as its row in the sidebar does.
- */
 export function openPickerRecord(session: WorkspaceContext, record: PickerRecord, via: Via): void {
   switch (record.type) {
     case 'work':

@@ -14,12 +14,6 @@
   import SandboxFrame from "./SandboxFrame.svelte";
   import { runHost } from "../../contexts/workspace/run-location";
 
-  /**
-   * An `artifact` render in a conversation, a task, or a pane: the sandboxed
-   * frame plus everything that belongs to the artifact rather than to the
-   * frame — image artifacts, the error and retry states, and the work rail
-   * above the frame.
-   */
   interface Artifact {
     kind: "html" | "image";
     html?: string;
@@ -28,28 +22,14 @@
 
   interface Props {
     artifact: Artifact;
-    /** The conversation the artifact belongs to. Image artifacts resolve
-     *  their file through it; an HTML artifact rendered outside a
-     *  conversation (a pane, a task page) has none. */
     tabId?: string;
-    /** The `artifact` work this render was persisted as. When set, a rail above
-     *  the frame names it and opens it in a pane. */
     workRef?: { workId: string; title: string; contentVersion?: number };
-    /** False where the line above already names the work and opens it: an
-     *  artifact group in a conversation. */
     showRail?: boolean;
-    /** Where the conversation lives, for the rail's Link control. */
     linkContext?: TaskLinkContext;
-    /** The revision chain the work is one version of, shown in the rail. */
     versions?: ArtifactVersions;
-    /** Let a pane render use all available height while transcript and task
-     *  renders continue to size themselves to their content. */
     fillAvailable?: boolean;
     skipMotion?: boolean;
-    /** Bumping this re-creates the frame. The pane's Reload; a retry uses the
-     *  same mechanism from inside. */
     reloadKey?: number;
-    /** What the frame's last height is remembered under; see `SandboxFrame`. */
     heightKey?: string;
   }
 
@@ -72,8 +52,6 @@
   const isRaster = $derived(!!imagePath && isRasterImage(imagePath));
   const isSvg = $derived(!!imagePath && mediaTypeFor(imagePath)?.mime === "image/svg+xml");
 
-  // An image on a tab's machine is read through that tab; a client with no
-  // tabs (the cloud console) shows the HTML render alone.
   const imageRequest = $derived.by((): HostMediaRequest | null => {
     const workspace = session.workspace;
     const run = tabId && workspace ? workspace.runFor(tabId) : undefined;
@@ -89,8 +67,6 @@
   );
   let retryAttempt = $state(0);
 
-  // SVG renders through the frame (scripts contained, no host inlining): fetch
-  // the file, then feed its text into the sandbox.
   let svgText = $state<string | null>(null);
   $effect(() => {
     if (!isSvg || !artifactUrl) return;
@@ -109,15 +85,12 @@
     };
   });
 
-  // The markup the frame runs: an HTML artifact's own document, or the bytes of
-  // an SVG file. Undefined while an SVG is still being fetched.
   const frameHtml = $derived.by(() => {
     if (artifact.kind === "html") return artifact.html ?? "";
     if (isSvg) return svgText ?? undefined;
     return undefined;
   });
 
-  // An image retries with a freshly signed URL; an HTML render re-creates its frame.
   function retryArtifact() {
     renderError = null;
     svgText = null;
@@ -160,8 +133,6 @@
       <ArtifactRail workId={workRef.workId} title={workRef.title} contentVersion={workRef.contentVersion} {linkContext} {versions} {pill} {controls} />
     {/if}
   {/snippet}
-  <!-- The rail is the frame's header, with the frame's controls in its row.
-       With no frame, it stands alone. -->
   {#if artifactError || (!(isRaster && artifactUrl) && frameHtml === undefined)}
     {@render rail()}
   {/if}
@@ -194,8 +165,6 @@
       </div>
     </div>
   {:else if isRaster && artifactUrl}
-    <!-- The one render that is not HTML. It reuses the frame's chrome
-         (expand, overlay, action cluster) rather than growing a second one. -->
     <SandboxFrame {fillAvailable} expandable={!fillAvailable && !workRef} reloadKey={retryAttempt + reloadKey} header={workRef && showRail ? rail : undefined}>
       <img
         class="artifact-img"
@@ -277,8 +246,6 @@
     margin-inline: auto;
   }
 
-  /* The frame is SandboxFrame's element, so the expanded state is read
-     globally; only the image inside it is this component's to style. */
   :global(.artifact-frame.expanded) .artifact-img {
     width: 100%;
     height: 100%;

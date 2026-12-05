@@ -108,24 +108,15 @@ function encodeCursor(
   return JSON.stringify(base)
 }
 
-/**
- * The transcript rows that Solus keeps for a provider whose own history it
- * does not read: the replay backend, and the ACP backend
- * (docs/plans/antigravity-provider.md §5.4). One JSONL file per provider
- * thread, a row on each line: a turn only appends, so the session cloud copy
- * carries the file as it carries a provider's own (`threadFiles`).
- */
 export class KeptHistory {
   private readonly historyPages = new ProviderHistoryPages()
 
   constructor(private readonly directory: string) {}
 
-  /** The thread's file name, also its name in a session's cloud copy. */
   fileName(threadId: string): string {
     return `${threadId.replace(/[^\w-]/g, '_')}.jsonl`
   }
 
-  /** The thread's file on this host. */
   file(threadId: string): string {
     return join(this.directory, this.fileName(threadId))
   }
@@ -135,7 +126,6 @@ export class KeptHistory {
     return existsSync(file) ? this.readLines(file) : []
   }
 
-  /** A line that does not parse, such as one a crash cut short, is left out; the others still read. */
   private readLines(file: string): SessionLoadMessage[] {
     const rows: SessionLoadMessage[] = []
     const runningTools = new Map<string, SessionLoadMessage>()
@@ -171,7 +161,6 @@ export class KeptHistory {
     }
   }
 
-  /** Keep the update in the append-only file and apply it at the original row on read. */
   appendToolUpdate(threadId: string, row: SessionLoadMessage): void {
     this.append(threadId, [{ ...row, role: 'tool_result', updatesTool: true }])
   }
@@ -188,13 +177,6 @@ export class KeptHistory {
     return second < 0 ? rows : rows.slice(0, second)
   }
 
-  /**
-   * Read backwards from a byte boundary in growing chunks (64 KiB to 2 MiB)
-   * until `turnLimit` user turns are complete or the page is full at a turn
-   * start. Huge turns past `historyPageMustCut` split cleanly at a line
-   * boundary. Appending live messages cannot shift an older page's boundary.
-   * When `cachePage` is true, revision-validated pages are served from memory.
-   */
   async page(threadId: string, turnLimit: number, before?: string, cachePage = false): Promise<ProviderHistoryPage> {
     const filePath = this.file(threadId)
     if (!cachePage) return this.readPageFromDisk(filePath, turnLimit, before)
@@ -263,13 +245,11 @@ export class KeptHistory {
   }
 }
 
-/** The rows one turn adds to its session's kept history. */
 export class TurnHistory {
   private readonly messages: SessionLoadMessage[] = []
   private readonly tools = new Map<string, SessionLoadMessage>()
   private readonly exchanges = new Map<string, SessionLoadMessage>()
   private text: SessionLoadMessage | null = null
-  /** The turn's own prose, which is its result. */
   resultText = ''
 
   constructor(prompt?: string) {
@@ -287,6 +267,7 @@ export class TurnHistory {
     else if (event.type === 'tool_call') this.recordToolCall(event)
     else if (event.type === 'tool_call_update' || event.type === 'tool_call_complete' || event.type === 'tool_result') this.recordToolProgress(event)
     else if (event.type === 'thinking' && event.state === 'stop' && event.text) this.push({ role: 'reasoning', content: event.text, timestamp: Date.now() })
+    else if (event.type === 'error') this.push({ role: 'system', content: `Error: ${event.message}`, timestamp: Date.now() })
     else if (event.type === 'plan' && event.planContent.trim()) {
       const row: SessionLoadMessage = { role: 'plan', content: '', planContent: event.planContent, timestamp: Date.now() }
       if (event.planToolUseId) row.planToolUseId = event.planToolUseId
@@ -294,7 +275,6 @@ export class TurnHistory {
     }
   }
 
-  /** Store the same tool receipt that the history projection uses to rebuild an agent card. */
   private recordExchange(update: AgentConversationUpdate): void {
     if (update.phase === 'dispatched') {
       const started = update.origin === 'created'
@@ -332,14 +312,12 @@ export class TurnHistory {
     }
   }
 
-  /** A row that is not prose: the prose after it starts a new row. */
   private push(row: SessionLoadMessage): void {
     this.text = null
     this.messages.push(row)
   }
 
   private recordText(event: Extract<NormalizedEvent, { type: 'text_chunk' }>): void {
-    // A sub-agent's prose belongs to its own transcript, not this turn's answer.
     if (event.parentToolUseId) return
     this.resultText += event.text
     if (!this.text) {
@@ -375,7 +353,6 @@ export class TurnHistory {
   }
 
   rows(keepRunning?: ReadonlySet<string>): SessionLoadMessage[] {
-    // A tool the turn never finished reads as finished once the turn is over.
     for (const [toolId, row] of this.tools) {
       if (row.toolStatus === 'running' && !keepRunning?.has(toolId)) row.toolStatus = 'completed'
     }

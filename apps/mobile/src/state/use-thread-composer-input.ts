@@ -9,7 +9,6 @@ import {
 } from "./queued-run-edit";
 import { setComposerDraftText } from "./use-composer-drafts";
 
-/** Thread and queued-edit callbacks resolve the active draft at the time of the action. */
 export function useThreadComposerInput<K extends string | null>(threadKey: K, inputKey: K) {
   const queuedRunEdit = useQueuedRunEdit(threadKey);
   const composerDraftKey = threadKey && queuedRunEdit

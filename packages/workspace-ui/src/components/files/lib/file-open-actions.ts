@@ -94,7 +94,6 @@ async function showRemoteFileCopy(action: LocalFileCopyAction, target: FileOpenT
 }
 
 export async function openFileAction(action: FileOpenAction, target: FileOpenTarget): Promise<void> {
-  // The connection and permissions can change while a menu is open.
   const route = fileOpenRoute(target.serverId)
   if (!route) return
   const path = fileOpenPath(route, target.cwd, target.path, target.isFolder)
@@ -120,7 +119,6 @@ export async function openFileAction(action: FileOpenAction, target: FileOpenTar
     }
     if (opened) return
   } catch {
-    // The client shell or the host can refuse the action.
   }
   toasts.error(action === 'reveal' ? 'Could not reveal this path' : 'Could not open this path')
 }

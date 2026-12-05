@@ -1,19 +1,11 @@
 import type { BindingDef, KeyCombo } from './types'
 import { CURRENT_KEYS, type KeyPlatform } from './key-platform'
 
-/** True on macOS. For a key fact, ask the `KeyPlatform` (`key-platform.ts`). */
 export const isMac = CURRENT_KEYS.id === 'mac'
 
-// The web shell tags the document root with `solus-web` (same signal
-// settings.context uses). Browsers reserve combos like ⌘T/⌘W/⌘N that a page
-// can't preventDefault, so web bindings fall back to a non-reserved default.
+
 export const IS_WEB = globalThis.document?.documentElement.classList.contains('solus-web') ?? false
 
-/**
- * The effective default combo for the platform (web variant on web, then the
- * variant for platforms where `mod` is Ctrl). `null` when the binding ships
- * unassigned.
- */
 export function defaultCombo(def: BindingDef, keys: KeyPlatform = CURRENT_KEYS): KeyCombo | null {
   if (IS_WEB && def.web) return def.web
   if (keys.primaryModifier === 'ctrl' && def.nonMac) return def.nonMac
@@ -24,29 +16,19 @@ export function eventMatches(e: KeyboardEvent, combo: KeyCombo, keys: KeyPlatfor
   if (e.code !== combo.code) return false
   if (!!combo.alt !== e.altKey) return false
   if (!!combo.shift !== e.shiftKey) return false
-  // `mod` names the platform's primary modifier. Explicit secondary modifiers
-  // still apply, so `mod + ctrl` means Command-Control on macOS rather than
-  // silently dropping Control.
   const wanted = effectiveMods(combo, keys)
   if (wanted.meta !== e.metaKey) return false
   if (wanted.ctrl !== e.ctrlKey) return false
   return true
 }
 
-// Codes that produce a character when typed. A binding on one of these with no
-// non-shift modifier is indistinguishable from plain typing, so it must yield to
-// an editable target (Shift alone still produces text, so it doesn't exempt).
+
 const TEXT_INPUT_CODES = new Set([
   'Slash', 'Backslash', 'Backquote', 'Comma', 'Period', 'Semicolon',
   'Quote', 'Equal', 'Minus', 'BracketLeft', 'BracketRight', 'Space',
   'IntlBackslash',
 ])
 
-/**
- * True when this combo is indistinguishable from typing a character: a printable
- * key (letter, digit, or punctuation) with no ⌘/⌃/⌥. Such bindings must not fire
- * while an editable element is focused, or they swallow the character.
- */
 export function comboIsTextInput(combo: KeyCombo): boolean {
   if (combo.mod || combo.meta || combo.ctrl || combo.alt) return false
   return (
@@ -86,12 +68,10 @@ function codeToLabel(code: string, keys: KeyPlatform): string {
   return code
 }
 
-/** The key labels of a combo: Mac symbols on macOS, key names elsewhere. */
 export function formatCombo(combo: KeyCombo, keys: KeyPlatform = CURRENT_KEYS): string[] {
   return [...keys.modifierLabels(combo), codeToLabel(combo.code, keys)]
 }
 
-/** A combo as one inline label: `⌘⇧K` on macOS, `Ctrl+Shift+K` elsewhere. */
 export function formatComboText(combo: KeyCombo, keys: KeyPlatform = CURRENT_KEYS): string {
   return formatCombo(combo, keys).join(keys.separator)
 }
@@ -103,11 +83,6 @@ const MODIFIER_CODES = new Set([
   'ControlLeft', 'ControlRight',
 ])
 
-/**
- * Build a KeyCombo from a keydown event. Returns null for modifier-only presses
- * so record-mode waits for a real key. Meta/Ctrl collapse into `mod` when they
- * match the platform's primary modifier, matching the manifest's convention.
- */
 export function comboFromEvent(e: KeyboardEvent, keys: KeyPlatform = CURRENT_KEYS): KeyCombo | null {
   if (MODIFIER_CODES.has(e.code)) return null
   const combo: KeyCombo = { code: e.code }
@@ -123,7 +98,6 @@ export function comboFromEvent(e: KeyboardEvent, keys: KeyPlatform = CURRENT_KEY
   return combo
 }
 
-/** Resolve a combo's primary (meta) / secondary (ctrl) modifiers for the platform. */
 interface EffectiveModifiers {
   meta: boolean
   ctrl: boolean
@@ -136,7 +110,6 @@ function effectiveMods(combo: KeyCombo, keys: KeyPlatform): EffectiveModifiers {
   }
 }
 
-/** Structural equality treating `mod` as the platform's meta/ctrl. */
 export function comboEquals(a: KeyCombo, b: KeyCombo, keys: KeyPlatform = CURRENT_KEYS): boolean {
   if (a.code !== b.code) return false
   if (!!a.alt !== !!b.alt) return false
@@ -186,12 +159,6 @@ function codeToAcceleratorKey(code: string): string | null {
   return null
 }
 
-/**
- * Convert a KeyCombo to an Electron accelerator string (main-process only,
- * used for the OS summon shortcuts). Returns null if the key isn't expressible
- * as an accelerator. `mod` maps to CommandOrControl. The main process passes
- * the keys of the operating system it runs on (`DesktopPlatform.keys`).
- */
 export function comboToAccelerator(combo: KeyCombo, keys: KeyPlatform = CURRENT_KEYS): string | null {
   const key = codeToAcceleratorKey(combo.code)
   if (!key) return null

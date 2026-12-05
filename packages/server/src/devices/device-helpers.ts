@@ -7,10 +7,8 @@ import { createLogger } from '../logger'
 
 const log = createLogger('devices', 'device-helpers.ts')
 
-/** A long-lived helper process Solus started. Only its captured PID is ever signalled. */
 export interface HelperProcess {
   readonly pid: number
-  /** Resolves with the exit code when the process ends. */
   readonly exited: Promise<number | null>
   readonly stderrTail?: string
   kill(): void
@@ -27,7 +25,6 @@ export const spawnHelper: HelperSpawner = (command, args, env, options) => {
     detached: false,
   })
   const pid = child.pid ?? -1
-  // Helper output is noise unless it fails; keep a short tail for diagnosis.
   let tail = ''
   let stderrTail = ''
   const append = (chunk: Buffer) => { tail = (tail + chunk.toString()).slice(-2000) }
@@ -58,13 +55,11 @@ export const spawnHelper: HelperSpawner = (command, args, env, options) => {
 
 const loopbackAddressSchema = z.object({ port: z.number().int().positive() })
 
-/** The port a listening server bound, or 0 when it reports none. */
 export function listeningPort(server: { address(): ReturnType<ReturnType<typeof createServer>['address']> }): number {
   const address = loopbackAddressSchema.safeParse(server.address())
   return address.success ? address.data.port : 0
 }
 
-/** A free loopback port. The helper binds it right after; a race fails readiness, not silently. */
 export function reserveLoopbackPort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const server = createServer()
@@ -76,7 +71,6 @@ export function reserveLoopbackPort(): Promise<number> {
   })
 }
 
-/** Poll an HTTP readiness route until it answers 2xx or the deadline passes. */
 export async function waitForHttpReady(
   url: string,
   timeoutMs: number,
@@ -91,7 +85,6 @@ export async function waitForHttpReady(
       await response.arrayBuffer().catch(() => {})
       if (response.ok) return true
     } catch {
-      // Not listening yet.
     }
     await new Promise((resolve) => setTimeout(resolve, 150))
   }

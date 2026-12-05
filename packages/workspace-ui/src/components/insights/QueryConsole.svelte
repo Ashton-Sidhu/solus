@@ -25,13 +25,6 @@
   import { comboHint } from "../../lib/keybindings/manifest";
   import { formatComboText } from "../../lib/keybindings/match";
 
-  /**
-   * The one place a question is asked, in either language: English, which an
-   * agent compiles, or SQLite, which the user writes. Both land in the same
-   * guarded executor, and a compile leaves its statement in the SQL tab — a
-   * generated query the user cannot inspect is not a query they can trust, and
-   * the tab it is already written in is where they would go to read it.
-   */
   interface Props {
     form: QueryForm;
     onFormChange: (form: QueryForm) => void;
@@ -41,30 +34,21 @@
     onSqlChange: (sql: string) => void;
     onRun: (form?: QueryForm) => void;
     running: boolean;
-    /** The window the question is asked in — part of the question, so its
-     *  control lives on the console rather than in the page chrome. */
     range: TimeRange;
     onRangeChange: (range: TimeRange) => void;
     resultNote: string;
     schemaRevision: number;
-    /** Whether the schema sheet is on screen — the console owns the control
-     *  that opens it, the page owns the sheet itself. */
     schemaOpen: boolean;
     onOpenSchema: () => void;
     sources: SqlEditorSources;
     savedQueries: SavedMetricsQuery[];
     history: QueryRunRecord[];
-    /** Shipped chips for the active tab, already written at the selected time
-     *  range — the console shows presets, it does not decide them. */
     presets: InsightsPreset[];
     onPreset: (preset: InsightsPreset) => void;
     onSaved: (query: SavedMetricsQuery) => void;
     onDeleteSaved: (id: string) => void;
     onSaveCurrent: () => void;
     onHistory: (run: QueryRunRecord) => void;
-    /** In an organization's scope, the questions Solus Cloud answers. The bar
-     *  then holds only them and the range: Ask, SQL, saved questions, history,
-     *  and the schema read this host's own metrics. Null on This machine. */
     organizationQuestions?: OrganizationQuestion[] | null;
     onOrganizationQuestion?: (question: OrganizationQuestion) => void;
   }
@@ -102,26 +86,16 @@
   let now = $state(Date.now());
   let sqlEditor = $state<ReturnType<typeof SqlEditor> | null>(null);
   let popoutSqlEditor = $state<ReturnType<typeof SqlEditor> | null>(null);
-  /** The question field of the console on the page, not of the popout. */
   let questionEl: HTMLInputElement | null = null;
   let editorPopoutOpen = $state(false);
   let popoutForm = $state<QueryForm>("sql");
-  /** The saved chip whose menu is on screen, anchored where it was summoned —
-   *  a right-click lands at the pointer, the chip's own button under itself. */
   let savedMenu = $state<{ query: SavedMetricsQuery; x: number; y: number } | null>(null);
 
-  /**
-   * Write text into the query being composed, at the cursor when the editor is
-   * mounted. The schema sheet calls this; in the natural-language tab there is
-   * no editor to hold a cursor, so the text is appended to the SQL draft the
-   * user will land in.
-   */
   export function insertIntoSql(text: string): void {
     if (sqlEditor) sqlEditor.insertAtCursor(text);
     else onSqlChange(sqlText.trim() ? `${sqlText} ${text}` : text);
   }
 
-  /** Put the cursor in the query on the page: the question, or the SQL editor. */
   export function focusQuery(): void {
     if (form === "sql") sqlEditor?.focus();
     else questionEl?.focus({ preventScroll: true });
@@ -141,15 +115,11 @@
     return (queryForm === "nl" ? question : sqlText).trim().length > 0 && !running;
   }
 
-  // Two words, not two banners: the language is a property of the question, so
-  // it sits inside the field rather than on a band of its own.
   const TABS: { id: QueryForm; label: string; title: string }[] = [
     { id: "nl", label: "Ask", title: `Natural language — ${comboHint("insights.natural-language")}` },
     { id: "sql", label: "SQL", title: `SQL — ${comboHint("insights.sql")}` },
   ];
 
-  // History ages count in minutes, so the panel ticks rather than freezing at
-  // whatever the clock said when it opened.
   $effect(() => {
     if (panel !== "history") return;
     const interval = setInterval(() => (now = Date.now()), 30_000);
@@ -168,8 +138,6 @@
     savedMenu = { query, x: event.clientX, y: event.clientY };
   }
 
-  /** The keyboard and pointer path that does not start at a pointer position:
-   *  anchor under the chip's own control so the menu points at its owner. */
   function openSavedMenuAt(query: SavedMetricsQuery, element: HTMLElement): void {
     const rect = element.getBoundingClientRect();
     savedMenu = { query, x: rect.left, y: rect.bottom + 4 };
@@ -196,7 +164,6 @@
       : "var(--insights-card-shadow)",
   );
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => editorPopoutOpen });
 </script>
 
@@ -208,8 +175,6 @@
   style="box-shadow:{consoleShadow}"
   aria-label="Query console"
 >
-  <!-- The language segment: two words inside the field, so the console reads as
-       one control rather than a stack of bands. -->
   {#snippet languageSegment()}
     <div
       class="flex h-6.5 shrink-0 items-center gap-0.5 rounded-lg bg-[var(--wash-1)] p-0.5"
@@ -257,8 +222,6 @@
     </button>
   {/snippet}
 
-  <!-- The hairline sweep says a run is in flight even when the eye is on the
-       input, not the note — finite by construction: it leaves with `running`. -->
   {#snippet runningSweep()}
     {#if running}
       <div class="pointer-events-none absolute inset-x-0 bottom-0 h-px overflow-hidden" aria-hidden="true">
@@ -329,8 +292,6 @@
     </div>
   {/if}
 
-  <!-- One quiet band under the field: what can be asked on the left, what the
-       last run did and where to look it up on the right. -->
   <div
     class="flex h-7.5 items-center gap-1 px-2 shadow-[inset_0_0.5px_0_var(--hairline)]"
   >
@@ -347,8 +308,6 @@
         <span class="mx-1 h-3.5 w-px shrink-0 bg-(--hairline)" aria-hidden="true"></span>
       {/if}
       {#each savedQueries as saved (saved.id)}
-        <!-- A question the user kept, so it wears their mark and answers to a
-             menu rather than to a delete glyph sitting beside its name. -->
         <div
           class="group/saved flex h-6 shrink-0 items-center rounded-md pr-0.5 transition-[background-color,box-shadow] hover:bg-[var(--wash-1)] hover:shadow-[shadow:var(--elev-ring)]"
           oncontextmenu={(event) => openSavedMenu(saved, event)}

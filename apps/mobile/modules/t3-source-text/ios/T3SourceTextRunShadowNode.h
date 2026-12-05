@@ -11,4 +11,4 @@ extern const char T3SourceTextRunComponentName[];
 using T3SourceTextRunShadowNode =
     ConcreteViewShadowNode<T3SourceTextRunComponentName, T3SourceTextRunProps,
                            T3SourceTextRunEventEmitter, T3SourceTextRunState>;
-} // namespace facebook::react
+}

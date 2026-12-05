@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** The size half of a font row: a select the same height as the family
-   *  picker beside it, so the two read as one control pair. */
   import * as Select from "../ui/select";
   import { fontSizeOptions } from "./lib/font-sizes";
 

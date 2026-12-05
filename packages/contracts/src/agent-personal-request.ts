@@ -5,18 +5,10 @@ import { FONT_FAMILY_PREFERENCE_MAX_LENGTH, personalSettingsDocumentSchema } fro
 import { EDITOR_IDS, TERMINAL_APP_IDS } from './types'
 import { ZOOM_FACTOR_MAX, ZOOM_FACTOR_MIN } from './zoom'
 
-/**
- * An agent runs on a host, and only the person's clients hold their settings and
- * agent profile. So the host asks a client of that person to read or change them,
- * on the socket (a host→client request answered on its ack). The client applies
- * a change as a local edit, and its sync sends it on like any other
- * (docs/settings.md).
- */
 export const AGENT_PERSONAL_REQUEST = 'personal.agentRequest'
 
 const profileKeySchema = z.custom<AgentProfileKey>((value) => agentProfileKeySchema.safeParse(value).success, 'Not an agent profile key.')
 
-/** A change to the profile, as the client applies it: entries to set by key, and keys to remove. */
 export const agentProfileWriteSchema = z.object({
   set: agentProfileSchema,
   reset: z.array(profileKeySchema).max(AGENT_PROFILE_MAX_ENTRIES).default([]),
@@ -25,7 +17,6 @@ export type AgentProfileWrite = z.output<typeof agentProfileWriteSchema>
 
 const fontOverrideSchema = z.string().trim().min(1).max(FONT_FAMILY_PREFERENCE_MAX_LENGTH).nullable()
 
-/** A key combination, as Settings → Keybindings records it. */
 const keyComboSchema = z.object({
   code: z.string().min(1).max(40),
   alt: z.boolean().optional(),
@@ -35,12 +26,6 @@ const keyComboSchema = z.object({
   mod: z.boolean().optional(),
 }).strict()
 
-/**
- * The settings of one client device that an agent may read and change: the
- * device's own choices, never its layout or what it showed (panels, the last
- * project, onboarding). They never sync. Strict, unlike the stored copy, which
- * heals: a wrong value from an agent is refused, not quietly replaced.
- */
 export const agentDeviceSettingsSchema = z.object({
   voiceModeEnabled: z.boolean().describe('When on, the composer starts to listen when it is empty, focused, and visible.'),
   autoSendVoiceTranscripts: z.boolean(),
@@ -58,11 +43,9 @@ export const agentDeviceSettingsSchema = z.object({
 }).strict()
 export type AgentDeviceSettings = z.output<typeof agentDeviceSettingsSchema>
 
-/** Consent is set, never returned to undecided: only the person leaves it undecided. */
 export const agentDeviceSettingsPatchSchema = agentDeviceSettingsSchema.extend({ clientAnalyticsEnabled: z.boolean() }).partial()
 export type AgentDeviceSettingsPatch = z.output<typeof agentDeviceSettingsPatchSchema>
 
-/** A request with no part reads the settings, the profile, and the device. */
 export const agentPersonalRequestSchema = z.object({
   settings: personalSettingsDocumentSchema.optional(),
   profile: agentProfileWriteSchema.optional(),
@@ -72,11 +55,6 @@ export type AgentPersonalRequest = z.output<typeof agentPersonalRequestSchema>
 
 const [, skillEntrySchema, integrationEntrySchema] = agentProfileEntrySchema.options
 
-/**
- * The profile as an agent reads it: a file by its path, size, and hash, never its
- * content, which can total megabytes. Skills and MCP servers are whole; the
- * profile holds no key or token.
- */
 export const agentProfileSummarySchema = z.array(z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('file'),
@@ -91,11 +69,6 @@ export const agentProfileSummarySchema = z.array(z.discriminatedUnion('kind', [
 ])).max(AGENT_PROFILE_MAX_ENTRIES)
 export type AgentProfileSummary = z.output<typeof agentProfileSummarySchema>
 
-/**
- * The person's settings, defaults filled in, their profile, and the answering
- * client's device settings after the request, or why the client refused. A
- * client that keeps no device settings (the phone app) answers null.
- */
 export const agentPersonalReplySchema = z.discriminatedUnion('ok', [
   z.object({ ok: z.literal(true), settings: personalSettingsDocumentSchema, profile: agentProfileSummarySchema, device: agentDeviceSettingsSchema.nullable() }),
   z.object({ ok: z.literal(false), error: z.string().max(500) }),

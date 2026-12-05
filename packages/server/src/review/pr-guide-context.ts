@@ -8,7 +8,6 @@ import { ensureManagedPrCheckout } from './managed-pr-checkout'
 export type PrGuideTarget = Extract<ReviewTarget, { kind: 'pr' }>
 export type ResolvedPrGuideTarget = PrGuideTarget & { baseSha: string; headSha: string }
 
-/** Query the provider without materializing or changing a checkout. */
 export async function currentPrGuideTarget(target: PrGuideTarget): Promise<ResolvedPrGuideTarget> {
   const provider = providerForRepo(target)
   if (!provider) throw new Error(`PR review is not supported for ${target.host} yet.`)
@@ -20,8 +19,6 @@ export async function currentPrGuideTarget(target: PrGuideTarget): Promise<Resol
   }
 }
 
-/** Review an exact revision in host-owned storage. Local edits and branch
- * checkouts cannot change either the generated patch or agent file reads. */
 export async function prepareReviewGuidePrContext(
   ctx: IpcContext,
   requested: PrGuideTarget,

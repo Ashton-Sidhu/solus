@@ -5,11 +5,6 @@ import type { DiscoveredServer } from '@solus/contracts/types'
 import type { SshTargetCandidate } from '@solus/contracts/remote-machines'
 import type { SshTarget } from '../platform/ssh'
 
-/**
- * The SSH target a person names for a machine, and the targets this host can
- * suggest for one it discovered: entries in `~/.ssh/config` that name it, then
- * names in `~/.ssh/known_hosts`.
- */
 
 export type SshTargetResolution =
   | { status: 'ready'; target: SshTarget }
@@ -37,12 +32,6 @@ export function resolveSshTarget(
   }
 }
 
-/**
- * A target named by its address uses the `~/.ssh/config` alias for that address, so
- * the key and options there apply: `ssh ada@10.0.0.5` offers only the default keys,
- * while `Host box` with `HostName 10.0.0.5` names the key for that machine. Only an
- * alias that is the one entry for the address, and that names no other user, counts.
- */
 export function withConfigAlias(target: SshTarget, entries: SshConfigEntry[] = readSshConfigEntries()): SshTarget {
   const at = target.destination.lastIndexOf('@')
   const user = at >= 0 ? target.destination.slice(0, at) : undefined
@@ -102,14 +91,8 @@ export function sshTargetCandidates(server: DiscoveredServer): SshTargetCandidat
   return [...candidates.values()]
 }
 
-/** Git hosting services: `~/.ssh/config` names them for `git push`, and none is a machine to add. */
 const GIT_HOSTS = new Set(['github.com', 'gitlab.com', 'bitbucket.org', 'ssh.dev.azure.com', 'vs-ssh.visualstudio.com', 'codeberg.org'])
 
-/**
- * Every machine `~/.ssh/config` names, as a target to add over SSH.
- * A pattern entry (`Host *`) names no machine, and a
- * git hosting service is not one either. The first plain alias of an entry is its name.
- */
 export function sshConfigHostCandidates(entries: SshConfigEntry[] = readSshConfigEntries()): SshTargetCandidate[] {
   const candidates = new Map<string, SshTargetCandidate>()
   for (const entry of entries) {
@@ -120,7 +103,6 @@ export function sshConfigHostCandidates(entries: SshConfigEntry[] = readSshConfi
     const target = entry.port ? `${destination}:${entry.port}` : destination
     if (candidates.has(target)) continue
     const candidate: SshTargetCandidate = { target, label: entry.hostname ? `${alias} -> ${entry.hostname}` : alias, source: 'ssh-config' }
-    // The resolved address lets a client match `10.10.1.10` to `solus-windows` (docs/plans/add-machine-card.md).
     if (entry.hostname && entry.hostname !== alias) candidate.hostName = entry.hostname
     candidates.set(target, candidate)
   }

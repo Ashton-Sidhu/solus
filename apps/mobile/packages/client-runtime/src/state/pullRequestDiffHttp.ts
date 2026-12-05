@@ -96,7 +96,6 @@ export const layer: Layer.Layer<PullRequestDiffLoader, never, HttpClient.HttpCli
     const remoteAuthorization = yield* Effect.serviceOption(
       RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,
     );
-    // The HTTP fetch owns the load span.
     return PullRequestDiffLoader.of({
       load: Effect.fnUntraced(
         function* (prepared, input) {

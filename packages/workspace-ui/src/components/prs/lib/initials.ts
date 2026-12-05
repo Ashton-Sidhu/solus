@@ -1,4 +1,3 @@
-/** Up to two uppercase initials from a display name or login (`ashton-sidhu` → `AS`). */
 export function initials(name: string): string {
   const parts = name.split(/[\s_./-]+/).filter(Boolean)
   if (parts.length === 0) return '?'

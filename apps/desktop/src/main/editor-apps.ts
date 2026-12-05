@@ -1,31 +1,17 @@
 import type { EditorId } from '@solus/contracts/types'
 import { TERMINAL_EDITOR_APPS } from '@solus/server/platform/terminal-editors'
 
-/**
- * The editors Solus can open files with. An editor counts as installed when
- * either its shell command is on PATH or its application bundle is present —
- * most GUI editors ship their `code`-style command as an opt-in step, so
- * probing only the command hid apps the user plainly has.
- */
 export interface EditorApp {
   id: EditorId
   name: string
-  /** Shell command, preferred when installed. */
   bin: string
-  /** Terminal editors open inside the shared tmux session instead of their own window. */
   isTerminal: boolean
-  /** Arguments before the file paths. */
   args?: string[]
-  /** Application bundle, used to detect and to open when `bin` is absent. */
   macAppBundle?: string
-  /** The program under a Windows install root (`%LOCALAPPDATA%\Programs`, Program Files). */
   windowsProgram?: string
-  /** A JetBrains IDE: Windows installs it in a folder per edition and version
-   *  (`IntelliJ IDEA 2025.2`), so it is found by listing. */
   isJetBrains?: boolean
 }
 
-/** One JetBrains IDE. They differ only in name, command, and bundle. */
 function jetbrains(id: EditorId, name: string, bin: string): EditorApp {
   return { id, name, bin, isTerminal: false, macAppBundle: `${name}.app`, isJetBrains: true }
 }

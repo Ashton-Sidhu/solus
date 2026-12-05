@@ -42,11 +42,6 @@ export interface MountedDiffFileTree {
   destroy: () => void
 }
 
-/**
- * A combined patch can contain the same file more than once. The diff stream
- * can still show each patch entry, but @pierre/trees rejects duplicate paths
- * when it builds the navigation tree.
- */
 export function uniqueDiffTreePaths(paths: string[]): string[] {
   return [...new Set(paths)]
 }
@@ -76,10 +71,6 @@ export function mountDiffFileTree({
   });
   tree.render({ containerWrapper: node });
 
-  // @pierre/trees hardcodes "Search…" with no option to override it. Here the
-  // box narrows the already-visible list rather than searching the repo, so it
-  // says so. render() is synchronous, and Preact leaves the attribute alone on
-  // subsequent renders because its own vnode value never changes.
   const searchInput = node
     .querySelector("file-tree-container")
     ?.shadowRoot?.querySelector("[data-file-tree-search-input]");

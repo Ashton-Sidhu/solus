@@ -2,27 +2,15 @@
   import { untrack } from "svelte";
   import { frontMatterProperties, type FrontMatterProperty } from "@solus/document-model/front-matter";
 
-  /**
-   * A document's YAML front matter as a list of properties.
-   *
-   * One-line values edit in place and commit on blur or Enter. Lists, maps,
-   * and block scalars show their YAML and change in the source view, so an
-   * edit here can never reshape the structure a tool reads.
-   */
   interface Props {
     yaml: string;
-    /** Read when a field takes focus: a node view is not told when the
-     *  editor turns read-only. */
     isEditable: () => boolean;
     onCommit: (key: string, value: string) => void;
-    /** Hands focus back to the document after Enter or Escape. */
     onDone: () => void;
   }
 
   let { yaml, isEditable, onCommit, onDone }: Props = $props();
 
-  // Owned here so an outside edit (undo, the source editor) can replace it
-  // through `setYaml`.
   let current = $state(untrack(() => yaml));
   let isReadOnly = $state(untrack(() => !isEditable()));
   const properties = $derived(frontMatterProperties(current));
@@ -44,8 +32,6 @@
     onDone();
   }
 
-  // `field-sizing: content` grows the field with its text. Where the engine
-  // lacks it, size the field to its content on each input instead.
   function fitHeight(field: HTMLTextAreaElement) {
     if (CSS.supports("field-sizing", "content")) return;
     const fit = () => {
@@ -58,10 +44,6 @@
   }
 </script>
 
-<!-- Reads as the document's code block does: a mono caption above a hairline
-     rule, and no box. The rule turns terracotta while a field has focus, the
-     same cue a focused code block gives. Values keep the document's own face
-     and size, so a skill's description reads as prose. -->
 <div class="group mb-[1.6em]" contenteditable="false">
   <div class="mb-2 font-[family-name:var(--solus-doc-mono,var(--solus-code-font-family))] text-xs tracking-[0.06em] text-(--solus-text-tertiary) uppercase select-none">
     Properties
@@ -88,7 +70,6 @@
                 onkeydown={(event) => onKeydown(property, event)}
               ></textarea>
             {:else}
-              <!-- Not a <pre>: the document styles every <pre> as a code block. -->
               <div class="py-0.5 font-[family-name:var(--solus-doc-mono,var(--solus-code-font-family))] text-[0.875em] whitespace-pre-wrap">{property.value}</div>
             {/if}
           </dd>

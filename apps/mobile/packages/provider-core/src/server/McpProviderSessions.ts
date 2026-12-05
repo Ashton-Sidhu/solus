@@ -12,11 +12,9 @@ import * as Ref from "effect/Ref";
 
 import type { McpProviderSessionConfig } from "./mcpSession.ts";
 
-// Other providers may never consume these references.
 const MAX_KEPT_HTML_RENDERS = 64;
 const MAX_KEPT_TOOL_RESULTS = 64;
 
-// Antigravity truncates long HTML arguments to a marked tail of at most 8,000 characters.
 const BOUNDED_TEXT_MARKER = "[Earlier output truncated]\n\n";
 const KEPT_HTML_END_LENGTH = 8_000;
 
@@ -65,8 +63,6 @@ export class McpProviderSessions extends Context.Service<
       },
       reference: HtmlRenderReference,
     ) => Effect.Effect<void>;
-    // A reported attachment consumes that exact page; otherwise the oldest page for a path, or a
-    // unique inline match.
     readonly takeHtmlRender: (
       threadId: ThreadId,
       input: PageInput,
@@ -83,8 +79,6 @@ export class McpProviderSessions extends Context.Service<
         readonly epoch?: number | undefined;
       },
     ) => Effect.Effect<void>;
-    // A reported output consumes only an exact (tool, input, output) match; input-only recovery
-    // consumes a match only when all matching candidates carry the same output.
     readonly takeToolResult: (
       threadId: ThreadId,
       toolName: string,
@@ -109,13 +103,10 @@ const matchingPageIndex = (kept: ReadonlyArray<KeptHtmlRender>, input: PageInput
       : input.height;
   const sameFrame = (page: KeptHtmlRender) => page.title === input.title && page.height === height;
   const path = input.path;
-  // The handler refuses a call with both sources, so it published nothing to recover. Its decoder
-  // reads null as an omitted source.
   if (path !== undefined && path !== null && input.html !== undefined && input.html !== null) {
     return -1;
   }
   if (typeof path === "string" && path.length > 0) {
-    // An edited file is published again under the same path; completions arrive in publish order.
     return kept.findIndex((page) => page.path === path && sameFrame(page));
   }
   const html = input.html;
@@ -137,7 +128,6 @@ const matchingPageIndex = (kept: ReadonlyArray<KeptHtmlRender>, input: PageInput
       ? [index]
       : [],
   );
-  // Identical pages are interchangeable, so repeats are taken in publish order.
   if (matches.length > 1 && matches.every((index) => kept[index]!.htmlHash === htmlHash)) {
     return matches[0]!;
   }
@@ -165,8 +155,6 @@ const matchingToolResultIndex = (
   );
   if (matches.length === 0) return -1;
   if (matches.length === 1) return matches[0]!;
-  // Identical outputs (e.g. repeated send_to_user calls) are interchangeable; differing outputs
-  // (e.g. parallel identical-input delegate_task calls) stay unclaimed to avoid misattribution.
   const firstOutput = kept[matches[0]!]!.outputJson;
   return matches.every((index) => kept[index]!.outputJson === firstOutput) ? matches[0]! : -1;
 };
@@ -235,7 +223,6 @@ const make = Effect.gen(function* () {
                 height: input.height,
                 htmlLength: input.html.length,
                 htmlHash: hashText(input.html),
-                // Copy the tail so its backing storage cannot retain the entire HTML string.
                 htmlEnd: Buffer.from(input.html.slice(-KEPT_HTML_END_LENGTH), "utf16le").toString(
                   "utf16le",
                 ),
@@ -276,7 +263,6 @@ const make = Effect.gen(function* () {
         const providerSessionId = options?.providerSessionId;
         if (providerSessionId !== undefined) {
           const activeSession = (yield* Ref.get(sessions)).get(threadId);
-          // A handler finishing after session replacement must not populate the new session.
           if (
             activeSession !== undefined &&
             activeSession.providerSessionId !== providerSessionId
@@ -293,7 +279,6 @@ const make = Effect.gen(function* () {
         };
         const expectedEpoch = options?.epoch;
         yield* Ref.update(toolResultState, (state) => {
-          // A handler finishing after its turn closed must not populate the next turn.
           if (expectedEpoch !== undefined && (state.epochs.get(threadId) ?? 0) !== expectedEpoch) {
             return state;
           }

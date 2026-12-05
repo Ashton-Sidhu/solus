@@ -18,14 +18,9 @@ import {
   visibleThreadPullRequests,
 } from "./threadPullRequests.ts";
 
-// A link's `owner/name` is GitHub's. GitCafe syncs a repository two-way with GitHub under the
-// same path, so a checkout cloned from git.cafe counts as the linked repository.
+
 const PROMPT_LINK_REPOSITORY_HOSTS = ["github.com", "git.cafe", "staging.git.cafe"];
 
-/**
- * The repository's projects in the order given. Callers pass projects most recently active
- * first and open the first, so the user lands where they last worked.
- */
 export function findPromptLinkProjects<
   P extends { readonly repositoryIdentity?: RepositoryIdentity | null | undefined },
 >(projects: ReadonlyArray<P>, repository: PromptLinkRepository): P[] {
@@ -54,7 +49,6 @@ export function findPromptLinkPullRequestThread<
   let latest: T | undefined;
   for (const thread of threads) {
     if (latest !== undefined && thread.updatedAt <= latest.updatedAt) continue;
-    // Side chats inherit their parent's links but stay hidden.
     if (thread.lineage?.sideChat === true) continue;
     const linked = visibleThreadPullRequests(threadPullRequestsOf(thread)).some(
       (link) => threadPullRequestKeyOf(link) === key,
@@ -64,10 +58,6 @@ export function findPromptLinkPullRequestThread<
   return latest;
 }
 
-/**
- * The first open thread from per-environment pull request lookups, in the order given, once
- * every lookup before it has answered. `null` when none has one; `undefined` until then.
- */
 export function pickPromptLinkPullRequestThread(
   lookups: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
@@ -87,11 +77,6 @@ export function pickPromptLinkPullRequestThread(
 
 const PROVIDER_ALIASES: Record<string, string> = { claude: "claudeagent" };
 
-/**
- * `exact` is false when the instance exists but the model does not, so its default model
- * stands in. Null when no usable instance of that provider exists; the user's default
- * applies then.
- */
 export function resolvePromptLinkModelSelection(
   providers: ReadonlyArray<
     Pick<ServerProvider, "instanceId" | "driver" | "enabled" | "availability" | "status"> & {

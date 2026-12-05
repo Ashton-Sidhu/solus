@@ -5,25 +5,6 @@ import { createLogger } from '../logger'
 
 const log = createLogger('main', 'access-tokens')
 
-/**
- * Verifies the account plane's tokens offline (plans/010-standard-oauth.md): its OAuth
- * access tokens (RFC 9068). A host trusts exactly one issuer and
- * one key set, both named in its link config, and accepts a token for one resource:
- * its own (`hostAudience(hostId)`), or `SOLUS_API_AUDIENCE` on the Solus API.
- * A person's client token and another host's token acting for that person have the
- * same audience (docs/plans/simplify-auth-and-sync.md §3 rule 2): a person's token
- * names its client grant (`grant_id`); a delegated token names the host that acts
- * (`act`) (docs/adr/0001-standard-authentication.md §3.1). Admission tells them apart
- * (`admission/doors.ts`).
- *
- * A token is a bearer credential for its life, as OAuth access tokens are: it is not
- * spent. A token that says it lives longer than `ACCESS_TOKEN_TTL_SECONDS` is refused.
- * Removal reaches a host when the token runs out and the next one is refused.
- *
- * JWKS is cached and survives an account-plane outage: keys already seen keep
- * verifying. An unknown `kid` triggers one refresh, rate-limited, so a key rotation is
- * picked up without letting a stranger make the host hammer the JWKS endpoint.
- */
 
 export type TokenRejection =
   | 'malformed'
@@ -35,33 +16,24 @@ export type TokenRejection =
   | 'not-yet-valid'
   | 'too-long-lived'
   | 'jwks-unavailable'
-  /** This host holds no link, so no token can be for it. */
   | 'not-linked'
 
 export type TokenVerdict =
   | { ok: true; claims: AccessTokenClaims }
   | { ok: false; reason: TokenRejection }
 
-/** The slice of `fetch` this module uses; a test fake need not carry the rest. */
 export type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>
 
 export interface AccessTokenVerifierOptions {
   issuer: string
   jwksUrl: string
-  /** The resource every accepted token must name: this host's, or the Solus API's. */
   audience: string
   fetchImpl?: FetchLike
   now?: () => number
 }
 
-/** Do not refetch JWKS for unknown kids more often than this. */
 export const JWKS_REFRESH_MIN_INTERVAL_MS = 60_000
-/**
- * How far behind the account plane's clock this host's may be: a token's `iat` may be
- * this far ahead. `exp` gets no leeway: expiry is how removal reaches a host.
- */
 const IAT_SKEW_MS = 120_000
-/** The longest life a token may state, and a little for a provider's rounding. */
 const MAX_TOKEN_LIFE_SECONDS = ACCESS_TOKEN_TTL_SECONDS + 60
 
 const headerSchema = z.object({ alg: z.literal('ES256'), kid: z.string().min(1) })
@@ -74,7 +46,6 @@ const jwkSchema = z.object({
 })
 const jwksSchema = z.object({ keys: z.array(z.unknown()) })
 
-/** One base64url JWT segment, parsed against its schema; throws on anything else. */
 function decodeJwtPart<T>(part: string, schema: z.ZodType<T>): T {
   return schema.parse(JSON.parse(Buffer.from(part, 'base64url').toString('utf8')))
 }
@@ -99,16 +70,12 @@ export class AccessTokenVerifier {
     let claims: AccessTokenClaims
     try {
       header = decodeJwtPart(headerPart, headerSchema)
-      // Parsing with the contract schema keeps the membership facts (access,
-      // organization, teams) on the verdict; a narrower schema would strip them.
       claims = decodeJwtPart(payloadPart, accessTokenClaimsSchema)
     } catch {
       return { ok: false, reason: 'malformed' }
     }
 
     const key = await this.keyFor(header.kid, now)
-    // No key set at all means the account plane was never reached; a key set that
-    // lacks this kid means the token was signed with something we do not trust.
     if (!key) return { ok: false, reason: this.keys.size === 0 ? 'jwks-unavailable' : 'unknown-key' }
 
     const signed = Buffer.from(`${headerPart}.${payloadPart}`)
@@ -152,8 +119,6 @@ export class AccessTokenVerifier {
           if (!jwk.success) continue
           next.set(jwk.data.kid, createPublicKey({ key: jwk.data, format: 'jwk' }))
         }
-        // A key set that came back empty is an account-plane fault, not a rotation:
-        // keep what we have rather than locking every client out.
         if (next.size > 0) {
           this.keys.clear()
           for (const [kid, key] of next) this.keys.set(kid, key)
@@ -161,7 +126,6 @@ export class AccessTokenVerifier {
         this.lastRefreshAt = now
         log.info('access_token_jwks_refreshed', { keys: this.keys.size })
       } catch (err) {
-        // The cache stands; the interval still applies so a dead endpoint is not polled per request.
         this.lastRefreshAt = now
         log.warn('access_token_jwks_refresh_failed', { error: err instanceof Error ? err.message : String(err) })
       } finally {

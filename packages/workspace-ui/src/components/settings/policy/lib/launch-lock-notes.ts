@@ -1,18 +1,14 @@
 import type { LaunchLock } from '@solus/client-core/policy'
 import type { ManagedSettingNote } from './managed-setting-note'
 
-/** The provider instance editor's rows that a launch lock can own (plans/030 §6.4). */
 export interface LaunchLockNotes {
   binaryPath?: ManagedSettingNote
   homePaths?: ManagedSettingNote
   launchArgs?: ManagedSettingNote
-  /** The whole Variables row; under a ceiling only. */
   environment?: ManagedSettingNote
-  /** Names of pinned variables, whose rows are read-only; the person's others stay editable. */
   pinnedVariables: readonly string[]
 }
 
-/** The first locked row carries the message; the others are locked without repeating it. */
 export function launchLockNotes(lock: LaunchLock | null): LaunchLockNotes {
   if (!lock) return { pinnedVariables: [] }
   let said = false

@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** Linear on the Integrations page. Connect and Replace key take the key in
-   *  a dialog, so the page stays a list of rows. The page loads the
-   *  connection and passes its state down. */
   import { Ellipsis } from "@lucide/svelte";
   import type { KeyConnectionState, KeyConnectionStore } from "@solus/client-core/key-connection-store";
   import { accountStore } from "../../contexts/account/account.store.svelte";

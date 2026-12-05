@@ -88,7 +88,6 @@ export type ServerUpdateState =
       readonly stage: ServerUpdateStage;
       readonly fromVersion: string;
       readonly targetVersion: string;
-      /** The service launcher's id for an accepted update, used to find its outcome later. */
       readonly updateId?: string;
     }
   | {
@@ -97,7 +96,6 @@ export type ServerUpdateState =
       readonly fromVersion: string;
       readonly targetVersion: string;
       readonly message: string;
-      /** `message` as marked text, so it follows the UI language; absent for plain error text. */
       readonly i18nMessage?: MarkedText;
     };
 
@@ -193,10 +191,8 @@ export class ServerUpdateTerminalError extends Schema.TaggedError<ServerUpdateTe
   }
 }
 
-// Covers the service launcher's 30-minute trial deadline (PREPARED_TIMEOUT_MS)
-// and a final restart of the previous version when the trial rolls back.
+
 const SERVER_UPDATE_RESUME_TIMEOUT = Duration.minutes(32);
-// A live host replays its ready on subscribe within a round trip; past this, update without a baseline.
 const SERVER_UPDATE_ACCEPTING_READY_TIMEOUT = Duration.seconds(5);
 
 export function matchesServerUpdateReadyEvent(
@@ -208,11 +204,6 @@ export function matchesServerUpdateReadyEvent(
     : event.payload.updateOutcome?.id === result.updateId;
 }
 
-/**
- * `acceptedAt` is the `ready.at` of the process that accepted the update. A launcher host
- * that comes back as any other process ends the wait, so validation can reject a missing
- * or foreign outcome instead of timing out.
- */
 export function matchesServerUpdateResumeEvent(
   result: ServerSelfUpdateResult,
   event: ServerLifecycleStreamReadyEvent,
@@ -250,13 +241,6 @@ export function validateServerUpdateReadyEvent(
   );
 }
 
-/**
- * The sleep before each nudge is the pacer: a connection that fails instantly
- * re-enters backoff immediately and would otherwise spin a tight retry loop.
- *
- * Callers fork this as a child of the update command so it is interrupted as
- * soon as the update settles, whether it succeeds, fails, or times out.
- */
 export function nudgeReconnectDuringUpdateRestart(input: {
   readonly stateChanges: Stream.Stream<
     {
@@ -386,7 +370,6 @@ function serverUpdateFailureMessage(error: unknown, resolve: MFunctionType = mFa
     : resolve(msg("Server update failed."));
 }
 
-/** The failed state's `message` and, when the text is ours, its marked text. */
 export function serverUpdateFailure(error: unknown): {
   readonly message: string;
   readonly i18nMessage?: MarkedText;
@@ -398,7 +381,6 @@ export function serverUpdateFailure(error: unknown): {
     : { message: serverUpdateFailureMessage(error), i18nMessage };
 }
 
-/** Marked text for a desktop app whose build track differs from its saved update track. */
 export function desktopTrackMismatchText(mismatch: {
   readonly buildChannel: DesktopUpdateChannel;
   readonly savedChannel: DesktopUpdateChannel;
@@ -411,7 +393,6 @@ export function desktopTrackMismatchText(mismatch: {
 
 const isServerSelfUpdateError = Schema.is(ServerSelfUpdateError);
 
-/** Gives a host's track mismatch marked text; older hosts send only the English `reason`. */
 export function localizeServerSelfUpdateError<E>(error: E): E {
   if (!isServerSelfUpdateError(error) || error.trackMismatch === undefined) return error;
   return withI18nMessage(
@@ -492,7 +473,6 @@ export interface ServerConfigSubscriptionOptions {
 
 type ServerProviderEntry = ServerConfig["providers"][number];
 
-/** Machine slash commands and skills a cwd snapshot reply carried, with the digest they belong to. */
 export interface FetchedMachineCatalog {
   readonly instanceId: ProviderInstanceId;
   readonly digest: string;
@@ -507,8 +487,6 @@ function withFetchedMachineCatalogs(
   let changed = false;
   const providers = projection.config.providers.map((provider) => {
     const catalog = catalogs.find((entry) => entry.instanceId === provider.instanceId);
-    // Only the lists of the live catalog apply. A reply for an older one is dropped, and a
-    // reply that lands before the config names its digest applies when the config does.
     if (
       catalog === undefined ||
       catalog.digest !== provider.catalogDigest ||
@@ -527,7 +505,6 @@ function withFetchedMachineCatalogs(
   return changed ? { ...projection, config: { ...projection.config, providers } } : projection;
 }
 
-// Configs are JSON-shaped. Missing and undefined object fields persist identically.
 function sameCacheValue(previous: unknown, next: unknown): boolean {
   if (previous === next) return true;
   if (
@@ -565,7 +542,6 @@ function sameCacheValue(previous: unknown, next: unknown): boolean {
 export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConfigState.make")(
   function* (
     subscription: ServerConfigSubscriptionOptions,
-    // Merged into the state, so the cache keeps the lists for the next launch and for offline.
     machineCatalogs: Stream.Stream<ReadonlyArray<FetchedMachineCatalog>> = Stream.empty,
   ) {
     const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
@@ -596,8 +572,6 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
     const persist = Effect.fn("EnvironmentServerConfigState.persist")(function* (
       config: ServerConfig,
     ) {
-      // A cached stall would read as a fresh freeze on the next launch, and
-      // serverTime changes every connect, which would rewrite the cache each time.
       const {
         environmentThemes: _themes,
         usageLimitSources: _sources,
@@ -651,7 +625,6 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
     type Update = (
       current: Option.Option<ServerConfigProjection>,
     ) => Option.Option<ServerConfigProjection>;
-    // Written and read inside the one update loop below.
     let fetchedCatalogs: ReadonlyArray<FetchedMachineCatalog> = [];
     const configUpdates = subscribe(WS_METHODS.subscribeServerConfig, {
       ...(subscription.environmentThemes === true ? { environmentThemes: true } : {}),
@@ -679,7 +652,6 @@ export const makeEnvironmentServerConfigState = Effect.fn("EnvironmentServerConf
       }),
     );
 
-    // One loop for both sources, so a fetched catalog never overwrites a newer config event.
     yield* Stream.merge(configUpdates, catalogUpdates).pipe(
       Stream.runForEach((update) =>
         Effect.gen(function* () {
@@ -839,7 +811,6 @@ function serverWelcomeStateChanges(environmentId: EnvironmentId) {
   );
 }
 
-/** Whether an environment's server turned on a feature flag; unset flags and unloaded configs are off. */
 export function hasFeatureFlag(
   config: Pick<ServerConfig, "featureFlags"> | null | undefined,
   flag: keyof ServerFeatureFlags,
@@ -861,16 +832,10 @@ export function resolveServerConfigValue(
   return initialConfig ?? projection?.config ?? null;
 }
 
-/**
- * The provider-wide fields a workspace snapshot builds on. A live session, a sign-out, a
- * /usage-limits change, or a server rescan that changed the skills shows up here, so a snapshot
- * fetched before it no longer applies.
- */
 const snapshotBasis = (provider: ServerProviderEntry | undefined) =>
   provider && {
     enabled: provider.enabled,
     models: provider.models,
-    // The digest stands for the lists, which load with a snapshot and must not unseat it.
     ...(provider.catalogDigest === undefined
       ? { slashCommands: provider.slashCommands, skills: provider.skills }
       : { catalogDigest: provider.catalogDigest }),
@@ -887,11 +852,6 @@ interface FetchedWorkspaceSnapshot {
 
 const MAX_FETCHED_WORKSPACE_SNAPSHOTS = 32;
 
-/**
- * Servers with `providerWorkspaceSnapshotsOnDemand` leave per-cwd snapshots out of the config,
- * so the ones this client fetched are merged back in. Older servers send every snapshot and
- * their drops, so their config is used as is.
- */
 export function withFetchedWorkspaceSnapshots(
   config: ServerConfig,
   fetched: ReadonlyArray<FetchedWorkspaceSnapshot>,
@@ -905,7 +865,6 @@ export function withFetchedWorkspaceSnapshots(
   return {
     ...config,
     providers: config.providers.map((provider) => {
-      // A dropped snapshot reads as lost, and the composer fetches it again.
       const own = fetched.filter(
         (entry) =>
           entry.instanceId === provider.instanceId &&
@@ -931,7 +890,6 @@ export function recordFetchedWorkspaceSnapshot(
   const stored = current.find(
     (entry) => entry.instanceId === input.instanceId && entry.snapshot.cwd === input.cwd,
   );
-  // A cached answer from the server would otherwise re-render every config reader.
   if (
     !input.fresh &&
     snapshot &&
@@ -941,7 +899,6 @@ export function recordFetchedWorkspaceSnapshot(
   ) {
     return current;
   }
-  // A fresh scan drops the cwd's snapshots for every provider, as the server does.
   const kept = current.filter(
     (entry) =>
       entry.snapshot.cwd !== input.cwd || (!input.fresh && entry.instanceId !== input.instanceId),
@@ -967,7 +924,6 @@ export function createServerEnvironmentAtoms<R, E>(
     readonly providerCatalogsOnDemand?: boolean;
     readonly providerCatalogDigests?: boolean;
     readonly providerStatusDeltas?: boolean;
-    /** Machine refresh replies carry no providers; the config stream already delivers them. */
     readonly omitRefreshedProviders?: boolean;
   },
 ) {
@@ -998,7 +954,6 @@ export function createServerEnvironmentAtoms<R, E>(
             ...(options.providerCatalogDigests === true ? { providerCatalogDigests: true } : {}),
             ...(options.providerStatusDeltas === true ? { providerStatusDeltas: true } : {}),
           },
-          // Scoped to the stream, which restarts with every new session.
           AtomRegistry.toStream(get.registry, fetchedMachineCatalogsAtom(environmentId)),
         ),
       )
@@ -1040,7 +995,6 @@ export function createServerEnvironmentAtoms<R, E>(
         get(fetchedWorkspaceSnapshotsAtom(environmentId)),
       );
       if (merged === config) return config;
-      // Keep provider identities stable across config events; the projection already reuses the rest.
       previousProviders = reuseUnchanged(previousProviders, merged.providers);
       return { ...merged, providers: previousProviders };
     }).pipe(Atom.withLabel(`environment-data:server:config:${environmentId}`));
@@ -1087,8 +1041,6 @@ export function createServerEnvironmentAtoms<R, E>(
         const desktopReconnected = yield* Deferred.make<void>();
         let accepting: { readonly session: RpcSession; readonly at: string } | undefined;
         let acceptedAt: string | undefined;
-        // The baseline only describes the accepting process if the request rides its session,
-        // so the session read here is the one the request is sent on.
         const acceptingSession = currentSession().pipe(
           Effect.tap((session) =>
             Effect.sync(() => {
@@ -1121,8 +1073,6 @@ export function createServerEnvironmentAtoms<R, E>(
               fromVersion,
               targetVersion,
             });
-            // Only launcher updates carry an updateId. Read before the request so a ready from
-            // after it can never pose as the accepting process.
             if (currentConfig?.environment.capabilities.serverSelfUpdate === "boot-service") {
               accepting = yield* environmentRegistry
                 .followStream(
@@ -1189,7 +1139,6 @@ export function createServerEnvironmentAtoms<R, E>(
                       Effect.exit,
                     );
                   const selfUpdateMethod = currentConfig?.environment.capabilities.serverSelfUpdate;
-                  // Desktop preparation needs its terminal commit token.
                   const accepted =
                     receivedProgress &&
                     (selfUpdateMethod === "boot-service" || selfUpdateMethod === "respawn")
@@ -1221,9 +1170,6 @@ export function createServerEnvironmentAtoms<R, E>(
                     (selfUpdateMethod === "boot-service" || selfUpdateMethod === "respawn") &&
                     isLegacyUpdateHandoffLoss(exit.cause)
                   ) {
-                    // Older servers can tear down the transport before their
-                    // unary acknowledgement arrives. Treat only that transport
-                    // loss as a handoff, then prove it by waiting for target ready.
                     return { targetVersion, method: selfUpdateMethod };
                   }
                   return yield* Effect.failCause(exit.cause);
@@ -1263,8 +1209,6 @@ export function createServerEnvironmentAtoms<R, E>(
           }).pipe(Effect.mapError(localizeServerSelfUpdateError)),
         );
 
-        // A track switch's desktop host already on its track's newest build only saved the
-        // track; nothing restarts.
         if (
           result.method === "desktop-app" &&
           result.desktopUpdateToken === undefined &&
@@ -1362,11 +1306,9 @@ export function createServerEnvironmentAtoms<R, E>(
     Atom.make((get) => {
       const settings = get(settingsValueAtom(environmentId));
       if (settings?.hideTaggedThreads !== true) return null;
-      // Tags are trimmed on write; trim hand-edited entries so " private" still matches.
       const tags = settings.hiddenThreadTags.map((tag) => tag.trim()).filter((tag) => tag !== "");
       return tags.length > 0 ? tags : null;
     }).pipe(
-      // Trimming makes a new array on every settings push; keep equal lists stable.
       Atom.withEquality(
         (a: ReadonlyArray<string> | null, b: ReadonlyArray<string> | null) =>
           a === b ||
@@ -1381,8 +1323,6 @@ export function createServerEnvironmentAtoms<R, E>(
   const usagePricesAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const overrides = get(settingsValueAtom(environmentId))?.usagePriceOverrides ?? {};
-      // Only changed prices should trigger another transcript scan. Settings
-      // snapshots can recreate the same mapping in a different property order.
       return JSON.stringify(
         Object.keys(overrides)
           .sort()
@@ -1411,7 +1351,6 @@ export function createServerEnvironmentAtoms<R, E>(
       ]);
     }).pipe(Atom.withLabel(`environment-data:server:usage-scan-settings:${environmentId}`)),
   );
-  // Settings snapshots rebuild the filter object; only a changed filter should touch the Usage tab.
   const usageModelFilterAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => get(settingsValueAtom(environmentId))?.usageModelFilter).pipe(
       Atom.withEquality((a, b) => JSON.stringify(a) === JSON.stringify(b)),
@@ -1445,7 +1384,6 @@ export function createServerEnvironmentAtoms<R, E>(
     tag: WS_METHODS.serverGetDatabaseStorage,
     idleTtlMs: 0,
   });
-  // Keyed by a JSON array of environment ids so one notice can list every machine.
   const databaseCompactionRecommendations = Atom.family((environmentIdsKey: string) => {
     const sources = (JSON.parse(environmentIdsKey) as EnvironmentId[]).map((environmentId) => ({
       environmentId,
@@ -1476,7 +1414,6 @@ export function createServerEnvironmentAtoms<R, E>(
     const live = workflowsLive({ environmentId, input: {} });
     return (get: Atom.AtomContext) => Option.getOrUndefined(AsyncResult.value(get(live)));
   };
-  // Keyed by a JSON array of environment ids, like the compaction notice, to read them as one.
   const workflowsLiveAcross = Atom.family((environmentIdsKey: string) => {
     const sources = (JSON.parse(environmentIdsKey) as EnvironmentId[]).map((environmentId) => ({
       environmentId,
@@ -1486,7 +1423,6 @@ export function createServerEnvironmentAtoms<R, E>(
       sources.map(({ environmentId, atom }) => ({ environmentId, result: get(atom) })),
     ).pipe(Atom.withLabel(`environment-data:server:workflows:live-across:${environmentIdsKey}`));
   });
-  // One change of a run or file at a time per target, so a double click does not act twice.
   const workflowRunConcurrency = {
     mode: "singleFlight" as const,
     key: ({ environmentId, input }: { environmentId: EnvironmentId; input: { runId: string } }) =>
@@ -1570,7 +1506,6 @@ export function createServerEnvironmentAtoms<R, E>(
     chatGptHandoffState: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:chatgpt:handoff",
       sensitiveInput: true,
-      // OAuth must not be replayed when the connection recovers.
       subscribe: (input: EnvironmentRpcInput<typeof WS_METHODS.chatGptHandoffSubscribe>) =>
         runStream(WS_METHODS.chatGptHandoffSubscribe, input),
       idleTtlMs: 0,
@@ -1655,7 +1590,6 @@ export function createServerEnvironmentAtoms<R, E>(
       },
       isFinal: (detail) => detail.run.endedAt !== null,
     }),
-    // Read again whenever the server loads the files or finds them wrong, which `revision` says.
     workflowDefinition: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:workflows:definition",
       tag: WS_METHODS.workflowsGetDefinition,
@@ -1668,10 +1602,6 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:scheduled-tasks:live",
       tag: WS_METHODS.scheduledTasksSubscribe,
     }),
-    // A cold transcript scan is measured in seconds, so keep the result around
-    // long enough that switching windows or re-rendering does not rescan. With
-    // nothing to show yet, the server's last scan answers first, then a plain
-    // read, then a read that waits for slow sources.
     usageSummary: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:usage-summary",
       tag: WS_METHODS.serverGetUsageSummary,
@@ -1698,7 +1628,6 @@ export function createServerEnvironmentAtoms<R, E>(
         if (Option.isSome(previous)) return read;
         return request(WS_METHODS.serverGetUsageSummary, { ...input, provisional: true }).pipe(
           Effect.matchEffect({
-            // The saved answer only speeds things up; without it the plain read still answers.
             onFailure: () => read,
             onSuccess: (saved) =>
               settled(saved) ? Effect.succeed(saved) : emit(saved).pipe(Effect.andThen(read)),
@@ -1721,8 +1650,6 @@ export function createServerEnvironmentAtoms<R, E>(
     searchAcpRegistry: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:server:acp-registry:search",
       tag: WS_METHODS.serverSearchAcpRegistry,
-      // Reopening Add provider reuses recent results. Submitting the same search asks the
-      // server again, which reuses a Registry index fetched in the last five minutes.
       staleTimeMs: 5 * 60_000,
     }),
     configProjection,
@@ -1756,14 +1683,12 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.providerConsumeResetCredit,
       concurrency: {
         mode: "singleFlight",
-        // Both ids are free-form strings; a delimiter could collide.
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input]),
       },
     }),
     refreshProviders: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:refresh-providers",
       tag: WS_METHODS.serverRefreshProviders,
-      // A rescan during the request must leave the stored basis behind the new stamp.
       onStart: ({ environmentId, input }, registry) =>
         registry
           .get(configValueAtom(environmentId))
@@ -1782,7 +1707,6 @@ export function createServerEnvironmentAtoms<R, E>(
           ...(options.usageLimitsCommand === true ? { usageLimitsCommand: true } : {}),
           ...(options.providerCatalogsOnDemand === true ? { providerCatalogsOnDemand: true } : {}),
           ...(options.omitRefreshedProviders === true ? { omitProviders: true } : {}),
-          // The held lists are stale or missing, so the cwd snapshot brings the current ones.
           ...(provider?.catalogDigest !== undefined &&
           provider.loadedCatalogDigest !== provider.catalogDigest
             ? { machineCatalog: true }
@@ -1960,9 +1884,6 @@ export function createServerEnvironmentAtoms<R, E>(
       scheduler: configScheduler,
       concurrency: configConcurrency,
     }),
-    // Deliberately not on the config lane: run-now blocks until the run is
-    // dispatched, and a slow run must not stall settings/keybinding/provider
-    // mutations (or other scheduled-task edits) queued behind it.
     runScheduledTaskNow: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:scheduled-task:run-now",
       tag: WS_METHODS.scheduledTasksRunNow,
@@ -1991,7 +1912,6 @@ export function createServerEnvironmentAtoms<R, E>(
       tag: WS_METHODS.workflowsCancel,
       concurrency: workflowRunConcurrency,
     }),
-    // Saves and deletes of one file go one after another: each carries its own text.
     saveWorkflowDefinition: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:workflows:save-definition",
       tag: WS_METHODS.workflowsSaveDefinition,
@@ -2008,8 +1928,6 @@ export function createServerEnvironmentAtoms<R, E>(
       label: "environment-data:server:guest-share:create",
       tag: WS_METHODS.guestShareCreate,
     }),
-    // Off the config lane: answering a card must not queue behind settings
-    // edits. One answer per card at a time.
     answerSecretRequest: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:secrets:answer-request",
       tag: WS_METHODS.secretsAnswerRequest,

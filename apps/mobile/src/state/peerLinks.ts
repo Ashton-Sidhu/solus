@@ -16,11 +16,6 @@ import { useAtomCommand } from "./use-atom-command";
 
 export const peerLinkEnvironment = createPeerLinkEnvironmentAtoms(connectionAtomRuntime);
 
-/**
- * The machines `environmentId` links to, by name, while it offers links, and none otherwise.
- * Its agents can read threads there, and so can a client allowed to read threads on it.
- * A `wanted` machine this app is not connected to and the names lack makes them reread.
- */
 export function useLinkedEnvironments(
   environmentId: EnvironmentId | null,
   wanted: ReadonlyArray<EnvironmentId> = [],
@@ -55,19 +50,12 @@ export function useLinkedEnvironments(
   );
 }
 
-/**
- * The user's other machines, for picking one to link `environmentId` to,
- * including those only on their T3 Connect account. Reads that environment's
- * links only while `enabled`, since listing them asks every linked machine
- * whether it answers.
- */
 export function useLinkableMachines(environmentId: EnvironmentId, enabled: boolean) {
   const { environments } = useEnvironments();
   const discovery = useAtomValue(relayEnvironmentDiscovery.stateValueAtom);
   const refreshDiscovery = useAtomCommand(relayEnvironmentDiscovery.refresh, {
     reportFailure: false,
   });
-  // Connect hosts are listed only once something asked for them, so ask on open.
   const discoverIfUnasked = useEffectEvent(() => {
     if (discovery.environments.size === 0 && !discovery.refreshing) void refreshDiscovery();
   });

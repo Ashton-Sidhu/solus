@@ -13,20 +13,16 @@
   import HostUnavailable from "../conversation/HostUnavailable.svelte";
   import { isWaitingForHost } from "@solus/client-core/host-readiness";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
+  import { serverConnections } from "@solus/client-core/server-connections";
 
   interface Props {
     active: boolean;
     class?: string;
     tabId?: string;
-    /** The pane this card fills, when it fills one of its own. Unset by the
-     *  workspace's own dock, which belongs to the leading pane. */
     paneId?: string;
     onAttachFile: () => void | Promise<void>;
     onScreenshot?: (() => void | Promise<void>) | null;
     trailingActions?: Snippet;
-    /** This client may only read the conversation (a viewer on a shared
-     *  session): the bar says so in place of a prompt and the toolbar goes
-     *  inert. Unset, the bar follows the session's own read-only state. */
     readOnlyReason?: string | null;
   }
 
@@ -42,22 +38,16 @@
   }: Props = $props();
 
   const session = getWorkspaceContext();
-  // A pinned card names its tab; the workspace's own dock composes for whatever
-  // chat is active. Resolving that here means the bar below is handed a session
-  // outright and never has to guess one from the tab strip.
   const targetTabId = $derived(tabId ?? session.activeTabId);
   const sess = $derived(session.sessionFor(targetTabId));
   const started = $derived(hasSessionStarted(sess));
-  // A member who may only read a shared session gets an inert toolbar too: the
-  // host refuses an attachment, a screenshot, or a run change from them. A guest
-  // who may only suggest types and pastes, but changes nothing about the run.
   const composerMode = $derived(sess ? sessionComposerMode(runHost(sess.run), sess.id) : "prompt");
   let prompt = $derived(session.inputFor(targetTabId));
   const hostState = $derived(sess ? serversStore.readinessFor(runHost(sess.run)) : null);
   const awayHostId = $derived(sess && hostState?.away ? runHost(sess.run) : null);
-  // Inside the grace the composer stays, and one whisper over it says the host
-  // is coming back. The window's own host says so on the connection overlay,
-  // and the desktop's local host runs beside the window.
+  const isHostInPane = $derived(
+    !!sess && !!awayHostId && session.cloudTranscripts.showsAwayHostCard(sess, serverConnections.resolveId(awayHostId)),
+  );
   const graceHostId = $derived(
     sess &&
       hostState &&
@@ -68,19 +58,12 @@
       ? runHost(sess.run)
       : null,
   );
-  // While the whisper says the host is reconnecting, the composer is inert: the
-  // draft stays, and typing comes back with the host. While the host edge reports
-  // `waking` or `updating`, the composer stays open so queued prompts flush on connect.
   const effectiveReadOnlyReason = $derived(
     readOnlyReason ??
       (graceHostId && !hostState?.waitState ? "Waiting for the host to reconnect…" : null) ??
       (composerMode === "view" ? VIEW_ONLY_REASON : null),
   );
 
-  // The workspace dock (no tab of its own) steps aside while a draft holds the
-  // leading pane: the draft's composer is the primary then, and it — not this
-  // hidden dock — must own app focus and the shared mic. Two primaries would
-  // both auto-claim voice, and whichever won left the visible composer mute.
   const isPrimary = $derived(
     tabId === undefined && session.router.destination.name !== "draft",
   );
@@ -89,19 +72,12 @@
 </script>
 
 <div class={cn("flex flex-col", className)}>
-  <!-- A host past its grace cannot take a prompt: its state takes the
-       composer's place, and the transcript above stays readable. -->
   {#if awayHostId}
-    <HostUnavailable serverId={awayHostId} variant="card" />
+    {#if !isHostInPane}<HostUnavailable serverId={awayHostId} variant="card" />{/if}
   {:else}
     {#if graceHostId}
       <HostUnavailable serverId={graceHostId} variant="whisper" />
     {/if}
-  <!--
-    One card, one hairline, one accent. The card sits flat on the page — a
-    half-pixel outline and nothing behind it — so terracotta is spent on focus
-    and on send, never on the resting border.
-  -->
   <div
     data-slot="composer"
     data-composer-surface
@@ -151,10 +127,7 @@
       {/snippet}
     </InputBar>
   </div>
-  <!-- The destination strip is only editable before the first turn. -->
   {#if !started}
-    <!-- Raw `tabId`, not the active-resolved one: unset for the workspace dock,
-         which is what keeps it answering the global git-dropdown shortcut. -->
     <InputBarFooter {active} sourceId={tabId} {paneId} />
   {:else if targetTabId}
     <RunHostNote tabId={targetTabId} />

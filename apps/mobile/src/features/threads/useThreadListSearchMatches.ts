@@ -11,12 +11,6 @@ import { useMemo, useState } from "react";
 
 const NO_MATCHES: ReadonlyMap<string, EnvironmentThreadSearchMatch> = new Map();
 
-/**
- * A thread list's message matches by thread key, ranked across environments
- * as the palette ranks them. Rows already shown keep their places while
- * slower environments answer. The map keeps its identity while nothing
- * changes, since lists pass it to every row.
- */
 export function useThreadListSearchMatches(
   threads: ReadonlyArray<EnvironmentThreadShell>,
   search: {
@@ -42,7 +36,6 @@ export function useThreadListSearchMatches(
       { picks: false },
     ).map(threadSearchMatchKey);
   }, [now, search.matches, search.query, threads]);
-  // A list shows every match, so nothing is cut; late ones go below.
   const order = nextShownOrder(shownOrder, search.query, rankedKeys, Number.POSITIVE_INFINITY);
   if (order !== shownOrder) setShownOrder(order);
   return useMemo(() => {

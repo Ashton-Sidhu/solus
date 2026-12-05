@@ -16,7 +16,6 @@ export function NearbyHosts({
 }: {
   onSelect: (url: string, hostId: string) => void;
   disabled: boolean;
-  /** Signed out: each host that Add adds takes this person's server settings (docs/plans/settings-sync-hosts.md). */
   syncSettings: boolean | null;
 }) {
   const { environments } = useSolusWorkspace();
@@ -29,7 +28,6 @@ export function NearbyHosts({
   useEffect(() => {
     void nearby.scan();
   }, []);
-  // Leaving the screen stops the requests that still wait.
   useEffect(() => () => batch.stop(), [batch]);
   if (!solus.canScanNearby) return null;
   const found = state.hosts.filter(
@@ -117,7 +115,6 @@ export function NearbyHosts({
   );
 }
 
-/** The one check code every selected host shows while its request waits. */
 function CheckCodePanel({ checkCode, onStop }: { checkCode: string; onStop: () => void }) {
   return (
     <View accessibilityLiveRegion="polite" className="gap-2 rounded-2xl bg-grouped-card px-4 py-3">
@@ -162,7 +159,6 @@ function SelectActions(props: {
   );
 }
 
-/** One found host: a tap connects it, or, while selecting, adds it to the hosts added together. */
 function FoundHostRow(props: {
   host: Parameters<typeof nearbyUrl>[0];
   outcome: AddOutcome | undefined;

@@ -13,8 +13,6 @@ export interface PreviewExtraction {
   lastAssistantMessage: BoundedPreviewMessage | null
 }
 
-/** A search hit's surroundings as the host returned them, and which of the
- *  messages is the hit. */
 export interface LoadedHitWindow {
   window: SessionMessageWindow
   hitMessageId: number
@@ -22,14 +20,10 @@ export interface LoadedHitWindow {
 
 export interface HitWindowMessage {
   role: 'user' | 'assistant'
-  /** The message bounded for the pane: cut around the words for the hit,
-   *  from the start for its neighbours. */
   passage: string
   isHit: boolean
 }
 
-/** What a preview shows for a search hit: the hit and its neighbours in
- *  transcript order, and how much of the transcript sits either side. */
 export interface HitWindow {
   messages: HitWindowMessage[]
   hiddenBefore: number
@@ -39,7 +33,6 @@ export interface HitWindow {
 const SNIPPET_LIMIT = 220
 const HIT_PASSAGE_LIMIT = 360
 
-/** Collapse whitespace and cut at a word boundary near `limit` — never mid-word. */
 export function truncateAtWord(text: string, limit = SNIPPET_LIMIT): string {
   const clean = text.replace(/\s+/g, ' ').trim()
   if (clean.length <= limit) return clean
@@ -49,8 +42,6 @@ export function truncateAtWord(text: string, limit = SNIPPET_LIMIT): string {
   return cut.replace(/[,;:\-–—]+$/, '') + '…'
 }
 
-/** Bound markdown without flattening the line breaks that give lists, quotes,
- *  headings, and fenced code their structure. */
 function truncateMarkdownAtWord(text: string, limit = SNIPPET_LIMIT): string {
   const clean = text.trim()
   if (clean.length <= limit) return clean
@@ -64,12 +55,6 @@ function truncateMarkdownAtWord(text: string, limit = SNIPPET_LIMIT): string {
   return cut.replace(/[,;:\-–—]+$/, '') + '…'
 }
 
-/**
- * The passage of `text` around the first word of `query` it contains, with
- * ellipses where it was cut. A hit deep in a long reply must show the words
- * that were hit, not the reply's opening. When no word is found — the index
- * matched a stem the words do not spell — the head of the text is shown.
- */
 export function passageAround(text: string, query: string, limit = HIT_PASSAGE_LIMIT): string {
   const flat = text.replace(/\s+/g, ' ').trim()
   if (flat.length <= limit) return flat
@@ -81,7 +66,6 @@ export function passageAround(text: string, query: string, limit = HIT_PASSAGE_L
     if (found >= 0 && (at < 0 || found < at)) at = found
   }
   if (at < 0) return truncateAtWord(flat, limit)
-  // A third of the room leads in, so the hit sits where the eye lands first.
   let start = Math.max(0, at - Math.floor(limit / 3))
   let end = Math.min(flat.length, start + limit)
   if (start > 0) {
@@ -95,15 +79,8 @@ export function passageAround(text: string, query: string, limit = HIT_PASSAGE_L
   return `${start > 0 ? '…' : ''}${flat.slice(start, end)}${end < flat.length ? '…' : ''}`
 }
 
-/**
- * What the pane shows: the opening prompt, the passage the words were found
- * in when the row was found by them, and the last reply. The three parts are
- * never the same message twice: a hit that is the opening or the closing takes
- * that slot, cut around the words, and the middle part stays empty.
- */
 export interface PreviewParts {
   opening: BoundedPreviewMessage | null
-  /** The passage the words were found in, unless it is one of the ends. */
   hit: HitWindowMessage | null
   closing: BoundedPreviewMessage | null
 }
@@ -114,9 +91,6 @@ export function composePreviewParts(
 ): PreviewParts {
   const hitIndex = window ? window.messages.findIndex((message) => message.isHit) : -1
   const hit = window && hitIndex >= 0 ? window.messages[hitIndex] : null
-  // The index holds only what was said, in order, so a window with nothing
-  // hidden before it starts at the opening prompt, and one with nothing hidden
-  // after it ends at the last reply.
   const hitIsOpening =
     !!hit && !!window && hitIndex === 0 && window.hiddenBefore === 0 && hit.role === 'user'
   const hitIsClosing =
@@ -136,8 +110,6 @@ export function composePreviewParts(
   }
 }
 
-/** Bound a loaded hit window for the pane: the hit cut around the query's
- *  words, its neighbours cut from their start. */
 export function boundHitWindow(loaded: LoadedHitWindow, query: string): HitWindow {
   return {
     messages: loaded.window.messages.map((message) =>
@@ -161,12 +133,6 @@ function isMeaningful(m: PreviewMessage): boolean {
   return true
 }
 
-/**
- * Bound a full/partial transcript down to the two messages a picker preview
- * shows: the first meaningful user message and the last meaningful assistant
- * reply. Scans from each end and stops at the first match, so cost tracks the
- * distance to that message rather than total transcript length.
- */
 export function extractPreviewMessages(
   messages: PreviewMessage[] | null | undefined,
 ): PreviewExtraction {

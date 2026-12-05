@@ -15,7 +15,6 @@ export type AttachmentUploadState =
   | { status: 'uploading'; loadedBytes: number; totalBytes: number }
   | { status: 'failed'; message: string }
 
-/** How an upload ended for a send that waited on it. */
 export type AttachmentUploadOutcome =
   | { status: 'landed'; attachment: Attachment }
   | { status: 'failed'; message: string }
@@ -25,27 +24,17 @@ interface StreamedUpload {
   ctx: IpcContext
   origin: string
   body: Blob
-  /** The live composer attachment. It is a `$state` proxy, so filling in its
-   *  host path after the bytes land updates every composer that holds it. */
   attachment: Attachment
   token: AttachmentUploadTokenResult | null
   abort: AbortController | null
 }
 
-/** A retry reuses its token only while it has time left for a whole upload. */
 const TOKEN_REUSE_MARGIN_MS = 60_000
 
-/**
- * Uploads in flight or failed, keyed by attachment id. The chip shows progress
- * and Retry from here. A prompt may be sent while its files upload, but its
- * turn waits for `landed`, because a prompt must not name a file that is not on
- * the host yet. A failed upload blocks Send until it is retried or removed.
- */
 class AttachmentUploads {
   private readonly preparations = new Map<string, number>()
   private readonly states = new SvelteMap<string, AttachmentUploadState>()
   private readonly uploads = new Map<string, StreamedUpload>()
-  /** Chips whose contents the host reads, by attachment id: each runs its read again on Retry. */
   private readonly reads = new Map<string, () => void>()
   private readonly waiters = new Map<string, Array<(outcome: AttachmentUploadOutcome) => void>>()
 
@@ -81,7 +70,6 @@ class AttachmentUploads {
     return attachments.some((attachment) => this.states.get(attachment.id)?.status === 'uploading')
   }
 
-  /** Why a prompt holding these attachments cannot go, or null. */
   sendBlocker(attachments: Attachment[]): string | null {
     if (attachments.some((attachment) => attachment.needsReattach)) {
       return 'Attach missing files again or remove them before sending.'
@@ -91,8 +79,6 @@ class AttachmentUploads {
       : null
   }
 
-  /** The attachment as the host holds it once its upload ends, or why it did
-   *  not land. One that is not uploading answers at once. Never rejects. */
   landed(attachment: Attachment): Promise<AttachmentUploadOutcome> {
     const state = this.states.get(attachment.id)
     if (attachment.needsReattach) return Promise.resolve({ status: 'failed', message: 'Attach this file again or remove it.' })
@@ -111,8 +97,6 @@ class AttachmentUploads {
     for (const resolve of waiting ?? []) resolve(outcome)
   }
 
-  /** Mint the upload URL, then send bytes in the background. Invalid size or
-   *  context fails here; failures while sending stay on the chip for Retry. */
   async start(request: {
     api: Pick<HostApi, 'attachUploadToken'>
     ctx: IpcContext
@@ -131,8 +115,6 @@ class AttachmentUploads {
       id: uuid(),
       type: kind.type,
       name: request.name,
-      // Nothing the agent can open yet. `path` becomes the host path when the
-      // upload lands; until then the chip holds only a name.
       path: request.name,
       hostServerId: request.serverId,
       mimeType: kind.mimeType,
@@ -151,9 +133,6 @@ class AttachmentUploads {
     return attachment
   }
 
-  /** Mark a chip as uploading while `upload` runs, so a sent turn waits for
-   *  it. `cancelled` means the chip was removed before the upload ended; a null
-   *  attachment means there is nothing to attach. */
   async hold(
     attachmentId: string,
     totalBytes: number,
@@ -177,12 +156,6 @@ class AttachmentUploads {
     }
   }
 
-  /**
-   * A chip whose contents the host reads, such as an MCP resource
-   * (docs/plans/mcp-first-class.md §11.3). It shows as uploading while `read`
-   * runs and as failed, with Retry, when the read throws. `place` puts what the
-   * host answered in the chip's place.
-   */
   read(chip: Attachment, read: () => Promise<Attachment[]>, place: (attachments: Attachment[]) => void): void {
     const run = () => void this.runRead(chip, read, place)
     this.reads.set(chip.id, run)
@@ -215,7 +188,6 @@ class AttachmentUploads {
     else void this.send(attachmentId)
   }
 
-  /** The chip was removed: stop sending and forget it. */
   cancel(attachmentId: string): void {
     this.reads.delete(attachmentId)
     this.uploads.get(attachmentId)?.abort?.abort()
@@ -257,8 +229,6 @@ class AttachmentUploads {
       this.settle(attachmentId, { status: 'landed', attachment: upload.attachment })
     } catch (error) {
       if (this.uploads.get(attachmentId) !== upload || abort.signal.aborted) return
-      // Reuse the path: the host removes partial files and acknowledges a
-      // completed upload again if its first success response was lost.
       const message = error instanceof Error ? error.message : 'The upload failed.'
       this.states.set(attachmentId, { status: 'failed', message })
       this.settle(attachmentId, { status: 'failed', message })
@@ -268,11 +238,6 @@ class AttachmentUploads {
 
 export const attachmentUploads = new AttachmentUploads()
 
-/**
- * Attach picked or dropped files. Small files and images go through the RPC
- * as before and are ready when this resolves; videos and large files come back
- * as chips that are still uploading.
- */
 export async function uploadFileObjects(
   api: HostApi,
   ctx: IpcContext,
@@ -296,8 +261,6 @@ async function uploadBlob(
   name: string,
 ): Promise<Attachment> {
   const kind = attachmentKind({ name, mimeType: file.type })
-  // A picker that reports no type for a video still sends it as one: the data
-  // URL and the upload both carry the MIME type the host is told about.
   const typed = file.type === kind.mimeType ? file : new Blob([file], { type: kind.mimeType })
   if (attachmentUploadRoute({ name, mimeType: kind.mimeType, size: file.size }, capabilities) === 'stream') {
     return attachmentUploads.start({
@@ -322,17 +285,10 @@ async function uploadBlob(
     mimeType: landed.mimeType,
     size: file.size,
   }
-  // A HEIC photo the host converted has no data URL: these bytes are the original,
-  // so it shows from its host path.
   if (kind.type === 'image') attachment.dataUrl = dataUrl
   return attachment
 }
 
-/**
- * Send files the desktop picked from its own disk to a remote host. A video is
- * read as a Blob through the desktop's local video protocol and streamed, because its
- * base64 copy would not fit the IPC read limit.
- */
 export async function uploadLocalAttachments(
   api: HostApi,
   ctx: IpcContext,
@@ -350,7 +306,6 @@ export async function uploadLocalAttachments(
       capabilities,
     )
     if (route === 'stream') {
-      // The desktop reads only images and videos from disk as a Blob.
       if (!kind.isVideo) throw new Error('Attachments can be up to 10 MB each.')
       const blob = await readBlob(attachment.path)
       uploaded.push(await uploadBlob(api, ctx, serverId, capabilities, blob, attachment.name))

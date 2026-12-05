@@ -45,10 +45,6 @@ export interface MaintainerEditsChoice {
   readonly value: boolean;
 }
 
-/**
- * A saved choice ends at the first host reading delivered after the save. Readers refresh once it
- * succeeds, which drops reads still in flight, so that reading started after the write.
- */
 export function maintainerEditsChoiceInForce<
   Choice extends { readonly key: string; readonly observedAt: number | undefined },
 >(
@@ -62,17 +58,13 @@ export function maintainerEditsChoiceInForce<
   return observedAt !== undefined && choice.observedAt === observedAt ? choice : null;
 }
 
-/** A description written from this client, shown in place of the host's copy. */
 export interface DescriptionDraft {
   readonly key: string;
   readonly observedAt: number | undefined;
-  /** Null once the last save failed: until a host reading, nobody knows which saves landed. */
   readonly body: string | null;
-  /** Saves still running. The host applies them in order, so the last one is `body`. */
   readonly saves: number;
 }
 
-/** Same lifetime as a maintainer edits choice: until the first host reading after the saves. */
 export function descriptionDraftInForce(
   draft: DescriptionDraft | null,
   key: string,
@@ -90,7 +82,6 @@ export function startDescriptionSave(
   return { key: detail.url, observedAt: detail.observedAt, body, saves: saves + 1 };
 }
 
-/** Each save writes the whole body, so a failure only loses `body` when no later save is running. */
 export function settleDescriptionSave(
   draft: DescriptionDraft | null,
   key: string,
@@ -101,7 +92,6 @@ export function settleDescriptionSave(
   return { ...draft, saves, body: saved || saves > 0 ? draft.body : null };
 }
 
-/** Hosts do not support rewriting review summaries through comment mutations. */
 export function canEditPullRequestComment(
   detail: EditingSubject,
   comment: Pick<PullRequestComment, "author" | "canEdit" | "kind">,

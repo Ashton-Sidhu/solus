@@ -6,19 +6,10 @@ import { readHostHealth } from './host-http'
 import type { HostReadinessState } from './host-readiness'
 import { normalizeServerUrl } from './pairing'
 
-/**
- * What a person controls about a host's routes (docs/plans/host-routes.md §12): the
- * list they see, the check before an address is added, and each change to a saved
- * host. Desktop and web (`host-catalog.ts`) and mobile (`host-registry.ts`) call
- * these, so every client has one set of rules and one set of words.
- */
 
-/** The part of a saved host that route control reads and writes, on every client. */
 export interface RouteHolder {
   routes: HostRoute[]
-  /** Route URLs in the person's order; absent is the default order. */
   routeOrder?: string[]
-  /** The session token was paired over HTTPS (`routeBlock`). */
   tokenPairedOverHttps?: boolean
   uplink?: { kind?: MachineKind }
 }
@@ -26,14 +17,11 @@ export interface RouteHolder {
 export interface RouteRow {
   url: string
   kind: RouteKind
-  /** Read from the host or a scan, or owned by the directory or a forward: it can move, but it cannot be removed. */
   isLearned: boolean
   canRemove: boolean
-  /** Why this client does not dial it; null when it can. */
   block: RouteBlock | null
 }
 
-/** Where the list is read from. */
 export interface RouteViewer {
   clientOrigin: string
   localHostId?: string | null
@@ -41,7 +29,6 @@ export interface RouteViewer {
 
 const REMOVABLE_SOURCES: ReadonlySet<string> = new Set(['user', 'pairing'])
 
-/** Every route of a host, in the order this client tries them. */
 export function routeRows(holder: RouteHolder, viewer: RouteViewer): RouteRow[] {
   const routes = routesForMachine(holder.routes, holder.uplink?.kind)
   const rows = orderedRoutes(routes, holder.routeOrder).map((route): RouteRow => ({
@@ -52,15 +39,9 @@ export function routeRows(holder: RouteHolder, viewer: RouteViewer): RouteRow[] 
     block: routeBlock(route, viewer.clientOrigin, viewer.localHostId ?? null, dialChoicesOf(holder)),
   }))
   if (holder.uplink?.kind === 'cloud') return rows
-  // The last route that this client can dial stays: without it the host cannot be reached from here.
   return rows.map((row) => ({ ...row, canRemove: !row.isLearned && rows.some((other) => other.url !== row.url && !other.block) }))
 }
 
-/**
- * How one route of a host is doing, from what this client knows: the route it
- * dials, the host's readiness, and whether the route is blocked here. It never
- * dials a route to find out.
- */
 export type RouteState = 'in-use' | 'connecting' | 'standby' | 'refused' | 'different-server' | 'not-answering' | 'not-in-use' | 'blocked'
 
 export function routeState(row: RouteRow, dialedUrl: string | null, readiness: HostReadinessState): RouteState {
@@ -78,7 +59,6 @@ export function routeState(row: RouteRow, dialedUrl: string | null, readiness: H
   }
 }
 
-/** The words for a route's state; a blocked route says why. */
 export function routeStateText(state: RouteState, row: Pick<RouteRow, 'block'>): string {
   switch (state) {
     case 'in-use': return 'In use'
@@ -92,7 +72,6 @@ export function routeStateText(state: RouteState, row: Pick<RouteRow, 'block'>):
   }
 }
 
-/** The route the link is on, for a host that is connected now. */
 export function routeInUse(rows: readonly RouteRow[], dialedUrl: string | null, isReady: boolean): string | null {
   return isReady && rows.some((row) => row.url === dialedUrl) ? dialedUrl : null
 }
@@ -107,7 +86,6 @@ export function withoutRoute<Holder extends RouteHolder>(holder: Holder, url: st
   return next
 }
 
-/** The host with `url` one place earlier (-1) or later (1) in the list; the same host at either end. */
 export function withRouteMoved<Holder extends RouteHolder>(holder: Holder, url: string, step: -1 | 1): Holder {
   const urls = orderedRoutes(routesForMachine(holder.routes, holder.uplink?.kind), holder.routeOrder).map((route) => route.url)
   const from = urls.indexOf(url)
@@ -130,7 +108,6 @@ export type NewRouteRefusal =
 
 export type NewRouteCheck = { ok: true; url: string } | { ok: false; refusal: NewRouteRefusal }
 
-/** A typed address as a route URL; null when it is not one: no other scheme, and no credential in the URL. */
 export function routeUrlFromInput(input: string): string | null {
   const trimmed = input.trim()
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) && !/^https?:\/\//i.test(trimmed)) return null
@@ -152,11 +129,6 @@ export interface NewRouteInput {
   nonce?: () => string
 }
 
-/**
- * Whether an address can become a route. It must answer as this host, with a fresh
- * proof, before it is saved; no credential goes to it here. A later dial proves
- * it again (`routeNeedsProof`), so an address that goes stale gets nothing either.
- */
 export async function checkRouteToAdd(fetchImpl: typeof fetch, input: NewRouteInput): Promise<NewRouteCheck> {
   const { holder, identity, viewer, signal } = input
   const url = routeUrlFromInput(input.address)

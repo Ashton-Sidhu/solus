@@ -22,7 +22,6 @@ import { useToolbarLayout } from "./useToolbarLayout";
 const SEARCH_ICON = require("../../../assets/icons/search.xml");
 const FILTER_ICON = require("../../../assets/icons/filter.xml");
 const FILTER_FILLED_ICON = require("../../../assets/icons/filter-filled.xml");
-// Material TopAppBar: 48dp icon buttons, the last one 4dp from the end.
 const ACTION_SIZE = 48;
 const ACTION_END_INSET = 4;
 
@@ -36,7 +35,6 @@ export interface WorkspaceAppBarProps {
     readonly onOpen: () => void;
     readonly onClose: () => void;
   };
-  /** Stays trailing while searching, so it never moves and still narrows the results. */
   readonly filter?: {
     readonly accessibilityLabel: string;
     readonly customized: boolean;
@@ -78,14 +76,8 @@ const WorkspaceAppBarStoreContext = createContext<ReturnType<
   typeof createWorkspaceAppBarStore
 > | null>(null);
 
-/**
- * Hosts one app bar above a set of workspace tab panes. Hidden panes lay out at zero size, and a
- * Compose bar inside one takes frames to measure again when it returns, so the bar lives here and
- * the visible tab projects its contents into it.
- */
 export function WorkspaceAppBarScope(props: {
   readonly children: ReactNode;
-  /** Off, panes draw their own bars; the children keep their place so toggling keeps their state. */
   readonly enabled?: boolean;
 }) {
   const [store] = useState(createWorkspaceAppBarStore);
@@ -108,7 +100,6 @@ export function useHasWorkspaceAppBar() {
   return use(WorkspaceAppBarStoreContext) !== null;
 }
 
-/** Shows a tab's header in the enclosing scope's bar, or inline outside one. */
 export function WorkspaceAppBar(props: WorkspaceAppBarProps) {
   const store = use(WorkspaceAppBarStoreContext);
   const [owner] = useState(() => ({}));
@@ -116,17 +107,11 @@ export function WorkspaceAppBar(props: WorkspaceAppBarProps) {
   useLayoutEffect(() => {
     store?.set(owner, props);
   });
-  // Hidden panes destroy their effects, so the tab leaving the screen releases the bar.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases the workspace bar when this tab hides or unmounts
   useLayoutEffect(() => (store ? () => store.clear(owner) : undefined), [store, owner]);
   return store ? null : <WorkspaceAppBarView {...props} />;
 }
 
-/**
- * Every tab draws the same bar, so a switch only changes its contents. The actions are Compose nodes
- * and the title host keeps one height: React Native content hosted in Compose lags Compose's layout
- * by a frame whenever its size changes, which showed as the filter jumping between tabs.
- */
 function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
   const gt = useGT();
   const { search, filter } = props;
@@ -151,7 +136,6 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
             onPress={open}
           />
         ) : (
-          // The bar draws the icon; this takes the touch so the menu can anchor to the slot.
           <Pressable
             accessibilityLabel={filter.accessibilityLabel}
             accessibilityRole="button"
@@ -196,8 +180,6 @@ function WorkspaceAppBarView(props: WorkspaceAppBarProps) {
                 </View>
               </RNHostView>
             }
-            // Both slots always exist: Expo UI applies a child insert or removal a frame before the
-            // other children's new props, so changing the slot count drew the wrong glyph mid-switch.
             nativeActions={
               <>
                 <IconButton

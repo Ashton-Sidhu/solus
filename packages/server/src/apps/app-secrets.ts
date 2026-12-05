@@ -5,14 +5,6 @@ import { dataDir } from '../platform/paths'
 import { secretStore } from '../platform/secrets'
 import { vault, type VaultBinding } from '../vault/vault'
 
-/**
- * An app's secrets (docs/plans/apps.md §4.4, docs/plans/password-vault.md §7):
- * for each name it declares, a value its owner typed or a binding to a vault
- * item. In the host's secret store, never in a table and never in the app's
- * data: one entry for each app, as a webhook's secrets are
- * (`data/webhooks/webhook-secrets.ts`). Only the app's runner reads a value, and
- * a bound value is read from the vault at the moment the runner starts.
- */
 
 /** A typed value, or a vault item and its field. */
 export type AppSecretBinding = { value: string } | { item: string; field: string }
@@ -36,10 +28,8 @@ function electronPath(appId: string): string {
   return join(dir, `${appId}.bin`)
 }
 
-/** Where a deployment reads an app's secrets: its env vars, not a secret store (docs/plans/app-deploy.md decision 14). Null on a host. */
 let source: ((appId: string) => AppSecretValues) | null = null
 
-/** Installed once at boot by the runtime of a deployment; `null` takes it out again. */
 export function useAppSecretSource(read: ((appId: string) => AppSecretValues) | null): void {
   source = read
 }
@@ -50,27 +40,19 @@ export function readAppSecretBindings(appId: string): AppSecretBindings {
   return secretStore().loadJson(keyOf(appId), electronPath(appId), storedSecretsSchema) ?? {}
 }
 
-/** A bound secret whose item cannot be read now: the app does not start, and the person sees which secret and why. */
 export class AppSecretUnreadableError extends Error {
   constructor(readonly secret: string, reason: string) {
     super(`The secret ${secret} cannot be read: ${reason}`)
   }
 }
 
-/**
- * The values read from the vault for apps, by item and field. An app runs on
- * every call, and a linked item is a 1Password read: the value is kept until the
- * vault says the item changed (`forgetVaultValues`).
- */
 const vaultValues = new Map<string, string>()
 
-/** Forgets the values of these items; no ids forgets every one (the 1Password state changed). */
 export function forgetVaultValues(itemIds: string[]): void {
   if (!itemIds.length) return vaultValues.clear()
   for (const key of vaultValues.keys()) if (itemIds.includes(key.split('\u0000')[0])) vaultValues.delete(key)
 }
 
-/** The values of `names` that are set; a bound one is read from the vault, or from the values kept since its last change. */
 export async function resolveAppSecrets(appId: string, names: string[]): Promise<AppSecretValues> {
   const bindings = readAppSecretBindings(appId)
   const values: AppSecretValues = {}
@@ -97,7 +79,6 @@ export async function resolveAppSecrets(appId: string, names: string[]): Promise
   return values
 }
 
-/** Sets one secret to a value or a binding, or clears it with `null`. */
 export function writeAppSecret(appId: string, name: string, binding: AppSecretBinding | null): void {
   if (source) throw new Error('A deployment gets its secrets from its env vars. Set the secret in Solus.')
   const secrets = readAppSecretBindings(appId)

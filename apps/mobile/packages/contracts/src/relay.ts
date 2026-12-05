@@ -50,7 +50,6 @@ export const RelayDeviceRegistrationRequest = Schema.Struct({
   iosMajorVersion: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(18))),
   androidApiLevel: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(24))),
   appVersion: Schema.optional(TrimmedNonEmptyString),
-  // APNs topic must match the variant's bundle id; development-signed builds use sandbox tokens.
   bundleId: Schema.optional(TrimmedNonEmptyString),
   apsEnvironment: Schema.optional(RelayApnsEnvironment),
   pushToken: Schema.optional(TrimmedNonEmptyString),
@@ -94,7 +93,6 @@ export const RelayListDevicesResponse = Schema.Struct({
 });
 export type RelayListDevicesResponse = typeof RelayListDevicesResponse.Type;
 
-// Installed clients decode v1 as iOS-only. Keep that response contract frozen.
 export const RelayListDevicesResponseV1 = Schema.Struct({
   devices: Schema.Array(
     Schema.Struct({
@@ -379,12 +377,6 @@ export const RelayEnvironmentEndpointUnavailableReason = Schema.Literals([
 export type RelayEnvironmentEndpointUnavailableReason =
   typeof RelayEnvironmentEndpointUnavailableReason.Type;
 
-/**
- * Which part of the path from the relay to the environment failed. `tunnel_down`
- * means Cloudflare has no live connector for the tunnel; `origin_unreachable`
- * means the tunnel answered but T3 Code behind it did not. Optional on the wire
- * so old relays and old clients keep working.
- */
 export const RelayEnvironmentEndpointFailure = Schema.Literals([
   "tunnel_down",
   "origin_unreachable",
@@ -885,7 +877,6 @@ export const RelayCloudEnvironmentHealthProofPayload = Schema.Struct({
 export type RelayCloudEnvironmentHealthProofPayload =
   typeof RelayCloudEnvironmentHealthProofPayload.Type;
 
-/** Verify x-t3-relay-delivery with the relay mint key before trusting delivery id, time, or trace context. */
 export const RelayHookDeliveryProofPayload = Schema.Struct({
   ...RelaySignedJwtRegisteredClaims,
   environmentId: EnvironmentId,
@@ -969,7 +960,6 @@ export type RelayT3ChatPlan = typeof RelayT3ChatPlan.Type;
 
 export const DEFAULT_MANAGED_TUNNEL_LIMIT = 3;
 
-// A linked paid T3 Chat plan raises the default managed tunnel cap.
 export const T3CHAT_PLAN_TUNNEL_LIMITS = { pro: 10, premier: 100 } as const;
 
 export const RelayT3ChatLink = Schema.Struct({
@@ -979,10 +969,8 @@ export const RelayT3ChatLink = Schema.Struct({
 export type RelayT3ChatLink = typeof RelayT3ChatLink.Type;
 
 export const RelayT3ChatLinkResponse = Schema.Struct({
-  // False when this relay has no T3 Chat secret, so clients hide the feature.
   available: Schema.Boolean,
   link: Schema.NullOr(RelayT3ChatLink),
-  // A manual cap that replaces the plan's; T3 Chat upgrades do not raise it.
   maxTunnelsOverride: Schema.optionalKey(Schema.Number),
 });
 export type RelayT3ChatLinkResponse = typeof RelayT3ChatLinkResponse.Type;
@@ -1288,8 +1276,7 @@ const RelayServerGroup = HttpApiGroup.make("server")
   .annotate(OpenApi.Description, "Environment-authenticated activity publication.")
   .middleware(RelayEnvironmentAuth);
 
-// Path token authenticates; forward raw bytes for signature verification.
-// endpointKey is the managed endpoint hash, not the account-linkable environment id.
+
 const RelayHookParams = Schema.Struct({
   endpointKey: Schema.String,
   hookId: Schema.String,
@@ -1309,7 +1296,6 @@ const RelayHooksGroup = HttpApiGroup.make("hooks")
 export const RelayMobileTelemetrySignal = Schema.Literals(["logs", "metrics", "traces"]);
 export type RelayMobileTelemetrySignal = typeof RelayMobileTelemetrySignal.Type;
 
-// expo-observe appends `<easProjectId>/v1/<signal>` to its endpoint URL and cannot send credentials.
 const RelayMobileTelemetryParams = Schema.Struct({
   projectId: Schema.String.check(Schema.isGUID()),
   signal: RelayMobileTelemetrySignal,

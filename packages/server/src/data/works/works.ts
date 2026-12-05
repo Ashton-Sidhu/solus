@@ -44,16 +44,6 @@ import {
 
 export type { Work, WorkMeta, WorkPrevious }
 
-/**
- * Works: documents, slide decks, and artifacts
- * (docs/plans/cloud-service-model.md). Every work is a row of `works`; its
- * immutable checkpoints are rows of `work_revisions`. This module holds what is
- * not about one work: creation, collection reads, and transfer. One work's
- * rules and mutations are the `Work` class (`work.ts`). Every row carries its
- * canonical organization (organization-scope §3): a read names its scope, a
- * work outside it is simply not found, and a write to an existing work keeps
- * the organization the row has.
- */
 
 const log = createLogger('folio', 'works.ts')
 
@@ -66,11 +56,6 @@ const workRefRowSchema = z.object({
 
 const database = getDatabase
 
-/**
- * A session that makes a work is its first member (docs/plans/session-artifacts.md):
- * the edge every artifacts list reads, beside the origin the row keeps for access.
- * Written by the work's owner, in the work's transaction.
- */
 async function insertOriginMembership(db: Db, organizationId: string, workId: string, sessionId: string, ownerKey: string, author: Attribution | null, now: number): Promise<void> {
   await ensureSessionRow(sessionId, db)
   const createdBy = await sessionOwner(db, sessionId) ?? ownerKey
@@ -82,7 +67,6 @@ async function insertOriginMembership(db: Db, organizationId: string, workId: st
   `)
 }
 
-/** A new work row, its baseline checkpoint, and its origin's membership, in one transaction. */
 async function insertNewWork(organizationId: string, ownerKey: string, id: string, meta: WorkMeta, content: string, author: Attribution | null): Promise<Work> {
   const body: WorkBody = { content, contentVersion: 1, contentHash: documentContentHash(content), contentAuthor: author }
   await database().transaction(async (db) => {
@@ -105,9 +89,7 @@ export async function createWork(
   agentProvider: AgentId,
   cwd: string = '~',
   id: string = randomUUID(),
-  /** From the admitted request that creates the work; null when nothing admitted names one. */
   author: Attribution | null = null,
-  /** The person the work belongs to: its creator. The host's own work, which no person made, is the host's user's. */
   ownerKey: string = hostUserKey(),
 ): Promise<Work> {
   const now = new Date().toISOString()
@@ -124,13 +106,11 @@ export async function createWork(
     cwd,
   }
   const work = await insertNewWork(organizationId, ownerKey, id, meta, content, author)
-  // A work a session made is one of the session's artifacts.
   if (sessionId) await afterDatabaseCommit(async () => emitSessionArtifactsChanged(sessionId))
   return work
 }
 
-/** A copy is a new work: its own baseline at version 1, with the body's author kept. */
-/** A copy is a new work of `ownerKey`, the person who made it. */
+
 export async function duplicateWork(scope: RecordScope, id: string, ownerKey: string = hostUserKey()): Promise<Work> {
   await workLiveBridge()?.flush(id)
   const row = await workRow(database(), scope, id)
@@ -149,7 +129,6 @@ export async function duplicateWork(scope: RecordScope, id: string, ownerKey: st
   return insertNewWork(row.organization_id, ownerKey, randomUUID(), meta, source.content, source.contentAuthor)
 }
 
-/** A work's organization, or null when there is no such work: the one column the access policy reads on every call. */
 export async function workOrganizationId(id: string): Promise<string | null> {
   const row = z.object({ organization_id: z.string() }).nullish().parse(await database().get(sql`
     SELECT organization_id FROM ${works} WHERE id = ${id}
@@ -159,7 +138,6 @@ export async function workOrganizationId(id: string): Promise<string | null> {
 
 export async function loadWork(scope: RecordScope, id: string): Promise<Work | null> {
   try {
-    // Edits made live are written to the body first, so a read sees them.
     await workLiveBridge()?.flush(id)
     const row = await workRow(database(), scope, id)
     if (!row) return null
@@ -188,7 +166,6 @@ export async function listWorks(scope: RecordScope): Promise<(WorkMeta & { id: s
   }
 }
 
-/** Bounded metadata read; work bodies are loaded only by the individual endpoint. */
 export async function readWorkMetadataPage(where: SQL, limit: number): Promise<(WorkMeta & { id: string })[]> {
   const columns = works.columnNames().map(name => name === 'content'
     ? sql`NULL AS content`
@@ -200,7 +177,6 @@ export async function readWorkMetadataPage(where: SQL, limit: number): Promise<(
   return rows.map(row => ({ id: row.id, ...metaFromRow(row) }))
 }
 
-/** The works these sessions made, newest first: id, title and type only. */
 export async function listWorkRefsForSessions(
   scope: RecordScope,
   sessionIds: readonly string[],
@@ -215,7 +191,6 @@ export async function listWorkRefsForSessions(
   return rows.map((row) => ({ id: row.id, title: row.title, type: row.type, sessionId: row.session_id }))
 }
 
-/** The file a work exports as: the content is already in that form. */
 export function workExportExtension(type: WorkType): 'md' | 'json' | 'html' {
   switch (type) {
     case 'doc':
@@ -227,12 +202,6 @@ export function workExportExtension(type: WorkType): 'md' | 'json' | 'html' {
   }
 }
 
-/**
- * Capture a work whole, in one transaction: its record, every checkpoint, the
- * previous-version reference, and its comments. Every hash the transfer
- * carries is one the source stores, so a later export answers the same
- * fingerprint.
- */
 export async function exportWorkForCloud(scope: RecordScope, id: string): Promise<WorkTransfer> {
   await workLiveBridge()?.flush(id)
   const captured = await database().transaction(async (db) => {
@@ -246,7 +215,6 @@ export async function exportWorkForCloud(scope: RecordScope, id: string): Promis
       annotations: await loadWorkAnnotations(scope, id),
     }
   })
-  // Immutable body reads need no work lock. The source fingerprint still guards handoff.
   const revisions = await Promise.all(captured.revisionRows.map(async revision => ({
     ...revisionSummaryFromRow(revision), content: await readRevisionBody(database(), captured.work.organizationId, revision),
   })))
@@ -258,14 +226,6 @@ export async function exportWorkForCloud(scope: RecordScope, id: string): Promis
 
 type WorkSnapshot = Omit<WorkTransfer, 'fingerprint'>
 
-/**
- * The fingerprint names the content, not the home: the same work in `local`
- * and in the organization it was published to hashes the same, so the
- * destination can tell a retry from a different version. It covers the body,
- * every revision, the previous-version reference, and the comments; not the
- * comments' `updatedAt`, which is each host's own clock. Both sides assemble
- * these records with the same row readers, so their keys come in the same order.
- */
 export function workTransferFingerprint(snapshot: WorkSnapshot): string {
   const { organizationId: _organizationId, ...work } = snapshot.work
   const annotations = snapshot.annotations && { comments: snapshot.annotations.comments }
@@ -277,12 +237,6 @@ export function workTransferFingerprint(snapshot: WorkSnapshot): string {
   })).digest('hex')
 }
 
-/**
- * A self-consistent fingerprint proves nothing about the history inside it:
- * every hash is recomputed, every revision must belong to this work under a
- * unique id and a version the work had, and the previous version must name
- * one of them. Nothing is written when any check fails.
- */
 function verifySnapshot({ work, previousRevisionId, revisions, annotations }: WorkSnapshot): void {
   if (work.contentHash !== documentContentHash(work.content)) throw new Error('The work snapshot does not match its content hash.')
   if (!Number.isInteger(work.contentVersion) || work.contentVersion < 1) throw new Error('The work snapshot has no valid content version.')
@@ -307,14 +261,6 @@ function verifySnapshot({ work, previousRevisionId, revisions, annotations }: Wo
   }
 }
 
-/**
- * An import is atomic, into `organizationId` (organization-scope §7): the
- * snapshot's own organization is the source host's fact, the destination
- * decides. The work, every revision under its source id, the previous-version
- * reference, and the comments are written in one transaction. An existing
- * different work is never overwritten; the same fingerprint is a retry and
- * answers the stored work without writing.
- */
 export async function importWorkFromHost(organizationId: string, transfer: WorkTransfer, ownerKey: string): Promise<Work> {
   const { work, previousRevisionId, revisions, annotations, fingerprint } = transfer
   const snapshot: WorkSnapshot = { work, previousRevisionId, revisions, annotations }
@@ -328,7 +274,6 @@ export async function importWorkFromHost(organizationId: string, transfer: WorkT
       return imported
     }
     await insertWorkRow(db, organizationId, ownerKey, work.id, imported, imported, previousRevisionId)
-    // Membership travels with the work: the same edges here make a retried upload fingerprint the same.
     for (const sessionId of imported.sessionIds ?? []) await insertOriginMembership(db, organizationId, work.id, sessionId, ownerKey, null, epochMs(work.createdAt))
     for (const revision of revisions) await copyRevision(db, organizationId, revision)
     if (annotations) await importWorkAnnotations(db, organizationId, work.id, annotations)
@@ -337,9 +282,6 @@ export async function importWorkFromHost(organizationId: string, transfer: WorkT
   })
 }
 
-/** After the cloud has the work, point this host's row at it (cloud-sharing.md §3a).
- *  The content stays here. A work edited after it was read is not pointed away:
- *  the cloud copy would be older than this one. */
 export async function markWorkMoved(scope: RecordScope, id: string, fingerprint: string, organizationId: string): Promise<void> {
   await database().transaction(async () => {
     const snapshot = await exportWorkForCloud(scope, id)

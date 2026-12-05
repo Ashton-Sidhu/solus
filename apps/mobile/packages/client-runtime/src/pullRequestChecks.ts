@@ -19,7 +19,6 @@ export function resolvePullRequestDetailChecks(
     : detail;
 }
 
-/** Checks still running are worth a tighter poll than a settled head. */
 export function pullRequestChecksRefreshIntervalMs(
   checks: ReadonlyArray<PullRequestCheck>,
 ): number {

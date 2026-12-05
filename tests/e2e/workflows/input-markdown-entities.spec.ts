@@ -15,8 +15,6 @@ async function typeAndSend(page: import('@playwright/test').Page, text: string) 
 
 test.describe('Input markdown entity serialization', () => {
   test('keeps inline-code markdown and following prose as literal text', async ({ page }) => {
-    // WHY: the prompt editor is source-first; typing after a closing backtick
-    // must append plain text without any hidden rich-text mark state.
     const app = new AppPage(page)
     await app.waitForAppReady()
 
@@ -29,8 +27,6 @@ test.describe('Input markdown entity serialization', () => {
   })
 
   test('keeps literal entities inside inline code when sending', async ({ page }) => {
-    // WHY: users paste entity examples into code spans; serialization must not
-    // turn the literal `&lt;` text into a real less-than character.
     const app = new AppPage(page)
     await app.waitForAppReady()
 
@@ -41,8 +37,6 @@ test.describe('Input markdown entity serialization', () => {
   })
 
   test('preserves literal angle brackets in prose', async ({ page }) => {
-    // WHY: CodeMirror emits source text directly, without a rich-text
-    // serializer that can entity-encode ordinary prose.
     const app = new AppPage(page)
     await app.waitForAppReady()
 

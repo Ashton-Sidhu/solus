@@ -2,7 +2,7 @@ import { basename, join, resolve } from 'node:path'
 import type { Codebase, CodebaseMember, SessionAttachedFolder, SessionFolder, SessionFolderSource, TaskFolder } from '@solus/contracts/codebases'
 import type { ExecutionPreferences } from '@solus/contracts/settings'
 import { hostPathBaseName, sameHostPath } from '@solus/contracts/host-path'
-import type { NormalizedEvent, PermissionMode, SessionRecordUpsert, WatchSessionResult } from '@solus/contracts/types'
+import type { NormalizedEvent, PermissionMode, SessionCtx, SessionRecordUpsert, WatchSessionResult } from '@solus/contracts/types'
 import type { Actor } from '../../admission/actor'
 import { getInstallationId } from '../../admission/auth'
 import { ANY_ORGANIZATION, organizationForNew } from '../../admission/principal'
@@ -32,62 +32,39 @@ export { ATTACH_CHOICE, ATTACH_QUESTION_ID, ATTACH_QUESTION_ID_PREFIX, type Atta
 
 const log = createLogger('SessionRuntime', 'session-folders.ts')
 
-/** What the name of a formed codebase reads of the preferences of a person. */
 type NamingPreferences = Pick<ExecutionPreferences, 'codebaseNaming' | 'textGenerationModel'>
 
-/** Where a session works when its folders are resolved. */
 export interface SessionWorkingPlace {
-  /** The one working directory of the session (`SessionCheckouts`). */
   workingDirectory: string
-  /** The repository that the working directory is a checkout of, when it is a linked worktree. */
   repositoryRoot?: string | null
 }
 
-/** What a turn start gives `resolve`. */
 export interface SessionFoldersTurn extends SessionWorkingPlace {
-  /** The codebase that the turn names. A session with no codebase takes it. A session that has one keeps its own. */
   codebaseId?: string | null
-  /** The person chose "No codebase" for the session: no rule gives it one (decision 13). */
   noCodebase?: boolean
-  /** The preferences of the person of the turn: how a codebase that Solus forms gets its name, and the model that writes it. */
   preferences?: NamingPreferences
-  /** The launcher settled the codebase of this turn already, before the plan of its worktree: the disk is not read a second time. */
   isCodebaseSettled?: boolean
-  /** The person the turn acts for: the codebase is read in their scope. */
   actor: Actor
 }
 
-/** The fields of a session record that this owner writes. */
 type SessionRecordFolders = Pick<SessionRecordUpsert, 'codebaseId' | 'attachedFolders'>
 
-/** One resolved folder, and the path that the file system gives for it. */
 interface FolderEntry {
   folder: SessionFolder
   realPath: string
-  /** The folder is inside the working directory: the provider reaches it with no grant. */
   reached: boolean
 }
 
 interface SessionFoldersState extends AttachState {
-  /** The folders that the session record keeps besides the members of the codebase. */
   attached: SessionAttachedFolder[]
-  /** The resolved list, sorted by path. Null before the first resolve in this process. */
   entries: FolderEntry[] | null
-  /** Where the session worked when the list was resolved. */
   place: SessionWorkingPlace | null
-  /** The `git` folders whose checkout this session hears about. */
   watched: Set<string>
-  /** The list as last published, to compare by value. */
   published: string
-  /** The person of the last turn start: a provider request and a turn end act for that person. */
   actor: Actor | null
-  /** The person chose "No codebase": no rule gives the session one. Kept in this process; the client names it at each turn. */
   noCodebase: boolean
-  /** A turn of the session started in this process, so the choice of the person is known. */
   turnStarted: boolean
-  /** The folders attached before that turn. Its start reads them for rule 2 of decision 13. */
   attachedBeforeTurn: SessionAttachedFolder[]
-  /** The naming preferences of the person of the last turn start. Undefined: the defaults. */
   preferences: NamingPreferences | undefined
 }
 
@@ -95,30 +72,10 @@ function byPath(a: FolderEntry, b: FolderEntry): number {
   return a.folder.path < b.folder.path ? -1 : a.folder.path > b.folder.path ? 1 : 0
 }
 
-/**
- * The folders of each session besides its working directory
- * (docs/plans/codebases.md §6). `SessionCheckouts` keeps the one working
- * directory. This owner keeps all other folders: the members of the session's
- * codebase on this host, and the folders attached to the session.
- * The session record is the durable copy (`codebase_id`, `attached_folders`).
- *
- * The provider gets the granted folders at each turn start (`grantedPaths`).
- * Each `git` folder is registered with the checkout service, so the session
- * gets `git_context` and `git_status` events with that folder's `cwd`.
- *
- * `attach` adds a folder with no rule. `requestAttach` is the rule in front of
- * it (decision 8): each automatic trigger and the `attach_folder` tool call it.
- * No folder of a session is in the data of Solus (`refusalForSolusData`).
- */
 export class SessionFolders implements SessionFolderGate {
   private readonly sessions = new Map<string, SessionFoldersState>()
   private readonly writes = new ObservedWrites()
 
-  /**
-   * `temporaryPlaces`: the temporary directories of the system, which an
-   * automatic trigger does not attach. A test that makes its folders there
-   * gives its own list.
-   */
   constructor(private readonly rt: SessionRuntime, private readonly temporaryPlaces: readonly string[] = systemTemporaryPlaces()) {
     rt.checkouts.onChange(({ state }) => {
       if (!state.checkout) return
@@ -133,34 +90,18 @@ export class SessionFolders implements SessionFolderGate {
     })
   }
 
-  /**
-   * Resolve the folders of a session at a turn start: the members of its
-   * codebase on this host, less the working directory and the repository that
-   * the working directory is in; plus the attached folders that still exist. A member inside the working
-   * directory is a folder of the session: Git status, diff, and checkpoints
-   * work for each repository.
-   */
   async resolve(sessionId: string, turn: SessionFoldersTurn): Promise<SessionFolder[]> {
     const state = await this.stateOf(sessionId)
     state.actor = turn.actor
     state.place = { workingDirectory: resolve(resolveHomePath(turn.workingDirectory)), repositoryRoot: turn.repositoryRoot ?? null }
     await this.dropTemporaryFolders(state)
     if (!turn.isCodebaseSettled) await this.settleCodebase(sessionId, turn)
-    // A turn that stopped before its end left its writes: they are read now.
     await this.attachObserved(sessionId)
     state.refused.clear()
     await this.refresh(state, turn.actor)
     return this.foldersOf(sessionId)
   }
 
-  /**
-   * Clean what an earlier rule left (decision 8): an automatic trigger
-   * attached the temporary directory of a pasted file, and the record of the
-   * session keeps it. At a turn start, an attached folder in a temporary
-   * directory of the system that nobody asked for by its name leaves the
-   * record. A folder that a person or the agent asked for by its name stays,
-   * and so does each folder in a different place: a person detaches it.
-   */
   private async dropTemporaryFolders(state: SessionFoldersState): Promise<void> {
     const { sessionId } = state
     const kept: SessionAttachedFolder[] = []
@@ -177,17 +118,6 @@ export class SessionFolders implements SessionFolderGate {
     await setSessionRecordFolders(sessionId, { attachedFolders: kept })
   }
 
-  /**
-   * The codebase of a session for a turn that starts (decisions 5 and 13). A
-   * session keeps the codebase it has. A session with none takes the one that
-   * the turn names. Without one, the host gives it the one codebase that
-   * holds its project folder, else the codebase of a project folder that is
-   * a container, else one from a second project that was attached before the
-   * turn (`session-codebase-formation.ts`). `turn` says
-   * where the turn starts: the launcher calls this before the plan of a new
-   * worktree, so the plan reads the members of that codebase. A failure here
-   * does not stop the turn.
-   */
   async settleCodebase(sessionId: string, turn: SessionFoldersTurn): Promise<void> {
     const state = await this.stateOf(sessionId)
     const attachedBefore = state.attachedBeforeTurn.splice(0)
@@ -214,25 +144,12 @@ export class SessionFolders implements SessionFolderGate {
     }
   }
 
-  /**
-   * True when the session has a codebase. A session whose codebase a person
-   * deleted is a session with no codebase. A codebase that this host has no
-   * copy of yet is still the codebase of the session.
-   */
   private async hasCodebase(state: SessionFoldersState, actor: Actor): Promise<boolean> {
     if (!state.codebaseId) return false
     const codebase = await codebasesFor(actor).get(state.codebaseId)
     return !codebase || codebase.deletedAt === null
   }
 
-  /**
-   * Give the session a codebase that a rule of decision 13 found or made, and
-   * tell its clients. A codebase that the rule made is news of the thread: it
-   * is recorded as an activity, as a move into a worktree is, so a reload and
-   * each other client show its divider at the same place. `actor` is the
-   * person that the turn or the attach acts for: that person is the creator
-   * of the codebase, so the record names them.
-   */
   private async takeCodebase(state: SessionFoldersState, taken: SessionCodebase, actor: Actor): Promise<void> {
     const { sessionId } = state
     const { codebase, formed } = taken
@@ -245,13 +162,6 @@ export class SessionFolders implements SessionFolderGate {
     if (taken.plainName) void this.nameFormed(state, codebase, taken.plainName, actor)
   }
 
-  /**
-   * A codebase that a rule formed from separate projects has its plain name.
-   * When the naming of the person (or of the project) is `generated`, a small
-   * model call gives a short name, and the name replaces the plain one when
-   * it arrives. The formation did not wait for it. A person who renamed the
-   * codebase in that time keeps their name (`renameFormed`).
-   */
   private async nameFormed(state: SessionFoldersState, codebase: Codebase, plainName: string, actor: Actor): Promise<void> {
     const { sessionId } = state
     try {
@@ -275,11 +185,6 @@ export class SessionFolders implements SessionFolderGate {
     }
   }
 
-  /**
-   * Rule 2 of decision 13: a folder was attached to a session with no
-   * codebase. Before the first turn of the session in this process, the choice
-   * of the person is not known, so the turn start reads the folder.
-   */
   private async formForAttached(state: SessionFoldersState, attached: SessionAttachedFolder, actor: Actor, name?: string): Promise<void> {
     const { sessionId } = state
     if (!state.turnStarted) {
@@ -291,40 +196,32 @@ export class SessionFolders implements SessionFolderGate {
       const taken = await codebaseForAttachedFolder(sessionId, projectFolderOf(state.place), attached, actor, name)
       if (!taken) return
       await this.takeCodebase(state, taken, actor)
-      // The attached folder is a member now.
       await this.refresh(state, actor)
     } catch (error) {
       log.warn('session_codebase_not_formed', { sessionId, path: attached.path, error: error instanceof Error ? error.message : String(error) })
     }
   }
 
-  /**
-   * The folders of a session for a reader. A session with a resolved list
-   * answers it. A session with no live turn in this process is resolved from
-   * its record.
-   */
   async read(sessionId: string, actor: Actor): Promise<SessionFolder[]> {
     const state = await this.stateOf(sessionId)
     if (!state.entries) await this.refresh(state, actor)
     return this.foldersOf(sessionId)
   }
 
-  /** The resolved folders of a session, sorted by path. Empty before the first resolve. */
   foldersOf(sessionId: string): SessionFolder[] {
     return (this.sessions.get(sessionId)?.entries ?? []).map((entry) => entry.folder)
   }
 
-  /**
-   * The paths the provider may read and write besides the working directory:
-   * for each granted folder, the named path and its real path, with no path
-   * twice. A folder inside the working directory is not in the list: the
-   * provider reaches it already.
-   *
-   * A worktree in a task folder keeps its Git data in its repository, so the
-   * Git directory of that repository is in the list: without it, a provider
-   * with a write sandbox cannot commit there. The files of the repository are
-   * not granted.
-   */
+  async skillFolders(session: Pick<SessionCtx, 'sessionId' | 'codebaseId' | 'noCodebase'>, actor: Actor): Promise<string[]> {
+    const entries = this.sessions.get(session.sessionId)?.entries
+    if (entries) return entries.filter(({ folder }) => folder.granted).map(({ folder }) => folder.path)
+    if (!session.codebaseId || session.noCodebase) return []
+    const codebase = await codebasesFor(actor).get(session.codebaseId)
+    if (!codebase || codebase.deletedAt !== null) return []
+    const members = await membersOf(codebase, getInstallationId())
+    return members.filter((member) => member.state !== 'missing').map((member) => resolve(member.path))
+  }
+
   grantedPaths(sessionId: string): string[] {
     const paths = new Set<string>()
     for (const { folder, realPath, reached } of this.sessions.get(sessionId)?.entries ?? []) {
@@ -337,7 +234,6 @@ export class SessionFolders implements SessionFolderGate {
     return [...paths]
   }
 
-  /** The granted folder outside the working directory that holds `path`, or null. */
   grantedFolderOf(sessionId: string, path: string): string | null {
     const target = resolve(path)
     const holder = (this.sessions.get(sessionId)?.entries ?? []).find(({ folder, realPath, reached }) => {
@@ -346,31 +242,22 @@ export class SessionFolders implements SessionFolderGate {
     return holder?.folder.path ?? null
   }
 
-  /** The permission mode of the session: that of its live run, else the mode it last ran with. */
   modeOf(sessionId: string): PermissionMode | undefined {
     return this.rt.activeSessions.get(sessionId)?.runInput?.permissionMode ?? this.rt.sessionPermissionModes.get(sessionId)
   }
 
-  /** The `git` folders of a session: each one gets its own checkpoint (stage 4). */
   checkpointTargets(sessionId: string): SessionFolder[] {
     return this.foldersOf(sessionId).filter((folder) => folder.state === 'git')
   }
 
-  /** The codebase of a session: the live value, else the value of its record. */
   async codebaseIdOf(sessionId: string): Promise<string | null> {
     return (await this.stateOf(sessionId)).codebaseId
   }
 
-  /**
-   * The codebase that a turn of the session works with, before the turn
-   * resolves its folders: the codebase the session has, else the one the
-   * turn names.
-   */
   async codebaseIdForTurn(sessionId: string, turnCodebaseId: string | null | undefined): Promise<string | null> {
     return (await this.stateOf(sessionId)).codebaseId ?? turnCodebaseId ?? null
   }
 
-  /** What the session start writes to a record that does not exist yet (`persistIndexedSessionStart`). */
   recordFields(sessionId: string): SessionRecordFolders {
     const state = this.sessions.get(sessionId)
     const fields: SessionRecordFolders = {}
@@ -379,12 +266,6 @@ export class SessionFolders implements SessionFolderGate {
     return fields
   }
 
-  /**
-   * The data of the `<codebase>` prompt block: the working directory, the
-   * granted folders on this host, and the roots of the codebase on other
-   * hosts. Undefined when the session has one working directory and nothing
-   * else: such a session gets no block.
-   */
   promptFolders(sessionId: string): CodebaseBlock | undefined {
     const state = this.sessions.get(sessionId)
     if (!state?.place) return undefined
@@ -394,7 +275,6 @@ export class SessionFolders implements SessionFolderGate {
     if (folders.length === 0 && otherRoots.length === 0) return undefined
     const hosts = otherRoots.length ? readHostList() : []
     const { workingDirectory } = state.place
-    // The working directory of a task folder has the name of the member that it stands in for.
     const standsInFor = findTaskFolderContaining(workingDirectory)
     return {
       name: state.codebase?.name ?? null,
@@ -412,47 +292,20 @@ export class SessionFolders implements SessionFolderGate {
     }
   }
 
-  /**
-   * Attach a folder on this host to a session. The path must be a directory
-   * that `actor` may use as a working directory. The working directory and a
-   * path inside a session folder are refused: the session has them already.
-   * The folder is in `foldersOf` when this returns, also in the middle of a turn.
-   *
-   * This function has no permission rule and no card. The rule of
-   * docs/plans/codebases.md decision 8 goes in front of it. A folder in the
-   * data of Solus is refused for each caller. A session with no codebase can
-   * get one from the attach (decision 13, rule 2).
-   *
-   * `byName`: a person or the agent asked for this folder by its name. The
-   * record keeps that, so the turn start does not take the folder away as a
-   * folder that an automatic trigger left (`dropTemporaryFolders`).
-   *
-   * The attach card can decide the codebase of the attach (`AttachCodebase`):
-   * `sessionOnly` makes none, and `codebaseName` is the name that the person
-   * gave it.
-   */
   async attach(sessionId: string, path: string, source: SessionFolderSource, actor: Actor, options: { byName?: boolean } & AttachCodebase = {}): Promise<SessionFolder[]> {
     const attached = await this.addFolder(sessionId, path, source, actor, options.byName)
     if (!options.sessionOnly) await this.formForAttached(await this.stateOf(sessionId), attached, actor, options.codebaseName)
     return this.foldersOf(sessionId)
   }
 
-  /**
-   * `AttachRequest.formationOf`: the codebase that an attach of `folder` forms
-   * now, for the attach card, or null when it forms none: the session has a
-   * codebase, the person chose "No codebase", or the folder is no real second
-   * project (`formationFor`).
-   */
-  private async formationOf(state: SessionFoldersState, folder: string, source: SessionFolderSource, actor: Actor): Promise<{ name: string } | null> {
+  private async formationOf(state: SessionFoldersState, folder: string, source: SessionFolderSource, actor: Actor): Promise<{ name: string; joins: boolean } | null> {
     if (state.noCodebase || !state.turnStarted || !state.place || await this.hasCodebase(state, actor)) return null
     const offer = await formationFor(projectFolderOf(state.place), { path: folder, source }, actor)
-    return offer && { name: offer.name }
+    return offer && { name: offer.name, joins: offer.joins !== null }
   }
 
-  /** Add a folder to the session and its record. No rule, and no codebase is made. */
   private async addFolder(sessionId: string, path: string, source: SessionFolderSource, actor: Actor, byName = false): Promise<SessionAttachedFolder> {
     const folderPath = resolve(resolveHomePath(path))
-    // The check a working directory passes: a guest stays in the checkout of the shared session.
     assertPathInScope('sessionAttachFolder', actor.principal, folderPath)
     const folderState = await folderStateOf(folderPath)
     if (folderState === 'missing') throw new Error(`"${folderPath}" is not a folder on this host.`)
@@ -465,7 +318,6 @@ export class SessionFolders implements SessionFolderGate {
     if (workingDirectory === realPath) {
       throw new Error(`"${folderPath}" is the working directory of the session.`)
     }
-    // A folder that Solus only shows (`observed`) can become a granted folder of the session.
     const isShownOnly = (entry: FolderEntry): boolean => entry.realPath === realPath && !entry.folder.granted
     const holder = (state.entries ?? []).find((entry) => isInsideRoot(entry.realPath, realPath) && !isShownOnly(entry))
     if (holder) throw new Error(`"${folderPath}" is already in the session folder "${holder.folder.path}".`)
@@ -473,19 +325,12 @@ export class SessionFolders implements SessionFolderGate {
     state.attached = [...state.attached.filter((entry) => resolve(entry.path) !== folderPath), attached]
     const reached = workingDirectory !== null && isInsideRoot(workingDirectory, realPath)
     const entry: FolderEntry = { folder: attachedFolder(folderPath, folderState, source), realPath, reached }
-    // The list changes before the record is written: a second attach of the folder at the same time finds it.
     this.setEntries(state, [...(state.entries ?? []).filter((each) => !isShownOnly(each)), entry])
     await setSessionRecordFolders(sessionId, { attachedFolders: state.attached })
     log.info('session_folder_attached', { sessionId, path: folderPath, source, byName })
     return attached
   }
 
-  /**
-   * The attach rule (docs/plans/codebases.md decision 8) for a path of one
-   * session: `session-folder-attach.ts` has the rule, and this owner gives it
-   * the folders of the session. The session has the folder when the answer is
-   * `attached` or `available`.
-   */
   async requestAttach(sessionId: string, path: string, source: SessionFolderSource, actor: Actor, options: AttachRequestOptions = {}): Promise<AttachOutcome> {
     const state = await this.stateOf(sessionId)
     if (!state.place && options.workingDirectory) {
@@ -497,7 +342,6 @@ export class SessionFolders implements SessionFolderGate {
       state,
       actor,
       source,
-      // Read when the rule asks: the mode of the session can change while the rule waits.
       get mode() { return modeOf(sessionId) },
       temporaryPlaces: this.temporaryPlaces,
       refresh: () => this.refresh(state, actor),
@@ -510,7 +354,6 @@ export class SessionFolders implements SessionFolderGate {
     return requestAttach(request, path, options)
   }
 
-  /** `SessionFolderGate`: the rule with no card, for a path that the provider was refused. */
   async attachUnasked(sessionId: string, path: string): Promise<string | null> {
     const actor = this.rt.actorOfSession(sessionId) ?? (await this.stateOf(sessionId)).actor
     if (!actor) return null
@@ -518,42 +361,25 @@ export class SessionFolders implements SessionFolderGate {
     return outcome.kind === 'attached' || outcome.kind === 'available' ? outcome.folder : null
   }
 
-  /** `SessionFolderGate`: a person allowed a request that names `paths` for the session, so the folder of each one is attached with no card. */
   attachAllowed(sessionId: string, paths: readonly string[]): void {
     void this.attachFoldersOf(sessionId, paths, 'attached')
   }
 
-  /**
-   * A project tool made `path` in this session (decision 11), and the session
-   * works there with no card: the tool call was approved.
-   *
-   * - A folder in the project folder: it is a part of that project, or, in a
-   *   container, a member that the read of the disk finds. It needs no
-   *   codebase and no root.
-   * - A folder outside it, in a session with a codebase: a root of that
-   *   codebase on this host, unless `addToCodebase` is false or a root holds it.
-   * - A folder outside it, in a session with no codebase: the agent made a
-   *   real second project, so the attach makes the codebase of the two
-   *   folders (decision 13, rule 2), unless `addToCodebase` is false.
-   */
   async adoptCreated(sessionId: string, path: string, addToCodebase: boolean, actor: Actor): Promise<{ addedToCodebase: boolean }> {
     const state = await this.stateOf(sessionId)
     if (!state.entries) await this.refresh(state, actor)
     const folder = resolve(resolveHomePath(path))
     const realPath = await realPathOf(folder)
     if (state.place && isInsideRoot(await realPathOf(projectFolderOf(state.place)), realPath)) {
-      // The read of the disk finds a new repository of a container. A place that the session does not reach after it is attached.
       await this.refresh(state, actor)
       if (!await this.holderOf(state, folder)) await this.addFolder(sessionId, folder, 'created', actor)
       return { addedToCodebase: false }
     }
     const addedToCodebase = addToCodebase && await addCodebaseRoot(state, folder, actor)
     if ((state.entries ?? []).some((entry) => entry.folder.granted && isInsideRoot(entry.realPath, realPath))) {
-      // A session folder holds the new folder. In a codebase, a new repository there is a member: read the disk again.
       if (state.codebase) await this.refresh(state, actor)
       return { addedToCodebase }
     }
-    // A caller that keeps the folder out of the codebase also makes no codebase with it.
     if (!addToCodebase) {
       await this.addFolder(sessionId, folder, 'created', actor)
       return { addedToCodebase }
@@ -564,22 +390,14 @@ export class SessionFolders implements SessionFolderGate {
     return { addedToCodebase: addedToCodebase || isRoot }
   }
 
-  /** Read one event of a session: the turn end attaches the folders that its tools wrote (`attachObserved`). */
   observe(sessionId: string, event: NormalizedEvent): void {
     this.writes.observe(sessionId, event)
   }
 
-  /**
-   * At a turn end: each repository that a tool of the turn changed a file in,
-   * and that is not a folder of the session, becomes a folder that Solus only
-   * shows (`observed`, not granted). No mode asks for it: the write happened.
-   * A folder with no repository is left out, because it has no diff to review.
-   */
   async attachObserved(sessionId: string): Promise<void> {
     await this.attachFoldersOf(sessionId, this.writes.take(sessionId), 'observed')
   }
 
-  /** One path after the other: two files of one repository give one folder. A path that cannot be attached stops nothing. */
   private async attachFoldersOf(sessionId: string, paths: readonly string[], source: 'attached' | 'observed'): Promise<void> {
     for (const path of paths) {
       try {
@@ -590,13 +408,6 @@ export class SessionFolders implements SessionFolderGate {
     }
   }
 
-  /**
-   * Attach the folder that `path` names, with no card, when the session does
-   * not have it. This is an automatic trigger: nobody asked for the folder by
-   * its name, so only a Git repository or a project that the host lists is
-   * attached (`automaticAttachTarget`). A session that no turn started in this
-   * process has no person to act for, and gets nothing.
-   */
   private async attachFolderOf(sessionId: string, path: string, source: 'attached' | 'observed'): Promise<void> {
     const state = await this.stateOf(sessionId)
     const actor = this.rt.actorOfSession(sessionId) ?? state.actor
@@ -613,10 +424,6 @@ export class SessionFolders implements SessionFolderGate {
     await this.attach(sessionId, automatic.folder, source, actor)
   }
 
-  /**
-   * What holds `path` in the session already: the working directory, or a
-   * granted folder. `orShown` also counts a folder that Solus only shows.
-   */
   private async holderOf(state: SessionFoldersState, path: string, orShown = false): Promise<string | null> {
     const realPath = await realPathOf(path)
     if (state.place && isInsideRoot(await realPathOf(state.place.workingDirectory), realPath)) return state.place.workingDirectory
@@ -624,10 +431,6 @@ export class SessionFolders implements SessionFolderGate {
     return holder?.folder.path ?? null
   }
 
-  /**
-   * Remove an attached folder from a session. A folder that comes from the
-   * codebase of the session stays: a person removes it from the codebase.
-   */
   async detach(sessionId: string, path: string, actor: Actor): Promise<SessionFolder[]> {
     const folderPath = resolve(resolveHomePath(path))
     const state = await this.stateOf(sessionId)
@@ -645,22 +448,11 @@ export class SessionFolders implements SessionFolderGate {
     return this.foldersOf(sessionId)
   }
 
-  /**
-   * Read the codebase and the disk of a session again, now, and answer the new
-   * list: a repository got its worktree in the task folder of the session.
-   */
   async reread(sessionId: string, actor: Actor): Promise<SessionFolder[]> {
     await this.refresh(await this.stateOf(sessionId), actor)
     return this.foldersOf(sessionId)
   }
 
-  /**
-   * `AttachRequest.standInFor`: in a task folder session, a repository of the
-   * codebase is reached only through its worktree, so the session stays
-   * isolated. A repository that has its worktree is available there. One that
-   * has none gets it now. Null for a session with no task folder, and for a
-   * plain folder, which has no worktree.
-   */
   private async standInFor(state: SessionFoldersState, member: string, actor: Actor): Promise<AttachOutcome | null> {
     const { sessionId } = state
     const taskFolder = taskFolderOf(state)
@@ -677,14 +469,6 @@ export class SessionFolders implements SessionFolderGate {
     }
   }
 
-  /**
-   * What a client that watches the session must know at once: its folders and
-   * its codebase. They are state, so they go in the reply to the watch, never
-   * as replayed events: a client holds the events of a session it opens and can
-   * drop them (`running-turn-fit.ts`). A change after the watch goes as an
-   * event. A deleted codebase is left out. A read that fails leaves its part
-   * out: the next turn start sends the folders again.
-   */
   async watchReply(sessionId: string, actor: Actor): Promise<Pick<WatchSessionResult, 'sessionFolders' | 'codebase'>> {
     const [sessionFolders, codebase] = await Promise.all([
       this.read(sessionId, actor).catch((error: unknown) => {
@@ -702,12 +486,6 @@ export class SessionFolders implements SessionFolderGate {
     return { ...(sessionFolders && { sessionFolders }), ...(codebase && { codebase }) }
   }
 
-  /**
-   * A folder became something different on the disk: "Track with Git" made a
-   * plain folder a repository. Each session that has the folder reads its
-   * folders again, so the folder's state is `git` and its checkout is watched.
-   * `actor` reads for a session that no turn started in this process.
-   */
   async folderChanged(path: string, actor: Actor): Promise<void> {
     const folderPath = resolve(resolveHomePath(path))
     for (const [sessionId, state] of this.sessions) {
@@ -716,7 +494,6 @@ export class SessionFolders implements SessionFolderGate {
     }
   }
 
-  /** The `git` folders of each session whose folders this process resolved (stage 4: the branch of each can have a pull request). */
   gitFolders(): { sessionId: string; folder: SessionFolder }[] {
     return [...this.sessions.keys()].flatMap((sessionId) => this.checkpointTargets(sessionId).map((folder) => ({ sessionId, folder })))
   }
@@ -726,7 +503,6 @@ export class SessionFolders implements SessionFolderGate {
     this.rt.publish(sessionId, { type: 'session_folders', folders: [] })
   }
 
-  /** The state of a session, read from its record the first time this process asks. */
   private async stateOf(sessionId: string): Promise<SessionFoldersState> {
     const known = this.sessions.get(sessionId)
     if (known) return known
@@ -754,7 +530,6 @@ export class SessionFolders implements SessionFolderGate {
     return state
   }
 
-  /** Where a session with no turn in this process works: its live run, else its lineage, else its index row. */
   private storedPlaceOf(sessionId: string): SessionWorkingPlace | null {
     const git = this.rt.sessionCheckouts.getGitContext(sessionId)
     const workingDirectory = this.rt.sessionCheckouts.sessionCheckoutPaths.get(sessionId)
@@ -765,7 +540,6 @@ export class SessionFolders implements SessionFolderGate {
     return { workingDirectory: resolveHomePath(workingDirectory), repositoryRoot: git?.repoRoot ?? getIndexedSession(sessionId)?.projectRoot ?? null }
   }
 
-  /** Read the codebase and the disk again, and keep the new list. */
   private async refresh(state: SessionFoldersState, actor: Actor): Promise<void> {
     const { sessionId } = state
     state.place ??= this.storedPlaceOf(sessionId)
@@ -784,14 +558,12 @@ export class SessionFolders implements SessionFolderGate {
       if (worktreePath === NOT_A_FOLDER) continue
       const folder = folderOfMember(member, member.state, worktreePath)
       const realPath = await realPathOf(folder.path)
-      // The working directory is not a folder besides itself, and it stands in for the repository it is in.
       if (realPath === workingDirectory || realPath === repositoryRoot) continue
       if (!entries.has(realPath)) entries.set(realPath, { folder, realPath, reached: isReached(realPath) })
     }
     for (const attached of state.attached) {
       const path = resolve(attached.path)
       const folderState = await folderStateOf(path)
-      // A folder that is gone is not a session folder now. The record keeps it: it can come back.
       if (folderState === 'missing') continue
       const realPath = await realPathOf(path)
       if (realPath === workingDirectory || entries.has(realPath)) continue
@@ -800,7 +572,6 @@ export class SessionFolders implements SessionFolderGate {
     this.setEntries(state, await outsideSolusData([...entries.values()]))
   }
 
-  /** Keep a new list: publish it when it changed, and hear the checkout of each `git` folder in it. */
   private setEntries(state: SessionFoldersState, entries: FolderEntry[]): void {
     const { sessionId } = state
     state.entries = entries.sort(byPath)
@@ -815,21 +586,13 @@ export class SessionFolders implements SessionFolderGate {
     for (const path of gitPaths) {
       if (state.watched.has(path)) continue
       state.watched.add(path)
-      // A checkout the service knows already causes no change event: tell this session now.
       const known = this.rt.checkouts.get(path)?.checkout
       if (known) this.rt.publish(sessionId, { type: 'git_context', cwd: path, gitContext: known })
-      // The read registers the folder with the checkout service, which then watches it.
       void this.rt.checkouts.refresh(path).catch((error) => log.warn('session_folder_refresh_failed', { sessionId, cwd: path, error: String(error) }))
     }
   }
 }
 
-/**
- * The entries that are not in the data of Solus (docs/plans/codebases.md
- * decision 8). A person can write each path as a root of a codebase, and an
- * old session record can name each folder: such a folder is still not a
- * folder of a session.
- */
 async function outsideSolusData(entries: FolderEntry[]): Promise<FolderEntry[]> {
   const kept: FolderEntry[] = []
   for (const entry of entries) {
@@ -838,25 +601,15 @@ async function outsideSolusData(entries: FolderEntry[]): Promise<FolderEntry[]> 
   return kept
 }
 
-/** The task folder that the session works in, or null. Its record is read at each call: a repository can get its worktree in the middle of a turn. */
 function taskFolderOf(state: SessionFoldersState): TaskFolder | null {
   return state.place ? findTaskFolderContaining(state.place.workingDirectory) : null
 }
 
-/**
- * The session folder that stands for a member of the codebase. This is the one place that chooses where a session works for a
- * member: the member itself, or, in a task folder session, the worktree of
- * the member (docs/plans/codebases.md §7). `repositoryPath` is the member in
- * each case, so a folder whose `path` is not its `repositoryPath` is an
- * isolated worktree. A plain member has no worktree: a task folder session
- * works in the original.
- */
 function folderOfMember(member: CodebaseMember, state: SessionFolder['state'], worktreePath: string | null): SessionFolder {
   const repositoryPath = resolve(member.path)
   return { path: worktreePath ?? repositoryPath, name: member.name, state, repositoryPath, source: 'codebase', granted: true }
 }
 
 function attachedFolder(path: string, state: SessionFolder['state'], source: SessionFolderSource): SessionFolder {
-  // An observed folder is only shown: the provider was not granted it.
   return { path, name: basename(path), state, repositoryPath: path, source, granted: source !== 'observed' }
 }

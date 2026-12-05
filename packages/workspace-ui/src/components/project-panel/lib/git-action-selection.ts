@@ -1,29 +1,15 @@
 import type { GitAction, GitActionPhase, GitRepositoryStatus, GitState } from '@solus/contracts/types'
 
-/**
- * How far the project has come towards publishable work. The Git rows keep
- * their positions at every stage; only their primary action and menu contents
- * change, so a user always looks in the same place.
- */
 export type GitReadiness = 'no-repository' | 'local-only' | 'published'
 
 export type GitPrimaryAction =
   | { kind: 'run'; label: string; action: GitAction; createFeatureBranch?: boolean }
-  /** Opens an existing pull request on the git host. */
   | { kind: 'view'; label: string; url: string }
-  /** Opens the publish dialog — the project has no remote yet. */
   | { kind: 'publish'; label: string }
-  /** The publish path needs a GitHub connection first. */
   | { kind: 'connect'; label: string }
-  /** The branch is behind its upstream; syncing is the next step. */
   | { kind: 'sync'; label: string }
   | { kind: 'disabled'; label: string; reason: string }
 
-/**
- * One item in a row's caret menu: the by-hand version of a step the row's
- * primary action bundles. A step that cannot apply stays visible and disabled
- * with its reason, so the menu reports the project's state rather than hiding it.
- */
 export interface GitMenuStep {
   key: 'commit_with_options' | 'push' | 'create_pull_request'
   label: string
@@ -34,43 +20,29 @@ export interface GitMenuStep {
 
 export interface GitPublishModel {
   readiness: GitReadiness
-  /** Local work and how far it travels: staging, message, push. `hasWork`
-   *  says there is something to commit or push, which is when the row shows. */
   commit: { primary: GitPrimaryAction; steps: GitMenuStep[]; hasWork: boolean }
-  /** The remote and the pull request — including creating the remote. */
   pullRequest: { primary: GitPrimaryAction; steps: GitMenuStep[] }
   sync: { disabled: boolean; reason?: string }
 }
 
 export interface GitRepositorySetup {
-  /** The repository probe, or null/undefined while it has not answered yet. */
   repository: GitRepositoryStatus | null | undefined
-  /** Whether the host has a usable GitHub connection, or null while unknown. */
   githubConnected: boolean | null
   branchPullRequestDismissed?: boolean
 }
 
 const NO_REMOTE_REASON = 'This project has no remote. Publish it from Pull requests.'
 
-/**
- * Whether the running action is doing the pull-request row's work right now.
- * The combined action commits and pushes before it reaches the pull request, so
- * the row waits for its own phases instead of spinning through the commit —
- * the rows then light up in the order the run actually works through them.
- */
 export function isPullRequestRunning(
   action: GitAction | null,
   phase: GitActionPhase | null,
 ): boolean {
-  // Opening a pull request is the whole of this action, push included.
   if (action === 'create_pull_request') return true
   if (action !== 'commit_push_pull_request') return false
   return phase === 'author_pull_request' || phase === 'create_pull_request'
 }
 
 export function gitReadiness(repository: GitRepositoryStatus | null | undefined): GitReadiness {
-  // An unanswered probe keeps the published ladder, so the rows do not flash
-  // through a publish state the project may not be in.
   if (!repository) return 'published'
   if (!repository.isRepository) return 'no-repository'
   return repository.primaryRemoteUrl ? 'published' : 'local-only'
@@ -80,11 +52,6 @@ function hasUncommittedChanges(status: GitState): boolean {
   return status.uncommittedChanges.files.length > 0 || status.uncommittedChanges.hasMoreFiles
 }
 
-/**
- * The single reading of the project's Git state that both rows and both menus
- * render from. One function owns every enabled/disabled decision, so a row
- * label and its menu can never report different states.
- */
 export function gitPublishModel(
   status: GitState | null | undefined,
   setup: GitRepositorySetup = { repository: undefined, githubConnected: null },
@@ -108,7 +75,6 @@ export function gitPublishModel(
           commitWithOptionsStep('commit', true, reason),
           pushStep(true, reason),
         ],
-        // A detached HEAD with changes keeps the row, so its reason is visible.
         hasWork: !!status && hasUncommittedChanges(status),
       },
       pullRequest: {
@@ -125,7 +91,6 @@ export function gitPublishModel(
     return {
       readiness,
       commit: {
-        // Nothing can travel yet, so the row commits and stops there.
         primary: { kind: 'run', label: 'Commit', action: 'commit' },
         steps: [
           commitWithOptionsStep('commit', !!changesReason, changesReason),
@@ -134,7 +99,6 @@ export function gitPublishModel(
         hasWork: !changesReason,
       },
       pullRequest: {
-        // Publishing creates the remote, so the pull-request row owns it.
         primary:
           setup.githubConnected === false
             ? { kind: 'connect', label: 'Connect GitHub…' }
@@ -150,7 +114,6 @@ export function gitPublishModel(
   return {
     readiness,
     commit: {
-      // A clean tree with unpushed commits has only the push left to do.
       primary:
         !changesReason || !hasUnpushed
           ? { kind: 'run', label: 'Commit and push', action: 'commit_push' }
@@ -158,8 +121,6 @@ export function gitPublishModel(
             ? { kind: 'disabled', label: 'Push', reason: push.reason }
             : { kind: 'run', label: 'Push', action: 'push' },
       steps: [
-        // "Commit only" lives inside the composer, so the menu offers the
-        // composer once and the dialog decides how far the commit travels.
         commitWithOptionsStep('commit_push', !!changesReason, changesReason),
         push,
       ],
@@ -186,8 +147,6 @@ function pushStep(disabled: boolean, reason?: string): GitMenuStep {
 }
 
 function hasUnpushedCommits(status: GitState): boolean {
-  // Without an upstream nothing has ever been published, so commits measured
-  // against the target branch are what a push would carry.
   return status.upstreamRef ? status.aheadCount > 0 : (status.targetAheadCount ?? 0) > 0
 }
 

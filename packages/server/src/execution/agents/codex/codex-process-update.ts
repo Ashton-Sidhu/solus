@@ -1,14 +1,12 @@
 import { setTimeout } from 'node:timers/promises'
 import type { CodexAppServerClient } from './codex-agent'
 
-export interface CodexReleaseUpdate {
+export type CodexReleaseUpdate = {
   version: string
   select(): Promise<void>
-  restore(): Promise<void>
   progress(phase: 'waiting' | 'switching'): void
-}
+} & ({ inPlace: true } | { inPlace?: false; restore(): Promise<void> })
 
-/** Switches a host installation without closing a process that still owns work. */
 export class CodexProcessUpdate {
   private readonly lifetime = new AbortController()
   private readonly held = new Set<CodexAppServerClient>()
@@ -47,6 +45,19 @@ export class CodexProcessUpdate {
     for (const client of clients) this.hold(client)
     try {
       update.progress('switching')
+      if (update.inPlace) {
+        try {
+          checkOutcomes(await Promise.allSettled(running.map((client) => client.stopForUpdate())))
+          signal.throwIfAborted()
+          await update.select()
+          await restartClients(running, update.version, signal)
+          signal.throwIfAborted()
+        } catch (error) {
+          if (!signal.aborted) await restartClients(running, null, signal).catch(() => {})
+          throw error
+        }
+        return
+      }
       await update.select()
       try {
         signal.throwIfAborted()
@@ -67,7 +78,10 @@ export class CodexProcessUpdate {
 }
 
 async function restartClients(clients: CodexAppServerClient[], version: string | null, signal: AbortSignal): Promise<void> {
-  const outcomes = await Promise.allSettled(clients.map((client) => client.restartForUpdate(version, signal)))
+  checkOutcomes(await Promise.allSettled(clients.map((client) => client.restartForUpdate(version, signal))))
+}
+
+function checkOutcomes(outcomes: PromiseSettledResult<void>[]): void {
   for (const outcome of outcomes) {
     if (outcome.status === 'rejected') throw outcome.reason
   }

@@ -9,20 +9,9 @@
   import PresenceStack from "./PresenceStack.svelte";
   import { canFollow, type PresencePerson } from "./lib/presence-people";
 
-  /**
-   * Who else is in this session, for the band above the transcript: the faces
-   * of everyone watching, a dot on whoever is typing, a ring on whoever's turn
-   * is running. Empty, and absent, when the reader is alone.
-   *
-   * The faces are a control, not a decoration: a click (or a tap, or Enter)
-   * opens the roster, so it is reachable without a hover. Everyone listed is
-   * already here, so the one thing to do with a person is follow them; the way
-   * to let someone in or out is the scope, which the last row opens.
-   */
   interface Props {
     serverId: string | null | undefined;
     sessionId: string | null | undefined;
-    /** The session's name, for the share dialog the roster opens. */
     title: string;
     size?: 16 | 18 | 20;
     class?: string;
@@ -97,13 +86,11 @@
           </span>
         {/snippet}
         {#if canFollow(person.userId, hostPeople)}
-          <!-- The row is the follow toggle; its trailing word says which way. -->
           <DropdownMenu.Item class="h-auto min-h-9 gap-2.5 py-1.5 pointer-coarse:min-h-12" data-testid="session-presence-person" data-user={person.userId} onSelect={() => toggleFollow(person)}>
             {@render personLine()}
             <span class="shrink-0 text-[0.875em] text-(--solus-text-tertiary)">{followed ? "Stop following" : "Follow"}</span>
           </DropdownMenu.Item>
         {:else}
-          <!-- This reader cannot see where they go, so there is nothing to follow. -->
           <div class="flex min-h-9 items-center gap-2.5 px-2.5 py-1.5 text-menu text-(--solus-text-secondary) pointer-coarse:min-h-12" data-testid="session-presence-person" data-user={person.userId}>
             {@render personLine()}
           </div>

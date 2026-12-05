@@ -8,17 +8,14 @@ import type { AgentToolImage } from '../agents/tools/agent-tool'
 
 const log = createLogger('SessionRuntime', 'session-wake.ts')
 
-/** The owners of work outside a turn that start a session's agent again. */
 export type WakeVia = Extract<NonNullable<PromptOptions['via']>, 'pull-request-watch' | 'mcp-task' | 'resource-watch'>
 
-/** The device label of a wake's actor, as the automation runner names its own. */
 const WAKE_LABELS = {
   'pull-request-watch': 'Pull request watch',
   'mcp-task': 'MCP task',
   'resource-watch': 'Resource watch',
 } satisfies { [via in WakeVia]: string }
 
-/** The record that wakes a session: its session, and the person it works for. A null person is the host's own work. */
 export interface WakeRecord {
   sessionId: string
   personKey: string | null
@@ -26,18 +23,14 @@ export interface WakeRecord {
 }
 
 export interface SessionWakeDeps {
-  /** Queues the message on the session, after its running turn, as `origin.actor`. */
   prompt: (sessionId: string, text: string, origin: Pick<PromptOptions, 'via' | 'imageAttachmentRefs' | 'clientPromptId'> & { actor?: Actor }) => Promise<void>
-  /** The attachment store, for the images of the message; a test passes a temporary folder. */
   attachmentsDir?: string
 }
 
-/** A terminal watch turn must finish before auto-settlement, without resetting its clock. */
 export function isPullRequestMergeWake(options: Pick<PromptOptions, 'via' | 'clientPromptId'>): boolean {
   return options.via === 'pull-request-watch' && options.clientPromptId?.startsWith('pr-merge-watch:') === true
 }
 
-/** A guest's work does not run unattended (plans/019-acting-identity.md): the wake fails, and its owner ends the record. */
 export class UnattendedWakeRefusedError extends Error {
   constructor() {
     super('This was started by a guest, and a guest’s work does not run unattended.')
@@ -45,14 +38,6 @@ export class UnattendedWakeRefusedError extends Error {
   }
 }
 
-/**
- * The message that starts a session's agent again with news from outside a
- * turn: a pull request watch (docs/plans/pr-watch.md), an MCP task's end
- * (docs/plans/mcp-first-class.md §12), or a change of a watched resource
- * (§11.5). The wake runs as the record's person, also after a host restart, as
- * an automation runs as its creator. A prompt carries an image by its path in
- * the session's attachment store, never as bytes.
- */
 export class SessionWake {
   constructor(private readonly deps: SessionWakeDeps) {}
 
@@ -64,7 +49,6 @@ export class SessionWake {
     await this.deps.prompt(record.sessionId, text, origin)
   }
 
-  /** Whom the wake runs for. Undefined is the host's own work, or lets the session's live turn name its person. */
   private async actorOf(record: WakeRecord, via: WakeVia): Promise<Actor | undefined> {
     if (record.personKey === null) return undefined
     const user = { id: parseUserKey(record.personKey), displayName: record.personKey }
@@ -73,7 +57,6 @@ export class SessionWake {
     return actor
   }
 
-  /** An image that cannot be stored is left out; the message still goes. */
   private async storedImages(sessionId: string, via: WakeVia, images: AgentToolImage[]): Promise<PromptImageRef[]> {
     const refs: PromptImageRef[] = []
     for (const [index, image] of images.entries()) {

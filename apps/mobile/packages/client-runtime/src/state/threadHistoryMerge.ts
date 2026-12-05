@@ -50,9 +50,7 @@ function renumberVisible(
   return rows.map((row, position) => (row.position === position ? row : { ...row, position }));
 }
 
-// A page is a contiguous history range, so current rows before its first
-// visible row are older than the page start and new page rows sit just
-// before the next row both lists share.
+
 function interleavePage(
   current: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
   page: ReadonlyArray<OrchestrationV2ProjectedTurnItem>,
@@ -126,8 +124,6 @@ export function mergeOlderHistoryIntoProjection(
       (row.visibility === "local" || row.sourceThreadId === projection.thread.id)
     ) {
       const currentItem = turnItemById.get(String(row.sourceItemId));
-      // Hidden live items stay hidden. Snapshots also retain interrupt requests and
-      // pending request cards outside the visible window; their history page shows them.
       if (currentItem !== undefined) {
         if (
           (currentItem.type !== "run_interrupt_request" &&
@@ -143,7 +139,6 @@ export function mergeOlderHistoryIntoProjection(
           continue;
         row = { ...row, item: currentItem };
       }
-      // A rollback can arrive before a history page for rows outside the loaded window.
       if (row.item.runId !== null && rolledBackRuns.has(row.item.runId)) continue;
     }
     pageKeys.add(key);
@@ -202,7 +197,6 @@ export function mergeOlderHistoryIntoProjection(
   };
 }
 
-/** Adds the records of older subagents; a record already held is newer and stays. */
 export function mergeOlderSubagentsIntoProjection(
   projection: OrchestrationV2ThreadProjection,
   olderSubagents: ReadonlyArray<OrchestrationV2Subagent> | undefined,
@@ -236,7 +230,6 @@ export function shouldShowLoadEarlierControl(history: ThreadHistoryMeta): boolea
 
 export type ThreadHistoryGapSeam = { readonly ordinal: number; readonly seamItemId: string };
 
-/** A folded row can cover multiple seams. A seam past the last rendered item goes in the footer. */
 export function historyGapSeamsByRow<Row extends { readonly id: string }>(
   seams: ReadonlyArray<ThreadHistoryGapSeam> | undefined,
   rows: ReadonlyArray<Row>,

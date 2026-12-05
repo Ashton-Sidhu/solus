@@ -18,11 +18,9 @@ import * as DateTime from "effect/DateTime";
 import { resolvePendingHandoff } from "../handoff.ts";
 import type { ThreadStructure, ThreadStructureTurnItem } from "./models.ts";
 
-// Fallback TTL: Claude's 1h cache plus slack.
 const CLAUDE_RESUME_COMPACTION_FALLBACK_MS = 70 * 60_000;
 
-// A typed `/compact`, with or without instructions, is already the compaction. Queueing a
-// bare one ahead of it would run an uninstructed compaction first and charge for two.
+
 export const COMPACT_COMMAND_PATTERN = /^\/compact(?:\s|$)/i;
 
 function asFiniteNumber(value: unknown): number | null {
@@ -42,10 +40,6 @@ export type ContextWindowSnapshot = NullableContextWindowUsage & {
   readonly updatedAt: string;
 };
 
-/**
- * Newest report by timestamp among the active provider thread's turns, since a provider switch leaves
- * the previous provider's report behind. Without an active provider thread, every turn is a candidate.
- */
 export function latestProviderTurnTokenUsage(
   turns: ReadonlyArray<Pick<OrchestrationV2ProviderTurn, "providerThreadId" | "tokenUsage">>,
   projection?: Pick<ThreadStructure, "thread" | "contextTransfers"> | null,
@@ -55,7 +49,6 @@ export function latestProviderTurnTokenUsage(
   for (const { providerThreadId, tokenUsage } of turns) {
     if (tokenUsage === undefined) continue;
     if (providerThread != null && providerThreadId !== providerThread.id) continue;
-    // Ties go to the later entry, since live upserts append.
     if (latest === null || Date.parse(tokenUsage.updatedAt) >= Date.parse(latest.updatedAt)) {
       latest = tokenUsage;
     }
@@ -78,7 +71,6 @@ export function latestProviderTurnTokenUsage(
 
 type CompactionItem = Extract<ThreadStructureTurnItem, { readonly type: "compaction" }>;
 
-// A retired provider thread's items say nothing about the active conversation.
 function isRetiredProviderThreadItem(
   item: CompactionItem,
   providerThread: Pick<OrchestrationV2ProviderThread, "id"> | null | undefined,
@@ -144,8 +136,6 @@ export function deriveLatestContextWindowSnapshot(
     const compactedAt = DateTime.formatIso(
       latestCompletedCompaction.completedAt ?? latestCompletedCompaction.updatedAt,
     );
-    // Usage reported before the compaction describes the context it just discarded; usage at
-    // the same instant is the provider's own post-compaction report.
     if (usageUpdatedAt === null || Date.parse(compactedAt) > Date.parse(usageUpdatedAt)) {
       return compactionSnapshot(
         latestCompletedCompaction,
@@ -279,12 +269,6 @@ export function shouldOfferResumeCompaction(input: {
   );
 }
 
-/**
- * The tokens a plain send into an idle thread compacts first, as web's composer does under
- * "When you return", or null when it sends as is. Web reads the same state for its "Compact and
- * send" button. A send that hands off to another conversation starts that one fresh, so only the
- * resumed one counts.
- */
 export function compactBeforeSendTokens(input: {
   readonly projection: Pick<
     ThreadStructure,

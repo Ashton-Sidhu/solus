@@ -21,12 +21,10 @@
   let revealAccount = $state(false);
   let confirmSignOut = $state(false);
 
-  /** The sign-in asks for a code: its field takes focus, ready for the paste. A phone keeps its keyboard down. */
   function focusCodeField(element: HTMLInputElement): void {
     if (!runtime.shouldSuppressFocus) element.focus({ preventScroll: true });
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => confirmSignOut });
 </script>
 

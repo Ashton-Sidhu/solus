@@ -5,21 +5,16 @@ import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// An app (the create-app skill): a project with an app.ts. The build then also
-// writes the app's build into dist/app/: the descriptor (what the backend
-// declares, as JSON), the backend bundled for Node, the UI, and a copy of the
-// migrations. The host runs this script itself for a deploy and for a
-// preview; an agent runs it to check the project.
+
+
 
 const APP_ENTRIES = ['app.ts', 'app.js']
 const APP_BUILD_FOLDER = 'dist/app'
-// The menu-bar page of an app (the desktop's popover under its menu-bar item):
-// its shell beside index.html, its entry beside src/main.tsx, and the page in the build.
+
 const MENU_BAR_SHELL = 'menubar.html'
 const MENU_BAR_ENTRY = 'src/menubar.tsx'
 const MENU_BAR_PAGE = 'menubar.html'
 
-/** Asks the built backend what it declares, in a process of its own: loading it runs the app's top-level code. */
 const DESCRIBE_SCRIPT = `
 const loaded = require(process.argv[1])
 const app = loaded && loaded.default ? loaded.default : loaded
@@ -30,7 +25,6 @@ if (!app || typeof app.descriptor !== 'function') {
 process.stdout.write(JSON.stringify({ descriptor: app.descriptor(), ui: app.ui !== false }))
 `
 
-/** The backend of a project that has an app.ts: its bundle, what it declares, and whether the app has a UI. Null for a plain artifact. */
 async function buildBackend(projectDirectory, build) {
   const entry = APP_ENTRIES.find((name) => existsSync(resolve(projectDirectory, name)))
   if (!entry) return null
@@ -46,7 +40,6 @@ async function buildBackend(projectDirectory, build) {
     minify: false,
     sourcemap: false,
     legalComments: 'none',
-    // A native add-on cannot load in an app's runner; fail here, not at the first call.
     plugins: [{
       name: 'solus-app-no-native-addons',
       setup(builder) {
@@ -61,8 +54,6 @@ async function buildBackend(projectDirectory, build) {
   const probe = resolve(folder, `.describe-${process.pid}.cjs`)
   try {
     await writeFile(probe, code)
-    // A host that builds what it runs (SOLUS_APP_BUILD=host) loads the backend under Node's permission
-    // model: the app's top-level code reads its own project and nothing else, and reaches no network.
     const confined = process.env.SOLUS_APP_BUILD === 'host' ? ['--permission', `--allow-fs-read=${projectDirectory}`] : []
     const described = JSON.parse(execFileSync(process.execPath, [...confined, '-e', DESCRIBE_SCRIPT, probe], { cwd: projectDirectory, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }))
     return { code, descriptor: described.descriptor, ui: described.ui }
@@ -81,10 +72,8 @@ async function writeAtomically(path, text) {
   }
 }
 
-/** Writes dist/app/ whole: a file a build no longer makes must not stay from the build before it. */
 async function writeAppBuild(projectDirectory, backend, html, menuBarHtml = null) {
   const folder = resolve(projectDirectory, APP_BUILD_FOLDER)
-  // A backend with only workflows still runs: a schedule of a later version, or the owner, starts them.
   const hasOperations = backend.descriptor.operations.length > 0 || (backend.descriptor.workflows ?? []).length > 0
   await writeAtomically(resolve(folder, 'descriptor.json'), JSON.stringify(backend.descriptor, null, 1))
   if (hasOperations) await writeAtomically(resolve(folder, 'backend.cjs'), backend.code)
@@ -121,7 +110,6 @@ export function assembleHtml(shell, javascript, css, shellName = 'index.html') {
     .replace('<!-- artifact:script -->', () => `<script>${safeScript}</script>`)
 }
 
-/** One page: an entry in src/ bundled into its HTML shell, with the project's stylesheet. */
 async function bundlePage(projectDirectory, build, postcss, tailwind, entry, shellName) {
   const stylesheet = resolve(projectDirectory, 'src/styles.css')
   const result = await build({
@@ -170,10 +158,6 @@ async function bundlePage(projectDirectory, build, postcss, tailwind, entry, she
   return html
 }
 
-/**
- * The app's menu-bar page, when it has one: menubar.html with src/menubar.tsx.
- * Null without both files; one without the other is a mistake the build names.
- */
 async function bundleMenuBarPage(projectDirectory, build, postcss, tailwind) {
   const hasShell = existsSync(resolve(projectDirectory, MENU_BAR_SHELL))
   const hasEntry = existsSync(resolve(projectDirectory, MENU_BAR_ENTRY))
@@ -197,7 +181,6 @@ export async function bundleArtifact(directory) {
     stdio: 'inherit',
   })
   const backend = await buildBackend(projectDirectory, build)
-  // An app with `ui: false` has no page: its operations are what an agent, a schedule, and a webhook call.
   if (backend && !backend.ui) return { output: null, bytes: 0, app: await writeAppBuild(projectDirectory, backend, null) }
   const html = await bundlePage(projectDirectory, build, postcss, tailwind, 'src/main.tsx', 'index.html')
   const bytes = Buffer.byteLength(html)
@@ -207,8 +190,7 @@ export async function bundleArtifact(directory) {
   return { output, bytes, app: backend ? await writeAppBuild(projectDirectory, backend, html, menuBarHtml) : null }
 }
 
-// Compare real paths: the skill is often reached through a symlink (~/.solus/plugins),
-// and a mismatch would skip the command without a word.
+
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === realpathSync(fileURLToPath(import.meta.url))) {
   if (process.argv.length > 3) {
     console.error('Usage: node bundle-artifact.mjs [artifact-directory]')

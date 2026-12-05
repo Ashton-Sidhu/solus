@@ -1,10 +1,5 @@
 import type { Plan, Session } from '@solus/contracts/types'
 
-/**
- * The normal composer becomes plan feedback only while this exact session is
- * blocked on a live plan approval. Historical pending plans and Codex's
- * non-blocking plan updates must keep ordinary prompt behavior.
- */
 export function pendingPlanForPrompt(
   session: Session | undefined,
   plans: Record<string, Plan>,

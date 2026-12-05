@@ -153,16 +153,13 @@ type NewTaskFlowContextValue = {
   readonly workspaceMode: WorkspaceMode;
   readonly isGitRepo: boolean;
   readonly isGitRepoKnown: boolean;
-  /** The project tracks a Git folder, so a worktree is possible without a Git project folder. */
   readonly tracksGitRepositories: boolean;
-  /** The `git` members of the project's codebase on its host; null while they load. */
   readonly worktreeRepositoryChoices: ReadonlyArray<WorktreeRepositoryOption> | null;
   readonly worktreeRepositorySelection: WorktreeRepositorySelection;
   readonly setWorktreeRepositories: (repositoryPaths: ReadonlyArray<string>) => void;
   readonly canChooseWorkspace: boolean;
   readonly selectedBranchName: string | null;
   readonly selectedWorktreePath: string | null;
-  /** Where the draft's agent will run: the selected worktree, else the project root. */
   readonly workspaceCwd: string | null;
   readonly resolveWorkspaceSelection: (
     selection: ComposerDraftWorkspaceSelection | undefined,
@@ -183,7 +180,6 @@ type NewTaskFlowContextValue = {
     readonly environmentLabel: string;
   }>;
   readonly selectedProject: EnvironmentProject | null;
-  /** The machines the selected project's environment links to, whose threads it can read. */
   readonly linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
   readonly isScratchDraft: boolean;
   readonly modelOptions: ReadonlyArray<ModelOption>;
@@ -192,13 +188,7 @@ type NewTaskFlowContextValue = {
   readonly selectedProviderStatus: ServerProvider | null;
   readonly providerGroups: ReadonlyArray<ProviderGroup>;
   readonly setProject: (project: EnvironmentProject) => void;
-  /** The flow's project, read when a continuation resumes after an await. */
   readonly getSelectedProjectKey: () => string | null;
-  /**
-   * The route this flow serves when its draft cannot open: the draft is gone
-   * (`missing`) or only its project is (`pickProject`). Only the topmost draft
-   * route is served, so a screen compares `draftId` with its own draft id.
-   */
   readonly unopenableRouteDraft: {
     readonly draftId: string;
     readonly kind: "missing" | "pickProject";
@@ -221,7 +211,6 @@ type NewTaskFlowContextValue = {
   ) => QueuedThreadMessage | null;
   readonly setPrompt: (value: string) => void;
   readonly replaceAttachments: (attachments: ReadonlyArray<DraftComposerAttachment>) => void;
-  /** Appends draft attachments; returns how many the live cap rejected. */
   readonly appendAttachments: (
     attachments: ReadonlyArray<DraftComposerAttachment>,
     insertion?: ComposerDraftInsertion,
@@ -242,7 +231,6 @@ const NewTaskFlowContext = React.createContext<NewTaskFlowContextValue | null>(n
 export function NewTaskFlowProvider(
   props: React.PropsWithChildren<{
     active?: boolean;
-    /** Identifies the draft route this flow serves; a new key starts a fresh flow. */
     flowKey?: string;
     routeDraftId?: string;
   }>,
@@ -270,13 +258,9 @@ export function NewTaskFlowProvider(
   const flowKey = props.flowKey ?? INACTIVE_FLOW_KEY;
   const storedFlowState = useAtomValue(newTaskFlowStateAtom(flowKey));
   const draftsLoaded = useAtomValue(composerDraftsLoadedAtom);
-  // A draft route opened from a list row, a deep link, or restored state binds
-  // its draft here until the flow's first write stores the binding.
   const routeDraft = useComposerDraft(
     storedFlowState.draftKey === null ? (props.routeDraftId ?? null) : null,
   );
-  // Readiness of the environment the route's draft is stamped to; another
-  // environment's projects loading first says nothing about it.
   const stampedEnvironmentId = routeDraft.project?.environmentId ?? null;
   const connectionsReady = useConnectionsReady();
   const stampedEnvironmentConnection =
@@ -314,7 +298,6 @@ export function NewTaskFlowProvider(
     submitting,
     expandedProvider,
   } = flowState;
-  // Continuations read the flow at use time, with the route's draft applied.
   const readFlow = (): NewTaskFlowState => {
     const stored = readNewTaskFlowState(flowKey);
     const resolution = resolveRoute(
@@ -326,12 +309,8 @@ export function NewTaskFlowProvider(
     );
     return resolution.kind === "open" ? resolution.flow : stored;
   };
-  // Every flow write stores the route's draft binding along with it, so the
-  // binding outlives the draft's project stamp (submit clears it).
   const updateFlow = (patch: Partial<NewTaskFlowState>) =>
     updateNewTaskFlowState(flowKey, { ...readFlow(), ...patch });
-  // A draft's project stamp is the selection: picking a project writes it, and uploads and
-  // the send read it, so the screen cannot show one project while the draft holds another.
   const draftStamp = useComposerDraft(activeDraftKey).project;
   const stampedProject =
     draftStamp === undefined
@@ -352,8 +331,6 @@ export function NewTaskFlowProvider(
     Arr.filter((project) => project.environmentId === selectedEnvironmentId),
   );
 
-  // A route draft still waiting for its environment has no project yet: the
-  // fallback would show, and could send to, another environment's project.
   const selectedProject =
     routeDraftResolution.kind === "pending"
       ? null
@@ -393,15 +370,12 @@ export function NewTaskFlowProvider(
       : null,
   );
   const currentCheckoutBranchName = projectGitStatus.data?.refName ?? null;
-  // The unfiltered ref list also provides repository capability while offline.
   const projectBranches = useBranches({
     environmentId: selectedProject?.environmentId ?? null,
     cwd: selectedProject?.workspaceRoot || null,
   });
   const knownIsGitRepo = projectGitStatus.data?.isRepo ?? projectBranches.data?.isRepo ?? null;
   const isGitRepo = knownIsGitRepo ?? true;
-  // The folder of the project gives the codebase of this flow: the only codebase that holds it.
-  // A Solus draft is a session of its own, and its controls let the person choose (`DraftWorkspaceControls`).
   const projectCodebaseId = useListened(solus.codebases.changes, () =>
     selectedProject === null
       ? null
@@ -456,7 +430,6 @@ export function NewTaskFlowProvider(
   const workspaceMode = workspaceSelection.mode;
   const selectedBranchName = workspaceSelection.branch;
   const selectedWorktreePath = workspaceSelection.worktreePath;
-  // A new worktree does not exist yet, so the project root stands in for it.
   const workspaceCwd =
     (workspaceMode === "worktree"
       ? selectedProject?.workspaceRoot
@@ -465,9 +438,6 @@ export function NewTaskFlowProvider(
     projectDefaults.serverConfig,
     workspaceCwd,
   );
-  // Keep the user's explicit choice separate from the resolved display value:
-  // only the explicit flag is ever written back to the draft, so the resolved
-  // value keeps tracking the server setting when the config loads late.
   const draftStartFromOrigin = selectedProjectDraft.workspaceSelection?.startFromOrigin;
   const draftRepositories = workspaceSelection.repositories;
   const worktreeRepositorySelection = resolveWorktreeRepositories(
@@ -484,8 +454,6 @@ export function NewTaskFlowProvider(
     managedPolicy,
   );
 
-  // Antigravity keeps unavailable selections so sign-out or a catalog change
-  // cannot switch the user's model.
   const draftModelSelection = resolveSelectableModelSelection(
     selectedEnvironmentServerConfig,
     selectedProjectDraft.modelSelection ?? null,
@@ -640,7 +608,6 @@ export function NewTaskFlowProvider(
       selectedProject,
     );
     updateFlow({
-      // A name or title match may be another repository, which must not receive the PR checkout.
       draftKey: match
         ? carryDraftContentTo(match, {
             keepPullRequestWorkspace: isSameRepository(match, selectedProject),
@@ -670,8 +637,6 @@ export function NewTaskFlowProvider(
     const request = {};
     latestSwitchRef.current = request;
     setSwitchingToEnvironmentId(environmentId);
-    // A triage draft takes its session along: the playbook and context files
-    // exist only on the machine that prepared them.
     const { draftKey, projectKey } = readFlow();
     const triage =
       draftKey !== null && isTriagePrompt(getComposerDraftSnapshot(draftKey).text)
@@ -682,11 +647,9 @@ export function NewTaskFlowProvider(
     if (latestSwitchRef.current !== request) return false;
     latestSwitchRef.current = null;
     setSwitchingToEnvironmentId(null);
-    // A project picked while this waited stands.
     if (readFlow().projectKey !== projectKey) return false;
     if (result._tag === "Success") {
       if (triage?._tag === "Success" && draftKey !== null && readFlow().draftKey === draftKey) {
-        // Read now, so text typed while the machine prepared the session is kept.
         const text = getComposerDraftSnapshot(draftKey).text;
         const nextText = replaceTriagePlaybookLink(text, triage.value.prompt);
         if (nextText !== text) setComposerDraftText(draftKey, nextText);
@@ -725,7 +688,6 @@ export function NewTaskFlowProvider(
         worktreePath: mode === "local" ? localSelection.worktreePath : selectedWorktreePath,
         ...(draftStartFromOrigin !== undefined ? { startFromOrigin: draftStartFromOrigin } : {}),
         ...(draftRepositories !== undefined ? { repositories: draftRepositories } : {}),
-        // Refs have not named the current branch yet; the selection follows it.
         ...(mode === "local" && localSelection.awaitsCurrentBranch
           ? { followsCurrentCheckout: true }
           : {}),
@@ -774,7 +736,6 @@ export function NewTaskFlowProvider(
     if (!selectedProjectDraftKey) {
       return;
     }
-    // The stored selection, not the resolved one: a derived base branch stays derived.
     const stored = canChooseWorkspace ? selectedProjectDraft.workspaceSelection : undefined;
     updateComposerDraftSettings(selectedProjectDraftKey, {
       workspaceSelection: {
@@ -865,7 +826,6 @@ export function NewTaskFlowProvider(
         ...(mode === "worktree" && workspaceSelection?.pullRequestReference
           ? { pullRequestReference: workspaceSelection.pullRequestReference }
           : {}),
-        // Queued local tasks use drain-time checkout; snapshot branches only for immediate sends or explicit choices.
         branch: resolveProjectThreadCreationBranch({
           workspaceMode: mode,
           selectedBranch: workspaceSelection?.branch ?? null,
@@ -892,7 +852,6 @@ export function NewTaskFlowProvider(
   const selectedRepositoryKey = selectedProject?.repositoryIdentity
     ? repositoryGroupingKeyOf(selectedProject.repositoryIdentity)
     : null;
-  // Use || null: placeholder workspaceRoot can be empty, and an empty basename rejects real hosts.
   const selectedWorkspaceBasename = selectedProject?.workspaceRoot.split("/").at(-1) || null;
   const selectedProjectTitle = selectedProject?.title ?? null;
   const environments = (() => {
@@ -1001,7 +960,6 @@ export function NewTaskFlowProvider(
     removeAttachment,
     clearAttachments,
     setSubmitting: (value: boolean) => {
-      // A send takes the draft as it is, so a machine switch still waiting is dropped.
       if (value) {
         latestSwitchRef.current = null;
         setSwitchingToEnvironmentId(null);

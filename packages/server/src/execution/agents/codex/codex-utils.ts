@@ -50,7 +50,6 @@ const toolResultSchema = z.object({
   contentItems: z.array(messageContentPartSchema).optional(),
   content: z.array(messageContentPartSchema).optional(),
 })
-/** An MCP result's content blocks, kept whole so their images can be stored. */
 const mcpResultContentSchema = z.object({ content: z.array(z.unknown()) })
 const planItemSchema = z.object({
   step: z.string().optional(),
@@ -166,8 +165,6 @@ export interface CodexTurnHistory {
   items?: CodexHistoryItem[]
 }
 
-/** Select the last source turn that a live-session fork may include. If the
- * active turn is not in thread/read yet, the final returned turn is still safe. */
 export function codexForkCutoffTurnId(
   turns: CodexTurnHistory[],
   activeTurnId: string | null,
@@ -209,9 +206,7 @@ export type CodexHistoryItem = {
 export interface ScannedCodexPlan {
   provider: AgentId
   planToolUseId: string
-  /** The session the plan belongs to (docs/plans/session-identity.md). */
   sessionId: string
-  /** The thread whose transcript holds it. */
   threadId: string
   projectPath: string
   cwd: string
@@ -304,7 +299,6 @@ export async function scanCodexPlans(thread: CodexThreadSummary, annotations: An
       } catch {}
     })
     rl.on('close', () => resolve())
-    // An unreadable transcript (another user's file) reads as empty; it never crashes the server.
     rl.on('error', () => resolve())
   })
 
@@ -313,9 +307,7 @@ export async function scanCodexPlans(thread: CodexThreadSummary, annotations: An
   return Array.from(deduped.values())
 }
 
-// Newest entries live at the end of a thread's JSONL, so the latest activity
-// timestamp is derivable from the file tail; parsing the whole transcript
-// scales with total bytes on disk rather than with what changed.
+
 const ACTIVITY_SCAN_TAIL_BYTES = 64 * 1024
 const activityTimestampCache = new MemoryCache<string, { mtimeMs: number; size: number; timestamp: number | null }>({ maxEntries: 512 })
 
@@ -364,11 +356,8 @@ export async function scanCodexThreadActivityTimestamp(thread: CodexThreadSummar
     try {
       const length = fileStat.size - readStart
       const buffer = Buffer.alloc(length)
-      // Honor short reads (file truncated between stat and read) — decoding the
-      // NUL-filled remainder would poison the newest line.
       const { bytesRead } = await handle.read(buffer, 0, length, readStart)
       const lines = buffer.toString('utf8', 0, bytesRead).split('\n')
-      // The tail almost always starts mid-line; drop the partial first entry.
       if (readStart > 0) lines.shift()
       for (const line of lines) {
         const timestamp = latestActivityTimestampInLine(line)
@@ -381,8 +370,6 @@ export async function scanCodexThreadActivityTimestamp(thread: CodexThreadSummar
     return null
   }
 
-  // A tail holding no parsable timestamp (e.g. one oversized item) falls back
-  // to the full scan so the answer matches the whole-file read.
   if (latest === null && fileStat.size > ACTIVITY_SCAN_TAIL_BYTES) {
     latest = await scanWholeTranscriptActivityTimestamp(transcriptPath)
   }
@@ -492,9 +479,6 @@ export function codexItemToMessage(item: CodexHistoryItem, timestamp: number): S
       .map((part) => part.type === 'text' ? part.text : '')
       .filter(Boolean)
       .join('\n'))
-    // Solus sends a picture as a data URL (`image`); a Codex CLI user may have
-    // sent a file on this host (`localImage`). Both stay with their message, so
-    // a reloaded session shows what was sent and not only the words.
     const message: SessionLoadMessage = { role: 'user', content, timestamp }
     for (const part of parts) {
       const dataUrl = part.type === 'image' ? part.url?.match(/^data:(image\/[a-z0-9.+-]+);base64,/i) : null
@@ -522,7 +506,6 @@ export function codexItemToMessage(item: CodexHistoryItem, timestamp: number): S
   }
 
   if (item.type === 'contextCompaction') {
-    // Codex records no trigger or token counts on the item.
     return { messageId: item.id, role: 'system', content: '', compaction: {}, timestamp }
   }
 
@@ -587,8 +570,6 @@ export function codexItemToMessage(item: CodexHistoryItem, timestamp: number): S
   }
 
   if (item.type === 'imageGeneration') {
-    // Resolve the image path once, here in the main process, so the renderer's
-    // transcript loader just reads `path` instead of re-walking the raw item.
     return {
       role: 'tool',
       content: '',
@@ -617,12 +598,6 @@ export function codexItemToMessage(item: CodexHistoryItem, timestamp: number): S
   }
 }
 
-/**
- * Rebuild one persisted Codex turn with a real end timestamp. `thread/read`
- * stores timing on the turn rather than its individual items; stamping the last
- * visible message with that completion time preserves the turn duration after
- * the renderer reloads the transcript.
- */
 export function codexTurnToMessages(turn: CodexTurnHistory): SessionLoadMessage[] {
   const startedAt = toEpochMs(turn.startedAt)
   const messages = (turn.items ?? [])
@@ -631,7 +606,6 @@ export function codexTurnToMessages(turn: CodexTurnHistory): SessionLoadMessage[
   return completeCodexTurnMessages(turn, messages)
 }
 
-/** Apply turn-level timing and failure state after full or paginated item reads. */
 export function completeCodexTurnMessages(turn: CodexTurnHistory, messages: SessionLoadMessage[]): SessionLoadMessage[] {
   const startedAt = toEpochMs(turn.startedAt)
   const durationMs = parsedFiniteNumber(turn.durationMs)
@@ -662,7 +636,6 @@ export function completeCodexTurnMessages(turn: CodexTurnHistory, messages: Sess
   return messages
 }
 
-/** Convert only the newest turns needed for a windowed renderer hydration. */
 export function codexTurnsToMessages(
   turns: CodexTurnHistory[],
   limit?: number,
@@ -690,7 +663,6 @@ export function codexSubagentActivityInput(item: {
   agentPath?: unknown
 }): string {
   const agentPath = parsedString(item.agentPath) ?? ''
-  // Codex names a sub-agent by a `/` path of agent names, not a file path.
   // oxlint-disable-next-line solus/host-path-separators
   const taskName = agentPath.split('/').filter(Boolean).at(-1)?.replaceAll('_', ' ') || 'Sub-agent'
   return JSON.stringify({
@@ -717,8 +689,6 @@ function reasoningParts<Value>(value: Value): string[] {
   return parsed.data.map(part => (typeof part === 'string' ? part : part.text ?? '').trim()).filter(Boolean)
 }
 
-/** Codex can return either field or both. Keep paragraph boundaries and omit
- * content already represented in the summary. */
 export function codexReasoningText<Summary, Content>(item: { type?: string; summary?: Summary; content?: Content }): string {
   if (item.type !== 'reasoning') return ''
   const summary = reasoningParts(item.summary)
@@ -752,7 +722,6 @@ export function codexToolNameForItem(item: { type?: string; name?: string; serve
       return 'Edit'
     case 'mcpToolCall':
     case 'mcp_tool_call':
-      // A Solus tool Codex never defers comes from a second server; it is the same tool.
       if (item.server === SOLUS_DIRECT_MCP_SERVER) return item.tool ? `${SOLUS_MCP_SERVER}.${item.tool}` : 'MCP Tool'
       return item.server && item.tool ? `${item.server}.${item.tool}` : item.name || 'MCP Tool'
     case 'dynamicToolCall':
@@ -773,14 +742,9 @@ export function codexToolNameForItem(item: { type?: string; name?: string; serve
   }
 }
 
-// ─── Codex image-artifact extraction ───
-// Codex's native ImageGeneration tool returns the generated image under one of
-// several keys (a file path) or inline as a data URL. Both the live event
-// normalizer and the history loader use this single helper so there is one
-// source of truth for "where's the image".
 
-/** Resolve the on-disk image path for a Codex imageGeneration item, persisting
- *  inline data URLs to a temp file. Returns null when nothing renderable exists. */
+
+
 export function codexImageArtifactPath<Value>(value: Value): string | null {
   const parsed = imageArtifactNodeSchema.safeParse(value)
   if (!parsed.success) return null
@@ -886,18 +850,10 @@ export function approvalPolicyFor(mode: PermissionMode): AskForApproval {
   }
 }
 
-/** `auto` hands approvals to Codex's reviewer; every other mode asks the user.
- *  Sent on every thread and turn: a resumed thread otherwise keeps its last reviewer. */
 export function approvalsReviewerFor(mode: PermissionMode): ApprovalsReviewer {
   return mode === 'auto' ? 'auto_review' : 'user'
 }
 
-/**
- * `writableRoots` are the session folders the turn may write besides its
- * working directory, as resolved absolute paths. Only the `workspaceWrite`
- * policy has roots: a read-only policy writes nowhere, and full access writes
- * everywhere.
- */
 export function sandboxPolicyFor(mode: PermissionMode, writableRoots: readonly string[] = []): SandboxPolicy {
   switch (mode) {
     case 'supervised': return { type: 'readOnly', networkAccess: false }
@@ -968,8 +924,6 @@ export function isInterruptedTurnStatus<Status>(status: Status): boolean {
 const BACKGROUND_COMMAND_TEXT_CHARS = 400
 const BACKGROUND_OUTPUT_TAIL_CHARS = 4_000
 
-/** The prompt that wakes a Codex session when a command it left running after
- *  its turn ends: the command, its exit code, and the end of its output. */
 export function codexBackgroundCommandWake(item: { command: string; exitCode?: number | null; aggregatedOutput?: string | null }): string {
   const command = item.command.length > BACKGROUND_COMMAND_TEXT_CHARS
     ? `${cutText(item.command, BACKGROUND_COMMAND_TEXT_CHARS)}…`
@@ -983,9 +937,6 @@ export function codexBackgroundCommandWake(item: { command: string; exitCode?: n
 
 const SUBAGENT_REPORT_CHARS = 4_000
 
-/** The prompt that wakes a Codex session when a native sub-agent it started
- *  ends on its own after the session's turn ended: which child, how it ended,
- *  and the start of its report. Codex does not wake the parent for it. */
 export function codexSubagentWake(child: { threadId: string; status: 'completed' | 'failed'; report: string }): string {
   const report = child.report.trim()
   const bounded = report.length > SUBAGENT_REPORT_CHARS ? `${cutText(report, SUBAGENT_REPORT_CHARS)}…` : report

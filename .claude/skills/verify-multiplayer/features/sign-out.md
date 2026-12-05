@@ -29,5 +29,5 @@ Preconditions:
 ## Gotchas
 
 - The scenarios wait for the host's real delegation refresh. The Lab cloud gives account, Solus API, and control tokens a 90 s life (`DEVELOPMENT_ACCESS_TOKEN_TTL_SECONDS`, development only; production keeps 300 s), and the host refreshes in a token's last minute, so each wait is about 30 s. The host learns of the sign-out only from the refused refresh; nothing shortcuts it.
-- `authRenew` on a token-dialed socket is not driven here; `tests/unit/account-present.test.ts` covers it with `accountPresent`.
-- The second client is `solus-mobile` on purpose: reusing a revoked refresh token is a replay, which ends every grant of that client id for the person (ADR §5, accepted).
+
+- The second client is `solus-mobile` on purpose: reusing a revoked refresh token is a replay, which ends every grant of that client id for the person.

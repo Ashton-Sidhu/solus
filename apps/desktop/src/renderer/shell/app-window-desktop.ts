@@ -6,11 +6,6 @@ import type { AppMenuBarPage, AppSummary } from '@solus/contracts/apps'
 import { appIconsStore } from '@solus/workspace-ui/contexts/apps/app-icons.store.svelte'
 import { appShortcutIconPng } from '@solus/workspace-ui/contexts/apps/app-shortcut-icon'
 
-/**
- * The desktop capabilities that an app window gives the frame of its app
- * (docs/plans/app-desktop-capabilities.md §3). The main process names the
- * app from this window, so the page cannot act for another app.
- */
 export const appWindowDesktop: AppFrameDesktop = {
   async call(operation, args) {
     const result = (await localApi.appDesktopCall?.(operation, args)) ?? { ok: false, failure: desktopUnavailable() }
@@ -22,12 +17,6 @@ export const appWindowDesktop: AppFrameDesktop = {
 
 type ReportedApp = Pick<AppSummary, 'id' | 'name' | 'colorHue' | 'iconHash'>
 
-/**
- * What the main process keeps of the app in this window
- * (docs/plans/app-desktop-capabilities.md §9): whether its active version has
- * a menu-bar page, with its size, and its icon, which its menu-bar item shows
- * on every system. Each is sent again only when it changes.
- */
 export function createAppWindowReport(api: Pick<typeof localApi, 'setAppMenuBarPage' | 'setAppWindowIcon'> = localApi) {
   let sentPage: string | null = null
   let sentIcon: string | null = null

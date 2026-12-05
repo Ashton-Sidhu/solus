@@ -11,34 +11,16 @@ import { accountApi, accountMcpServer, localRpc, ownedRegisteredHost, pullAndRea
 import { hostClient, type SignedIn } from '../../src/cloud-sign-in'
 import { recordedRuns } from '../../src/oracle'
 
-/**
- * One agent profile on two hosts (docs/plans/access-model.md §0, §2.1, §2.6; plans/020
- * §2, §5). alice keeps an MCP server in her agent profile and its key in her account
- * vault; the server refuses an anonymous list, as PlanetScale does. Each of her two
- * hosts pulls the profile: the server is hers on both (owner), its connection reads
- * `connected` from the cloud, and the profile's file lands under each host's own HOME.
- *
- * The original bug: a host listed MCP tools at boot as "the host" (no person), the
- * server refused that list, and runs read only that cache, so alice's agent got no
- * tools. Here host B restarts (nothing cached), alice prompts it remotely through its
- * ticket door, and the run the mock agent receives carries the server's tools, listed
- * with her key. bob, a member of her organization, reaches host B after she shares it.
- * The share leaves host B her personal host: his run gets none of her tools, and he
- * cannot list or read her server.
- */
 
 const PROFILE_PATH = '/v1/agent-profile'
 
-/** The renderer's prompt context for a new conversation; `organizationId` is the window's organization, if any. */
 function promptContext(sessionId: string, cwd: string, organizationId: string | undefined): IpcContext {
   const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId: null, status: 'idle', workingDirectory: cwd, projectPath: cwd, gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access', preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null, organizationId }
   const settings: Partial<SettingsCtx> = { activeAgent: 'claude-code', executionPreferences: { rateLimitBehavior: 'queue' } }
   const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
-  // SAFETY: the host reads only the fields named here (run-input.ts), as organization-work relies on too.
   return { session, settings, statusBar } as IpcContext
 }
 
-/** A skill file in alice's agent profile, removed at the end. */
 async function profileFile(ctx: CloudScenarioContext, alice: SignedIn): Promise<{ skill: string; content: string }> {
   const skill = `lab-skill-${randomBytes(3).toString('hex')}`
   const content = `# ${skill}\n\nA skill from alice's account, applied on each of her hosts.\n`
@@ -56,7 +38,6 @@ async function profileFile(ctx: CloudScenarioContext, alice: SignedIn): Promise<
   return { skill, content }
 }
 
-/** One host after alice's pull: the server is hers, connected from the cloud, and the file is in the host's own home. */
 async function checkPulledOn(ctx: CloudScenarioContext, label: string, host: CloudHost, owner: LabClient, mcp: AccountMcp, file: { skill: string; content: string }): Promise<void> {
   const alice = ctx.stack.personas.alice
   const view = await pullAndRead(ctx, owner, mcp)
@@ -69,7 +50,6 @@ async function checkPulledOn(ctx: CloudScenarioContext, label: string, host: Clo
   ctx.check(`${label}: that home is inside the host's data directory`, existsSync(applied) && realpathSync(applied).startsWith(`${realpathSync(host.dataDir)}${sep}`), existsSync(applied) ? realpathSync(applied) : 'missing')
 }
 
-/** Submits a prompt on a new session; 'ok' or the refusal. */
 async function promptNewSession(client: LabClient, host: CloudHost, text: string, organizationId: string | undefined): Promise<string> {
   const sessionId = randomUUID()
   const cwd = join(host.dataDir, 'project')
@@ -105,8 +85,6 @@ export default cloudModeScenario('profile across hosts: one profile on two hosts
   const dialed = await remote.connect()
   ctx.check('alice passes host B\'s ticket door after the restart', dialed.ok, JSON.stringify(dialed))
   if (!dialed.ok) return
-  // A held delegation is saved and survives the restart (`establish` exchanges nothing again);
-  // the run's tool list below, read with her key, proves it still works.
   const refused = hostB.log().filter((entry) => entry.userId === persona.userId && (entry.msg === 'delegation_not_established' || entry.msg === 'delegation_refused'))
   ctx.check('host B kept her personal delegation across the restart', refused.length === 0, JSON.stringify(refused))
 
@@ -132,12 +110,10 @@ export default cloudModeScenario('profile across hosts: one profile on two hosts
     if (removed.status !== 204 && removed.status !== 404) throw new Error(`Removing the share answered ${removed.status}`)
   })
   remote.close()
-  // A running host reads its standing every five minutes, and at boot.
   const sharedHostB = await ctx.restartHost(hostB)
   const isShared = (read: { organizations: Array<{ organizationId: string; shared: boolean }> }) => read.organizations.some((entry) => entry.organizationId === lab && entry.shared)
   const standing = await ctx.until(() => localRpc(sharedHostB, persona, 'hostOrganizations'), isShared, 15_000)
   ctx.check('host B stands in her organization, shared', isShared(standing), JSON.stringify(standing.organizations.map((entry) => [entry.organizationId, entry.shared])))
-  // A share does not change what the machine is (plans/034-one-cloud-machine-kind.md §2): it is alice's own still.
   ctx.check('host B stays her personal host', standing.kind === 'personal' && standing.owner?.userId === persona.userId, JSON.stringify({ kind: standing.kind, owner: standing.owner }))
   const member = hostClient(sharedHostB, bob, b.hostId, { asOwner: false, organizationId: lab, organizationRole: 'member' })
   ctx.defer('bob closes his socket', async () => member.close())

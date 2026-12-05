@@ -90,8 +90,7 @@ const decodeOpenCodeSettings = Schema.decodeSync(OpenCodeSettings);
 
 const DRIVER_KIND = ProviderDriverKind.make("opencode");
 
-// A loopback server runs on this environment, but can outlive its CLI installation.
-// Its reported version may therefore differ from the installed executable after an update.
+
 export function isLocalOpenCodeServerUrl(serverUrl: string): boolean {
   const url = URL.parse(serverUrl.trim());
   if (url?.protocol !== "http:" && url?.protocol !== "https:") return false;
@@ -117,19 +116,14 @@ function openCodeNativeHome(commandPath: string): string | null {
   return match.index === 0 ? "/" : slashed.slice(0, match.index);
 }
 
-/** Update only within the installed package generation; 2.x converts the shared database in place. */
 export const openCodeUpdateFor = (generation: ProbedOpenCode["generation"]) =>
   makePackageManagedProviderMaintenanceResolver({
     provider: DRIVER_KIND,
     npmPackageName: generation === "v2" ? "@opencode/cli" : "opencode-ai",
     nativeUpdate: {
-      // `isOpenCodeNativeCommandPath` is the curl installer's own binary. Name the
-      // method so OpenCode does not have to infer it from `process.execPath`, which
-      // fails when the binary is launched through a wrapper or shim.
       args: ["upgrade", "--method", "curl"],
       isCommandPath: isOpenCodeNativeCommandPath,
       requiresCommandPath: true,
-      // The curl installer writes to `$HOME/.opencode/bin`, so point HOME at the install it replaces.
       env: (context) => {
         const home =
           openCodeNativeHome(context.realCommandPath) ??
@@ -137,7 +131,6 @@ export const openCodeUpdateFor = (generation: ProbedOpenCode["generation"]) =>
         return home ? { HOME: home } : {};
       },
     },
-    // mise's `opencode` follows releases into 2.x, so it would upgrade 1.x across that line.
     mise: { tool: "opencode", upgrade: generation === "v2" },
   });
 
@@ -155,7 +148,6 @@ function byOpenCodeRuntime<A, E, R, PE>(
   );
 }
 
-// An unread catalog keeps what the registry found before rather than the machine catalog.
 function workspaceModelsFor(
   machineModels: ReadonlyArray<ServerProviderModel>,
   cwdModels: Option.Option<ReadonlyArray<ServerProviderModel>>,
@@ -166,7 +158,6 @@ function workspaceModelsFor(
     : { models: cwdModels.value, workspaceModels: cwdModels.value };
 }
 
-// Hot reads use the last successful probe; session opens await it to select the correct protocol.
 function selectOpenCodeRuntimeAdapter(input: {
   readonly probe: OpenCodeRuntimeProbe;
   readonly resolve: Effect.Effect<ProbedOpenCode, OpenCodeRuntime.OpenCodeRuntimeError>;
@@ -297,7 +288,6 @@ export const OpenCodeDriver: ProviderDriver<
       ...config,
       enabled,
       binaryPath: expandHomePath(config.binaryPath, yield* HostProcess.HomeDirectory),
-      // The instance registry has already read a referenced password from its secret provider.
       serverPassword: settingsSecretLiteral(config.serverPassword),
     } satisfies OpenCodeSettings;
     const probeRuntime = (probeEnv: NodeJS.ProcessEnv) =>
@@ -308,8 +298,6 @@ export const OpenCodeDriver: ProviderDriver<
     const runtimeProbe = yield* makeOpenCodeRuntimeProbe(
       probeRuntime(providerProbeEnvironment(processEnv)),
     );
-    // A mise shim cannot install OpenCode offline; a session or text generation the user started
-    // may, so without a cached result it probes once online and caches what mise installed.
     const resolveRuntime =
       effectiveConfig.serverUrl.trim().length > 0
         ? runtimeProbe.get
@@ -403,7 +391,6 @@ export const OpenCodeDriver: ProviderDriver<
       ),
     });
     const catalogWatch = yield* makeOpenCode2CatalogWatch(processEnv);
-    // An external server may not have the host's cwd; without a location it uses its own default.
     const machineDirectory = (connection: OpenCode2Server.OpenCode2Connection) =>
       connection.external ? undefined : host.paths.cwd;
     const followMachineCatalog = (connection: OpenCode2Server.OpenCode2Connection) =>
@@ -412,7 +399,6 @@ export const OpenCodeDriver: ProviderDriver<
         connection.events,
         loadOpenCode2DirectoryCatalog(connection.client, machineDirectory(connection)),
       );
-    // Locations whose scan T3 saw end on the current server; a scan is announced only once.
     let scans = { url: "", scanned: new Set<string>() };
     const followScans = (connection: OpenCode2Server.OpenCode2Connection) =>
       Effect.suspend(() => {
@@ -427,7 +413,6 @@ export const OpenCodeDriver: ProviderDriver<
           Effect.forkScoped,
         );
       });
-    // A session or text generation can start the server too, and reads no catalog when it does.
     yield* Stream.runForEach(openCode2Server.connections, (connection) =>
       followScans(connection).pipe(Effect.andThen(followMachineCatalog(connection))),
     ).pipe(Effect.forkScoped);
@@ -442,7 +427,6 @@ export const OpenCodeDriver: ProviderDriver<
     const listOpenCode2Workspace = (cwd: string) =>
       openCode2Server.withConnection(({ client, events, url }) =>
         Effect.gen(function* () {
-          // OpenCode names a location by its resolved path (no trailing slash or `..`).
           const directory = pathService.resolve(cwd);
           const location = { directory };
           if (scans.url !== url) scans = { url, scanned: new Set() };
@@ -465,11 +449,9 @@ export const OpenCodeDriver: ProviderDriver<
               { concurrency: "unbounded" },
             ),
             Deferred.await(scanned),
-            // Without events no scan can be awaited, so trust the first read as before.
             stream._tag === "None" || seen.has(directory),
             processEnv,
           );
-          // A location loaded before T3 watched never announces its scan; wait for it only once.
           seen.add(directory);
           return workspace;
         }).pipe(Effect.scoped),
@@ -511,7 +493,6 @@ export const OpenCodeDriver: ProviderDriver<
       );
       if (limits === undefined) unsupportedUsageVersion = runtime.version;
       if (limits !== undefined && limits.unavailable?.reason !== "unsupported") return limits;
-      // Without a Console workspace the server reports nothing, but a local Go key still has usage.
       const legacy = yield* legacyUsageLimits;
       return limits !== undefined && legacy.unavailable?.reason === "unsupported" ? limits : legacy;
     }).pipe(
@@ -529,9 +510,6 @@ export const OpenCodeDriver: ProviderDriver<
     );
     const checkProvider = Effect.all(
       {
-        // A configured loopback server reports its running version. Probe the local
-        // CLI separately so a completed npm update is not mistaken for a failure
-        // while that independently managed server still runs the previous binary.
         installedVersion:
           effectiveConfig.enabled && isLocalOpenCodeServerUrl(effectiveConfig.serverUrl)
             ? probeOpenCodeBinary(
@@ -566,10 +544,6 @@ export const OpenCodeDriver: ProviderDriver<
       Effect.provideService(OpenCodeServerOwner.OpenCodeServerOwner, serverOwner),
       Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, openCodeRuntime),
     );
-    // The CLI writes its full JSON inventory to stdout, but the Bun-compiled binary does not
-    // flush more than one 64KB pipe buffer to a non-TTY stdout, so the piped output arrives
-    // truncated and unparseable — which degrades to an empty skill list and poisons the workspace
-    // snapshot the `$` picker reads.
     const loadWorkspaceInventory = (
       client: Parameters<typeof OpenCodeRuntime.loadOpenCodeCommands>[0],
     ) =>
@@ -582,13 +556,11 @@ export const OpenCodeDriver: ProviderDriver<
               commands: Option.getOrElse(commands, () => []),
               slashCommandsPending: Option.isNone(commands),
             })),
-            // SDK errors leave command discovery to the provider's health.
             Effect.orElseSucceed(() => ({
               commands: [],
               slashCommandsPending: undefined,
             })),
           ),
-          // A project's opencode.jsonc can define its own providers.
           models: OpenCodeRuntime.loadOpenCodeProviderCatalog(client).pipe(
             Effect.timeoutOption("10 seconds"),
             Effect.map(
@@ -674,8 +646,6 @@ export const OpenCodeDriver: ProviderDriver<
       streamSettings: snapshotSettings.streamSettings,
       haveSettingsChanged: haveProviderSnapshotSettingsChanged,
       checkProviderOnSettingsChange: () => false,
-      // A failed or still-loading catalog must recover without a manual
-      // refresh. Healthy instances need no recurring server starts.
       refreshOnInterval: (snapshot) =>
         snapshot.enabled &&
         snapshot.installed &&
@@ -688,7 +658,6 @@ export const OpenCodeDriver: ProviderDriver<
       enrichSnapshot: ({ settings, snapshot, publishSnapshot }) => {
         let enriched = snapshot;
         let catalog: ReadonlyArray<OpenCode2Model> | undefined;
-        // Each publication replaces the whole snapshot, so both sources publish their combination.
         const publishing = Semaphore.makeUnsafe(1);
         const publish = publishing.withPermit(
           Effect.suspend(() =>
@@ -742,8 +711,6 @@ export const OpenCodeDriver: ProviderDriver<
       accentColor,
       enabled,
       snapshot,
-      // A scan never installs OpenCode: without an offline probe result it fails and keeps the
-      // last inventory rather than guessing 1.x.
       snapshotForCwd: (cwd) =>
         !effectiveConfig.enabled
           ? snapshot.getSnapshot
@@ -762,7 +729,6 @@ export const OpenCodeDriver: ProviderDriver<
                   v2: Effect.all(
                     [
                       snapshot.getSnapshot,
-                      // A project's opencode.jsonc can define its own providers.
                       openCode2Server
                         .withConnection(({ client, events, url }) => {
                           const read = loadOpenCode2DirectoryCatalog(client, cwd);
@@ -787,7 +753,6 @@ export const OpenCodeDriver: ProviderDriver<
                           ),
                         ),
                       listOpenCode2Workspace(cwd).pipe(
-                        // Leaves room for the reads around the scan wait, which uses the same override.
                         Effect.timeout(
                           2 * resolveProviderProbeTimeoutMs("opencode", 10_000, processEnv),
                         ),
@@ -809,15 +774,12 @@ export const OpenCodeDriver: ProviderDriver<
                       ...workspaceModelsFor(machineSnapshot.models, cwdModels),
                       skills: openCode2SkillsToServerProviderSkills(skills),
                       slashCommands: openCode2CommandsToServerProviderSlashCommands(commands),
-                      // A finished scan lists at least the built-ins. None means it
-                      // timed out, so the registry decides from the provider's health.
                       slashCommandsPending: commands.length > 0 ? false : undefined,
                     })),
                   ),
                   v1: Effect.all([
                     snapshot.getSnapshot,
                     loadWorkspaceForCwd(cwd).pipe(
-                      // Leaves room for connection setup before the command fallback below.
                       Effect.timeout(
                         2 * resolveProviderProbeTimeoutMs("opencode", 10_000, processEnv),
                       ),

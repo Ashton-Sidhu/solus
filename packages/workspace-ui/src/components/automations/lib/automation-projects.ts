@@ -4,13 +4,6 @@ import type { ProjectPageScope } from '../../../contexts/projects/project-catalo
 import { CHAT_LABEL } from '../../../lib/paths'
 import type { ListProjectOption } from '../../ui/list-page/list-page'
 
-/**
- * The project an automation runs in (docs/plans/project-model.md §1): the
- * project its host and folder belong to, so one repository on two hosts is
- * one project. An automation with no project files under Chat, one choice
- * for every host: each run gets a new chat folder, so the saved marker is
- * what they share.
- */
 export function automationProjectKey(
   cwd: string,
   serverId: string | null,
@@ -20,14 +13,6 @@ export function automationProjectKey(
   return serverId ? projectKeyFor(serverId, cwd) : cwd
 }
 
-/**
- * The page's project selector: one row per project that holds an automation,
- * every other project a machine holds (to scope to a project before
- * automating it), and the project the page is scoped to, so the active row
- * always shows. Rows come from the shared row builder (`optionsFor`), so a
- * project has the name it has on every page. A row with no automation is the
- * history-only row — the only kind the selector offers to forget.
- */
 export function automationProjectOptions(
   automationKeys: Iterable<string>,
   otherProjectKeys: Iterable<string>,
@@ -44,8 +29,6 @@ export function automationProjectOptions(
   return options.sort((a, b) => a.label.localeCompare(b.label))
 }
 
-/** The automations a project scope shows: those whose project is the scope's
- *  project, on whichever host they run. */
 export function automationsInScope(
   automations: Automation[],
   scope: ProjectPageScope,

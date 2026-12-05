@@ -8,8 +8,7 @@ import { hostClient } from '../../src/cloud-sign-in'
 import { introducedHosts, promptContext } from '../../src/portable-hosts'
 import { recordedRuns } from '../../src/oracle'
 
-// A cloud started with SESSION_CLOUD_SYNC=false keeps no copy: host to host transfer is
-// proved in `sessions-without-cloud-copy.ts` instead.
+
 // oxlint-disable-next-line eslint/complexity -- One lifecycle owns both hosts, the API reader, and every stage of this proof.
 export default cloudModeScenario('portable sessions: two hosts use one cloud history', async ctx => {
   const { a, b, hostA, hostB, cloneA, cloneB, apiRow: apiRowOf, localRow: localRowOf } = await introducedHosts(ctx)

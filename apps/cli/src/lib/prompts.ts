@@ -1,10 +1,5 @@
 import { createInterface, type Interface } from 'node:readline/promises'
 
-/**
- * The questions `solus setup` asks in a terminal (plans/009-organization-vms.md
- * §5): one at a time, numbered choices, Enter for the default. Setup itself never
- * asks without a terminal; `isInteractive` is how it knows.
- */
 export interface Choice<T extends string> {
   value: T
   label: string

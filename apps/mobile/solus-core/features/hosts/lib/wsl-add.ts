@@ -3,31 +3,20 @@ import type { HostApi } from '@solus/client-core/host-api'
 import type { SshAddConnection } from './ssh-add'
 import { forwardedReachNote } from './ssh-add'
 
-/**
- * Adding a WSL distro of a Windows host from the phone (docs/plans/windows.md
- * §5.13). The host's settings list the distros it does not reach yet; the
- * Windows host installs Solus in the one chosen and holds a forward to it,
- * which keeps it running. Only that host reaches it until it is linked to the
- * account.
- */
 
-/** The narrow part of a host connection the add uses. */
 export interface WslAddConnection {
   readonly api: Pick<HostApi, 'hostsListWslDistros' | 'hostsAddWsl'>
   readonly events: SshAddConnection['events']
 }
 
-/** The note under a distro row: its WSL version, and whether `wsl` runs it by default. */
 export function distroNote(distro: WslDistro): string {
   return `${distro.isDefault ? 'Default · ' : ''}WSL ${distro.version}`
 }
 
-/** The distros of the host, or the reason to show instead. */
 export async function readDistros(connection: WslAddConnection): Promise<WslDistroList> {
   return connection.api.hostsListWslDistros()
 }
 
-/** Runs one add on the Windows host. Progress for this request goes to `onProgress`; the subscription ends with the call. */
 export async function runWslAdd(
   connection: WslAddConnection,
   distro: string,
@@ -43,7 +32,6 @@ export async function runWslAdd(
   }
 }
 
-/** What the screen shows after the Windows host answered. */
 export type WslAddOutcome =
   | { kind: 'forwarded'; host: ForwardedHost; note: string }
   | { kind: 'failed'; message: string }

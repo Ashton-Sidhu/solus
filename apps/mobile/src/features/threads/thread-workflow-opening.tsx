@@ -29,7 +29,6 @@ const NO_THREAD_ATOM = Atom.make<EnvironmentThread | null>(null);
 export function useWorkflowOpening(ref: ScopedThreadRef | null) {
   const messages = useMessages();
   const threadAtom = ref === null ? NO_THREAD_ATOM : environmentThreadDetails.threadAtom(ref);
-  // Selected as a primitive so an ordinary thread's updates never change the result.
   const parentId = useAtomValue(threadAtom, (thread) =>
     thread === null
       ? null
@@ -65,7 +64,6 @@ function memberRowSubagent(
   coordinatorThreadId: ThreadId,
 ) {
   return {
-    // A member's parent thread is the coordinator's thread, the one showing this opening.
     threadId: coordinatorThreadId,
     childThreadId: member.childThreadId as ThreadId | null,
     model: member.model,

@@ -2,15 +2,6 @@ import type { Completion, CompletionContext, CompletionResult, CompletionSource 
 import { z } from 'zod'
 import type { CodeProblem } from './code-marks'
 
-/**
- * What the shared code editor knows of JSON against a JSON schema: where the
- * cursor is in the document, the fields and values to complete there, and
- * the problems of a document that parses. Pure, so the rules are tested
- * without an editor.
- *
- * The schema is the part of JSON Schema the page reads; a part of another
- * shape reads as absent.
- */
 
 type SchemaValue = string | number | boolean | null
 
@@ -27,36 +18,26 @@ export interface JsonSchemaNode {
   oneOf?: JsonSchemaNode[]
 }
 
-// ─── Where the cursor is ───
 
-/** A step of a path in the document: the key of an object, or `*` for an item of an array. */
 export type JsonPathStep = string
 
 export interface JsonCursor {
-  /** The keys from the top object to the container the cursor is in. */
   path: JsonPathStep[]
-  /** A key of an object, or a value. */
   slot: 'key' | 'value'
-  /** Where the word at the cursor starts: after its opening quote, or the cursor. */
   from: number
-  /** What the reader typed of the word, without its quote. */
   typed: string
-  /** The word is in a string the reader opened. */
   isQuoted: boolean
-  /** The keys the object at the cursor already has. */
   keys: string[]
 }
 
 interface Frame {
   kind: 'object' | 'array'
-  /** The key or `*` of this container in its parent. */
   step: JsonPathStep
   expects: 'key' | 'colon' | 'value' | 'comma'
   key: string | null
   keys: string[]
 }
 
-/** A read of JSON up to the cursor: the containers it is in, from the top one. */
 class JsonScan {
   readonly stack: Frame[] = []
   constructor(private readonly text: string, private readonly at: number) {}
@@ -65,7 +46,6 @@ class JsonScan {
     return this.stack[this.stack.length - 1]
   }
 
-  /** The cursor in a word that starts at `from`: a key, or a value. */
   wordAt(from: number, isQuoted: boolean): JsonCursor | null {
     const frame = this.top
     if (!frame) return null
@@ -79,7 +59,6 @@ class JsonScan {
     return this.stack.slice(1).map((frame) => frame.step)
   }
 
-  /** A string closed before the cursor: a key, or a value that is done. */
   closeString(content: string): void {
     const frame = this.top
     if (frame?.kind === 'object' && frame.expects === 'key') {
@@ -118,7 +97,6 @@ class JsonScan {
   }
 }
 
-/** A string of the document: where it ends, its content, and whether it closed before the text ends. */
 interface JsonStringRead {
   end: number
   content: string
@@ -134,11 +112,6 @@ function readJsonString(text: string, start: number): JsonStringRead {
 
 const BARE_WORD = /[\w.+-]/
 
-/**
- * Where `at` is in a JSON document that may not parse yet: the reader is
- * typing it. Null where nothing completes: between a key and its colon, or
- * after a value before its comma.
- */
 export function jsonCursorAt(text: string, at: number): JsonCursor | null {
   const scan = new JsonScan(text, at)
   let index = 0
@@ -146,14 +119,12 @@ export function jsonCursorAt(text: string, at: number): JsonCursor | null {
     const char = text[index]
     if (char === '"') {
       const string = readJsonString(text, index)
-      // The cursor is in this string.
       if (!string.closed || string.end - 1 >= at) return scan.wordAt(index + 1, true)
       scan.closeString(string.content)
       index = string.end
       continue
     }
     if (BARE_WORD.test(char)) {
-      // A bare word: a number, true, false, or null.
       const start = index
       while (index < text.length && BARE_WORD.test(text[index])) index++
       if (index >= at) return scan.wordAt(start, false)
@@ -170,7 +141,6 @@ export function jsonCursorAt(text: string, at: number): JsonCursor | null {
   return scan.wordAt(at, false)
 }
 
-// ─── The schema at a path ───
 
 function typesOf(node: JsonSchemaNode): string[] {
   if (node.type) return node.type
@@ -178,7 +148,6 @@ function typesOf(node: JsonSchemaNode): string[] {
   return options ? [...new Set(options.flatMap(typesOf))] : []
 }
 
-/** The schema of the value at a path; null where the schema says nothing. */
 export function schemaAt(schema: JsonSchemaNode, path: readonly JsonPathStep[]): JsonSchemaNode | null {
   let node: JsonSchemaNode | null = schema
   for (const step of path) {
@@ -199,20 +168,13 @@ function isWordedType(type: string): type is keyof typeof TYPE_WORDS {
   return type in TYPE_WORDS
 }
 
-/** "text", "whole number", "boolean": a type in the words of the Operations section. */
 function typeWords(node: JsonSchemaNode): string {
   if (node.enum) return 'choice'
   const types = typesOf(node)
   return types.length === 0 ? 'any value' : types.map((type) => (isWordedType(type) ? TYPE_WORDS[type] : type)).join(' or ')
 }
 
-// ─── Completion ───
 
-/**
- * The fields and values to offer at the cursor, from the schema. In a string
- * the reader opened, the menu matches what follows the quote, and a choice
- * takes the closing quote with it.
- */
 export function jsonSchemaCompletions(text: string, at: number, schema: JsonSchemaNode): { from: number; to: number; options: Completion[] } | null {
   const cursor = jsonCursorAt(text, at)
   if (!cursor) return null
@@ -239,7 +201,6 @@ export function jsonSchemaCompletions(text: string, at: number, schema: JsonSche
   const types = typesOf(node)
   if (values.length === 0 && types.includes('boolean')) values.push(true, false)
   if (types.includes('null')) values.push(null)
-  // In a string, only text completes.
   const offered = cursor.isQuoted ? values.filter((value) => JSON_KINDS.string.safeParse(value).success) : values
   if (offered.length === 0) return null
   const options = offered.map((value): Completion => {
@@ -249,7 +210,6 @@ export function jsonSchemaCompletions(text: string, at: number, schema: JsonSche
   return { from: cursor.from, to, options }
 }
 
-/** The words beside a field in the menu: "Watch betas too. Optional, default false." */
 function fieldInfo(node: JsonSchemaNode, isRequired: boolean): string | null {
   const parts = [node.description?.trim()].filter((part): part is string => Boolean(part))
   const facts = [isRequired ? 'Required' : 'Optional']
@@ -258,7 +218,6 @@ function fieldInfo(node: JsonSchemaNode, isRequired: boolean): string | null {
   return parts.join(' ')
 }
 
-/** The completion source of an editor whose text a schema describes. */
 export function jsonSchemaCompletionSource(schema: () => JsonSchemaNode | null): CompletionSource {
   return (context: CompletionContext): CompletionResult | null => {
     const current = schema()
@@ -266,17 +225,14 @@ export function jsonSchemaCompletionSource(schema: () => JsonSchemaNode | null):
     const text = context.state.doc.toString()
     const found = jsonSchemaCompletions(text, context.pos, current)
     if (!found) return null
-    // With nothing typed, the menu opens only on request (Ctrl-Space) or after a quote.
     if (!context.explicit && found.from === context.pos && text[context.pos - 1] !== '"') return null
     return { from: found.from, to: found.to, options: found.options, validFor: /^[\w.-]*$/ }
   }
 }
 
-// ─── Problems ───
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
 
-/** Each JSON Schema type as a check of a parsed value. */
 const JSON_KINDS = {
   string: z.string(),
   number: z.number(),
@@ -291,7 +247,6 @@ function isJsonKind(type: string): type is keyof typeof JSON_KINDS {
   return type in JSON_KINDS
 }
 
-/** One key of an object in a document that parses, with where its key and its value are. */
 interface JsonEntry {
   path: JsonPathStep[]
   key: string
@@ -302,7 +257,6 @@ interface JsonEntry {
   value: JsonValue
 }
 
-/** Every key of every object in valid JSON, with its place. Null when the text does not parse. */
 export function jsonEntries(text: string): { root: JsonValue; entries: JsonEntry[]; objects: { path: JsonPathStep[]; from: number }[] } | null {
   let root: JsonValue
   try {
@@ -341,7 +295,7 @@ export function jsonEntries(text: string): { root: JsonValue; entries: JsonEntry
         const key = readString()
         const keyTo = index
         space()
-        index++ // :
+        index++
         space()
         const valueFrom = index
         const item = readValue([...path, key])
@@ -380,13 +334,11 @@ function lineAt(text: string, at: number): number {
   return line
 }
 
-/** Whether a value has a type the schema names. A type the page does not know passes. */
 function hasType(value: JsonValue, types: readonly string[]): boolean {
   if (types.length === 0) return true
   return types.some((type) => !isJsonKind(type) || JSON_KINDS[type].safeParse(value).success)
 }
 
-/** The value a wrong one plainly means: `"14"` for a number is 14, `"true"` for a boolean is true. */
 function plainValue(value: JsonValue, types: readonly string[]): JsonValue | undefined {
   const text = JSON_KINDS.string.safeParse(value)
   if (text.success) {
@@ -403,7 +355,6 @@ function plainValue(value: JsonValue, types: readonly string[]): JsonValue | und
   return undefined
 }
 
-/** The field a name was meant to be: one letter or two away, or the same in another case. */
 function closestName(name: string, names: readonly string[]): string | null {
   const lower = name.toLowerCase()
   let best: { name: string; distance: number } | null = null
@@ -428,13 +379,6 @@ function editDistance(a: string, b: string): number {
   return row[b.length]
 }
 
-/**
- * The problems of a document against its schema: a field the schema does
- * not declare, a value of the wrong type or not one of its choices, and a
- * required field that is absent. A document that does not parse has no
- * problem here: the reader is still typing it, and Run says why it is not
- * JSON.
- */
 export function jsonSchemaProblems(text: string, schema: JsonSchemaNode): CodeProblem[] {
   const parsed = jsonEntries(text)
   if (!parsed) return []

@@ -208,8 +208,43 @@
     {
       "idx": 29,
       "version": "6",
-      "when": 1796449329593,
-      "tag": "0029_vault_items",
+      "when": 1796359947958,
+      "tag": "0029_member_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1796395023615,
+      "tag": "0030_session_many_issues",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1796399709839,
+      "tag": "0031_issue_author_comments",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1796418033345,
+      "tag": "0032_codebase_project",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1796450347307,
+      "tag": "0033_drop_workspace_projects",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "6",
+      "when": 1796452078204,
+      "tag": "0034_vault_items",
       "breakpoints": true
     }
   ]

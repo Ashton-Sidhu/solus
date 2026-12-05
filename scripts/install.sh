@@ -1,37 +1,19 @@
 #!/usr/bin/env sh
-# Portable installer for the Solus standalone server.
-#
-# Downloads the packaged per-platform release (vendored Node + server + CLI),
-# verifies its checksum, and installs it as an immutable version under the
-# owned runtime directory:
-#
-#   ~/.local/share/solus/versions/<version>/   one immutable install per version
-#   ~/.local/share/solus/current               symlink to the active version
-#   ~/.local/bin/solus                         stable launcher; never version-specific
-#
-# `solus update` and the shared remote update RPC repoint `current` the same
-# way this script does, so the update-then-restart contract holds regardless
-# of who triggered it (docs/plans/host-and-provider-updates.md).
-#
-# Env overrides (mainly for testing against a release that is not published):
-#   SOLUS_VERSION          install this exact version instead of the latest release
-#   SOLUS_INSTALL_ARCHIVE   path to an already-downloaded tarball; skips the download
-#   SOLUS_INSTALL_SHA256SUMS  path to that tarball's SHA256SUMS; required with the above
-#   SOLUS_RUNTIME_DIR       overrides ~/.local/share/solus
-#   SOLUS_BIN_DIR           overrides ~/.local/bin
-#   SOLUS_RELEASE_REPO      overrides Ashton-Sidhu/solus
-#   SOLUS_INSTALL_PROGRESS  set: print `solus-progress <stage> [percent]` lines, so
-#                           a host that installs over SSH can draw a progress bar
-#
-# Flags, for one-line setup (`curl -fsSL <url> | sh -s -- --link CODE`):
-#   --setup                 run `solus setup` after installing
-#   --link CODE             run `solus setup --link CODE`: start the service and
-#                           link this host to Solus Cloud with a code from onboarding.
-#                           The code decides the kind: a personal host, or a cloud
-#                           host of an organization
-#   --address URL           optional: the HTTPS address of this machine. The internet
-#                           reaches the host there. Without it the host gets a tunnel
-#   --cloud-url URL         the Solus Cloud origin that issued the code
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 set -eu
 
@@ -64,7 +46,6 @@ detect_target() {
 }
 
 fetch() {
-  # $1 url, $2 destination
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL "$1" -o "$2"
   elif command -v wget >/dev/null 2>&1; then
@@ -74,11 +55,8 @@ fetch() {
   fi
 }
 
-# The release archive, with its download percentage as progress lines when asked.
-# curl redraws its bar with a carriage return; awk reads each redraw as a record
-# and flushes each line, so the percentage arrives while the download runs.
+
 fetch_archive() {
-  # $1 url, $2 destination
   if [ -z "${SOLUS_INSTALL_PROGRESS:-}" ] || ! command -v curl >/dev/null 2>&1; then
     fetch "$1" "$2"
     return
@@ -110,7 +88,6 @@ resolve_version() {
 }
 
 verify_sha256() {
-  # $1 file, $2 sums file, $3 artifact name
   expected=$(grep " $3\$" "$2" | awk '{print $1}')
   [ -n "$expected" ] || die "SHA256SUMS did not contain $3"
   if command -v sha256sum >/dev/null 2>&1; then
@@ -153,7 +130,6 @@ run_setup() {
   [ -z "$CLOUD_URL" ] || set -- "$@" --cloud-url "$CLOUD_URL"
   log ""
   progress setup
-  # Under `curl | sh` stdin is the rest of this script: keep it from the child.
   "$BIN_DIR/solus" "$@" </dev/null
   exit 0
 }
@@ -161,7 +137,6 @@ run_setup() {
 main() {
   parse_args "$@"
   if [ -e "$RUNTIME_DIR/current" ]; then
-    # A second run with a link code still links: the code is the point.
     [ -n "$RUN_SETUP" ] || die 'Solus is already installed. Use solus update.'
     log "Solus is already installed."
     run_setup
@@ -200,8 +175,6 @@ main() {
     mv "$stage_dir" "$version_dir"
   fi
 
-  # Use the bundled runtime for atomic symlink replacement on both platforms.
-  # `mv` can follow an existing directory symlink instead of replacing it.
   mkdir -p "$BIN_DIR"
   "$version_dir/bin/node" - "$RUNTIME_DIR" "$BIN_DIR" "$version" <<'NODE'
 const fs = require('node:fs');

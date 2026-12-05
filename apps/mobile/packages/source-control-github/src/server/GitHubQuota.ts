@@ -37,7 +37,6 @@ function quotaFromHeaders(
   return { resource, limit, remaining, resetAtMs: reset * 1_000 };
 }
 
-/** Local debits would drift: 304s and requests that never reach GitHub spend nothing. */
 export class GitHubQuota extends Context.Service<
   GitHubQuota,
   {
@@ -81,7 +80,6 @@ const make = Effect.gen(function* () {
       const key = keyOf(host, quota.resource, yield* SourceControlRateLimit.CredentialScope);
       yield* Ref.update(snapshots, (current) => {
         const previous = current.get(key);
-        // Regional responses can increase the balance within a window.
         if (previous !== undefined && quota.resetAtMs < previous.resetAtMs) return current;
         const next = new Map(current);
         next.set(key, {

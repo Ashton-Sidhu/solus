@@ -7,44 +7,26 @@ import type { WorksStore } from '../works/works.store.svelte'
 import { serversStore } from '../connections/servers.store.svelte'
 import { LOCAL_ORGANIZATION_ID } from '../../lib/organization-filter'
 
-/** How putting a Local work into an organization ended. */
 export type PublishOutcome =
   | { kind: 'committed'; cloudServerId: string }
   | { kind: 'failed'; error: string }
-  /** The machine holding the resource is not connected; nothing can be sent. */
   | { kind: 'offline' }
-  /** The organization refused: this account may not publish there. */
   | { kind: 'denied'; error: string }
 
-/** Where a Local work's upload stands, as the dialog shows it. */
 export type PublishStatus = { kind: 'pending' } | Exclude<PublishOutcome, { kind: 'committed' }>
 
 export interface PublishRequest {
-  /** The machine the resource lives on. */
   serverId: string
   resource: ShareResource
   organizationId: string
 }
 
-/**
- * A Local work leaves its machine as a cloud copy
- * (docs/plans/cloud-sharing.md §3): read from the machine, uploaded to the
- * Solus API with this client's sign-in under the same id, then marked moved on
- * the machine, which keeps its content. Every step is safe to repeat: the same
- * resource uploaded again answers as before, so an upload that stopped halfway
- * finishes the next time. A session stays on its host and is never uploaded.
- * A task is not a Solus resource: GitHub or Jira owns it, and it has no cloud
- * copy (docs/plans/provider-owned-tasks.md §4.3).
- */
 export class CloudPublication {
   works: WorksStore | null = null
-  /** One upload per resource at a time: a second request joins the first. */
   private readonly uploads = new Map<string, { organizationId: string; result: Promise<PublishOutcome> }>()
 
-  /** `onMoved` hears of every resource that left a machine, so a cache of its old home can drop it. */
   constructor(private readonly onMoved: (serverId: string, resource: ShareResource) => void = () => {}) {}
 
-  /** The workspace service that holds the resource: the server it is on, or the organization a work moved to; null while it is Local. */
   cloudHomeOf(serverId: string, resource: ShareResource): string | null {
     if (isSolusApiId(serverId)) return serverId
     if (resource.kind !== 'work') return null
@@ -52,12 +34,10 @@ export class CloudPublication {
     return organizationId && organizationId !== LOCAL_ORGANIZATION_ID ? solusApiId(organizationId) : null
   }
 
-  /** The organization's workspace service is reached through the account's directory; read it only when this client does not know the service yet. */
   async reachCloud(cloudServerId: string): Promise<void> {
     if (!workspaceFor(serversStore.workspaces, cloudServerId)) await serversStore.refreshDirectory()
   }
 
-  /** Put one Local work into one organization; a second request for the same resource joins the first. */
   upload(request: PublishRequest): Promise<PublishOutcome> {
     const key = `${request.serverId}|${request.resource.kind}|${request.resource.id}`
     const running = this.uploads.get(key)

@@ -6,14 +6,11 @@
 #include "highlights.h"
 #include "wasm-rt-impl.h"
 
-// The control block and buffer layout mirror the JavaScript glue in
-// @pierre/highlights (`HighlightsHighlighter` in dist/highlighter.js).
-// INPUT_OFFSET is its `inputPtr`: the lexers' static data ends there.
+
 #define INPUT_OFFSET 81920u
 #define INPUT_PADDING 96u
 #define MODE_UTF16_LINE_RECORDS 3u
-// Like the JavaScript glue, a small input after a large one gets a fresh
-// instance so the grown memory is released.
+
 #define RESET_AFTER_PAGES 128u
 
 struct w2c_env {
@@ -42,8 +39,7 @@ static bool in_ranges(const uint32_t ranges[][2], size_t count, uint32_t code_po
   return false;
 }
 
-// Decodes like the JavaScript glue, including its leniency for malformed
-// sequences, so both builds classify the same bytes the same way.
+
 static u32 id_class(struct w2c_env* host, u32 ptr, u32 len, bool start) {
   wasm_rt_memory_t* memory = w2c_highlights_memory(host->instance);
   if ((uint64_t)ptr + 4 > memory->size) return 0;
@@ -123,8 +119,6 @@ int64_t t3_highlights_tokenize(const uint8_t* source, size_t length, uint8_t lan
   data[1] = MODE_UTF16_LINE_RECORDS;
   write_u32(data + 2, (uint32_t)length);
 
-  // `wasm_rt_impl_try` without the exception-handling runtime this module does
-  // not use. A trap longjmps back here.
   WASM_RT_SAVE_STACK_DEPTH();
   if (WASM_RT_SETJMP(g_wasm_rt_jmp_buf) != WASM_RT_TRAP_NONE) {
     reset_instance();
@@ -132,7 +126,6 @@ int64_t t3_highlights_tokenize(const uint8_t* source, size_t length, uint8_t lan
   }
   w2c_highlights_highlight(&instance);
 
-  // The lexer can grow memory, which moves it.
   data = memory->data;
   uint32_t start = read_u32(data + 6);
   uint32_t byte_length = read_u32(data + 10);

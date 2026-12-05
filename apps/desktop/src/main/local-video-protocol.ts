@@ -6,12 +6,6 @@ import { videoMimeType } from '@solus/contracts/media-types'
 
 const log = createLogger('main', 'local-video-protocol')
 
-/**
- * `solus-local-video://local/?p=<path>` streams a video on this computer into
- * the renderer, so a video picked here uploads to a remote host without being
- * copied through IPC as base64. Host files never use it: every client loads
- * them from a signed asset URL.
- */
 export async function handleLocalVideoRequest(request: Request): Promise<Response> {
   try {
     if (request.method !== 'GET') {
@@ -25,7 +19,6 @@ export async function handleLocalVideoRequest(request: Request): Promise<Respons
     const stat = await readFileStat(filePath).catch(() => null)
     if (!stat?.isFile()) return new Response('Not found', { status: 404 })
 
-    // SAFETY: `Readable.toWeb` returns the web stream body accepted by the Fetch `Response` constructor.
     const body = Readable.toWeb(createReadStream(filePath)) as ReadableStream
     return new Response(body, {
       status: 200,

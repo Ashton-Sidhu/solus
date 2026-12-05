@@ -1,16 +1,3 @@
-/*
- * Matching and ranking. Lower scores win:
- *
- *   0    title prefix
- *   1    title match on a word boundary
- *   2    title substring
- *   4+   fuzzy subsequence, plus 0.05 per gap
- *   9+   metadata or kind-name match
- *
- * Ties break on the caller's own order, which every index supplies as recency.
- * Highlighting falls out of the same pass — a metadata-only match highlights
- * nothing, because none of the title's characters were what matched.
- */
 
 export interface TitlePart {
   text: string;
@@ -28,9 +15,6 @@ export interface Ranked<T> {
   parts: TitlePart[];
 }
 
-/** Keep source titles searchable as written, but never let embedded line breaks
- *  or tabs make a fixed-height menu row spill into its neighbours. Replacing
- *  one character with one space also keeps highlight ranges aligned. */
 function singleLine(text: string): string {
   return text.replace(/[\r\n\t]/g, " ");
 }
@@ -88,11 +72,9 @@ export function highlightParts(
 export interface Rankable {
   title: string;
   meta: string;
-  /** Included in the metadata pass so "#pull request" finds PRs by their noun. */
   kindNoun?: string;
 }
 
-/** Rank `items` against `query`, dropping non-matches. An empty query keeps all. */
 export function rank<T extends Rankable>(
   items: readonly T[],
   query: string,
@@ -113,8 +95,6 @@ export function rank<T extends Rankable>(
       score = onTitle.score;
       ranges = onTitle.ranges;
     } else {
-      // Metadata is a weaker signal, so only a prefix or word-boundary hit in it
-      // earns a row. A fuzzy subsequence across metadata matches almost anything.
       const haystack = item.kindNoun
         ? `${item.meta} ${item.kindNoun}`
         : item.meta;

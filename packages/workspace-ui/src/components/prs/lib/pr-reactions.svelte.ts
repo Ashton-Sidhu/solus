@@ -8,29 +8,19 @@ import { toasts } from '../../../lib/toasts';
 
 const KEY = Symbol('pr-reactions');
 
-/** The pull request a page writes reactions for. */
 export interface PrReactionsSubject {
   serverId: string;
   repo: RepoRef;
   number: number;
 }
 
-/** What a reaction bar and its picker ask of the page they sit on. A pull
- *  request page and an issue page each give one (`provideReactionWrites`). */
 export interface ReactionWrites {
-  /** False until the page knows where it writes. */
   readonly canWrite: boolean;
-  /** What a bar shows for a target (`null` is the page's own subject). */
   shown(targetId: string | null, read: PrReactions | undefined): PrReactions | undefined;
   toggle(targetId: string | null, content: PrReactionContent, read: PrReactions | undefined): void;
 }
 
-/** The reaction writes of one pull request page. The reactions themselves
- *  come with the pull request, its comments, and its threads; every bar on
- *  the page passes them in, and this owner shows a write over them until a
- *  read catches up (`PrReactionWrites`). */
 export class PrPageReactions implements ReactionWrites {
-  /** Changes when a write changes what a bar shows. */
   #version = $state(0);
   #writes: PrReactionWrites | null = null;
   #subjectKey: string | null = null;
@@ -38,8 +28,6 @@ export class PrPageReactions implements ReactionWrites {
 
   constructor(private readonly accountKey: () => string) {}
 
-  /** Follows the page's pull request. A new pull request, host, or account
-   *  drops the writes shown for the last one. */
   follow(subject: PrReactionsSubject | null): void {
     const accountKey = this.accountKey();
     const key = subject
@@ -77,13 +65,11 @@ export class PrPageReactions implements ReactionWrites {
     this.#subjectKey = null;
   }
 
-  /** What a bar shows for a target (`null` is the pull request itself). */
   shown(targetId: string | null, read: PrReactions | undefined): PrReactions | undefined {
     void this.#version;
     return this.#writes?.shown(targetId, read) ?? read;
   }
 
-  /** False until the page knows which pull request it writes to. */
   get canWrite(): boolean {
     void this.#version;
     return this.#writes !== null;
@@ -98,7 +84,6 @@ export class PrPageReactions implements ReactionWrites {
   }
 }
 
-/** Gives a pull request page its reaction writes. Call during component init. */
 export function providePrReactions(): PrPageReactions {
   const settings = getSettingsContext();
   const reactions = new PrPageReactions(() => settings.personal.accountKey);
@@ -107,14 +92,10 @@ export function providePrReactions(): PrPageReactions {
   return reactions;
 }
 
-/** Gives the bars and pickers under a page its reaction writes. Call during
- *  component init. */
 export function provideReactionWrites(writes: ReactionWrites): void {
   setContext(KEY, writes);
 }
 
-/** Absent outside a pull request or issue page, so a thread card in the
- *  Diff tab shows its reactions without a way to change them. */
 export function getPrReactions(): ReactionWrites | undefined {
   return getContext<ReactionWrites | undefined>(KEY);
 }

@@ -14,18 +14,11 @@
   import HostStateIcon from "./HostStateIcon.svelte";
   import { pairWithApproval, pairWithCode, pairWithoutCode } from "./add-machine";
 
-  /** "Pair with a code": an address and the 6-digit code the host shows, or
-   *  its pair link, which carries both. With only an address, Pair tries the ways
-   *  that need nobody at the host (`pairWithoutCode`), then asks for its code.
-   *  "Ask it to approve" sends an approval request only when the person chooses
-   *  it: the host's owner approves it after they compare the check code
-   *  (docs/plans/add-machine-card.md). */
   let address = $state("");
   let code = $state("");
   let phase = $state<"idle" | "pairing" | "approving">("idle");
   let error = $state<string | null>(null);
   let pairedLabel = $state<string | null>(null);
-  /** The host that paired in no way without a code: the form asks for its code while its address stays. */
   let codeNeeded = $state<{ url: string; name: string } | null>(null);
   let approval = $state<{ checkCode: string; expiresAt: number } | null>(null);
   let stopApproval: AbortController | null = null;
@@ -75,7 +68,6 @@
     phase = "approving";
     error = null;
     const checkCode = newCheckCode();
-    // The check code shows before the request goes, so the person can compare it on the other machine.
     approval = { checkCode, expiresAt: Date.now() + PAIR_APPROVAL_TTL_MS };
     const controller = new AbortController();
     stopApproval = controller;
@@ -91,7 +83,6 @@
     }
   }
 
-  // Leaving the page stops a request that still waits.
   onDestroy(() => stopApproval?.abort());
 </script>
 

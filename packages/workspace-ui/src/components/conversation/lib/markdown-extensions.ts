@@ -1,11 +1,5 @@
 import type { MarkedExtension, Token } from 'marked'
 
-/**
- * GitHub alerts (`> [!NOTE]`) and footnotes (`[^1]`) for assistant replies.
- *
- * Each token carries its body as source text. The renderer parses that text
- * again as markdown, so an alert or a footnote can hold links and code spans.
- */
 
 export const ALERT_TOKEN = 'solusAlert'
 export const FOOTNOTE_REF_TOKEN = 'solusFootnoteRef'
@@ -25,9 +19,6 @@ const FOOTNOTE_REF_RE = /^\[\^([^\]\s]+)\](?!:)/
 const FOOTNOTE_SECTION_RE = /^(?:\[\^[^\]\s]+\]:[^\n]*(?:\n(?!\[\^)(?:[ \t]+[^\n]*|[ \t]*(?=\n)))*(?:\n|$))+/
 const FOOTNOTE_DEFINITION_RE = /\[\^([^\]\s]+)\]:[ \t]*([^\n]*(?:\n(?!\[\^)[^\n]*)*)/g
 
-/** The streaming parser re-lexes only the appended tail when every tokenizer
- *  carries this marker. An alert looks only at `src` from its own block start,
- *  so it is safe; footnotes cross blocks, so they do not carry it. */
 const TAIL_WINDOW_SAFE = Symbol.for('svelte-markdown.tailWindowSafe')
 
 function alertTokenizer(src: string) {
@@ -91,14 +82,6 @@ export const footnoteMarkedExtension: MarkedExtension = {
   ],
 }
 
-/**
- * `![caption](/Users/me/Application Support/clip.mp4)` as an image. CommonMark
- * ends a destination at the first space, so the reply would show the raw
- * source. Agents are told to embed absolute paths, and the macOS data folder
- * holds a space, so this matches only an absolute or `file:` path with
- * whitespace — the one form CommonMark has already rejected. An optional
- * `"title"` at the end stays the title.
- */
 export const SPACED_IMAGE_PATH_RE = /!\[[^\]\n]*\]\((?:\/|file:)[^\n()]*\s/
 const SPACED_IMAGE_RE = /^!\[([^\]\n]*)\]\(((?:\/|file:)[^\n()]*?)(?:\s+"([^"\n]*)")?\)/
 
@@ -131,14 +114,6 @@ export const spacedImagePathMarkedExtension: MarkedExtension = {
   ],
 }
 
-/**
- * A file link and the punctuation right after it, as one token. A file chip is
- * an inline block, so a browser can break the line between the chip and its
- * `.` or `,`, and the mark then starts the next line alone. The renderer keeps
- * the two on one line. `FILE_CHIP_PUNCTUATION_RE` finds the candidates in a
- * reply. Both take only a link that `MarkdownLink` draws as a file: like
- * `parseFileHref`, a `file://` URL or a path with no scheme and no `#`.
- */
 const FILE_HREF = String.raw`(?:file:\/\/|(?![a-z][a-z0-9+.-]*:|#))[^()\s]+`
 export const FILE_CHIP_PUNCTUATION_RE = new RegExp(String.raw`\]\(${FILE_HREF}\)[.,;:!?)]`, 'i')
 const FILE_CHIP_GROUP_RE = new RegExp(String.raw`^(\[(?:\\.|[^[\]\\\n])*\]\(${FILE_HREF}\))([.,;:!?)]+)`, 'i')
@@ -146,7 +121,6 @@ const FILE_CHIP_GROUP_RE = new RegExp(String.raw`^(\[(?:\\.|[^[\]\\\n])*\]\(${FI
 function fileChipGroupTokenizer(this: { lexer: { inlineTokens(src: string): Token[] } }, src: string) {
   const match = FILE_CHIP_GROUP_RE.exec(src)
   if (!match) return undefined
-  // The link alone: lexing the punctuation with it would match this tokenizer again.
   const punctuation = { type: 'text', raw: match[2], text: match[2], escaped: false }
   return { type: FILE_CHIP_GROUP_TOKEN, raw: match[0], tokens: [...this.lexer.inlineTokens(match[1]), punctuation] }
 }
@@ -166,9 +140,6 @@ export const fileChipGroupMarkedExtension: MarkedExtension = {
   ],
 }
 
-/** Move to the footnote or back to its reference inside the same reply. Ids
- *  repeat across replies (every reply has a `[^1]`), so the lookup never
- *  leaves the reply that holds the control. */
 export function jumpWithinReply(from: HTMLElement, selector: string): void {
   const target = from.closest('.response-markdown')?.querySelector<HTMLElement>(selector)
   if (!target) return

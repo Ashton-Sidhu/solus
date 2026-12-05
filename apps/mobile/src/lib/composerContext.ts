@@ -113,7 +113,6 @@ export function createComposerContextHistory() {
       records.delete(record.contextId);
       records.set(record.contextId, record);
     }
-    // Recovery drafts can exceed the send cap. Evict undo-only entries, never live payloads.
     const limit = Math.max(COMPOSER_CONTEXT_MAX_RECORDS, current?.records.length ?? 0);
     while (records.size > limit) {
       const oldest = records.keys().next().value;
@@ -124,7 +123,6 @@ export function createComposerContextHistory() {
   };
 }
 
-/** Same identity as web: one record per machine, so mentioning it again reuses the chip. */
 export function environmentComposerContext(
   environmentId: EnvironmentId,
   label: string,
@@ -189,10 +187,6 @@ export function composerSkillLabels(
   );
 }
 
-/**
- * Like `$skill`, a typed reference waits for whitespace so `gpt-6` cannot chip on the way to
- * `gpt-6.1`. A chip already shown stays one when backspace removes the space after it.
- */
 export function collectComposerModelTokens(
   text: string,
   knownModels: { has(source: string): boolean },
@@ -218,7 +212,6 @@ export function composerContextEditorTokens(
   const citations = collectAssistantCitations(text);
   const inlineTokens = tokens.filter(
     (token) =>
-      // `$HOME` and other `$name` text that is not one of the provider's skills stays prose.
       (token.type !== "skill" || knownSkills.has(token.value)) &&
       !references.some((ref) => token.start < ref.end && token.end > ref.start) &&
       !citations.some((ref) => token.start < ref.end && token.end > ref.start),
@@ -270,7 +263,6 @@ export function referencedComposerContext(text: string, context?: OrchestrationM
   return records.length === context.records.length ? context : { version: 1 as const, records };
 }
 
-/** Uploads change attachment ids; keep context bindings attached to the same ordered file. */
 export function uploadedComposerContext(
   context: OrchestrationMessageContext | undefined,
   drafts: readonly { readonly id: string }[],
@@ -288,7 +280,6 @@ export function uploadedComposerContext(
   };
 }
 
-/** Imports with fresh identities so a pasted record cannot overwrite an existing snapshot. */
 export function reidentifyComposerContext(
   text: string,
   records: readonly ComposerContextRecord[],

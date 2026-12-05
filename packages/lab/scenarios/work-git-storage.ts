@@ -37,7 +37,6 @@ function collectLogs(label: string, directory: string | undefined, evidence: str
   rmSync(directory, { recursive: true, force: true })
 }
 
-/** Lab-issuer mode exercises the same storage flow with a local or real Cloudflare destination. */
 export default scenario('work Git storage: local restart, publication, shared editing and revoked access', async ctx => {
   const { cloudflare, account, namespace, token, provider } = artifactsConfiguration()
   const evidence = resolve('.solus-local/lab-cloud/evidence', `work-git-${Date.now()}`)

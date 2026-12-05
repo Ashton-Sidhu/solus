@@ -1,43 +1,24 @@
 import type { DeviceScreenConfig } from '@solus/contracts/device-types'
 import type { DeviceVideoPacket } from '@solus/client-core/device-hub-stream'
 
-/**
- * Decodes one device's packets for one visible surface. H.264 goes through
- * WebCodecs, configured from the host's `config` packet; JPEG (the iOS
- * fallback and seed frames) goes through `createImageBitmap`. Nothing here
- * runs while the surface is hidden: the surface closes the decoder and the
- * host stops sending. Recovery follows T3 Code's stream client (MIT,
- * pingdotgg/t3code@43bd667, packages/client-runtime/src/device/stream.ts).
- */
 
 export type DeviceVideoStatus =
   | { kind: 'connecting' }
   | { kind: 'streaming' }
-  /** This client cannot decode the stream's H.264 profile. iOS falls back to JPEG. */
   | { kind: 'unsupported'; codec: string }
   | { kind: 'ended'; detail: string }
 
-/** What a decoder hands the surface: a WebCodecs VideoFrame or an ImageBitmap in a browser. */
 export type DrawableFrame = VideoFrameLike | ImageBitmapLike
 
 export interface DeviceVideoEvents {
   present(source: DrawableFrame, width: number, height: number, kind: 'video' | 'jpeg' | 'seed'): void
   status(status: DeviceVideoStatus): void
   screen(screen: DeviceScreenConfig | null): void
-  /** The decoder drops frames until a keyframe; the stream should ask for one. */
   needsKeyframe(): void
 }
 
-/** A canvas transform `[a, b, c, d, e, f]` that draws a raw frame upright. */
 export type FrameTransform = [number, number, number, number, number, number]
 
-/**
- * How to draw an iOS frame as the user sees the screen. serve-sim streams the
- * portrait framebuffer and only reports the new orientation, so a rotated
- * portrait-native device (an iPad turned to landscape) must be turned here.
- * A landscape-shaped screen is already upright. This is the inverse of the
- * host's `iosRawPoint`, so taps land where they are drawn.
- */
 export interface DeviceFramePlacement { width: number; height: number; transform: FrameTransform }
 
 export function framePlacement(screen: DeviceScreenConfig | null, width: number, height: number): DeviceFramePlacement {
@@ -67,19 +48,16 @@ export interface EncodedChunkInit {
   data: Uint8Array
 }
 
-/** An encoded chunk as the decoder receives it. Opaque here. */
 export interface EncodedChunkLike {
   readonly type: string
 }
 
-/** The WebCodecs surface this module uses; injected so tests run without a browser. */
 export interface VideoCodecs {
   createDecoder(init: { output: (frame: VideoFrameLike) => void; error: (error: Error) => void }): VideoDecoderLike
   isConfigSupported(config: DecoderConfig): Promise<{ supported?: boolean }>
   createChunk(init: EncodedChunkInit): EncodedChunkLike
 }
 
-/** Turns a JPEG into something drawable. `createImageBitmap` in a browser. */
 export type DecodeImage = (blob: Blob) => Promise<ImageBitmapLike>
 
 export interface VideoFrameLike {
@@ -105,7 +83,6 @@ export interface VideoDecoderLike {
 const SOFT_DECODE_QUEUE = 8
 const FRAME_DURATION_US = 16_667
 
-/** WebCodecs exists only in secure contexts; plain-http remote origins lack it. */
 export function browserVideoCodecs(): VideoCodecs | null {
   if (!('VideoDecoder' in globalThis) || !('EncodedVideoChunk' in globalThis)) return null
   return {
@@ -142,7 +119,6 @@ export class DeviceVideoDecoder {
   push(header: DeviceVideoPacket, data: Uint8Array): void {
     if (this.closed) return
     if (header.streamGeneration !== this.generation) {
-      // The host restarted its upstream: nothing decodable carries over.
       this.generation = header.streamGeneration
       this.videoGeneration = null
       this.resetImages()
@@ -237,8 +213,6 @@ export class DeviceVideoDecoder {
 
   private decode(isKey: boolean, data: Uint8Array, timestamp: number | undefined): void {
     if (this.configuring && !this.decoder) {
-      // A description and its keyframe can arrive in the same network read.
-      // Keep their order while the asynchronous codec check completes.
       if (isKey) {
         this.pending.length = 0
         this.pendingOverflow = false
@@ -262,8 +236,6 @@ export class DeviceVideoDecoder {
       this.awaitingKey = false
     }
     if (decoder.decodeQueueSize > SOFT_DECODE_QUEUE) {
-      // Falling behind: skip to the next keyframe instead of growing a queue.
-      // iOS sends one only when its stream starts, so ask for it.
       this.recover()
       return
     }
@@ -277,7 +249,6 @@ export class DeviceVideoDecoder {
 
   private recover(): void {
     const config = this.config
-    // Android can send the next keyframe without repeating its codec config.
     if (config) this.configure(config.codec, config.description)
     else this.resetDecoder()
     this.streaming = false
@@ -287,15 +258,12 @@ export class DeviceVideoDecoder {
 
   private paintJpeg(data: Uint8Array, seed: boolean): void {
     if (seed && this.videoGeneration === this.generation) return
-    // Latest image wins: a frame that arrives while one decodes is skipped.
     if (this.jpegInFlight) return
     this.jpegInFlight = true
     const imageEpoch = this.imageEpoch
     void this.decodeImage(new Blob([new Uint8Array(data)], { type: 'image/jpeg' }))
       .then((bitmap) => {
         try {
-          // A cached bootstrap image can finish after live video or after a reconnect.
-          // It must never replace the newer screen, even when that screen is idle.
           if (!this.closed && imageEpoch === this.imageEpoch && (!seed || this.videoGeneration !== this.generation)) {
             this.presented(bitmap, bitmap.width, bitmap.height, seed ? 'seed' : 'jpeg')
           }
@@ -328,20 +296,17 @@ export class DeviceVideoDecoder {
     try {
       this.decoder?.close()
     } catch {
-      // Already closed.
     }
     this.decoder = null
     this.awaitingKey = true
   }
 
-  /** Release the decoder and every frame. The surface calls this when hidden. */
   close(): void {
     this.closed = true
     this.resetImages()
     this.resetDecoder()
   }
 
-  /** For tests: a pending configuration settles. */
   async settled(): Promise<void> {
     await this.configuring
   }

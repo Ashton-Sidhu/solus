@@ -10,24 +10,7 @@ import {
 import { ACCESS_TOKEN_TYPE, ACCOUNT_AUDIENCE, SOLUS_API_AUDIENCE, TOKEN_EXCHANGE_GRANT_TYPE, accountResponseSchema, directoryResponseSchema, type AccountResponse, type DirectoryResponse } from '@solus/contracts/uplink'
 import type { AccountSettingsResponse } from '@solus/contracts/settings'
 
-/**
- * One sign-in of one Solus client to the account plane
- * (docs/adr/0001-standard-authentication.md §3.2): the authorization code with PKCE
- * through the system browser, OIDC identity, and access tokens. Desktop main, mobile,
- * and the CLI use this one implementation; each gives its platform parts
- * (`BrowserAuthorizer`, `TokenStore`) and its `fetch` and clock. The web client holds no
- * grant: the account origin holds it for the website session (`web-token-session.ts`).
- *
- * A client holds one grant (docs/plans/simplify-auth-and-sync.md §3 rules 1 and 2):
- * - sign-in gives the servers token for the account plane and the Solus API together.
- *   Refresh renews it. The refresh token rotates at each refresh, and the account plane ends the
- *   whole grant when a used token comes again (§5, replay). So refreshes run one at a
- *   time, and each one saves the new refresh token before it gives out the new token.
- * - a host's token comes from a token exchange of the servers token. It rotates
- *   nothing, so exchanges for several hosts run at the same time.
- */
 
-/** What a client keeps of its sign-in. */
 export interface StoredGrant {
   refreshToken: string
   idToken: string
@@ -35,7 +18,6 @@ export interface StoredGrant {
   signedInAt: number
 }
 
-/** A stored grant as a platform store reads it back; anything else reads as no sign-in. */
 export const storedGrantSchema = z.object({
   refreshToken: z.string().min(1),
   idToken: z.string().min(1),
@@ -49,29 +31,22 @@ export const storedGrantSchema = z.object({
   signedInAt: z.number(),
 }) satisfies z.ZodType<StoredGrant>
 
-/** The platform part: where the refresh token lives. */
 export interface TokenStore {
   load(): StoredGrant | null
   save(grant: StoredGrant): void
   clear(): void
 }
 
-/** One browser step, started before the authorize address exists (the loopback port is known only then). */
 export interface BrowserAuthorization {
-  /** Where the browser comes back: desktop `http://127.0.0.1:<port>/callback`, mobile `solus://auth/callback`. */
   readonly redirectUri: string
-  /** Opens `authorizeUrl`; the callback address, or null when the person closed it, it timed out, or it was cancelled. */
   complete(authorizeUrl: URL): Promise<URL | null>
-  /** Stops the step; `complete` then resolves null. */
   cancel(): void
 }
 
-/** The platform part: how the browser step runs. */
 export interface BrowserAuthorizer {
   start(): Promise<BrowserAuthorization>
 }
 
-/** What a sign-in must remember between the authorize request and its callback. */
 export interface PendingSignIn {
   state: string
   nonce: string
@@ -87,32 +62,23 @@ export interface OAuthSessionLog {
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>
 
 export interface OAuthSessionDeps {
-  /** The account origin, which is also the issuer. `useCloudOrigin` moves a signed-out session to another one. */
   cloudOrigin: string
   clientId: string
   store: TokenStore
-  /** Absent where the client has no browser step (the CLI's device grant). */
   authorizer?: BrowserAuthorizer
-  /** Sent as `machine_name` with the authorize request, so the sign-in page can name this machine. */
   machineName?: string
   fetch: FetchLike
   now: () => number
   log?: OAuthSessionLog
-  /** Defaults to Web Crypto; a platform without it gives its own. */
   randomBytes?: (length: number) => Uint8Array
   sha256?: (data: Uint8Array) => Promise<Uint8Array>
 }
 
-/** An access token is given out until this long before its end. */
 export const ACCESS_TOKEN_RENEW_LEAD_MS = 60_000
-/** The cache key of the token for both our servers (`aud: [account, api]`). */
 const SERVERS_TOKEN_KEY = `${ACCOUNT_AUDIENCE} ${SOLUS_API_AUDIENCE}`
-/** How long a call to the account plane may take. */
 const REQUEST_TIMEOUT_MS = 15_000
-/** A delayed first reader must fetch current data instead of applying login's snapshot. */
 const STARTUP_SNAPSHOT_MAX_AGE_MS = 30_000
 
-/** The provider's metadata (OIDC Discovery) a client signs in with. */
 export const discoverySchema = z.object({
   issuer: z.string().min(1),
   authorization_endpoint: z.url(),
@@ -122,16 +88,11 @@ export const discoverySchema = z.object({
 })
 export type Discovery = z.infer<typeof discoverySchema>
 
-/** A token endpoint answer (RFC 6749 §5.1). */
 export const oauthTokenResponseSchema = z.object({
   access_token: z.string().min(1),
   expires_in: z.number().positive().optional(),
   refresh_token: z.string().min(1).optional(),
   id_token: z.string().min(1).optional(),
-  // Settings are decoded by their domain when consumed. Keep their full schema
-  // out of the web client's small authentication entry bundle.
-  // An older server sends no directory, and one this client cannot read is left out:
-  // the first directory read then asks `GET /v1/hosts`.
   startup: z.object({ account: accountResponseSchema, settings: z.json(), directory: directoryResponseSchema.optional().catch(undefined) }).optional(),
 })
 export type OAuthTokenResponse = z.infer<typeof oauthTokenResponseSchema>
@@ -147,20 +108,13 @@ const serversAccessTokenSchema = z.object({
   aud: z.array(z.string()), exp: z.number(), grant_id: z.string().min(1),
 })
 
-/** Why the account plane gave no token for one resource (RFC 6749 §5.2). */
 export interface ResourceRefusal {
   status: number
   code: string
   description: string | null
-  /** The Solus rule that refused, when one did (`solus_refusal`): `not_a_member`, `host_not_linked`, … */
   rule: string | null
 }
 
-/**
- * Whether asking again soon gets the same answer: the refusal stands until something
- * changes on the account side (the person joins, the host is shared again). A host that
- * is not linked yet may be starting, and a failure of the account plane itself may pass.
- */
 export function isLastingRefusal(refusal: ResourceRefusal): boolean {
   if (refusal.status >= 500 || refusal.status === 429) return false
   if (refusal.rule) return refusal.rule !== 'host_not_linked'
@@ -174,7 +128,6 @@ const idTokenSchema = z.object({
   nonce: z.string().optional(),
 })
 
-/** The issuer of a stored ID token. */
 const grantIssuerSchema = z.object({ iss: z.string().min(1) })
 
 interface CachedToken {
@@ -185,25 +138,20 @@ interface CachedToken {
 export class OAuthSession {
   private current: AccountState
   private grant: StoredGrant | null
-  /** The servers token, by its cache key. */
   private readonly cache = new Map<string, CachedToken>()
   private startupAccount: AccountResponse | null = null
   private startupSettings: NonNullable<OAuthTokenResponse['startup']>['settings'] | undefined
   private startupDirectory: DirectoryResponse | null = null
   private startupExpiresAt = 0
   private readonly inFlight = new Map<string, Promise<string | null>>()
-  /** The last refusal for each resource, until a token for it is issued or the grant changes. */
   private readonly refusals = new Map<string, ResourceRefusal>()
-  /** Host tokens by resource URI: each one an exchange of the servers token. */
   private readonly hostTokens = new Map<string, CachedToken>()
   private readonly hostExchanges = new Map<string, Promise<string | null>>()
-  /** Every refresh runs after the one before it: the rotated refresh token is the next one's input. */
   private refreshChain: Promise<void> = Promise.resolve()
   private discoveryRead: Promise<Discovery> | null = null
   private authorization: BrowserAuthorization | null = null
   private isEnding = false
   private readonly listeners = new Set<(state: AccountState) => void>()
-  /** The account origin this session signs in to. */
   private origin: string
 
   constructor(private readonly deps: OAuthSessionDeps) {
@@ -220,11 +168,6 @@ export class OAuthSession {
     return this.origin
   }
 
-  /**
-   * Signs in to another account origin from now on. Each token belongs to the origin
-   * that issued it, so only a session that holds no grant and runs no sign-in can
-   * move: sign out first. False when it did not move.
-   */
   useCloudOrigin(origin: string): boolean {
     if (this.grant || this.authorization || this.isEnding) return false
     if (origin === this.origin) return true
@@ -240,12 +183,6 @@ export class OAuthSession {
     return true
   }
 
-  /**
-   * The stored grant, when this origin issued it. A refresh token goes only to the
-   * origin its ID token names (`iss`); a grant of another origin reads as no sign-in
-   * and stays in the store until a sign-in or a sign-out here replaces it. Every grant
-   * this class saved has a readable issuer (`identityOf` checked it).
-   */
   private storedGrant(): StoredGrant | null {
     const grant = this.deps.store.load()
     if (!grant) return null
@@ -257,7 +194,6 @@ export class OAuthSession {
     return grant
   }
 
-  /** One reader takes each login snapshot. Refresh and later opens use the APIs. */
   takeStartupAccount(): AccountResponse | null {
     const account = !this.isEnding && this.deps.now() < this.startupExpiresAt ? this.startupAccount : null
     this.startupAccount = null
@@ -292,7 +228,6 @@ export class OAuthSession {
     return () => this.listeners.delete(listener)
   }
 
-  /** Reads the store again when no grant is held: a store can become readable after start (the desktop keychain). */
   reload(): void {
     if (this.grant) return
     const grant = this.storedGrant()
@@ -301,7 +236,6 @@ export class OAuthSession {
     this.setState(this.signedIn(grant, false))
   }
 
-  /** The browser step and the code exchange. */
   async signIn(): Promise<SignInEnd> {
     const authorizer = this.deps.authorizer
     if (!authorizer) return 'error'
@@ -325,7 +259,6 @@ export class OAuthSession {
       return 'error'
     }
     const callback = await authorization.complete(begun.authorizeUrl).catch(() => null)
-    // Cancelled, or another sign-in took its place.
     if (this.authorization !== authorization) return 'cancelled'
     this.authorization = null
     if (!callback) {
@@ -336,7 +269,6 @@ export class OAuthSession {
     return this.completeSignIn(callback, begun.pending)
   }
 
-  /** Stops a running browser step. */
   cancelSignIn(): void {
     const authorization = this.authorization
     if (!authorization) return
@@ -345,7 +277,6 @@ export class OAuthSession {
     this.restoreAfterSignIn()
   }
 
-  /** The authorize request, with a new `state`, `nonce`, and PKCE verifier. */
   async beginSignIn(redirectUri: string): Promise<{ authorizeUrl: URL; pending: PendingSignIn }> {
     const discovery = await this.discovery()
     const pending: PendingSignIn = {
@@ -373,7 +304,6 @@ export class OAuthSession {
     return { authorizeUrl, pending }
   }
 
-  /** The callback of one authorize request: checks its `state`, then exchanges the code. */
   async completeSignIn(callback: URL, pending: PendingSignIn): Promise<SignInEnd> {
     const query = callback.searchParams
     if (query.get('state') !== pending.state) return this.failSignIn('error', 'state_mismatch')
@@ -404,7 +334,6 @@ export class OAuthSession {
     return this.adopt(tokens.data, discovery, pending.nonce)
   }
 
-  /** Tokens a device grant gave (the CLI, RFC 8628): no browser step and no nonce. */
   async adoptTokens(tokens: OAuthTokenResponse): Promise<SignInEnd> {
     let discovery: Discovery
     try {
@@ -415,11 +344,6 @@ export class OAuthSession {
     return this.adopt(tokens, discovery, null)
   }
 
-  /**
-   * Revokes this client's refresh token (RFC 7009), then clears the store. A refresh
-   * that runs finishes first, so the token revoked is the newest one. The store is
-   * cleared even when the account plane does not answer.
-   */
   async signOut(): Promise<void> {
     this.cancelSignIn()
     this.isEnding = true
@@ -452,13 +376,6 @@ export class OAuthSession {
     }
   }
 
-  /**
-   * A valid access token for one resource, kept until a minute before its end. The
-   * account plane and the Solus API share the servers token; a host's token is an
-   * exchange of it. `refused` names a kept token its server refused (a host linked
-   * again since, a grant revoked elsewhere): it is not given out again. Null when
-   * signed out, when the account plane refuses this resource, or when it does not answer.
-   */
   accessToken(resource: TokenResource, options: { refused?: string } = {}): Promise<string | null> {
     if (!this.grant || this.isEnding) return Promise.resolve(null)
     if (resource.kind === 'account' || resource.kind === 'api') {
@@ -470,7 +387,6 @@ export class OAuthSession {
     return this.hostToken(uri)
   }
 
-  /** The token for both our servers: one refresh for every caller. */
   private serversToken(): Promise<string | null> {
     const cached = this.cache.get(SERVERS_TOKEN_KEY)
     if (cached && this.isFresh(cached)) return Promise.resolve(cached.token)
@@ -488,7 +404,6 @@ export class OAuthSession {
     return answer
   }
 
-  /** One host's token: an exchange of the servers token. Asks for one host share one exchange; hosts do not wait on each other. */
   private hostToken(uri: string): Promise<string | null> {
     const cached = this.hostTokens.get(uri)
     if (cached && this.isFresh(cached)) return Promise.resolve(cached.token)
@@ -508,13 +423,11 @@ export class OAuthSession {
     return token.expiresAt - ACCESS_TOKEN_RENEW_LEAD_MS > this.deps.now()
   }
 
-  /** Why the last request for this resource got no token; null when it got one, or none was refused. */
   refusal(resource: TokenResource): ResourceRefusal | null {
     if (resource.kind === 'account' || resource.kind === 'api') return this.refusals.get(SERVERS_TOKEN_KEY) ?? null
     return this.refusals.get(tokenResourceUri(resource)) ?? this.refusals.get(SERVERS_TOKEN_KEY) ?? null
   }
 
-  /** Reads `/userinfo` again with an account-plane token; the ID token was the first source. */
   async refreshIdentity(): Promise<void> {
     const grant = this.grant
     if (!grant) return
@@ -536,7 +449,6 @@ export class OAuthSession {
       return
     }
     const identity = identityClaimsSchema.safeParse(await response.json().catch(() => null))
-    // A sign-out or another sign-in during the read.
     if (!identity.success || !this.grant || this.grant.idToken !== grant.idToken) return
     this.grant = { ...this.grant, identity: identity.data }
     this.saveStore(this.grant)
@@ -564,7 +476,6 @@ export class OAuthSession {
     if (!response.ok) {
       const { code, description, rule } = await tokenErrorOf(response)
       if (code === 'invalid_grant') {
-        // The grant was revoked (sign-out elsewhere, the Devices page) or replayed.
         this.log('info', 'oauth_grant_ended')
         this.endGrant(grant)
         return null
@@ -579,7 +490,6 @@ export class OAuthSession {
       this.log('warn', 'oauth_refresh_malformed')
       return null
     }
-    // Save the rotated refresh token before the access token is used: the old one is spent.
     if (tokens.data.refresh_token && this.grant?.refreshToken === grant.refreshToken) {
       this.grant = { ...this.grant, refreshToken: tokens.data.refresh_token }
       this.saveStore(this.grant)
@@ -590,11 +500,6 @@ export class OAuthSession {
     return this.isEnding ? null : tokens.data.access_token
   }
 
-  /**
-   * A host's token (RFC 8693): the servers token, presented for one host. A servers
-   * token the account plane no longer takes is dropped and the exchange runs once more
-   * with a new one: a sign-out elsewhere then ends the grant at that refresh.
-   */
   private async exchange(uri: string, isRetry = false): Promise<string | null> {
     const subjectToken = await this.serversToken()
     if (!subjectToken || !this.grant || this.isEnding) return null
@@ -676,11 +581,6 @@ export class OAuthSession {
     return 'approved'
   }
 
-  /**
-   * The identity of an ID token. The token comes straight from the token endpoint
-   * over TLS, so the issuer is checked by TLS and not by the signature (OIDC Core
-   * §3.1.3.7, rule 6); its claims are still checked: issuer, audience, nonce, expiry.
-   */
   private identityOf(idToken: string, discovery: Discovery, nonce: string | null): AccountIdentity | null {
     const claims = decodeJwtClaims(idToken, idTokenSchema)
     if (!claims) return null
@@ -709,7 +609,6 @@ export class OAuthSession {
     return end
   }
 
-  /** After a sign-in that did not finish: the grant held before it, or none. */
   private restoreAfterSignIn(): void {
     this.setState(this.grant ? this.signedIn(this.grant, false) : { kind: 'signed-out' })
   }
@@ -732,7 +631,6 @@ export class OAuthSession {
     try {
       this.deps.store.save(grant)
     } catch (error) {
-      // The new token stays in memory: the old one is spent either way.
       this.log('warn', 'oauth_store_failed', { reason: String(error) })
     }
   }
@@ -745,7 +643,6 @@ export class OAuthSession {
     }
   }
 
-  /** The provider's metadata (OIDC Discovery), read once; a failed read is tried again next time. */
   private discovery(): Promise<Discovery> {
     if (!this.discoveryRead) {
       const read = (async () => {
@@ -781,7 +678,6 @@ export class OAuthSession {
 
   private async sha256(data: Uint8Array): Promise<Uint8Array> {
     if (this.deps.sha256) return this.deps.sha256(data)
-    // SAFETY: a fresh `Uint8Array` from TextEncoder is backed by an ArrayBuffer.
     return new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', data as Uint8Array<ArrayBuffer>))
   }
 
@@ -790,7 +686,6 @@ export class OAuthSession {
   }
 }
 
-/** OIDC Discovery §4.3: the issuer is the origin the metadata was read from. */
 function fromIssuer(discovery: Discovery, origin: string): Discovery {
   if (discovery.issuer.replace(/\/$/, '') !== origin) throw new Error('discovery_issuer_mismatch')
   return discovery
@@ -802,7 +697,6 @@ export function base64Url(bytes: Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-/** The payload of a JWT read with `schema`, unverified; null when it is not one or does not match. */
 export function decodeJwtClaims<T>(token: string, schema: z.ZodType<T>): T | null {
   const part = token.split('.')[1]
   if (!part) return null
@@ -816,7 +710,6 @@ export function decodeJwtClaims<T>(token: string, schema: z.ZodType<T>): T | nul
   }
 }
 
-/** The token endpoint's refusal (RFC 6749 §5.2): its code, and its reason and Solus rule when it gave them. */
 async function tokenErrorOf(response: Response): Promise<Omit<ResourceRefusal, 'status'>> {
   const parsed = tokenErrorSchema.safeParse(await response.json().catch(() => null))
   return parsed.success

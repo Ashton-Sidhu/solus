@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** A section that needs one server while Settings shows all servers
-   *  (docs/plans/settings-scope.md), as T3 Code's scope notice: it says why,
-   *  and each server is a button that picks it. */
   import { Button } from "../ui/button";
   import { settingsHost } from "./lib/settings-host.svelte";
 

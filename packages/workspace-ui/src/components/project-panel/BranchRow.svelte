@@ -14,6 +14,7 @@
   import { copyText, toasts } from "../../lib/toasts";
   import GitDropdown from "../GitDropdown.svelte";
   import { MiddleTruncate } from "../ui/middle-truncate";
+  import { Skeleton } from "../ui/skeleton";
   import {
     worktreeProjectRoot,
     type WorktreeEntry,
@@ -24,11 +25,7 @@
   import { checkoutFolderBranch, TASK_FOLDER_BRANCH_NOTE } from "./lib/repository-actions";
 
   interface Props {
-    /** The tab or draft whose run this row describes — see `ProjectPanel`. */
     sourceId: string;
-    /** A session folder that this row describes, in place of the working
-     *  directory of the run. Its branch changes in place: the session does
-     *  not move (docs/plans/codebases.md §8). */
     folder?: SessionFolderPlace | null;
   }
   let { sourceId, folder = null }: Props = $props();
@@ -39,7 +36,6 @@
   const environmentStore = getSessionEnvironmentStore();
   const session = getWorkspaceContext();
   const sectionRun = $derived(session.runFor(sourceId));
-  // One branch name covers each worktree of a task folder, so such a worktree keeps its branch.
   const isTaskFolderWorktree = $derived(!!folder && !sameHostPath(folder.path, folder.repositoryPath));
   const canSwitch = $derived(!isTaskFolderWorktree && (hosts.get(runHost(sectionRun))?.me.may("host.git.write") ?? true));
   const env = $derived(environmentStore.environmentIn(sectionRun, folder));
@@ -53,7 +49,6 @@
   );
   const selectedDispatchBaseBranch = $derived(cloneBaseBranch(sectionRun));
   const isWorktree = $derived(env.isolated);
-  // A dispatch in the target host's checkout works on the default branch.
   const dispatchStartLabel = $derived(startsWorktree(sectionRun) ? "New worktree" : (env.targetBranch ?? "Default branch"));
   const displayedBranch = $derived.by(() => {
     const branch = selectedDispatchWorktree?.branch ?? selectedDispatchBaseBranch ??
@@ -76,8 +71,6 @@
     environmentStore.refsFor(sectionRun ? checkoutHost(sectionRun) : session.fallbackServerId, branchRepoRoot).worktrees,
   );
 
-  // Both pickers edit a pre-flight destination. A panel on a session first
-  // opens a draft from that source, preserving its project and host.
   function destinationDraft() {
     return session.drafts.sessionDrafts.get(sourceId) ??
       session.drafts.openSessionDraft({ sourceId });
@@ -100,8 +93,6 @@
     else requestInputFocus();
   }
 
-  /** Check out a branch in a session folder. The host tells each session that
-   *  has the folder; nothing is written to the run of this tab. */
   async function switchFolderBranch(target: SessionFolderPlace, branch: string, options?: { create?: boolean }) {
     const serverId = runHost(sectionRun);
     const error = await checkoutFolderBranch(
@@ -116,7 +107,6 @@
   }
 
   function selectWorktree(worktree: WorktreeEntry) {
-    // A session folder is one place: a branch that a different worktree has stays there.
     if (folder) {
       toasts.info(`${worktree.branch} is checked out in a different worktree`);
       requestInputFocus();
@@ -159,9 +149,7 @@
   }
 </script>
 
-{#if env.branch && status}
-  <!-- Split row in the Git rows' language: the branch name copies, the caret
-       switches branch or worktree. -->
+{#if env.branch}
   <div class="split-row">
     <button
       class="branch-row"
@@ -205,10 +193,14 @@
       onSelectNewWorktree={selectNewDispatchWorktree}
     />
   {/if}
+{:else if status === undefined && (env.checkout || folder)}
+  <div class="flex min-h-8 items-center gap-2 px-2 py-[0.3125rem]" aria-hidden="true">
+    <Skeleton class="size-4 shrink-0 rounded opacity-45" />
+    <Skeleton class="h-3 w-20 rounded opacity-45" />
+  </div>
 {/if}
 
 <style>
-  /* Mirrors MenuRow, so the branch reads as the first of the Git rows. */
   .branch-row {
     min-width: 0;
     flex: 1;

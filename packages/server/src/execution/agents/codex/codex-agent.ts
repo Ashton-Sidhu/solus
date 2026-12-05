@@ -16,12 +16,9 @@ import type { InitializeResponse } from './generated/InitializeResponse'
 
 const log = createLogger('CodexAppServerClient', 'codex-agent.ts')
 const REQUEST_TIMEOUT_MS = 120_000
-// Node ends stdout before it reports the exit of a crashed process, so an
-// output end waits this long for the exit status before it fails the client.
+
 const EXIT_STATUS_GRACE_MS = 250
 const KILL_GRACE_MS = 5000
-/** The oldest Codex whose app-server protocol matches the one Solus speaks
- *  (the types in `generated/`). An older one rejects `thread/start` payloads. */
 export const MIN_CODEX_VERSION = '0.159.0'
 
 interface PendingRequest {
@@ -55,16 +52,7 @@ export class CodexAppServerClient extends EventEmitter {
   private requests = 0
   private updateBarrier: Promise<void> | null = null
 
-  /**
-   * One app-server is one login: it reads `auth.json` from its home at start. A
-   * member's seat therefore gets its own process with `CODEX_HOME` set to the
-   * seat's directory (Step 2 plan §3.3); the host's own login passes nothing.
-   */
-  /**
-   * A seat's app-server names its `codexHome` and the member's `env` from their
-   * acting identity. With neither, it is the host's own: it may start inside any
-   * caller's scope, so it takes the host environment by name.
-   */
+
   constructor(private readonly options: { codexHome?: string; launch?: LaunchOptions; binaryPath?: string; launchArgs?: string[] } = {}) {
     super()
   }
@@ -73,7 +61,6 @@ export class CodexAppServerClient extends EventEmitter {
     return this.options.codexHome
   }
 
-  /** True only after an explicit Codex operation has started the runtime. */
   get hasStarted(): boolean {
     return !!this.proc || !!this.startPromise
   }
@@ -103,11 +90,6 @@ export class CodexAppServerClient extends EventEmitter {
     }
   }
 
-  /**
-   * Writes without waiting for startup. Only the handshake inside `start()` may
-   * use this: everything else has to go through `request`, or it reaches a
-   * spawned but uninitialized app-server and is answered "Not initialized".
-   */
   private _send<T = any, Params = never>(method: string, params?: Params, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
     const proc = this.proc
     if (!proc || proc.killed || !proc.stdin.writable) throw new Error('Codex app-server is not running')
@@ -135,12 +117,6 @@ export class CodexAppServerClient extends EventEmitter {
   }
 
   async ensureStarted(): Promise<void> {
-    // The in-flight start is checked first. `start()` assigns `this.proc` the
-    // moment it spawns, long before the `initialize` handshake lands, so
-    // checking the process first let every concurrent caller through that
-    // window — at boot the renderer asks for usage, sessions and skills at
-    // once, and whichever lost the race was answered "Not initialized" and
-    // showed the provider as unavailable.
     if (this.startPromise) return this.startPromise
     if (this.proc && !this.proc.killed) return
 
@@ -168,12 +144,11 @@ export class CodexAppServerClient extends EventEmitter {
     }
   }
 
-  private async stopForUpdate(): Promise<void> {
+  async stopForUpdate(): Promise<void> {
     const proc = this.proc
     if (!proc) return
     this.stopped = true
     await new Promise<void>((resolve, reject) => {
-      // Closing stdin also reaches Codex behind the Bun/npm shims on Windows.
       const stop = setTimeout(() => stopProcess(proc), KILL_GRACE_MS)
       const deadline = setTimeout(() => {
         proc.off('close', closed)
@@ -189,25 +164,17 @@ export class CodexAppServerClient extends EventEmitter {
     this.stopped = false
     const isUpdateStart = expectedVersion !== undefined
     const codexHome = this.options.codexHome
-    // A member's app-server never borrows the host's environment.
     if (codexHome && !this.options.launch) throw new Error('A Codex seat started without its member environment.')
-    // The login-shell PATH, resolved off the main thread: a version-managed
-    // codex lives on it, and asking synchronously here blocks every request.
-    // Check it on every start so an install after boot works without a restart.
     if (!this.options.binaryPath && !findOnPath('codex', await warmCliPath())) {
       throw new Error('Codex was not found on this host. Install it through Solus setup, then try again.')
     }
     signal?.throwIfAborted()
-    // A member's app-server runs from their launch options: where they are their own Linux user, as
-    // them, with Codex's own `~/.codex`; elsewhere with their seat's directory as `CODEX_HOME`.
     const memberLaunch = codexHome ? this.options.launch : undefined
     const launch: LaunchOptions = memberLaunch
       ? memberLaunch.user ? memberLaunch : { ...memberLaunch, env: { ...memberLaunch.env, CODEX_HOME: codexHome } }
       : { env: hostCliEnv() }
     const run = launchedProcess(this.options.launch ?? launch, this.options.binaryPath ?? 'codex', [
       'app-server',
-      // A thread that Solus unloads closes at once, so a resume after it loads the thread again
-      // with new tools (docs/plans/project-mcp-servers.md); Codex's default waits 60 seconds.
       '-c',
       'thread_unload_delay_secs=0',
       '--listen',
@@ -229,8 +196,6 @@ export class CodexAppServerClient extends EventEmitter {
     })
     proc.stdout.setEncoding('utf8')
     proc.stdout.on('data', (chunk) => this.onStdout(chunk))
-    // stdout can close while the process keeps running. No response can arrive
-    // after that, so the client fails as if the process exited.
     let outputEnded = false
     proc.stdout.once('end', () => {
       if (this.proc !== proc) return
@@ -252,14 +217,11 @@ export class CodexAppServerClient extends EventEmitter {
     })
     proc.on('error', (err) => {
       log.error('app_server_start_failed', { error: err.message })
-      // A process that never spawned emits no `exit`. Keeping it would mark the
-      // client started forever, so the next request could not try again.
       if (this.proc === proc) this.proc = null
       this.rejectAll(err)
       if (!this.updateBarrier && this.listenerCount('error') > 0) this.emit('error', err)
     })
     proc.on('exit', (code, signal) => {
-      // An output end already failed this process; a newer one may be running.
       if (outputEnded || this.proc !== proc) return
       log.warn('app_server_exited', { code, signal })
       this.proc = null
@@ -287,8 +249,6 @@ export class CodexAppServerClient extends EventEmitter {
       })
     })
 
-    // A Codex too old for the protocol Solus speaks fails every later request
-    // with a decode error that names no cause. Refuse it here, with what to do.
     let incompatibility: string | null = null
     try {
       const result: InitializeResponse | undefined = await this._send('initialize', {
@@ -301,8 +261,6 @@ export class CodexAppServerClient extends EventEmitter {
       }
     } catch (err) {
       log.warn('app_server_initialize_failed', { error: err instanceof Error ? err.message : String(err) })
-      // Codex answered, and refused: its protocol is not the one Solus speaks.
-      // A process that died or hung fails the next request on its own.
       if (isUpdateStart) throw err
       if (err instanceof CodexRpcError) {
         incompatibility = `Codex refused the Solus handshake (${err.message}). Update Codex to ${MIN_CODEX_VERSION} or later, then try again.`
@@ -311,16 +269,12 @@ export class CodexAppServerClient extends EventEmitter {
     if (incompatibility) {
       log.warn('app_server_incompatible', { reason: incompatibility })
       if (isUpdateStart) throw new Error(incompatibility)
-      // Stopped, so it does not restart; the next request spawns the binary
-      // again, and an updated Codex works without restarting Solus.
       this.stopped = true
       this.proc = null
       stopProcess(proc)
       throw new Error(incompatibility)
     }
 
-    // Point Codex at the app-bundled skills via the live API rather than config,
-    // so every turn sees the Solus plugin's skills directory.
     try {
       await this._send('skills/extraRoots/set', {
         extraRoots: [join(solusPluginsDir(), 'skills')],
@@ -333,11 +287,6 @@ export class CodexAppServerClient extends EventEmitter {
   }
 
   private onStdout(chunk: string): void {
-    // The retained tail never contains a newline (every complete line is
-    // consumed below), so only the appended chunk needs scanning. Without this
-    // a multi-MB frame arriving in small chunks re-scans the whole accumulated
-    // buffer per chunk — O(n²) on large tool results — and the old
-    // slice-per-line loop copied the remaining buffer once per line on top.
     const data = this.buffer ? this.buffer + chunk : chunk
     const lines: string[] = []
     let cursor = 0
@@ -348,12 +297,9 @@ export class CodexAppServerClient extends EventEmitter {
       if (line) lines.push(line)
       idx = data.indexOf('\n', cursor)
     }
-    // Commit the tail before dispatching so a handler that resets the buffer
-    // (a process restart) is not clobbered after the loop.
     this.buffer = cursor === 0 ? data : data.slice(cursor)
     for (const line of lines) {
       try {
-        // SAFETY: Codex app-server stdout is the generated JSON-RPC protocol transport.
         this.onMessage(JSON.parse(line) as JsonRpcMessage)
       } catch {
         log.warn('non_json_stdout_ignored', { line })
@@ -400,7 +346,6 @@ export class CodexAppServerClient extends EventEmitter {
   }
 }
 
-/** SIGTERM, then SIGKILL if the process has not exited after a grace period. */
 function stopProcess(proc: ChildProcessWithoutNullStreams): void {
   proc.kill('SIGTERM')
   const timer = setTimeout(() => {
@@ -417,9 +362,6 @@ export function getCodexAppServerClient(): CodexAppServerClient {
   return sharedClient
 }
 
-/** Why this Codex cannot run Solus sessions, or null when it can. The version
- *  comes from the `initialize` user agent (`<originator>/<version> (...)`); a
- *  user agent with no version passes, so a format change never blocks Codex. */
 export function codexVersionProblem(userAgent: string | undefined): string | null {
   const version = userAgent?.match(/\/(\d+)\.(\d+)\.(\d+)/)
   if (!version) return null

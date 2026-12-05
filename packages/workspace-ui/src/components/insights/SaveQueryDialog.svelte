@@ -25,13 +25,9 @@
     }
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true });
 </script>
 
-<!-- Browser prompts are blocked or absent on some Solus clients. Naming a
-     saved query is part of the app, so it uses the same in-app modal grammar as
-     the other naming flows. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <div
@@ -79,9 +75,6 @@
 </div>
 
 <style>
-  /* Keyframes cannot be expressed as Tailwind utilities. `backwards`, not
-     `both`: a retained end transform keeps the panel on its own compositing
-     layer and blurs its text (see index.css msg-in-up note). */
   .save-query-enter {
     animation: save-query-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }

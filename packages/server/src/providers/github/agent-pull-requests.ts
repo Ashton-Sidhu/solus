@@ -165,11 +165,8 @@ async function loadSummary(client: GitHubClient, repo: RepoRef, number: number, 
   const result = await client.graphql<SummaryAnswer>(SUMMARY_QUERY, {
     owner: repo.owner, repo: repo.repo, number, body, threads: !checksOnly, headRef: `refs/pull/${number}/head`,
   }).catch((error) => {
-    // The compare can be absent for a deleted or inaccessible head. Keep
-    // the response only when GitHub places every error at that one field.
     if (error instanceof GraphqlResponseError && error.data && error.errors?.length &&
         error.errors.every(item => item.type === 'NOT_FOUND' && item.path?.join('.') === 'repository.pullRequest.baseRef.compare')) {
-      // SAFETY: GitHub returned the requested document and identified only the nullable comparison as unavailable.
       return error.data as SummaryAnswer
     }
     throw error
@@ -198,7 +195,6 @@ function stateOf(state: SummaryRow['state']): AgentPullRequestSummary['state'] {
   return state === 'OPEN' ? 'open' : 'closed'
 }
 
-/** Only completed reads get a TTL. Fresh mutations bypass both held and in-flight reads. */
 export function readAgentPullRequestSummary(client: GitHubClient, repo: RepoRef, number: number, input: { body: boolean; fresh?: boolean; checksOnly?: boolean }) {
   if (input.fresh) return loadSummary(client, repo, number, input.body, input.checksOnly)
   if (input.checksOnly) return checkSummaries.read(client, repo, String(number), undefined,
@@ -424,8 +420,6 @@ async function loadList(client: GitHubClient, repo: RepoRef, input: AgentPullReq
       : listRepositoryPullRequests(client, repo, input, first, after)
     const connection = await request.catch(error => partialListFailure(error, rows.length))
     if (connection === null) break
-    // An unindexed repository can answer an empty search despite offering a
-    // normal listing. Only an unfiltered query can use that fallback.
     if (search && !wantsSearch && page === 0 && !connection.nodes.length) {
       search = false
       after = position?.after ?? undefined

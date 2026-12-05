@@ -47,7 +47,6 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
   context,
   appContext
 ) {
-  // React Native ignores the editor's requestLayout(), which makes TextView defer caret scrolls.
   override val shouldUseAndroidLayout = true
 
   private val editor = SelectionAwareEditText(context) { appContext.currentActivity }
@@ -385,7 +384,6 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
   }
 
   fun blurEditor() {
-    // The IME belongs to the window: leave it alone when another text field holds focus.
     val focused = editor.rootView.findFocus()
     if (focused != null && focused !== editor && focused.onCheckIsTextEditor()) return
     editor.clearFocus()
@@ -401,8 +399,6 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
     val textLength = editor.text?.length ?: 0
     val safeStart = start.coerceIn(0, textLength)
     val safeEnd = end.coerceIn(0, textLength)
-    // Re-applying an unchanged selection resets the keyboard's suggestion
-    // state, so a no-op assignment must be skipped.
     if (editor.selectionStart == safeStart && editor.selectionEnd == safeEnd) return
     editor.setSelection(safeStart, safeEnd)
   }
@@ -451,9 +447,6 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
     )
 
   private fun emitSelectionChange(start: Int, end: Int) {
-    // Caret moves advance the revision counter like text edits do: a
-    // controlled payload computed before this move is stale and must fail the
-    // revision guard instead of yanking the caret back mid-typing.
     nativeEventCount += 1
     onComposerSelectionChange(
       mapOf(
@@ -465,10 +458,6 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
   }
 
   private fun emitContentSizeIfNeeded() {
-    // The laid-out text without insets. A one-line draft reports its natural width, so
-    // JS can tell whether it fits a narrower row than the one it is laid out in; past
-    // one line only the height matters. Trailing whitespace hangs past a line without
-    // wrapping it, so getLineMax leaves it out.
     val layout = editor.layout
     val contentHeight = layout?.height ?: editor.measuredHeight
     val contentWidth = singleLineContentWidth(layout)
@@ -481,8 +470,6 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
     )
   }
 
-  // A chip is one replacement span, so a tap on its right half reports the offset at its end,
-  // and a tap below the last line clamps to it; only the chip's drawn bounds count.
   private fun chipContains(token: ComposerToken, viewX: Float, viewY: Float): Boolean {
     val layout = editor.layout ?: return false
     val x = viewX - editor.totalPaddingLeft + editor.scrollX
@@ -554,8 +541,7 @@ class T3ComposerEditorView(context: Context, appContext: AppContext) : ExpoView(
     }
 }
 
-// Round up: a truncated width can match a slot the line overflows, and the composer
-// then flips between its compact and expanded rows.
+
 internal fun singleLineContentWidth(layout: Layout?): Int =
   if (layout?.lineCount == 1) ceil(layout.getLineMax(0)).toInt() else 0
 
@@ -597,8 +583,6 @@ private class ComposerChipSpan(
       it.descent = base.descent
       it.bottom = base.bottom
     }
-    // toInt() truncates; a fractional pixel would leave the span narrower than the chip
-    // draws and clip its right-hand border.
     return kotlin.math.ceil(chip.width).toInt()
   }
 
@@ -659,13 +643,8 @@ internal class SelectionAwareEditText(
   private var touchDownScrollY = 0
   private var touchDownCaret = -1
 
-  // Keeps autofill services such as SMS verification codes from writing into the draft.
   override fun getAutofillType(): Int = View.AUTOFILL_TYPE_NONE
 
-  /**
-   * Editable TextView hints do not ellipsize, so long placeholders wrap and grow the composer.
-   * Truncate the hint to the measured width instead.
-   */
   var placeholder = ""
     set(value) {
       field = value
@@ -712,8 +691,6 @@ internal class SelectionAwareEditText(
     return spans.isNotEmpty()
   }
 
-  // Mirrors the iOS key commands with Ctrl for Command. Returns `alternate`, or null to type Return.
-  // No composing-text guard: some IMEs keep a composing region over the last word while hardware typing.
   private fun returnSubmission(keyCode: Int, event: KeyEvent): Boolean? {
     val isReturn = keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
     if (!isReturn || !canSubmit() || !isFromPhysicalKeyboard(event)) return null
@@ -735,7 +712,6 @@ internal class SelectionAwareEditText(
   private fun canSubmit(): Boolean =
     submitEnabled && submitListener != null && !readOnly && isEnabled
 
-  // IMEs can send Return from device 0 without FLAG_SOFT_KEYBOARD, so only a real alphabetic keyboard counts.
   private fun isFromPhysicalKeyboard(event: KeyEvent): Boolean {
     val device = event.device
     return (event.flags and KeyEvent.FLAG_SOFT_KEYBOARD) == 0 &&
@@ -747,7 +723,6 @@ internal class SelectionAwareEditText(
   override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
     val alternate = returnSubmission(keyCode, event)
     if (alternate != null) {
-      // A held Return repeats; send once and swallow the repeats instead of typing newlines.
       if (event.repeatCount == 0) submitListener?.invoke(alternate)
       return true
     }
@@ -781,8 +756,6 @@ internal class SelectionAwareEditText(
       override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean =
         commitUnlessPasted(text) { super.commitText(text, newCursorPosition) }
 
-      // InputConnectionWrapper sends this overload straight to its target, not through the
-      // two-argument commitText.
       @RequiresApi(Build.VERSION_CODES.TIRAMISU)
       override fun commitText(
         text: CharSequence,
@@ -794,8 +767,6 @@ internal class SelectionAwareEditText(
 
       private fun commitUnlessPasted(text: CharSequence?, commit: () -> Boolean): Boolean =
         if (interceptKeyboardPaste(text)) {
-          // The keyboard now treats its composing text as replaced; a span left behind would
-          // let its next word overwrite text the paste did not remove.
           finishComposingText()
           true
         } else {
@@ -804,7 +775,6 @@ internal class SelectionAwareEditText(
     }
   }
 
-  // IME clipboard inserts replace the composing range, just like native commitText.
   private fun interceptKeyboardPaste(text: CharSequence?): Boolean {
     if (readOnly || textPasteThresholdBytes <= 0 || text == null) return false
     val value = text.toString()
@@ -819,7 +789,6 @@ internal class SelectionAwareEditText(
           length().toLong() - (composingEnd - composingStart) + value.length > maxInputChars
         val keepTyping = if (continuesWord && exceedsInputLimit && !shouldFoldText(value)) {
           val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-          // commitText has no paste flag; inspect the clipboard only for ambiguous overflow commits.
           clipboard?.primaryClip?.plainText() != value
         } else {
           false
@@ -829,8 +798,6 @@ internal class SelectionAwareEditText(
     }
   }
 
-  // Releasing a drag that scrolled the text makes ArrowKeyMovementMethod pull the caret into view.
-  // Finish Touch's drag and cancel the release instead, so the caret stays where it was.
   override fun onTouchEvent(event: MotionEvent): Boolean {
     if (event.actionMasked == MotionEvent.ACTION_DOWN) {
       touchDownScrollX = scrollX
@@ -887,7 +854,6 @@ internal class SelectionAwareEditText(
     val listener = pasteImagesListener
     if (clip == null || activity == null || listener == null) return false
     val imageUris = try {
-      // Keep the activity-scoped grant while JavaScript asynchronously reads the dropped images.
       activity.requestDragAndDropPermissions(event)
       (0 until clip.itemCount).mapNotNull { index ->
         clip.getItemAt(index).uri?.takeIf { uri ->
@@ -990,7 +956,6 @@ internal class SelectionAwareEditText(
     if (shouldIntercept) {
       pasteTextListener?.invoke(text, start, end)
     }
-    // Let EditText perform ordinary pastes, retaining its native undo history.
     return shouldIntercept
   }
 
@@ -999,7 +964,6 @@ internal class SelectionAwareEditText(
       hasLineBreaks(text, textPasteThresholdLineBreaks) ||
       text.toByteArray(Charsets.UTF_8).size >= textPasteThresholdBytes
 
-  // Solus: many short lines fold too, although they stay under the byte threshold.
   private fun hasLineBreaks(text: String, count: Int): Boolean {
     if (count <= 0) return false
     var found = 0
@@ -1009,8 +973,6 @@ internal class SelectionAwareEditText(
     return false
   }
 
-  // Match native paste's newlines, including empty items.
-  // URI-backed clips stay native: coerceToText can read a provider synchronously.
   private fun ClipData.plainText(): String? {
     var joined: StringBuilder? = null
     for (index in 0 until itemCount) {

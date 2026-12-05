@@ -1,11 +1,9 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-// Our forks ship as tarballs in deps. A pnpm patch on one is a second source of
-// truth that the next tarball silently drops, so changes go to the fork (deps/README.md).
+
 function forkTarballPatches(patchedDependencies) {
   const manifestPath = path.join(__dirname, "package.json");
-  // Release staging installs a partial workspace without the mobile app.
   if (!patchedDependencies || !fs.existsSync(manifestPath)) return [];
   const { dependencies = {} } = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   const forks = Object.keys(dependencies).filter((name) =>
@@ -26,8 +24,6 @@ module.exports = {
             "deps. Change the fork and replace the tarball instead (deps/README.md).",
         );
       }
-      // Windows installs need Linux x64 glibc binaries because WSL shares node_modules.
-      // Keep other platforms native; release scripts set their own architectures.
       // oxlint-disable-next-line t3code/no-global-process-runtime -- pnpm loads this file before any Effect runtime exists.
       if (process.platform !== "win32") return config;
       return {

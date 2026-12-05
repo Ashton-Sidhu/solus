@@ -7,42 +7,28 @@ import type { AcpStopReason, AcpSessionUpdate, AcpToolCall, AcpToolCallContent }
 
 type JsonValue = AcpToolCall['rawInput']
 
-/** How a tool call shows in the transcript: the card it gets and its input. */
 export interface AcpToolPresentation {
   toolName: string
   toolInput?: string
-  /** The call starts a subagent: it shows as a subagent card of this type. */
   isSubagent?: boolean
   subagentType?: string
 }
 
-/** An agent's own names for its tools: `null` leaves the call to the generic rule. */
 export type AcpToolNamer = (toolCall: AcpToolCall) => AcpToolPresentation | null
 type AcpBackgroundCommand = (toolCall: AcpToolCall) => boolean
 
-/**
- * An agent that reports its checklist as a tool call, not as an ACP `plan`:
- * which call carries it, and its steps. The later updates of that call name it
- * by id only.
- */
 export interface AcpStepsTool {
   isStepsCall(toolCall: AcpToolCall): boolean
-  /** The steps in the call's input; null when this update carries none. */
   stepsOf(rawInput: AcpToolCall['rawInput']): TodoItem[] | null
 }
 
-/** An agent that writes its plan as a file in plan mode: the plan a call writes, else null. */
 export interface AcpPlanTool {
   planOf(toolCall: AcpToolCall): { content: string; path: string } | null
 }
 
-/** Where the calls of an agent's subagents go: into the card of the subagent that made them. */
 export interface AcpChildCalls {
-  /** Takes each call of the turn: a subagent launch is a card its children can name. */
   note(toolCall: AcpToolCall): void
-  /** The card a call belongs in; null for a call of the agent itself. */
   parentOf(toolCallId: string): string | null
-  /** The transcript can show a call before ACP gives it an id. */
   toolIdOf?(toolCall: AcpToolCall): string
   transcript?: {
     poll(normalizer: AcpTurnNormalizer): Promise<NormalizedEvent[]>
@@ -50,15 +36,14 @@ export interface AcpChildCalls {
   }
 }
 
-/** What one turn adds to the generic rules: plan mode's plan file, and the subagents' own calls. */
 export interface AcpTurnHooks {
   planTool?: AcpPlanTool | null
   childCalls?: AcpChildCalls | null
+  failureNotice?: ((text: string) => string | null) | null
 }
 
 interface ToolState {
   index: number
-  /** The card of the subagent that made the call. */
   parent: string | null
   kind: AcpToolCall['kind']
   title: string | null
@@ -72,17 +57,14 @@ interface ToolState {
 }
 
 const MAX_TOOL_NAME = 80
-/** A command can print far more than a card shows; its tail holds the result and the error. */
 const MAX_TOOL_OUTPUT = 64 * 1024
 const OUTPUT_CUT = '[Earlier output left out]\n\n'
 
-/** The output's tail, cut where no UTF-16 pair is split (T3 Code's rule in `AntigravityProtocol.ts`). */
 export function boundToolOutput(text: string): string {
   if (text.length <= MAX_TOOL_OUTPUT) return text
   return OUTPUT_CUT + text.slice(-MAX_TOOL_OUTPUT).replace(/^[\uDC00-\uDFFF]/, '')
 }
 
-/** The names agents give a command, a path, and an output in a tool's raw input and output. */
 const commandInputSchema = z.looseObject({ command: z.string().optional(), CommandLine: z.string().optional(), cmd: z.string().optional() })
 const pathInputSchema = z.looseObject({ path: z.string().optional(), file_path: z.string().optional(), filePath: z.string().optional(), absolute_path: z.string().optional() })
 const outputFieldsSchema = z.looseObject({ output: z.string().optional(), stdout: z.string().optional(), content: z.string().optional(), result: z.string().optional() })
@@ -97,14 +79,8 @@ function pathOf(rawInput: JsonValue | undefined): string | null {
   return input.success ? input.data.path || input.data.file_path || input.data.filePath || input.data.absolute_path || null : null
 }
 
-/**
- * The Solus card for an ACP tool call, from its kind: the shapes the clients
- * already draw for Claude's tools. Anything else keeps the agent's own title.
- */
 export function presentAcpTool(tool: Pick<ToolState, 'kind' | 'title' | 'rawInput' | 'locations' | 'diff'>): AcpToolPresentation {
   const path = tool.diff?.path ?? tool.locations?.[0]?.path ?? pathOf(tool.rawInput)
-  // A card keeps the name it started with, and an edit's diff often comes after
-  // its start: an edit is an `Edit` card from the start, and its input fills in.
   if (tool.kind === 'edit') {
     if (!tool.diff) return path ? { toolName: 'Edit', toolInput: JSON.stringify({ file_path: path }) } : { toolName: 'Edit' }
     return { toolName: 'Edit', toolInput: JSON.stringify({ file_path: tool.diff.path, old_string: tool.diff.oldText ?? '', new_string: tool.diff.newText }) }
@@ -136,10 +112,6 @@ function outputText(value: JsonValue | undefined): string {
   return field || JSON.stringify(value)
 }
 
-/**
- * One turn of `session/update` notifications as Solus events
- * (docs/plans/antigravity-provider.md §5.2). One instance per turn.
- */
 export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
   private readonly tools = new Map<string, ToolState>()
   private thought: { id: string; text: string } | null = null
@@ -147,9 +119,8 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
   private interrupted = false
   readonly summary: TurnSummary = { toolCallCount: 0, sawRateLimit: false, sawProtocolError: false, permissionDenials: [] }
 
-  /** The ids of the open calls that carry the agent's checklist. */
   private readonly stepsCalls = new Set<string>()
-  /** The open calls that write the plan, with the plan: a later update names the call by id only. */
+  failureReport: string | null = null
   private readonly planCalls = new Map<string, { content: string; path: string }>()
 
   constructor(
@@ -164,6 +135,11 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
       case 'agent_message_chunk': {
         const text = update.content.text
         if (update.content.type !== 'text' || !text) return []
+        const failure = this.hooks.failureNotice?.(text)
+        if (failure) {
+          this.failureReport = failure
+          return this.closeThought()
+        }
         return [...this.closeThought(), { type: 'text_chunk', text, streaming: true }]
       }
       case 'agent_thought_chunk': {
@@ -203,13 +179,11 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
     return [...this.closeThought(), ...this.projectToolCall(call, 'acp')]
   }
 
-  /** A transcript-only child call uses the same tool name, input and result projection as ACP. */
   projectToolCall(call: AcpToolCall, source: 'transcript' | 'acp' = 'transcript'): NormalizedEvent[] {
     const start = this.startTool(call, source === 'transcript')
     return [...start, ...this.updateTool(call, start.length > 0)]
   }
 
-  /** The native transcript can change while ACP is waiting for its prompt to answer. */
   async followChildTranscripts(
     signal: AbortSignal,
     work: () => Promise<AcpStopReason>,
@@ -237,7 +211,6 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
     return reason
   }
 
-  /** Whether a tool call of the turn has not ended yet. */
   hasOpenTools(released: ReadonlySet<string>): boolean {
     for (const [id, tool] of this.tools) if (!tool.done && !tool.transcriptOnly && !released.has(id)) return true
     return false
@@ -252,7 +225,6 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
     }
   }
 
-  /** Keep only the released command so later updates reach its original card. */
   detachCommand(toolCallId: string): AcpTurnNormalizer {
     const detached = new AcpTurnNormalizer(this.nameTool)
     detached.tools.set(toolCallId, this.tools.get(toolCallId)!)
@@ -263,16 +235,10 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
     this.interrupted = true
   }
 
-  /** The events that close the turn's open blocks once its prompt answered. */
   finish(): NormalizedEvent[] {
     return this.interrupted ? [] : this.closeThought()
   }
 
-  /**
-   * A file read the client served completes the agent's own open read call of
-   * that file. agy never completes a subagent's read, then fails it with the
-   * next unrelated error (T3 Code's read repair).
-   */
   completeServedRead(path: string, isClientRead: (title: string) => boolean): NormalizedEvent[] {
     for (const [toolCallId, tool] of this.tools) {
       const target = tool.locations?.[0]?.path ?? pathOf(tool.rawInput)
@@ -282,7 +248,6 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
     return []
   }
 
-  /** A checklist call shows as the session's task list, not as a tool card. */
   private pushSteps(update: AcpToolCall, stepsTool: AcpStepsTool): NormalizedEvent[] {
     if (update.status === 'completed' || update.status === 'failed') this.stepsCalls.delete(update.toolCallId)
     else this.stepsCalls.add(update.toolCallId)
@@ -290,7 +255,6 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
     return todos ? [...this.closeThought(), { type: 'progress', todos }] : []
   }
 
-  /** In plan mode, the call that writes the plan is the plan card, not a tool card; null for any other call. */
   private pushPlan(update: AcpToolCall): NormalizedEvent[] | null {
     const plan = this.planCalls.get(update.toolCallId) ?? this.hooks.planTool?.planOf(update)
     if (!plan) return null
@@ -313,7 +277,6 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
     return this.nameTool(toolCall) ?? presentAcpTool(tool)
   }
 
-  /** A `tool_call`, or the first update of a call the agent never announced. */
   private startTool(toolCall: AcpToolCall, transcriptOnly = false): NormalizedEvent[] {
     if (this.tools.has(toolCall.toolCallId)) return []
     const tool: ToolState = {
@@ -342,10 +305,8 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
     return [event]
   }
 
-  /** Takes what an update changed of a call's input; true when the card's input changed. */
   private mergeInput(tool: ToolState, toolCall: AcpToolCall, justStarted: boolean): boolean {
     let changed = false
-    // A `tool_call` event already carried the call's title and input.
     if (!justStarted) {
       if (toolCall.kind) tool.kind = toolCall.kind
       if (toolCall.title) { tool.title = toolCall.title; changed = true }
@@ -357,14 +318,12 @@ export class AcpTurnNormalizer implements TurnNormalizer<AcpSessionUpdate> {
     return changed
   }
 
-  /** `justStarted`: the `tool_call` event already carried the call's title and input. */
   private updateTool(toolCall: AcpToolCall, justStarted: boolean): NormalizedEvent[] {
     const tool = this.tools.get(toolCall.toolCallId)
     if (!tool || tool.done) return []
     if (toolCall.status) tool.status = toolCall.status
     const events: NormalizedEvent[] = []
     const inputChanged = this.mergeInput(tool, toolCall, justStarted)
-    // An update's `content` replaces the call's content (ACP): agy sends a command's output whole each time.
     const text = contentText(toolCall.content)
     if (text) tool.output = boundToolOutput(text)
     if (inputChanged || text) {

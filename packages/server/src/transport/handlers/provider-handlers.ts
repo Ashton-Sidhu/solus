@@ -39,20 +39,10 @@ import type { PrSync, SyncInterest } from '../../prs/pr-sync'
 
 const log = createLogger('main', 'provider-handlers')
 const checkoutRequests = new Map<string, Promise<PrCheckoutContext>>()
-/** How many projects one every-project read asks its code hosts about at once.
- *  Each read mostly waits on the network; the bound keeps a large workspace
- *  from opening a burst of code-host requests. */
 const PROJECT_LIST_CONCURRENCY = 6
-/** Choices one filter search answers: enough to pick from, small to send. */
 const FILTER_CHOICE_LIMIT = 50
-/** The most viewed-state changes one request may carry: a whole large diff. */
 const MAX_VIEWED_FILE_CHANGES = 3000
 
-/**
- * Resolve the provider for the current repo. Auth (token) is per-host and
- * global, so when the repo's host is unknown we fall back to GitHub — the only
- * host in v1 — so Settings can always offer a connect affordance.
- */
 async function providerForContext(ctx: IpcContext): Promise<Provider | null> {
   const cwd = projectScopeOf(ctx.session)
   if (cwd) {
@@ -65,15 +55,12 @@ async function providerForContext(ctx: IpcContext): Promise<Provider | null> {
   return getProvider('github') ?? null
 }
 
-/** The `{ repo, provider }` a repository's pull requests are read through.
- *  Throws with a user-facing message when the code host isn't supported. */
 export function reviewTargetForRepo(repo: RepoRef): CodeHost {
   const provider = providerForRepo(repo)
   if (!provider) throw new PrUnavailableError('unsupported-host', `PR review isn't supported for ${repo.host} yet.`)
   return { repo, provider }
 }
 
-/** A repository as a client names it: one path segment per part. */
 const repoRefSchema = z.object({
   host: z.string().min(1).max(253).regex(/^[^/\s]+$/),
   owner: z.string().min(1).max(100).regex(/^[^/\s]+$/),
@@ -84,25 +71,19 @@ const prRefSchema = z.object({
   number: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 })
 
-/** The repository a repository call names, checked and on its code host. */
 function repositoryTarget(repo: RepoRef): CodeHost {
   return reviewTargetForRepo(repoRefSchema.parse(repo))
 }
 
-/** A pull request and the code host that serves its repository. */
 interface PullRequestTarget extends CodeHost {
   number: number
 }
 
-/** The pull request a per-PR call names (docs/plans/pr-identity.md), checked,
- *  with the code host that serves its repository. No project is read. */
 export function reviewTargetForPr(ref: PrRef): PullRequestTarget {
   const { repo, number } = prRefSchema.parse(ref)
   return { ...reviewTargetForRepo(repo), number }
 }
 
-/** A project's repository and code host: its primary remote, read from the
- *  local checkout. Only project calls, which need a folder, resolve this way. */
 export async function reviewTargetFor(ctx: IpcContext): Promise<CodeHost> {
   const cwd = projectScopeOf(ctx.session)
   const repo = cwd ? await repoForScope(cwd) : null
@@ -110,21 +91,7 @@ export async function reviewTargetFor(ctx: IpcContext): Promise<CodeHost> {
   return reviewTargetForRepo(repo)
 }
 
-/**
- * Run a write against a pull request, and forget what the write invalidates.
- *
- * The forgetting belongs here rather than in each handler. A write changes the
- * pull request it touched and reorders every listing that pull request appears
- * on, so the client that made it *and* every other client must see the action on
- * their next read without asking for it. Doing that at each call site made it
- * something thirteen handlers had to remember; doing it here makes it something
- * they cannot skip.
- *
- * A write only forgets what the index remembered; the next read goes and asks.
- * Handlers whose write answers with the pull request hand that answer to PR
- * sync, which is how every other surface and client hears of it.
- */
-/** Who changes a pull request, and where their resource roles are read. */
+
 interface PullRequestCaller {
   principal: Principal
   resources: ResourceAccess
@@ -143,18 +110,9 @@ async function writePullRequest<T>(
   return result
 }
 
-/** Resolve the revision to review. Reading a PR must not mutate local git state. */
 export async function openPrReview(ref: PrRef): Promise<PrReviewTarget> {
   const { repo, provider, number } = reviewTargetForPr(ref)
-  // Remembered, not fresh: opening a pull request is a read, and the click
-  // waits on it. The `headSha` here is only what the reviewer looks at. Every
-  // write and checkout reads the host fresh and refuses a revision that moved,
-  // and the client asks again when PR sync reports a new head.
   const pullRequest = prIndex.pullRequest(repo, provider, number)
-  // The diff base only depends on the two revisions. Where a list row already
-  // named them, ask for it beside the read: an unchanged pull request then
-  // gets its base from that answer, and only a moved one waits for a second
-  // compare after the read.
   const known = pullRequest.lastRead()
   if (known) void provider.review.getPullRequestDiffBase(repo, known).catch(() => {})
   const detail = await pullRequest.read()
@@ -174,8 +132,6 @@ export async function preparePrCheckout(ctx: IpcContext, target: PrReviewTarget,
   if (existing) return existing
   log.info('pr_checkout_requested', { host: repo.host, owner: repo.owner, repo: repo.repo, prNumber: target.number, headSha: target.headSha })
   const operation = (async (): Promise<PrCheckoutContext> => {
-    // A guard: the point is to learn whether the pull request moved since the
-    // client read it, which a remembered answer cannot say.
     const detail = await prIndex.pullRequest(repo, provider, target.number).readFresh()
     if (detail.headSha !== target.headSha) {
       throw new Error('This pull request changed. Refresh it before preparing a checkout.')
@@ -203,19 +159,6 @@ export async function preparePrCheckout(ctx: IpcContext, target: PrReviewTarget,
 
 export { prepareReviewGuidePrContext } from '../../review/pr-guide-context'
 
-/**
- * The viewer's own pull requests and the ones waiting on their review, read on
- * their own rather than found in the first page.
- *
- * The list's Authored and Review requested sections are drawn from the rows it
- * holds, and a first page holds only the most recently updated pull requests.
- * In a busy repository that page is other people's work, so an older pull
- * request of the viewer's own never reached its section. These reads find them
- * wherever they sit in the listing.
- *
- * These reads come after the page, so the list shows without waiting for them,
- * and the rows reach the list as `pr.changed`. A failed read costs only its rows.
- */
 async function priorityPullRequests(repo: RepoRef, reads: PriorityReads): Promise<PullRequestDetail[]> {
   const settled = await Promise.allSettled([
     reads.authored.then((page) => page.items),
@@ -233,20 +176,11 @@ async function priorityPullRequests(repo: RepoRef, reads: PriorityReads): Promis
   })
 }
 
-/** A project's page as a read of many projects answers it, with the account
- *  it was read as. */
 interface BatchedPage {
   page: Promise<PrListPage>
   viewer: string
 }
 
-/**
- * A page of every project, keyed by `repoKeyOf`: page one, or the next page
- * where `cursorOf` names one. Projects on one code host and account are read
- * together, so many projects cost one search. A branch lookup is read per project, as is a
- * project whose repository the read could not see. With no viewer there is no
- * batch: each project then reads alone and says why it failed.
- */
 async function batchedPages(
   targets: ReadonlyArray<CodeHost | undefined>,
   filter: PrFilter | undefined,
@@ -273,13 +207,10 @@ async function batchedPages(
   return found
 }
 
-/** A project's own scope, with no checkout of its own: a list read is an
- *  observation of the repository, not of any one session's branch. */
 function listProjectCtx(ctx: IpcContext, projectRoot: string): IpcContext {
   return { ...ctx, session: { ...ctx.session, projectPath: projectRoot, workingDirectory: projectRoot, gitContext: null } }
 }
 
-/** Run `run` for every index below `count`, at most `limit` at a time. */
 async function inPool(count: number, limit: number, run: (index: number) => Promise<void>): Promise<void> {
   let next = 0
   const worker = async (): Promise<void> => {
@@ -288,7 +219,6 @@ async function inPool(count: number, limit: number, run: (index: number) => Prom
   await Promise.all(Array.from({ length: Math.min(limit, count) }, worker))
 }
 
-/** Each priority row the page does not already hold. */
 function rowsBeyondPage(items: PullRequestDetail[], priority: PullRequestDetail[]): PullRequestDetail[] {
   const held = new Set(items.map((item) => item.number))
   const rows: PullRequestDetail[] = []
@@ -308,15 +238,12 @@ async function persistReviewCheckpoint(
   number: number,
   review: DraftReview,
 ): Promise<void> {
-  // A checkpoint lives in a checkout of the pull request's own repository.
   const own = await reviewTargetFor(ctx).catch(() => null)
   if (!own || repoKeyOf(own.repo).toLowerCase() !== repoKeyOf(repo).toLowerCase()) return
   const repoRoot = await repoRootOrScope(ctx)
   let checkpointBase = review.baseSha ?? null
   if (!checkpointBase) {
     try {
-      // General comments can originate outside the worktree-backed pane. Fetch
-      // both refs so even those successful reviews receive a mechanical base.
       const detail = await prIndex.pullRequest(repo, provider, number).read()
       await runAsync('git', ['fetch', 'origin', detail.baseRef], repoRoot)
       await runAsync('git', ['fetch', 'origin', `pull/${number}/head`], repoRoot)
@@ -338,14 +265,11 @@ async function persistReviewCheckpoint(
 export interface ProviderHandlerDeps {
   checkouts: CheckoutService
   isWorktreeInUse: (path: string) => boolean
-  /** Whether a Solus session is still mid-turn; a merge does not finish a task under one. */
   isSessionBusy: (sessionId: string) => boolean
   dispatcher: AgentDispatcher & Pick<SessionRuntime, 'seatForTurn'>
   events: HostEventPublisher
   prSync: PrSync
-  /** The one owner of running review guides. */
   guides: ReviewGuideJobs
-  /** The resource roles a pull request change is checked against. */
   resources: ResourceAccess
 }
 
@@ -363,13 +287,10 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     const provider = await providerForContext(ctx)
     if (!provider) throw new Error('No git provider is available for this repository.')
     try {
-      // Stream the device/user code to the renderer without blocking the
-      // promise — the modal shows the code while connect() keeps polling.
       return await provider.auth.connect((prompt) => {
         if (handlerCtx.clientId) deps.events.publish(handlerCtx.clientId, 'provider.deviceCodeReceived', prompt)
       })
     } catch (err) {
-      // User-initiated cancellation isn't a failure; surface it without log noise.
       if (err instanceof ConnectCancelledError) throw err
       const message = err instanceof Error ? err.message : String(err)
       log.error('provider_connect_failed', { error: message })
@@ -389,8 +310,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     await provider?.auth.disconnect()
   })
 
-  // The desktop renderer is itself a WS-paired device, so without this gate any
-  // paired phone or laptop could pull the user's GitHub token off their machine.
   server.register('githubExportCredential', async (_args, ctx): Promise<GithubDelegatedCredential> => {
     if (ctx.deviceLabel !== LOCAL_DEVICE_LABEL) {
       throw new Error('Only this device can export its GitHub credential.')
@@ -413,9 +332,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     return provider.review.getViewerProfile()
   })
 
-  // A board's project picker on a host with no checkouts — the organization's
-  // workspace service — lists repositories instead; `prList` reads a
-  // `host/owner/repo` scope without one (docs/plans/cloud-console-native-pages.md §9).
   server.register('providerRepositories', async (args) => {
     const [providerId] = args
     const provider = getProvider(providerId)
@@ -423,7 +339,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     return provider.review.listRepositories()
   })
 
-  // ─── PR review mode ─────────────────────────────────────────────────────────
 
   async function listPullRequests(
     ctx: IpcContext,
@@ -432,18 +347,13 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     cursor: string | null,
     handlerCtx: HandlerCtx,
     options: {
-      /** The project's code host, when the caller already resolved it. */
       target?: CodeHost
-      /** The page as a read of many projects answers it. */
       batched?: BatchedPage
     } = {},
   ): Promise<PrListPage> {
     const { repo, provider } = options.target ?? await reviewTargetFor(ctx)
     const viewer = options.batched?.viewer ?? await provider.review.getViewer(repo)
     const page1 = await (options.batched?.page ?? prIndex.list(repo, provider, viewer, filter, page, cursor))
-    // Copied rather than assigned into: `page1` is the index's own object, and
-    // decorating it in place would write this viewer's attention flags onto the
-    // answer every other reader shares.
     const result: PrListPage = { ...page1, items: attachReviewAttention(page1.items, viewer) }
     const cwd = projectScopeOf(ctx.session)
     const sessionId = ctx.session.agentSessionId
@@ -451,13 +361,8 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     const sessionPullRequest = branch
       ? result.items.find((pullRequest) => pullRequest.headRef === branch)
       : undefined
-    // A shared clone's branch is whatever the developer last checked out, so
-    // every session reading this list from the project root would record the
-    // same pull request. Only a session's own worktree speaks for its branch.
     const isolatedCheckout = !!ctx.session.gitContext?.worktreePath
     if (sessionId && sessionPullRequest && isolatedCheckout) {
-      // Listing is observation, so the link is a branch discovery: it never
-      // writes over a link someone made, or one a person removed.
       await linkSessionPullRequest(sessionId, {
         url: sessionPullRequest.url,
         title: sessionPullRequest.title,
@@ -470,8 +375,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
         })
       })
     }
-    // Guide warming is advisory: even resolving the local repo root happens
-    // after the PR response is ready, so it cannot delay it.
     if (cwd) void resolveRepoRoot(cwd).then((repoRoot) => {
       if (!repoRoot) return
       const isOpenPage = (!filter?.state || filter.state === 'open') && !filter?.author
@@ -497,15 +400,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     return listPullRequests(ctx, filter, page, cursor ?? null, handlerCtx)
   })
 
-  // The every-project list asks once per host. The host reads its projects
-  // side by side and answers with all of them, so the client lays the rows out
-  // once instead of reordering them as each project arrives. Where the code
-  // host can, one search answers a page of many projects (`batchedPages`);
-  // each project still gets its own listing, and continues from its cursor.
-  // Its priority rows are pushed after it (`publishPriorityRows`).
-  /** Push the rows of the sectioned list that its first page does not hold.
-   *  Most lists hold them all, and then nothing is sent. A project the batch
-   *  could not see has no rows here: its page alone is what it shows. */
   async function publishPriorityRows(
     targets: ReadonlyArray<CodeHost | undefined>,
     batched: Map<string, BatchedPage>,
@@ -539,7 +433,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     const [ctx, projectRoots, filter, cursorList] = args
     const after = cursorList ?? []
     const cursors = new Map(after.map((entry) => [entry.projectRoot, entry]))
-    // Filled by index, so the answer keeps the order the projects were named in.
     const listings: PrProjectListing[] = []
     const targets: Array<CodeHost | undefined> = []
     const projectCtxOf = (projectRoot: string) => listProjectCtx(ctx, projectRoot)
@@ -573,9 +466,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
           : { projectRoot, error: error instanceof Error ? error.message : String(error) }
       }
     })
-    // A search, an author, a branch lookup, or a later page is not the sectioned
-    // list. On a timer so the rows land after this answer: a client that has not
-    // taken its list yet has nowhere to put them.
     if (after.length === 0 && !filter?.query?.trim() && !filter?.author && !filter?.head) {
       setTimeout(() => {
         publishPriorityRows(targets, batched, filter).catch((error) => {
@@ -589,15 +479,8 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
   server.register('prSetInterest', async (args, handlerCtx) => {
     const [repo, interests, ctx] = args
     const host = repositoryTarget(repo)
-    // One set per connection and project: two checkouts of one repository on
-    // one client are two sets, and neither replaces the other. A repository
-    // read with no checkout is its own set.
     const ownerId = `${clientKey(handlerCtx)}#${ctx ? projectScopeOf(ctx.session) : repoKeyOf(host.repo).toLowerCase()}`
-    // A branch is the head it pushes to from this checkout: the name alone
-    // matches every fork's branch of that name. With no checkout there is no
-    // branch to resolve.
     const checkout = ctx ? ctx.session.gitContext?.worktreePath || ctx.session.workingDirectory : null
-    // A branch never published has no pull request: it costs no lookup.
     const resolved = (await Promise.all(interests.map(async (interest): Promise<SyncInterest | null> => {
       if (interest.kind !== 'branch') return interest
       if (!checkout) return null
@@ -619,15 +502,10 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
 
   server.register('prGetDiff', async ([request]) => {
     const { repo, provider } = reviewTargetForPr(request)
-    // A guide's diff is read out of a guide checkout with Git: execution work,
-    // even though the pull request itself is read from its code host.
     if (request.guide) {
       if (!server.servesExecution()) throw new PlaneDisabledError('prGetDiff', 'execution')
       return readPrGuidePatch(repo, request)
     }
-    // Remembered, not fresh: the guard inside compares against the `headSha`
-    // the client got from `prOpenReview`, which read this same field. A push
-    // since then surfaces through PR sync, not on every diff page.
     const detail = await prIndex.pullRequest(repo, provider, request.number).read()
     return provider.review.getPullRequestDiff(repo, detail, request)
   })
@@ -664,8 +542,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
         mergedAt: detailAfterMerge.updatedAt,
         isSessionBusy: deps.isSessionBusy,
       })
-      // A merge reaches every surface and client that draws this pull
-      // request, not only the one that ran it.
       await deps.prSync.apply({ repo, provider }, detailAfterMerge)
       return { ...result, detail: detailAfterMerge }
     })
@@ -675,7 +551,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     const [ctx, number] = args
     try {
       const { repo, provider } = await reviewTargetFor(ctx)
-      // Fresh: this is about to move local git to the pull request's revision.
       const detail = await prIndex.pullRequest(repo, provider, number).readFresh()
       if (detail.headRepo.isFork) {
         return { success: false, error: 'This pull request comes from a fork. Resolve conflicts on the contributor branch.' }
@@ -745,7 +620,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     const pullRequest = prIndex.pullRequest(repo, provider, number)
     const remembered = pullRequest.lastRead()
     const detail = await pullRequest.read()
-    // A remembered answer changes no task row; only a new observation does.
     if (detail !== remembered) await emitPullRequestTasksChanged(recordScopeOf(handlerCtx.principal), repoKeyOf(repo), number)
     return detail
   })
@@ -785,7 +659,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     const { repo, number } = reviewTargetForPr(ref)
     await assertMayChangePullRequest({ principal: handlerCtx.principal, resources: deps.resources }, repoKeyOf(repo), number)
     const reactions = await changePrReaction(repo, number, targetId, content, add)
-    // The held conversation has the old counts; the next read asks GitHub.
     prIndex.invalidate(repo)
     return reactions
   })
@@ -828,12 +701,8 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
   server.register('prListReviewerCandidates', async (args) => {
     const [ref] = args
     const { repo, provider, number } = reviewTargetForPr(ref)
-    // Fresh: access taken away since the page loaded is what this guards.
     const detail = await prIndex.pullRequest(repo, provider, number).readFresh()
     if (!detail.viewerPermissions.requestReviewers) throw new Error('You do not have permission to request reviewers.')
-    // Hand the detail on rather than the number: the candidate list only needs
-    // the author, and re-reading by number made this one handler fetch the same
-    // pull request twice.
     return provider.review.listReviewerCandidates(repo, detail)
   })
 
@@ -862,9 +731,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     })
   })
 
-  // The list's label and author filters search the repository, not only the
-  // rows a page has loaded. A read, so no permission beyond seeing the
-  // repository: the label picker of a pull request is the one that writes.
   server.register('prFilterOptions', async (args) => {
     const [ctx, field, query] = args
     const { repo, provider } = await reviewTargetFor(ctx)
@@ -893,8 +759,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
       const detail = await pullRequest.readFresh()
       if (!detail.viewerPermissions.manageLabels) throw new Error('You do not have permission to manage labels.')
       await provider.review.setLabels(repo, number, names)
-      // Announced like a lifecycle change, with the whole pull request: the
-      // list row and every other client draw labels too.
       const detailAfterWrite = await pullRequest.readFresh()
       await deps.prSync.apply({ repo, provider }, detailAfterWrite)
       return detailAfterWrite
@@ -912,8 +776,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     })
   })
 
-  // Auto-merge reaches every surface the same way as any lifecycle change:
-  // the armed badge belongs wherever this pull request is drawn.
   server.register('prEnableAutoMerge', async (args, handlerCtx) => {
     const [ref, method, expectedHeadSha] = args
     const { number } = ref
@@ -923,7 +785,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
         throw new Error('This pull request changed. Refresh it before turning on auto-merge.')
       }
       if (current.state !== 'open' || current.draft) throw new Error('Only an open pull request that is ready for review can merge on its own.')
-      // GitHub refuses to arm auto-merge on a pull request it could merge now.
       if (current.mergeStateStatus && ['clean', 'unstable', 'has_hooks'].includes(current.mergeStateStatus)) {
         throw new Error('This pull request can merge now, so auto-merge has nothing to wait for. Merge it instead.')
       }
@@ -962,8 +823,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     return disableAutoMerge(ref, principal, stackNumber)
   })
 
-  // The host's "Update branch". A merge commit unless the base branch only
-  // takes rebases, where a merge commit on the head could never land.
   server.register('prUpdateBranch', async (args, handlerCtx) => {
     const [ref, expectedHeadSha] = args
     const { number } = ref
@@ -982,8 +841,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     })
   })
 
-  // Signing reads no checkout, so a host that serves only pull request records
-  // signs too. The signed URL is served by `/api/assets/:token`.
   server.register('prMediaUrl', async (args) => {
     const [ctx, githubMediaUrl, repository] = args
     return createGithubMediaUrl(ctx, githubMediaUrl, { repository })
@@ -1000,14 +857,10 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
       }
       return { repo, opened: await provider.review.revertPullRequest(repo, number) }
     })
-    // The revert is a new pull request in this repository's list. The tasks
-    // that link the reverted one draw its revert state.
     await emitPullRequestTasksChanged(recordScopeOf(handlerCtx.principal), repoKeyOf(repo), number)
     return opened
   })
 
-  // One host operation lands the target and every open layer below it. Each
-  // layer is then read again and handed to PR sync, like a single merge.
   const mergeStack = (request: PrStackMergeRequest, principal: Principal, auto = false): Promise<PrStackMergeResult> => {
     return writePullRequest({ principal, resources: deps.resources }, request, async ({ repo, provider, pullRequest }) => {
       const current = await pullRequest.readFresh()
@@ -1055,8 +908,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
   server.register('prPendingWorkflowRuns', async (args) => {
     const [ref] = args
     const { repo, provider, number } = reviewTargetForPr(ref)
-    // Remembered, not fresh: the answer names the head it describes, and the
-    // approval reads the pull request fresh and refuses a head that moved.
     const detail = await prIndex.pullRequest(repo, provider, number).read()
     if (!detail.capabilities.actions.includes('approve-workflows') || detail.state !== 'open') {
       return { headSha: detail.headSha, runs: [] }
@@ -1083,9 +934,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
     })
   })
 
-  // Viewed state is the viewer's own progress, not a change to the pull
-  // request, so it does not go through `writePullRequest`: nothing a listing
-  // remembers is wrong after it.
   server.register('prViewedFiles', async (args) => {
     const [ref] = args
     const { repo, provider, number } = reviewTargetForPr(ref)
@@ -1130,8 +978,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
         }
       }
       await provider.review.createReview(repo, number, review)
-      // The provider response is the user-visible completion boundary. Persisting
-      // the local interdiff checkpoint must not hold the submitted modal open.
       if (checkout) void persistReviewCheckpoint(checkout, repo, provider, number, review).catch((err) => {
         log.warn('review_checkpoint_failed', { prNumber: number, error: err instanceof Error ? err.message : String(err) })
       })
@@ -1171,8 +1017,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
       prIndex.pullRequest(repo, provider, pr.number).threads(),
       provider.auth.status(),
     ])
-    // Anchor this reviewer's feedback, not every participant's conversation.
-    // Older stored credentials may lack login; falling back preserves comments.
     const reviewerThreads = auth.login
       ? threads.filter((thread) => thread.comments[0]?.author.toLowerCase() === auth.login?.toLowerCase())
       : threads
@@ -1204,14 +1048,11 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
       provider.review.unresolveThread(repo, threadId))
   })
 
-  // Explicit opt-in guide generation: queue the PRs and return immediately;
-  // progress is published as typed host events.
   server.register('prGenerateGuides', async (args, handlerCtx) => {
     const [ctx, numbers] = args
     const { repo } = await reviewTargetFor(ctx)
     void requestPrGuides({
       dispatcher: deps.dispatcher,
-      // Guides run on the requester's own provider login, as their turns do.
       seatFor: (agent) => deps.dispatcher.seatForTurn(handlerCtx.actor, agent),
       ctx,
       repo,
@@ -1220,7 +1061,6 @@ export function registerProviderHandlers(server: SolusServer, deps: ProviderHand
   })
 }
 
-/** The connection a request came from: PR sync keeps interest per connection. */
 function clientKey(ctx: HandlerCtx): string {
   return ctx.clientId ?? ctx.deviceId ?? 'local'
 }

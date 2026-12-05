@@ -1,14 +1,9 @@
 <script lang="ts">
   import { DETAIL_PANEL_MIN_WIDTH } from "./detail-panel-width";
 
-  /** The panel's left edge as a drag handle: an 8px target centred
-   *  on the seam, a hairline that shows on hover and tints while dragging.
-   *  Arrow keys move it too, so the split is keyboard-adjustable. The width
-   *  is reported live and committed once, when the drag or key press ends. */
   let { width, maxWidth, label, onResize, onCommit }: {
     width: number;
     maxWidth: number;
-    /** Names the panel for a screen reader: "Resize pull request panel". */
     label: string;
     onResize: (width: number) => void;
     onCommit: (width: number) => void;
@@ -25,13 +20,10 @@
 
   function onPointerMove(event: PointerEvent) {
     if (!drag) return;
-    // No button is down: the release was lost (the capture went elsewhere), so
-    // the drag ends here rather than following a hovering pointer.
     if (event.buttons === 0) {
       onPointerUp();
       return;
     }
-    // The handle is on the panel's left edge: moving left widens it.
     onResize(drag.startWidth + (drag.startX - event.clientX));
   }
 

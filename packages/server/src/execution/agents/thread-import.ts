@@ -6,7 +6,6 @@ import { pipeline } from 'node:stream/promises'
 import type { TurnSeat } from '../seats/seat-manager'
 import type { ProviderRuntime } from '../seats/provider-runtime'
 
-/** `whole`: the provider changes the file in place, so an import replaces it. */
 export interface ThreadImportFile { relativePath: string; path: string; whole?: boolean }
 export interface ThreadImportRequest {
   sessionId: string
@@ -14,11 +13,8 @@ export interface ThreadImportRequest {
   files: ThreadImportFile[]
   cwd: string
   signal?: AbortSignal
-  /** The connected seat selected by sync preflight. Absent only for the host login. */
   seat?: TurnSeat
-  /** The selected private provider instance, when preflight chose one. */
   providerRuntime?: ProviderRuntime
-  /** The person selected the newer cloud copy after a refused local push. */
   replaceConflicts?: boolean
 }
 export interface ThreadImportResult {
@@ -26,7 +22,6 @@ export interface ThreadImportResult {
   bytesWritten: number
 }
 
-/** A manifest path must remain under the provider folder, on Unix and Windows. */
 export function safeThreadPath(root: string, relativePath: string): string {
   if (!relativePath || isAbsolute(relativePath) || /^[A-Za-z]:/.test(relativePath) || relativePath.includes('\\')) throw new Error(`Unsafe thread file path: ${relativePath}`)
   const parts = relativePath.split('/')
@@ -38,13 +33,11 @@ export function safeThreadPath(root: string, relativePath: string): string {
 
 async function existing(path: string) {
   try { return await lstat(path) } catch (error) {
-    // SAFETY: Node filesystem errors carry a code; other errors do not match ENOENT.
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
     throw error
   }
 }
 
-/** Compare bounded chunks so a large rollout never becomes one Buffer. */
 async function isPrefix(source: string, destination: string, length: number, signal?: AbortSignal): Promise<boolean> {
   const [src, dst] = await Promise.all([open(source, 'r'), open(destination, 'r')])
   try {
@@ -61,7 +54,6 @@ async function isPrefix(source: string, destination: string, length: number, sig
   } finally { await Promise.all([src.close(), dst.close()]) }
 }
 
-/** Write `source` at `destination` in one rename: a reader never sees half a file. */
 async function replaceFile(source: string, destination: string, signal?: AbortSignal): Promise<void> {
   const temporary = join(dirname(destination), `.${randomUUID()}.tmp`)
   try {
@@ -71,7 +63,6 @@ async function replaceFile(source: string, destination: string, signal?: AbortSi
   } finally { await rm(temporary, { force: true }) }
 }
 
-/** Refuse conflicts: a sidecar in the provider folder can be mistaken for a thread file. A `whole` file replaces the one there. */
 export async function importThreadFiles(root: string, files: ThreadImportFile[], signal?: AbortSignal, replaceConflicts = false): Promise<ThreadImportResult> {
   const result: ThreadImportResult = { files: [], bytesWritten: 0 }
   for (const file of files) {

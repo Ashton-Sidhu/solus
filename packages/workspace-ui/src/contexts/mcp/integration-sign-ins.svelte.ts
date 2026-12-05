@@ -7,16 +7,6 @@ import { localApi } from '@solus/client-core/local-api'
 import type { AgentProfileCloudRequests } from '@solus/client-core/agent-profile-requests'
 import type { VaultSaveKeyRequest } from '@solus/contracts/vault'
 
-/**
- * The caller's sign-in to one integration while it runs (§4.3). Absent when no
- * sign-in runs. `waiting` and `token` carry `error` after a rejected submit, so
- * the person can correct what they pasted. `submitting` keeps the flow ID of a
- * waiting flow: its end arrives as `host.integrationAuthFinished`. A flow
- * `through: 'cloud'` runs at Solus Cloud, not on the host (plans/020 §5.3):
- * its end is read by polling the account, and no host flow exists to cancel.
- * `values` asks for the environment values of a command (mcp-first-class.md
- * §7.7): the names only; the values stay in the form until the submit.
- */
 export type IntegrationConnectFlow =
   | { kind: 'starting' }
   | { kind: 'waiting'; flowId: string; url: string; input: 'callback' | 'redirect-url'; expiresAt: string; error?: string; through?: 'cloud' }
@@ -26,58 +16,35 @@ export type IntegrationConnectFlow =
   | { kind: 'disconnecting' }
   | { kind: 'failed'; message: string }
 
-/**
- * Where a signed-in person's sign-in runs (plans/020-agent-profile.md §5.3): at
- * the cloud, which is the OAuth client and the only refresher, for every server
- * the host shows them. Installed by the app core, so this store imports no
- * account state; tests install a fake.
- */
 export interface CloudSignInPort {
-  /** The account calls, or null when this client has no account to call. */
   requests(): AgentProfileCloudRequests | null
-  /** The signed-in person's id, or null. */
   accountUserId(): string | null
-  /** A connection moved in the account: this host reads it before the promise settles, and every other host the profile applies to pulls too. */
   pullHosts(serverId: string): Promise<void>
-  /** Calls `callback` once after `ms`; the returned function cancels it. */
   setTimer(callback: () => void, ms: number): () => void
 }
 
-/** How often a cloud sign-in is read back, and for how long, before it is given up. */
 export const CLOUD_SIGN_IN_POLL_MS = 3_000
 export const CLOUD_SIGN_IN_TIMEOUT_MS = 10 * 60_000
 
 export type ConnectionsStatus = 'loading' | 'loaded' | 'unsupported' | 'error'
 export interface IntegrationsState {
-  /** Null until the first list arrives. */
   integrations: Integration[] | null
-  /** The tools of each integration whose tools were asked for. */
   tools: SvelteMap<string, IntegrationToolSummary[]>
   facts: SvelteMap<string, IntegrationFacts>
-  /** Why one integration's tools could not load. */
   toolErrors: SvelteMap<string, string>
   loading: boolean
-  /** Why the list could not load. */
   error: string
   saving: boolean
-  /** Why the last create, update, or remove failed. */
   writeError: string
-  /** The host is older than integrations: it has no `integrationList`. */
   isUnsupported: boolean
   isDisconnected: boolean
-  /** Bumped by every list load; an older load does not land. */
   revision: number
-  /** The caller's own connections, by integration ID. */
   connections: SvelteMap<string, IntegrationConnection>
-  /** `unsupported`: the host is older than per-person sign-in. */
   connectionsStatus: ConnectionsStatus
-  /** The sign-in that runs for each integration, by integration ID. */
   connectFlows: SvelteMap<string, IntegrationConnectFlow>
-  /** The person's processes of the commands, with the facts above (mcp-first-class.md §7.7). */
   processes: CommandProcesses
 }
 
-/** An older host answers an unknown RPC with one of these messages. */
 export function isUnsupportedHostError(cause: unknown): boolean {
   const message = cause instanceof Error ? cause.message : String(cause)
   return /no handler for|unknown method|unknown rpc|not registered|not a function/i.test(message)
@@ -88,12 +55,10 @@ export function errorText(cause: unknown, fallback: string): string {
   return message || fallback
 }
 
-/** The key of one integration on one host, for the maps of its sign-ins. */
 function integrationKey(serverId: string, integrationId: string): string {
   return `${serverId}\u0000${integrationId}`
 }
 
-/** The flow ID the host knows a flow by, when the flow waits on the host. A cloud flow has none. */
 function hostFlowId(flow: IntegrationConnectFlow | undefined): string | undefined {
   if (flow?.kind !== 'waiting' && flow?.kind !== 'submitting') return undefined
   return flow.through === 'cloud' ? undefined : flow.flowId
@@ -103,7 +68,6 @@ function isCloudFlow(flow: IntegrationConnectFlow | undefined): boolean {
   return (flow?.kind === 'waiting' || flow?.kind === 'token' || flow?.kind === 'submitting') && flow.through === 'cloud'
 }
 
-/** The words for a refused or unanswered account call. */
 function cloudFailureText(result: { kind: 'signed-out' } | { kind: 'offline' } | { kind: 'error'; code: string; message: string | null } | { kind: 'refused'; message: string }): string {
   switch (result.kind) {
     case 'refused': return result.message
@@ -113,77 +77,47 @@ function cloudFailureText(result: { kind: 'signed-out' } | { kind: 'offline' } |
   }
 }
 
-/** setTimeout's largest delay; a longer one fires at once. */
 const MAX_TIMER_MS = 2_147_483_647
 
-/**
- * The caller's sign-ins to the integrations of each host while they run (§4.3),
- * over the per-host state they share with the list. A sign-in runs here, not
- * in a component, so the Settings row and the conversation card show the same
- * flow. `IntegrationsStore` extends it with the list, the tools, and the
- * connections; it reads the connections again when a sign-in ends.
- */
 export abstract class IntegrationSignIns {
   states = new SvelteMap<string, IntegrationsState>()
-  /** Per host and integration: bumped by every flow command, so an older answer does not land. */
   private flowAttempts = new Map<string, number>()
   private expiryTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  /** Per host and integration: stops the read-back of a cloud sign-in. */
   private cloudPolls = new Map<string, () => void>()
   private cloud: CloudSignInPort | null = null
   private startCliSetup: ((serverId: string, integrationId: string) => void) | null = null
 
-  /**
-   * Installs what starts the setup of a `cli` server
-   * (docs/plans/atlassian-cli-server.md §13). Its connect is that setup, with
-   * steps of its own, not a sign-in flow of this store.
-   */
   useCliSetup(start: ((serverId: string, integrationId: string) => void) | null): void {
     this.startCliSetup = start
   }
 
-  /** Installs where a synced person's own sign-ins run. Until then every sign-in runs on the host. */
   useCloudSignIn(port: CloudSignInPort | null): void {
     this.cloud = port
   }
 
-  /** A server the person owns, while their profile syncs: its sign-in runs at the cloud, not on the host. */
-  /**
-   * The cloud, when this person's sign-in runs there: they are signed in, and the
-   * server's sign-in does not have to run on the host (`signsInOnHost`).
-   */
+
   private cloudFor(integration: Integration | undefined): CloudSignInPort | null {
     const cloud = this.cloud
     if (!cloud || !integration || cloud.accountUserId() === null) return null
-    // The CLI keeps the sign-in in its folder on the host: the account cannot carry it.
     if (integration.auth.kind === 'cli') return null
     return new IntegrationSignIn(integration).signsInOnHost ? null : cloud
   }
 
-  /** Reads the caller's connections on one host again. */
   abstract loadConnections(serverId: string): Promise<void>
 
-  /** The caller's connection to one integration, or null when they have none. */
   connection(serverId: string, integrationId: string): IntegrationConnection | null {
     return this.states.get(serverId)?.connections.get(integrationId) ?? null
   }
 
-  /** The sign-in that runs for one integration, or null when none runs. */
   connectFlow(serverId: string, integrationId: string): IntegrationConnectFlow | null {
     return this.states.get(serverId)?.connectFlows.get(integrationId) ?? null
   }
 
-  /**
-   * Starts the caller's sign-in. The browser returns to the host at the origin
-   * this client reaches it on, as the Google sign-in does; a browser that cannot
-   * reach that origin hands back the address it landed on instead (`redirect-url`).
-   */
   async connect(serverId: string, integrationId: string): Promise<void> {
     const state = this.states.get(serverId)
     const running = state?.connectFlows.get(integrationId)
     if (!state || (running && running.kind !== 'failed')) return
     const integration = state.integrations?.find((item) => item.id === integrationId)
-    // A `cli` server has no sign-in flow to start: the host would answer `cli` too.
     if (integration?.auth.kind === 'cli') return this.startCliSetup?.(serverId, integrationId)
     const cloud = this.cloudFor(integration)
     if (integration && cloud) return this.connectThroughCloud(serverId, integration, cloud)
@@ -195,7 +129,6 @@ export abstract class IntegrationSignIns {
         callbackBaseUrl: serverConnections.httpOriginFor(serverId),
       })
       if (!this.isCurrent(serverId, integrationId, attempt)) {
-        // Cancelled while it started: end the host's flow too.
         if (result.kind === 'waiting') void this.cancelOnHost(serverId, result.flowId)
         return
       }
@@ -206,7 +139,6 @@ export abstract class IntegrationSignIns {
     }
   }
 
-  /** What the host answered to a connect: a connection, a key or values to ask for, a setup with steps of its own, or a page to wait for. */
   private applyConnectStart(serverId: string, integrationId: string, result: IntegrationConnectStartResult): void {
     if (result.kind === 'connected') {
       this.states.get(serverId)?.connections.set(integrationId, result.connection)
@@ -225,11 +157,6 @@ export abstract class IntegrationSignIns {
     }
   }
 
-  /**
-   * Hands over what the person pasted: the address a `redirect-url` flow's
-   * browser landed on, or the API key of a `token` flow. The key is passed
-   * through for one call and is not kept. True when the host took it.
-   */
   async submit(serverId: string, integrationId: string, value: string): Promise<boolean> {
     const flow = this.states.get(serverId)?.connectFlows.get(integrationId)
     const trimmed = value.trim()
@@ -241,8 +168,6 @@ export abstract class IntegrationSignIns {
     this.setFlow(serverId, integrationId, { kind: 'submitting', flowId })
     try {
       await serverConnections.apiFor(serverId).integrationConnectSubmit(flowId ? { flowId, value: trimmed } : { id: integrationId, value: trimmed })
-      // A pasted address finishes on the host, and its end arrives as `host.integrationAuthFinished`.
-      // A stored key is the whole flow: read the connection before the row leaves `submitting`.
       if (!flowId) await this.settleConnected(serverId, integrationId, attempt)
       return true
     } catch (cause) {
@@ -253,11 +178,6 @@ export abstract class IntegrationSignIns {
     }
   }
 
-  /**
-   * Hands over the environment values of a command (§7.7), one for each name.
-   * They go to the host in this one call and are never kept here: not in the
-   * flow, not in an error. True when the host saved them.
-   */
   async submitValues(serverId: string, integrationId: string, values: IntegrationEnvValue[]): Promise<boolean> {
     const flow = this.states.get(serverId)?.connectFlows.get(integrationId)
     const names = flow?.kind === 'values' ? flow.names : values.map((value) => value.name)
@@ -275,7 +195,6 @@ export abstract class IntegrationSignIns {
     }
   }
 
-  /** Ends the sign-in here and, when it waits on the host, there too. */
   async cancel(serverId: string, integrationId: string): Promise<void> {
     const flowId = hostFlowId(this.states.get(serverId)?.connectFlows.get(integrationId))
     this.nextAttempt(serverId, integrationId)
@@ -283,12 +202,10 @@ export abstract class IntegrationSignIns {
     if (flowId) await this.cancelOnHost(serverId, flowId)
   }
 
-  /** Removes the caller's token and connection. True when the host removed them. */
   async disconnect(serverId: string, integrationId: string): Promise<boolean> {
     const state = this.states.get(serverId)
     if (!state) return false
     const integration = state.integrations?.find((item) => item.id === integrationId)
-    // A connection in the account is removed there; every host learns on its pull.
     const cloud = state.connections.get(integrationId)?.source === 'cloud' ? this.cloudFor(integration) ?? this.cloud : null
     const attempt = this.nextAttempt(serverId, integrationId)
     this.setFlow(serverId, integrationId, { kind: 'disconnecting' })
@@ -313,12 +230,6 @@ export abstract class IntegrationSignIns {
     }
   }
 
-  /**
-   * The sign-in runs at Solus Cloud (plans/020 §5.3): the cloud answers the
-   * browser page or asks for a key, and holds what comes back. Its end is not
-   * an event here: the account is read every few seconds until that server is
-   * connected, then every host pulls and reads the credential from the cloud.
-   */
   private async connectThroughCloud(serverId: string, integration: Integration, cloud: CloudSignInPort): Promise<void> {
     const integrationId = integration.id
     const attempt = this.nextAttempt(serverId, integrationId)
@@ -343,7 +254,6 @@ export abstract class IntegrationSignIns {
     }
   }
 
-  /** Reads the account until the server is connected, or the sign-in is given up. */
   private pollCloudSignIn(serverId: string, integration: Integration, cloud: CloudSignInPort, attempt: number): void {
     const integrationId = integration.id
     const key = integrationKey(serverId, integrationId)
@@ -368,7 +278,6 @@ export abstract class IntegrationSignIns {
     this.cloudPolls.set(key, cloud.setTimer(() => void read(), CLOUD_SIGN_IN_POLL_MS))
   }
 
-  /** A pasted key goes to the cloud, which checks it against the server before it seals it. */
   private async submitKeyThroughCloud(serverId: string, integrationId: string, key: string): Promise<boolean> {
     const integration = this.states.get(serverId)?.integrations?.find((item) => item.id === integrationId)
     const cloud = this.cloudFor(integration)
@@ -389,14 +298,12 @@ export abstract class IntegrationSignIns {
     return false
   }
 
-  /** The cloud holds the connection: this host pulls, and its row is read before the flow clears. */
   private async settleCloudConnected(serverId: string, integrationId: string, cloud: CloudSignInPort, attempt: number): Promise<void> {
     await cloud.pullHosts(serverId)
     await this.loadConnections(serverId)
     if (this.isCurrent(serverId, integrationId, attempt)) this.clearFlow(serverId, integrationId)
   }
 
-  /** Opens a page, such as a sign-in or a vendor setup guide, on this device, never on the host, as the Google sign-in does. */
   async openInBrowser(url: string): Promise<void> {
     const opened = await localApi.openExternal?.(url).catch(() => false)
     if (!opened) globalThis.window?.open(url, '_blank', 'noopener,noreferrer')
@@ -416,17 +323,11 @@ export abstract class IntegrationSignIns {
     }
   }
 
-  /**
-   * The sign-in ended well. The connection also arrives as
-   * `integration.connectionChanged`, but in no fixed order, so it is read here
-   * before the flow clears: the row never shows "Not connected" in between.
-   */
   private async settleConnected(serverId: string, integrationId: string, attempt: number): Promise<void> {
     if (this.connection(serverId, integrationId)?.status !== 'connected') await this.loadConnections(serverId)
     if (this.isCurrent(serverId, integrationId, attempt)) this.clearFlow(serverId, integrationId)
   }
 
-  /** The host is gone: a flow that waits on it cannot report its end here. Reconnect reloads the connections. */
   protected dropHostFlows(serverId: string): void {
     const state = this.states.get(serverId)
     if (!state) return

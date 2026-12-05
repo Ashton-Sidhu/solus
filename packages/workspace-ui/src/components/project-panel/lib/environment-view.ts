@@ -1,11 +1,6 @@
 import { SvelteMap } from 'svelte/reactivity'
 import type { EnvironmentView } from '@solus/client-core/environment-view'
 
-/**
- * What the user chose per session on this client. It is kept for the life of
- * the window and is keyed by host and session, so one session's choice never
- * changes another's.
- */
 export class EnvironmentViewChoices {
   private readonly choices = new SvelteMap<string, EnvironmentView>()
 

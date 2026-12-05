@@ -6,12 +6,8 @@ private final class WorkspaceTabBar: UITabBar {
 
   override func layoutSubviews() {
     super.layoutSubviews()
-    // iOS 26.6 doesn't copy item identifiers onto its tab buttons; the bar holds no other controls.
     let identified = tabButtons(in: self) { $0.accessibilityIdentifier?.hasPrefix("workspace-tab-") == true }
     let candidates = identified.isEmpty ? tabButtons(in: self) { _ in true } : identified
-    // Pressing a tab adds a magnified copy of the row for the glass lens, without identifiers.
-    // Sizing compose from it leaves compose enlarged until the bar lays out again.
-    // The copy is many points larger; the tolerance only absorbs conversion rounding.
     let buttons = candidates.filter {
       let size = convert($0.bounds, from: $0).size
       return abs(size.width - $0.bounds.width) < 1 && abs(size.height - $0.bounds.height) < 1
@@ -56,8 +52,6 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
       composeButton.isHidden = !showsCompose
       tabBarTrailing.constant = showsCompose ? (compact ? -64 : -76) : 0
       setNeedsLayout()
-      // JS moves this view's edge by the same amount, so the bar keeps its frame and won't lay
-      // itself out; compose is placed only from that layout.
       tabBar.setNeedsLayout()
     }
   }
@@ -68,8 +62,6 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
   required init(appContext: AppContext? = nil) {
     super.init(appContext: appContext)
     tabBar.itemPositioning = .fill
-    // iPad's regular bar uses a compressed inline row even with fill positioning.
-    // This floating sidebar control needs the same full-size items as a phone bar.
     if #available(iOS 17.0, *) {
       tabBar.traitOverrides.horizontalSizeClass = .compact
     }
@@ -81,8 +73,6 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
       tabBarTrailing,
       tabBar.bottomAnchor.constraint(equalTo: bottomAnchor),
     ])
-    // UIKit's floating row changes with window geometry. Follow its laid-out items
-    // instead of estimating their position from a second set of safe-area updates.
     tabBar.onContentLayout = { [weak self] frame in self?.layoutCompose(alongside: frame) }
     composeButton.accessibilityLabel = "New chat"
     composeButton.addAction(UIAction { [weak self] _ in self?.onCompose() }, for: .touchUpInside)
@@ -150,7 +140,6 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     updateSelection()
   }
 
-  // Give symbols and bitmap assets the same image box; UIKit otherwise scales symbols independently.
   private func tabIcon(_ image: UIImage?) -> UIImage? {
     guard let image else { return nil }
     let canvas = CGSize(width: 28, height: 28)

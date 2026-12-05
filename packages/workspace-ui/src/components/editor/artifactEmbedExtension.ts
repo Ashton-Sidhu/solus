@@ -7,13 +7,9 @@ interface ArtifactEmbedExtensionOptions {
   worksStore: WorkEmbedSource
   onOpen: (workId: string) => void
   onOpenSecondary: (workId: string) => void
-  /** The app theme, read through the shell that built this extension: a node
-   *  view cannot reach the settings context itself. */
   isDark: () => boolean
 }
 
-/** An embedded artifact, rendered from its work. The node and its markdown
- *  are the document model's. */
 export function createArtifactEmbedExtension(options: ArtifactEmbedExtensionOptions) {
   return ArtifactEmbed.extend({
     addNodeView() {
@@ -39,9 +35,6 @@ export function createArtifactEmbedExtension(options: ArtifactEmbedExtensionOpti
               && nextNode.attrs.title === node.attrs.title
           },
           stopEvent(event) {
-            // The render handles its own pointer work inside the frame — a
-            // slider, a hover, a scroll. ProseMirror must not claim those as a
-            // block drag or a selection, or the artifact cannot be used at all.
             return (
               event.target instanceof Element
               && !!event.target.closest('button, iframe, .artifact-frame')

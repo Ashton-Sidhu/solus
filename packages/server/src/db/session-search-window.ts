@@ -13,15 +13,6 @@ const indexedMessageRowSchema = z.object({
 
 const MAX_WINDOW_RADIUS = 5
 
-/**
- * The messages around one message of a session, for a preview that opens on
- * a search hit instead of on the transcript's ends.
- *
- * Rows are written in transcript order — a re-index replaces every row of the
- * session in one pass and a tail read appends — so the row id is the position
- * and the neighbours are the ids either side. Empty when the id is gone: the
- * session was re-indexed after the search that named it.
- */
 export function getSessionMessageWindow(
   sessionId: string,
   messageId: number,

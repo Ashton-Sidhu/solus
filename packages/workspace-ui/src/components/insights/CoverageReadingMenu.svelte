@@ -4,11 +4,6 @@
   import * as DropdownMenu from "../ui/dropdown-menu";
   import type { CoverageReading, CoverageReadingId } from "./lib/coverage-readings";
 
-  /**
-   * Chooses what the coverage bar under the Trace header shows. A menu in the
-   * header rather than a strip of tabs over the bar: the choice is a setting
-   * of the card, and the bar keeps the full width for the picture.
-   */
   interface Props {
     readings: CoverageReading[];
     active: CoverageReading;

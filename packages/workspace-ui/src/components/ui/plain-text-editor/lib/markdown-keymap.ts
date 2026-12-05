@@ -19,10 +19,6 @@ import type { ReferenceParseOptions } from "../../../editor/reference-tokens";
 const markdownNewline: Command = (view) =>
   insertNewlineContinueMarkup(view) || insertNewlineAndIndent(view);
 
-/** History plus CodeMirror's stock editing keys, minus `Mod-/`. That binding is
- *  `toggleComment`, which in a Markdown document wraps the line in `<!-- -->`.
- *  The composer is prose, so a comment marker there is never what the user
- *  meant. */
 export const composerBaseKeymap: readonly KeyBinding[] = [
   ...historyKeymap,
   ...defaultKeymap.filter((binding) => binding.key !== "Mod-/"),

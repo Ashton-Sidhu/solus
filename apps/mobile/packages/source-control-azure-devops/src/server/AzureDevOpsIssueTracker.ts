@@ -1,8 +1,3 @@
-/**
- * Azure DevOps work items as an issue tracker, over `az`. Work items belong to a project, so the
- * scope is `organization/project` and every call names the organization. Listing is a WIQL
- * query paged by a `(changedDate, id)` keyset cursor, because WIQL has no offset.
- */
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -46,20 +41,13 @@ const CAPABILITIES: IssueCapabilities = {
   comment: true,
   labels: true,
   assignees: true,
-  // On comments only; a work item itself takes none, and `setReaction` says so.
   reactions: true,
-  // Azure has no issue templates. Its work item types are picked here, not by the reader.
   templates: false,
   linkedPullRequests: true,
   events: true,
   search: true,
 };
 
-/**
- * Everything granted. Azure states no permission anywhere `az boards` reaches: the answer lives
- * in the security namespaces, behind identity descriptors that would be several calls per work
- * item to resolve. Controls stay live and a viewer who may not use one is told so by Azure.
- */
 const VIEWER_PERMISSIONS: IssueViewerPermissions = {
   setState: true,
   comment: true,
@@ -71,11 +59,8 @@ const VIEWER_PERMISSIONS: IssueViewerPermissions = {
 const REST_API_VERSION = "7.1";
 const PAGE_SIZE = 100;
 const CLOSED_STATES_TTL = Duration.minutes(10);
-/** Updates are read a page per `az` process, oldest first, so a long history is bounded. */
 const UPDATE_PAGE_LIMIT = 5;
-/** Linked pull requests are read one `az` process each, so a work item's links are bounded. */
 const LINKED_PULL_REQUEST_LIMIT = 10;
-/** Which work item type a new issue is filed as, in order of preference across the stock processes. */
 const CREATE_TYPES = ["Issue", "Bug", "Task", "User Story", "Product Backlog Item"];
 
 const LIST_FIELDS = [
@@ -129,15 +114,12 @@ const decodeMembers = Schema.decodeUnknownResult(
 );
 const decodeUnknown = Schema.decodeUnknownResult(Schema.fromJsonString(Schema.Unknown));
 
-/** The parts of an `organization/project` scope, as the organization URL and the project name. */
 function parseScope(
   host: string,
   scope: string,
 ): { readonly organization: string; readonly project: string } | null {
   const parts = scope.split("/").flatMap((part) => part.trim() || []);
-  // `az` replaces a value starting with `@` by the contents of that local file.
   if (parts.some((part) => part.startsWith("@"))) return null;
-  // A legacy organization is its hostname, so its scope may be the project alone.
   if (host.toLowerCase().endsWith(".visualstudio.com")) {
     const project = parts.length === 1 || parts.length === 2 ? parts.at(-1) : undefined;
     return project === undefined ? null : { organization: `https://${host}`, project };
@@ -151,7 +133,6 @@ function parseNumber(key: string): number | null {
   return /^[1-9]\d{0,9}$/.test(key) ? Number(key) : null;
 }
 
-/** WIQL string literals are single-quoted and escape a quote by doubling it. */
 function quoted(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
@@ -162,8 +143,6 @@ function involvementClause(involvement: IssueInvolvement): string {
       return " AND [System.AssignedTo] = @Me";
     case "authored":
       return " AND [System.CreatedBy] = @Me";
-    // WIQL over REST has no way to ask who was mentioned (`@RecentMentions` is a web portal
-    // macro), so a mention filter has nothing to narrow by.
     case "mentioned":
     case "all":
       return "";
@@ -182,7 +161,6 @@ function stateClause(state: "all" | "open" | "closed", closedStates: ClosedState
   }
 }
 
-/** `<iso date the list is sorted by>|<id>` of the last row handed over, where the next page starts. */
 function parseCursor(cursor: string): { readonly date: string; readonly id: number } | null {
   const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)\|([1-9]\d{0,9})$/.exec(cursor);
   return match === null ? null : { date: match[1]!, id: Number(match[2]) };
@@ -291,7 +269,6 @@ export const make: Effect.Effect<
     (raw: string): Result.Result<A, unknown> =>
       Result.flatMap(decodeUnknown(raw), schema);
 
-  /** A `wit` REST route, addressed by resource and route parameters rather than by URL. */
   const invokeArgs = (input: {
     readonly organization: string;
     readonly project: string;
@@ -322,7 +299,6 @@ export const make: Effect.Effect<
     ...(input.method === undefined ? [] : ["--http-method", input.method]),
   ];
 
-  /** A request with a body, which `az devops invoke` only takes from a file. */
   const invokeWithBody = Effect.fn("AzureDevOpsIssueTracker.invokeWithBody")(function* (input: {
     readonly cwd: string;
     readonly operation: string;
@@ -351,7 +327,6 @@ export const make: Effect.Effect<
     read({
       cwd: input.cwd,
       operation: input.operation,
-      // Form layouts can exceed the CLI output cap; only workflow metadata is needed.
       args: [
         ...invokeArgs({ ...input, resource: "workitemtypes" }),
         "--query",
@@ -360,7 +335,6 @@ export const make: Effect.Effect<
       decode: decodeAs(decodeTypes),
     }).pipe(Effect.map((types) => types.value));
 
-  // Shares one in-flight workflow read per project; only a success replaces the cached states.
   const workflowReads = yield* Cache.makeWith(
     (key: string) => {
       const [cwd, organization, project] = JSON.parse(key) as [string, string, string];
@@ -371,7 +345,6 @@ export const make: Effect.Effect<
     },
     { capacity: Infinity, timeToLive: () => Duration.zero },
   );
-  // Each `az` call costs seconds of startup, and a project's states rarely change.
   const listClosedStates: Cache.Cache<string, ClosedStates, IssueTrackerError> =
     yield* Cache.makeWith((key: string) => Cache.get(workflowReads, key), {
       capacity: 256,
@@ -408,15 +381,12 @@ export const make: Effect.Effect<
         (item) => item !== null,
         () => notFound(input.operation),
       ),
-      // `az` addresses a work item by organization and id alone, so one from another project
-      // answers too; the scope names a project, and an item outside it is not this scope's.
       Effect.filterOrFail(
         (item) => item.project?.toLowerCase() === input.project.toLowerCase(),
         () => notFound(input.operation),
       ),
     );
 
-  /** The work item as `az` addresses it, or a not-found for a key that names no id. */
   const target = (
     operation: string,
     input: { readonly host: string; readonly scope: string; readonly key: string },
@@ -430,7 +400,6 @@ export const make: Effect.Effect<
       }),
     );
 
-  /** Newest first, so the first page is the current discussion and a cursor leads to older ones. */
   const comments = (input: {
     readonly cwd: string;
     readonly operation: string;
@@ -522,13 +491,10 @@ export const make: Effect.Effect<
                     url: pullRequest.url,
                     state: pullRequest.state,
                     isDraft: pullRequest.isDraft,
-                    // Azure links a pull request to a work item but never says whether completing
-                    // it resolves the item; that lives in a completion option nothing reports.
                     closesIssue: false,
                   },
                 ],
           ),
-          // A link to a pull request this account cannot see is left out, not a failed detail.
           Effect.catchIf(
             (error) => error.reason === "not-found",
             () => Effect.succeed([]),
@@ -564,7 +530,6 @@ export const make: Effect.Effect<
       stdin: input.stdin,
     }).pipe(Effect.asVoid);
 
-  /** Azure keeps tags as one `; `-joined field and takes exactly one assignee. */
   const fieldArgs = (
     operation: string,
     input: {
@@ -581,7 +546,6 @@ export const make: Effect.Effect<
         ? []
         : [["System.AssignedTo", input.assignees[0] ?? ""] as const]),
     ];
-    // `az` reads `field=@path` as that local file, and a field value has no stdin to go through.
     if (fields.some(([, value]) => value.startsWith("@"))) {
       return Effect.fail(
         refused(operation, "Azure DevOps takes no label or assignee that starts with `@`."),
@@ -594,8 +558,6 @@ export const make: Effect.Effect<
     kind: KIND,
     capabilities: CAPABILITIES,
 
-    // Listing filters with WIQL's `@Me`, so nothing compares against a name. Looking one up
-    // needs a profile host that a PAT saved for one organization cannot reach.
     getViewer: () => Effect.succeed("@Me"),
 
     listIssues: Effect.fn("AzureDevOpsIssueTracker.listIssues")(function* (input) {
@@ -622,7 +584,6 @@ export const make: Effect.Effect<
               ...scope,
               resource: "wiql",
               method: "POST",
-              // One more than the page, which is how a next page reveals itself.
               query: ["timePrecision=true", `$top=${limit + 1}`],
             }),
             body: {
@@ -655,8 +616,6 @@ export const make: Effect.Effect<
                 : invokeWithBody({
                     cwd: input.cwd,
                     operation: "listIssues",
-                    // az resolves `wit/workitems` to the create route (`workitems/${type}`)
-                    // and fails before sending; `workitemsbatch` has a single route.
                     args: invokeArgs({ ...scope, resource: "workitemsbatch", method: "POST" }),
                     body: {
                       ids: ids.slice(0, limit).map((row) => row.id),
@@ -670,7 +629,6 @@ export const make: Effect.Effect<
                         : Effect.fail(unreadable("listIssues", decoded.failure));
                     }),
                     Effect.map((hydrated) => {
-                      // The cursor is the last row WIQL sorted, so its order is restored.
                       const position = new Map(ids.map((row, index) => [String(row.id), index]));
                       const items = hydrated.toSorted(
                         (left, right) =>
@@ -713,10 +671,8 @@ export const make: Effect.Effect<
               ).pipe(
                 Effect.map(([conversation, events, links]) => ({
                   ...item,
-                  // Its type's own entry, so the category is the one that type gives the name.
                   state: states.find((state) => state.name === item.state.name) ?? item.state,
                   states,
-                  // Nothing cheap names the viewer here; the service already read it per host.
                   viewer: null,
                   viewerPermissions: VIEWER_PERMISSIONS,
                   comments: conversation.comments,
@@ -732,7 +688,6 @@ export const make: Effect.Effect<
 
     getComments: (input) =>
       target("getComments", input).pipe(
-        // `az` would read a `continuationToken=@path` as that local file.
         Effect.filterOrFail(
           () => !input.cursor.startsWith("@"),
           () => refused("getComments", "The cursor was not one Azure DevOps handed out."),
@@ -748,7 +703,6 @@ export const make: Effect.Effect<
         input.body.length === 0
           ? undefined
           : AzureDevOpsCli.textOption("--description", input.body);
-      // az has one stdin, so a second value read from it goes in a call of its own.
       const bodyFollows = title.stdin !== undefined && body?.stdin !== undefined;
       return scoped("create", input).pipe(
         Effect.flatMap((scope) =>
@@ -836,8 +790,6 @@ export const make: Effect.Effect<
         Effect.flatMap((scope) =>
           fieldArgs("update", input).pipe(Effect.map((fields) => ({ scope, fields }))),
         ),
-        // `az` names a work item by id alone, so the read proves the item is the scope's own; it
-        // also names the field the item keeps its text in.
         Effect.flatMap(({ scope, fields }) =>
           workItem({ ...scope, cwd: input.cwd, operation: "update", closed: new Set() }).pipe(
             Effect.map((item) => ({ scope, fields, bodyField: item.bodyField })),
@@ -854,7 +806,6 @@ export const make: Effect.Effect<
                 ? [{ ...AzureDevOpsCli.textOption("--description", input.body), field: false }]
                 : [{ ...AzureDevOpsCli.textOption(bodyField, input.body), field: true }]),
           ];
-          // az has one stdin, so each value read from it needs its own call.
           const batches =
             texts.filter((text) => text.stdin !== undefined).length > 1
               ? texts.map((text) => [text])
@@ -862,7 +813,6 @@ export const make: Effect.Effect<
           return Effect.forEach(
             batches,
             (batch, index) => {
-              // az keeps only the last `--fields`, so every field of a call goes in one.
               const pairs = [
                 ...(index === 0 ? fields : []),
                 ...batch.flatMap((text) => (text.field ? [text.arg] : [])),
@@ -885,7 +835,6 @@ export const make: Effect.Effect<
 
     setState: (input) =>
       target("setState", input).pipe(
-        // `az` names a work item by id alone, so the read also proves the item is the scope's own.
         Effect.flatMap((scope) =>
           workItem({ ...scope, cwd: input.cwd, operation: "setState", closed: new Set() }).pipe(
             Effect.flatMap((item) =>
@@ -960,8 +909,6 @@ export const make: Effect.Effect<
                   tags.value.map((tag) => ({ name: tag.name, color: null, description: null })),
                 ),
               ),
-              // Nothing in `az boards` lists who a work item may go to; the project's teams are
-              // the nearest thing, read a handful at a time.
               read({
                 cwd: input.cwd,
                 operation: "listCandidates",
@@ -1035,7 +982,6 @@ export const make: Effect.Effect<
             { concurrency: 2 },
           ),
         ),
-        // Teams are a sample of who can be assigned, so somebody missing is not ineligible.
         Effect.map(([labels, assignees]) => ({ labels, assignees, truncated: true })),
       ),
   };

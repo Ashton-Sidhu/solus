@@ -19,41 +19,11 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import TaskStatusGlyph from "../session/TaskStatusGlyph.svelte";
 
-  /**
-   * The session's background work, stated where the live row would be: at
-   * the end of the last turn, beside the composer. It shows in `background`,
-   * and after a completed turn while work the agent did not mark (a dev
-   * server, its Monitor) still runs (`showsBackgroundWork`). The turn's own summary row
-   * sits above a long answer, where nobody looks for what is still going on.
-   *
-   * It takes the Running dot mark and the live row's shimmer: the work is
-   * still running, even though the turn is finished.
-   *
-   * Its Stop ends only the background work. The session Stop interrupts a turn,
-   * and this turn already finished, so it would report a stop that never
-   * happened to it.
-   *
-   * A wait on other agent sessions is not work this session does: the session
-   * is idle and takes a new message at once. So its one sentence says the
-   * agents work in the background, the row takes the Delegating mark without
-   * the shimmer, and it scrolls to the cards it waits on.
-   * When one of those agents waits on you, the row takes the Input glyph its
-   * card shows and scrolls to that card, where you answer it.
-   *
-   * Otherwise the row is a disclosure: a click opens, under the row, each
-   * task the session runs (`entries`) and every address its agent's servers
-   * still listen on. The row prints the first address; the detail's link opens
-   * the Running servers list, which shows and stops them.
-   */
   interface Props {
     wait: BackgroundWait;
-    /** Each task of the background work, listed when the row opens. */
     entries?: readonly BackgroundWorkEntry[];
-    /** The addresses of the servers the session's agent left running. */
     serverAddresses?: readonly string[];
     onShowServers?: () => void;
-    /** Resolves once the host has taken the request; the row goes away when
-     *  the tasks settle. */
     onStop: () => Promise<void>;
   }
   let { wait, entries = [], serverAddresses = [], onShowServers, onStop }: Props = $props();
@@ -137,8 +107,6 @@
   {/if}
 {/snippet}
 
-<!-- Stop sits on the rail, where a finished row keeps its step count, and takes
-     the rail's own type: the row adds a control, not a new style. -->
 {#snippet stopRail()}
   <BackgroundStopButton
     label={isStopping ? "Stopping the background work" : "Stop the background work"}
@@ -178,7 +146,6 @@
     gap: 0.5rem;
   }
 
-  /* An icon column, then the work: the kind is the icon, so the text gets the width. */
   .background-entry {
     display: grid;
     grid-template-columns: 0.875rem minmax(0, 1fr);
@@ -196,7 +163,6 @@
   .background-entry :global(.background-entry-icon) {
     width: 0.875rem;
     height: 0.875rem;
-    /* Centres the icon on the first line of a wrapped entry. */
     margin-top: 0.1875rem;
     color: var(--muted-foreground);
   }
@@ -210,8 +176,6 @@
     overflow-wrap: anywhere;
   }
 
-  /* The command takes the code block an expanded tool call uses: the shell's
-     own statements on their own lines, highlighted as bash. */
   .background-code {
     min-width: 0;
   }

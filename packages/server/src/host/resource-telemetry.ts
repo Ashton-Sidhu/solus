@@ -12,18 +12,14 @@ import {
 import type { MonitorSnapshot, ResourceMonitorOptions } from './resource-monitor'
 
 const SAMPLE_INTERVAL_MS = 2_000
-/** A client renews while it looks. A window that closes without saying so stops counting. */
 const SUBSCRIBER_LEASE_MS = 20_000
-/** A failed monitor is tried again on a later subscribe, not in a loop. */
 const RETRY_AFTER_MS = 30_000
-/** A point this old says nothing about now. Sampling stops while nobody looks. */
 const HISTORY_WINDOW_MS = SAMPLE_INTERVAL_MS * MAX_TELEMETRY_HISTORY_POINTS
 
 function round(value: number): number {
   return Math.round(value * 10) / 10
 }
 
-/** A row count, not a byte count, bounds the frame: each text is cut too. */
 export function telemetrySampleOf(snapshot: MonitorSnapshot): HostTelemetrySample {
   let cpuPercent = 0
   let residentBytes = 0
@@ -50,14 +46,12 @@ export function telemetrySampleOf(snapshot: MonitorSnapshot): HostTelemetrySampl
   }
 }
 
-/** What this module needs of a monitor, so a test can supply its own. */
 export interface TelemetryMonitor {
   setSampling(sampleIntervalMs: number): void
   stop(): void
 }
 
 export interface ResourceTelemetryDeps {
-  /** The binary, or null when this package has none. */
   resolvePath: () => string | null
   createMonitor: (options: Pick<ResourceMonitorOptions, 'path' | 'rootPid' | 'sampleIntervalMs' | 'onSnapshot' | 'onFailed'>) => TelemetryMonitor
   publish: (clientIds: string[], event: HostTelemetryEvent) => void
@@ -65,14 +59,7 @@ export interface ResourceTelemetryDeps {
   now: () => number
 }
 
-/**
- * Process telemetry for the clients that look at it (docs/plans/resource-telemetry.md).
- * The first subscriber starts the monitor; with none it stops sampling, so an
- * idle server walks no process table. A monitor that is missing or fails makes
- * telemetry unavailable and changes nothing else.
- */
 export class ResourceTelemetry {
-  /** Client id to the time of its last renewal. */
   private readonly subscribers = new Map<string, number>()
   private readonly history: HostTelemetryPoint[] = []
   private monitor: TelemetryMonitor | null = null
@@ -83,7 +70,6 @@ export class ResourceTelemetry {
 
   constructor(private readonly deps: ResourceTelemetryDeps) {}
 
-  /** Start or renew. Idempotent: a client calls it while it looks. */
   subscribe(clientId: string): HostTelemetry {
     this.subscribers.set(clientId, this.deps.now())
     this.ensureSampling()
@@ -97,7 +83,6 @@ export class ResourceTelemetry {
     if (this.subscribers.size === 0) this.pauseSampling()
   }
 
-  /** Ends the child, which waits on its stdin while no client looks. */
   stop(): void {
     this.monitor?.stop()
     this.monitor = null

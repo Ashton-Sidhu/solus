@@ -124,12 +124,10 @@ class T3WorkspaceNavigationModule : Module() {
   }
 }
 
-/** One Material3 selection surface moves from below the list to its leading edge. */
 class T3WorkspaceNavigationView(
   context: Context,
   appContext: AppContext
 ) : ExpoView(context, appContext) {
-  // Compose must remeasure native children when Yoga resizes the folded window.
   override val shouldUseAndroidLayout = true
 
   private val onTabSelected by EventDispatcher()
@@ -156,8 +154,6 @@ class T3WorkspaceNavigationView(
   var actionContentColor by mutableStateOf(0)
 
   override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-    // Fabric measures the replacement bar before attaching it on a fold.
-    // Compose needs an attached window to obtain its lifecycle recomposer.
     if (!isAttachedToWindow) {
       setMeasuredDimension(
         MeasureSpec.getSize(widthMeasureSpec),
@@ -265,12 +261,7 @@ class T3WorkspaceNavigationView(
 
   @Composable
   private fun rail() {
-    // One rail surface widens in place over the list. Material's ModalWideNavigationRail
-    // instead moves its destinations into a dialog window copy, which blanks them for a few
-    // frames while the window attaches and lays them out at a different height.
     var expanded by remember { mutableStateOf(false) }
-    // React Native sizes this view to the rail. While the rail is open it spans the workspace,
-    // and it only widens once the host has made room, so the surface is never clipped.
     var roomy by remember { mutableStateOf(false) }
     val progress by animateFloatAsState(
       targetValue = if (expanded && roomy) 1f else 0f,
@@ -278,7 +269,6 @@ class T3WorkspaceNavigationView(
     )
     val overlay = expanded || progress != 0f
     LaunchedEffect(overlay) { onOverlayChange(mapOf("overlay" to overlay)) }
-    // The activity handles Back before React Native, so an open rail closes first.
     val backDispatcher = (appContext.currentActivity as? ComponentActivity)?.onBackPressedDispatcher
     DisposableEffect(backDispatcher, expanded) {
       val callback = object : OnBackPressedCallback(expanded) {
@@ -313,7 +303,6 @@ class T3WorkspaceNavigationView(
           .padding(top = safeAreaTop.dp, bottom = safeAreaBottom.dp + 12.dp)
           .selectableGroup(),
       ) {
-        // As tall as the list toolbar so the menu lines up with the toolbar's actions.
         Box(
           Modifier.height(headerHeight.dp).padding(start = RAIL_INSET),
           contentAlignment = Alignment.CenterStart,
@@ -332,7 +321,6 @@ class T3WorkspaceNavigationView(
             )
           }
         }
-        // Other tabs keep the button's slot so the destinations below never move between tabs.
         if (selectedTab == "threads") {
           newThreadButton(fraction) {
             expanded = false
@@ -353,7 +341,6 @@ class T3WorkspaceNavigationView(
     }
   }
 
-  /** The collapsed FAB widens with the rail and reveals its label as it goes. */
   @Composable
   private fun newThreadButton(fraction: Float, onClick: () -> Unit) {
     Surface(
@@ -387,10 +374,6 @@ class T3WorkspaceNavigationView(
     }
   }
 
-  /**
-   * A destination whose indicator stretches from a circle around the icon into a pill around
-   * the icon and label. The icon never moves, so the collapsed and expanded rails share it.
-   */
   @Composable
   private fun railItem(tab: String, fraction: Float, onClick: () -> Unit) {
     val selected = selectedTab == tab
@@ -447,7 +430,6 @@ class T3WorkspaceNavigationView(
   )
 
   private companion object {
-    // Material's 80dp compact rail, minus 8dp: still a 48dp touch target with 12dp margins.
     val RAIL_WIDTH = 72.dp
     val EXPANDED_RAIL_WIDTH = 240.dp
     val RAIL_INSET = 12.dp
@@ -457,8 +439,6 @@ class T3WorkspaceNavigationView(
     val RAIL_SHADOW = 6.dp
     const val DISABLED_ALPHA = 0.4f
 
-    // Labels fade in over the second half of the widening, once there is room for them, and
-    // fade out over the first half of the narrowing, before the surface clips them.
     fun labelAlpha(fraction: Float) = ((fraction - 0.5f) / 0.5f).coerceIn(0f, 1f)
   }
 }

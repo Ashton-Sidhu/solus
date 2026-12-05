@@ -4,7 +4,6 @@ import { publishPresenceRoom, registerPresenceHandlers } from '../handlers/prese
 import type { HostEventPublisher } from '../events/host-event-publisher'
 import type { SolusServer } from '../server'
 
-/** Stored-session rooms need connection/watch state, but no execution runtime. */
 export function workspacePresence(server: SolusServer, events: HostEventPublisher) {
   const presence = new PresenceManager()
   const watchers = new Map<string, Set<string>>()

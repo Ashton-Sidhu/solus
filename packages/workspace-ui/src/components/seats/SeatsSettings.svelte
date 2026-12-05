@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * Settings → Providers → Your seats (docs/plans/provider-seats.md §3.6): an
-   * organization member's own login, which their turns run on. The owner's
-   * login is the host login, managed in Connections → host → AI providers, so
-   * the owner does not see this section. A guest has none. Claude and Codex
-   * logins stay on each execution host, a cloud machine too.
-   */
   import { LogOut as SignOutIcon } from "@lucide/svelte";
   import { SEAT_PROVIDERS } from "@solus/contracts/seats";
   import { seatsStore } from "../../contexts";
@@ -41,7 +34,6 @@
   {#each SEAT_PROVIDERS as provider (provider)}
     {@const status = seatsStore.statusFor(serverId, provider)}
     {@const action = seatAction(status)}
-    <!-- Declared inside the loop: SettingsRow renders `body()` with no argument. -->
     {#snippet panel()}
       <SeatConnectPanel {serverId} {provider} />
     {/snippet}

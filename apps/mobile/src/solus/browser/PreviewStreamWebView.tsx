@@ -1,4 +1,3 @@
-// Adapted from T3 Code apps/mobile/src/features/browser/PreviewStreamWebView.tsx (MIT, see UPSTREAM.md).
 import {
   browserGuestViewport,
   type BrowserPage,
@@ -53,17 +52,13 @@ type PreviewStreamProps = {
   readonly page: BrowserPage;
   readonly interactive: boolean;
   readonly background: string;
-  /** The floating player: no status row and no words over the frame. */
   readonly compact?: boolean;
   readonly onPictureInPicture?: (state: PreviewPictureInPictureState, detail?: string) => void;
-  /** True while frames show, so input reaches the page. */
   readonly onStreamingChange?: (streaming: boolean) => void;
-  /** The viewer's CSS size, which "Fit to screen" asks the page to take. */
   readonly onScrollDirection?: (direction: "up" | "down") => void;
   readonly onSize?: (size: { readonly width: number; readonly height: number }) => void;
 };
 
-/** A page that cannot be driven still streams; only its input is held back. */
 function pageTakesInput(page: BrowserPage): boolean {
   return !page.basicAuthChallenge && !page.devToolsOpen && page.hostKind !== "none";
 }
@@ -147,7 +142,6 @@ function PreviewStreamDocumentView({
       ? selectOffer
       : null;
   const inject = (script: string) => webView.current?.injectJavaScript(`${script}; true;`);
-  // Made when the view mounts: it posts into the WebView, which only exists then.
   const bridge = useRef<FrameBridge | null>(null);
   const clearBootstrapTimer = () => {
     if (bootstrapTimer.current === null) return;
@@ -170,7 +164,6 @@ function PreviewStreamDocumentView({
     fail("Browser viewer could not start. Reconnect to try again."),
   );
   const streamEnded = useEffectEvent(() => onStreamingChange?.(false));
-  // The stream lives exactly as long as this view.
   useLayoutEffect(() => {
     active.current = true;
     const view = webView.current;
@@ -186,14 +179,12 @@ function PreviewStreamDocumentView({
       streamEnded();
     };
   }, []);
-  // A sign-in request can arrive before Chromium has a frame to stream.
   const waitingForSignIn = page.basicAuthChallenge != null;
   useEffect(() => {
     if (status !== "connecting" || waitingForSignIn) return;
     bootstrapTimer.current = setTimeout(bootstrapTimedOut, 15_000);
     return clearBootstrapTimer;
   }, [status, waitingForSignIn]);
-  // The guest's own CSS viewport: input is in the page's coordinates, which a zoom divides.
   const { width: viewportWidth, height: viewportHeight } = browserGuestViewport(page);
   useEffect(() => {
     inject(`window.SolusPreviewStream?.viewport(${viewportWidth},${viewportHeight})`);
@@ -235,8 +226,6 @@ function PreviewStreamDocumentView({
       onScrollDirection?.(input.deltaY > 0 ? "down" : "up");
     void send(canOfferMenu && input.kind === "clickAt" ? { ...input, selectMenu: true } : input);
   };
-  // Reads here rather than in the screen: a page switch during the iOS paste prompt unmounts
-  // this view, so the text can never type into another page.
   const paste = () =>
     void Clipboard.getStringAsync().then(
       (text) => {
@@ -310,7 +299,6 @@ function PreviewStreamDocumentView({
                 bridge.current?.painted(message.seq);
                 return;
               case "size":
-                // The host streams no more pixels than this viewer can show.
                 startFrames().setCaps({
                   maxWidth: Math.ceil(message.width * message.pixelRatio),
                   maxHeight: Math.ceil(message.height * message.pixelRatio),

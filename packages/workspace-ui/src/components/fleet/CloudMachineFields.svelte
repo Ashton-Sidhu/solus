@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The fields of a cloud machine: a name, a size from the catalog, and inactivity sleep.
-   *  "Create a cloud machine" on the Add machine and Solus Cloud pages uses them;
-   *  with `setupOnly`, the machine card's edit mode shows its packages, setup script, and inactivity sleep. */
   import {
     DEFAULT_MANAGED_HOST_IDLE_TIMEOUT_MINUTES,
     MANAGED_HOST_IDLE_TIMEOUT_OPTIONS,
@@ -16,7 +13,6 @@
   interface Props {
     catalog?: ManagedHostCatalog;
     name?: string;
-    /** Null selects the catalog's default size. */
     sizeId?: string | null;
     idleTimeoutMinutes?: number;
     packages?: string;

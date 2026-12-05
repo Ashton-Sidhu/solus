@@ -33,7 +33,6 @@ interface Listener {
   readonly once: boolean;
 }
 
-/** Subset of the WHATWG WebSocket API that Effect's socket layer touches, over the native module. */
 export class Connection implements Socket.WebSocketLike {
   static readonly CONNECTING = 0;
   static readonly OPEN = 1;
@@ -81,7 +80,6 @@ export class Connection implements Socket.WebSocketLike {
     if (this.readyState === Connection.CONNECTING) {
       throw new Error("InvalidStateError: WebSocket is still connecting");
     }
-    // Browsers drop writes after close instead of throwing.
     if (this.readyState !== Connection.OPEN) return;
     if (typeof data === "string") {
       this.#sockets.native.sendText(this.#id, data);
@@ -135,7 +133,6 @@ export class Connection implements Socket.WebSocketLike {
   }
 }
 
-/** Routes the module's per-id events to the sockets that own them. Native assigns the ids, so a reload cannot reuse one. */
 export class Sockets {
   readonly native: NativeModule;
   readonly #open = new Map<number, Connection>();
@@ -188,6 +185,5 @@ function layerFromModule(native: NativeModule): Layer.Layer<Socket.WebSocketCons
 
 const native = requireOptionalNativeModule<NativeModule>("T3WebSocket");
 
-// A dev client built before this module shipped still has SocketRocket.
 export const layer: Layer.Layer<Socket.WebSocketConstructor> =
   native === null ? Socket.layerWebSocketConstructorGlobal : layerFromModule(native);

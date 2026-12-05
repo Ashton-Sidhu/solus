@@ -10,14 +10,7 @@ import type { SessionRuntime } from '../execution/session-runtime'
 import { isHostUserKey } from '../host/host-user'
 import type { AppSignalDeps } from './app-signals'
 
-/**
- * What a signal action reaches in one host process (docs/plans/apps.md §8.4):
- * the session runtime for a prompt, and the automation runner for a run. Both
- * act as the app's owner, as a webhook's actions act as the webhook's owner
- * (`execution/webhooks/webhook-runtime.ts`).
- */
 
-/** The person an app's unattended work runs as: its owner. The host's own user is the owner principal. */
 function appOwnerActor(app: AppRecord): Actor {
   if (isHostUserKey(app.ownerKey)) return HOST_ACTOR
   const user = app.createdBy.kind === 'user' ? app.createdBy.user : { id: parseUserKey(app.ownerKey), displayName: app.ownerKey }

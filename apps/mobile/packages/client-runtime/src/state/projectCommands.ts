@@ -45,7 +45,6 @@ export type OptimisticProjectFile = {
   | { readonly saved: false }
   | {
       readonly saved: true;
-      /** Only this query's next successful answer can replace the saved contents. */
       readonly confirmingQuery: Atom.Atom<unknown>;
     }
 );
@@ -191,8 +190,6 @@ export function createProjectEnvironmentAtoms<R, E>(
       scheduler: projectScheduler,
       concurrency: projectConcurrency,
     }),
-    // Finds or creates the environment's Scratch project and resolves once the
-    // project is in the client store, since drafts key off its stored path.
     openScratch: createEnvironmentCommand(runtime, {
       label: "environment-data:projects:open-scratch",
       execute: (

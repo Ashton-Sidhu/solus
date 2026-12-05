@@ -4,20 +4,6 @@ import { githubRateLimitOf } from './rate-limit'
 
 const log = createLogger('main', 'github-provider')
 
-/**
- * Run one GitHub operation with the first credential GitHub accepts.
- *
- * A 401, 403, or repository-hiding 404 is about the credential, so the same
- * operation moves to the next account. A rate limit is final and thrown as
- * `GitHubRateLimitedError`: the next credential is often the same account, and
- * a second request would only spend more of its quota. Validation and domain
- * failures remain final. `gh auth` is the last credential in the chain, not a second transport.
- *
- * Readers must let failed requests reach this boundary. They may handle a
- * specific domain answer (such as a missing PR), but must not turn arbitrary
- * failures into empty data or defaults. The entire operation is retried with
- * one credential, so pages and permissions never mix credentials.
- */
 export async function runGithubRequest<Result>(
   operation: string,
   host: string,

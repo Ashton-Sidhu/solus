@@ -38,10 +38,6 @@
   interface Props {
     open: boolean;
     commands: Command[];
-    /**
-     * When set, the palette opens drilled straight into this sub-page instead of
-     * the root list. Consumed (and cleared) the moment the palette opens.
-     */
     initialPage?: { id: string; title: string } | null;
   }
 
@@ -68,10 +64,6 @@
   let commandRootEl: HTMLDivElement | null = $state(null);
   let previousQuery = "";
   let previousPageId: string | null = null;
-  // When set, we're drilled into a parent command's children sub-page. We hold
-  // the parent's id (not a snapshot of its children) so the sub-page re-derives
-  // its list from the live `commands` prop — children that load in the
-  // background after drilling in show up without re-entering the page.
   let page = $state<{ id: string; title: string } | null>(null);
 
   const activeCommands = $derived.by(() => {
@@ -102,7 +94,6 @@
       untrack(() => sessionSearch.reset());
       return;
     }
-    // A change of account or organization starts a new read and drops old replies.
     void accountStore.state;
     void serversStore.activeOrganizationId;
     untrack(() => sessionSearch.search(sessionQuery, null));
@@ -195,7 +186,6 @@
     Promise.resolve().then(() => searchEl?.focus());
   }
 
-  // Esc / the close keybinding steps out of a sub-page first, then dismisses.
   function close() {
     if (page) {
       back();
@@ -205,7 +195,6 @@
     requestInputFocus();
   }
 
-  // Backspace on an empty query also steps back out of a sub-page.
   function onSearchKeydown(e: KeyboardEvent) {
     if (e.key === "Backspace" && query === "" && page) {
       e.preventDefault();
@@ -213,10 +202,6 @@
     }
   }
 
-  // Reset query + selection each time the palette opens, honoring an `initialPage`
-  // so callers can open straight into a sub-page; autofocus the search after the
-  // scope is established (next microtask). Reads of initialPage are untracked so
-  // clearing it here doesn't re-run this effect and wipe the page back to root.
   $effect.pre(() => {
     if (open) {
       query = "";
@@ -296,8 +281,6 @@
     if (e.target === e.currentTarget) close();
   }}
 >
-  <!-- `text-menu`, not the chrome rung: the palette is a decision surface like a
-       menu. -->
   <div
     class="text-menu w-[clamp(22rem,56vw,38.75rem)] max-w-[calc(100vw-3rem)] max-h-[60vh] outline-none flex flex-col rounded-2xl border-[0.0625rem] border-(--solus-popover-border) bg-(--solus-popover-bg) shadow-[shadow:var(--solus-popover-shadow),inset_0_0.0625rem_0_rgba(255,255,255,0.14),0_1.75rem_3.125rem_-1.125rem_rgba(0,0,0,0.24),0_4.375rem_8.125rem_-3.125rem_rgba(0,0,0,0.34)] [.dark_&]:shadow-[shadow:var(--solus-popover-shadow),inset_0_0.0625rem_0_rgba(255,255,255,0.06),0_1.75rem_3.125rem_-1.125rem_rgba(0,0,0,0.45),0_4.375rem_8.125rem_-3.125rem_rgba(0,0,0,0.55)] overflow-hidden origin-top"
     class:command-palette-enter={open}
@@ -458,11 +441,7 @@
 {/if}
 
 <style>
-  /* Keyframes can't be expressed as Tailwind utilities; referenced via
-     [animation:…] on the panel above. */
   .command-palette-enter {
-    /* `backwards`, not `both`: a retained end transform keeps the panel on its
-       own compositing layer and blurs its text (see index.css msg-in-up note). */
     animation: cmdk-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 

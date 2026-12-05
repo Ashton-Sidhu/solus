@@ -31,13 +31,6 @@ Use typed commands and named columns, not an open JSON settings object.
 
 ## Scope
 
-New preferences schema/store; `db/schema/index.ts`, `db/schema/sqlite.ts`,
-`db/schema/postgres.ts` (both generators read explicit named exports); task/session schemas and
-their snooze/view stores; `data/sessions/session-records.ts`; task deletion in
-`data/tasks/task.ts`; generated SQLite/Postgres migrations; existing
-`task-snoozes.test.ts`, `session-states.test.ts`, `session-list-query.test.ts`,
-new `resource-preferences.test.ts`, consolidation schema test, database docs.
-All server paths are under `packages/server/src/`, tests under `tests/unit/`.
 Do not change pins, shared read boundaries, task status, execution preferences,
 RPC response/event contracts, clients, or account sync policy.
 
@@ -48,9 +41,7 @@ RPC response/event contracts, clients, or account sync policy.
    snoozes; deletion cascades them. Preserve that distinction.
 2. Register the new schema and both dialect exports. Generate the additive
    migration with `bun run db:generate --name add_resource_preferences` while
-   keeping the old tables. Create `resource-preferences.test.ts` now; use real
-   generated schema initialization, not test-only CREATE statements.
-   Implement typed preference writes with explicit
+   keeping the old tables. Implement typed preference writes with explicit
    session/task kind, organization, resource and person. Keep domain authorization
    in task/session commands. Do not let a generic store infer access permission.
 3. Move both stores and session candidate/page joins to the new table. Qualify
@@ -67,8 +58,6 @@ RPC response/event contracts, clients, or account sync policy.
    move, rollback, and disjoint concurrent archive/snooze updates. Add schema
    assertions and document ownership.
 
-After steps 3–5:
-`bun scripts/test-unit.ts resource-preferences.test.ts task-snoozes.test.ts session-states.test.ts session-list-query.test.ts data-model-consolidation.test.ts`.
 Expected: all pass and page inclusion/order is unchanged. Compare SQLite EXPLAIN
 for the existing candidate query and new query using representative fixtures;
 reject a per-session query loop. Run server `check` and scoped oxlint; no new

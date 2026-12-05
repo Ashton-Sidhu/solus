@@ -3,17 +3,11 @@ import { FONT_OVERRIDE_KEYS, FONT_PREFERENCE_KEYS } from '@solus/contracts/setti
 import { KEYBINDINGS } from '../../lib/keybindings/manifest'
 import type { SettingsContext } from './settings.context.svelte'
 
-/** This device's settings as an agent reads them: its choices, not its layout. */
 export function agentDeviceSettingsOf(settings: SettingsContext): AgentDeviceSettings {
   const { values, layout } = settings.device
   return $state.snapshot({ ...values, zoomFactor: layout.zoomFactor, keybindings: layout.keybindings })
 }
 
-/**
- * Applies an agent's change through the same setters Settings uses, so the device
- * repaints, zooms, and moves analytics consent as it does for the person. A
- * shortcut for a binding this client does not have refuses the whole change.
- */
 export function applyAgentDeviceSettings(settings: SettingsContext, patch: AgentDeviceSettingsPatch): boolean {
   if (patch.keybindings && Object.keys(patch.keybindings).some((id) => !(id in KEYBINDINGS))) return false
   for (const key of ['voiceModeEnabled', 'autoSendVoiceTranscripts', 'vadSilenceMs', 'defaultEditor', 'fallbackTerminal', 'fontSmoothing'] as const) {

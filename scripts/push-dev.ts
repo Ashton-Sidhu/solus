@@ -5,22 +5,6 @@ import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { buildServerBundle } from './package-server'
 
-/**
- * Pushes the working tree's server and web client to the runner Sprite in seconds,
- * without a release:
- *
- *   bun run push:dev                  # server and client
- *   bun run push:dev -- --no-client   # server only: skips the Vite build
- *
- * It bundles only what changes between commits (libexec/server, its migrations,
- * libexec/client, the Sprite boot script), extracts it over the Sprite's release under
- * /opt/solus/releases, and restarts its `solus` service. The Sprite's disk keeps the
- * files until a new release installs. The Sprite is --sprite, $SOLUS_DEV_SPRITE, or the
- * only one `sprite list` shows. The Solus API is part of the cloud application now
- * (plans/013); it is released with solus-cloud.
- *
- * Development only: the release the machine reports is unchanged.
- */
 
 const repoRoot = resolve(import.meta.dir, '..')
 const REMOTE_ARCHIVE = '/tmp/solus-dev.tgz'
@@ -37,8 +21,6 @@ async function run(command: string, args: string[], options: { cwd?: string; qui
   })
   let stdout = ''
   child.stdout?.on('data', (chunk: Buffer) => { stdout += chunk.toString() })
-  // SAFETY: Node emits `exit` with `(code, signal)`; the first element is the exit code
-  // or null when the child was killed by a signal.
   const [code] = await once(child, 'exit') as [number | null]
   if (code !== 0) throw new Error(`${command} ${args[0]} exited with status ${code}`)
   return stdout
@@ -86,7 +68,6 @@ async function resolveSprite(named: string | undefined): Promise<string> {
 }
 
 async function pushRunner(archive: string, spriteName: string): Promise<void> {
-  // The release the running server came from; else the newest one installed.
   const install = `set -eu
 dir=$(ps -eo args | grep -o '/opt/solus/releases/[^/ ]*/libexec/server/standalone.js' | head -n 1 | sed 's|/libexec/server/standalone.js$||' || true)
 [ -n "$dir" ] || dir=/opt/solus/releases/$(ls -1 /opt/solus/releases | grep -E '^[0-9]+\\.[0-9]+\\.[0-9]+([-][0-9A-Za-z.]+)?$' | sort -V | tail -n 1)

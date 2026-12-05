@@ -13,14 +13,6 @@
   import { MiddleTruncate } from "../ui/middle-truncate";
   import { addressProblem, navigableAddress } from "@solus/client-core/browser-address";
 
-  /**
-   * Where a page is created: the pane's empty state, and the `+` in the page
-   * strip once one is open.
-   *
-   * Solus does not start dev servers — the boot layer waits for the integrated
-   * terminal — so discovery produces *offers*, never actions. The list below is
-   * what the host found listening; the field is for anything it could not see.
-   */
 
   interface Props {
     targets: BrowserDiscoveredTarget[];
@@ -28,18 +20,9 @@
     onRefresh: () => void;
     onOpen: (target: BrowserDiscoveredTarget) => void;
     onOpenUrl: (url: string) => void;
-    /** A typed address that cannot open, with the reason. */
     onRefused: (problem: string) => void;
-    /** The address being opened, while the page loads offscreen behind this
-     *  list. The picker stays up for that whole load, so without it a chosen
-     *  offer looks like a click that did nothing. */
     openingUrl?: string | null;
-    /** Set when a page is already open behind this: choosing one is then
-     *  optional, and leaving has to be possible. */
     onCancel?: (() => void) | undefined;
-    /** Which identity the page about to open takes. The one toolbar control
-     *  that describes something before a page exists; the rest — size,
-     *  appearance, capture — describe a page. */
     profile?: Snippet;
   }
 
@@ -84,8 +67,6 @@
   }}
   role="presentation"
 >
-  <!-- A new page is still a browser page. Keep the address in the same chrome
-       band as an open page instead of demoting it into the empty-state card. -->
   <form
     class="@container/toolbar relative flex h-[2.625rem] w-full shrink-0 items-center gap-1.5 border-b border-[var(--hairline)] pr-2 pl-1.5"
     onsubmit={submitManual}
@@ -199,9 +180,6 @@
                 >
                   {target.title ?? target.url}
                 </span>
-                <!-- The page loads offscreen before it replaces this list, so
-                     without this the click has no answer at all until the whole
-                     page has painted. -->
                 {#if opening}
                   <RotateCw
                     class="size-3 shrink-0 animate-spin text-(--solus-text-tertiary)"
@@ -228,9 +206,6 @@
           {/each}
         </ul>
       {:else if loading}
-        <!-- A scan in flight is not an empty result. Saying "nothing is
-             listening" before the host has answered tells the user to go start
-             a server they may already be running. -->
         <ul
           class="flex flex-col gap-3 py-2"
           aria-label="Scanning for dev servers"

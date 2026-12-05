@@ -6,8 +6,6 @@ import { locateSessionFile } from "./session-paths";
 
 const SHELL_WRAPPED = /^(?:\/\S+\/)?(?:sh|bash|zsh)\s+(?:-[A-Za-z]*\s+)*-[A-Za-z]*c[A-Za-z]*\s+(?:'([^']*)'|"([^"]*)"|(.+))$/;
 
-/** The command inside a login-shell wrapper — Codex records
- *  `/bin/zsh -lc 'bun test'` — or the command itself when it has none. */
 export function unwrapShellCommand(command: string): string {
   const trimmed = command.trim();
   const shellWrapped = trimmed.match(SHELL_WRAPPED);
@@ -19,28 +17,16 @@ export function isGitCommand(command: string | undefined): boolean {
   return /(?:^|[;&|]\s*|&&\s*|\|\|\s*)(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*(?:\S+\/)?git(?:\s|$)/.test(unwrapShellCommand(command));
 }
 
-/** A path under the project, as the reader knows it: relative to the project. */
 export function projectRelativePath(path: string, projectPath?: string | null): string {
   return (projectPath && relativeHostPath(projectPath, path)) || path;
 }
 
-/** The folders that the changed files of one session are named from. */
 export interface ChangedFileRoots {
-  /** A path under the project is written from it. */
   projectPath?: string;
-  /** With `sessionFolders`: the directory that a file of a session folder is named from. */
   workingDirectory?: string;
-  /** The folders the session works in besides its working directory (docs/plans/codebases.md §8). */
   sessionFolders?: readonly { path: string }[];
 }
 
-/**
- * A changed path as the reader knows it. A file of a session folder is named
- * as the session names it (`lib/session-paths.ts`): its path from the longest
- * session folder that holds it, with that folder's path from the working
- * directory in front, so two repositories never name one file the same. Each
- * other path is written from the project.
- */
 export function changedFilePath(path: string, roots: ChangedFileRoots = {}): string {
   if (roots.workingDirectory && roots.sessionFolders?.length) {
     const file = locateSessionFile(path, roots.workingDirectory, roots.sessionFolders);
@@ -95,8 +81,6 @@ function addPathsFromText(paths: Set<string>, input: string, roots: ChangedFileR
   for (const match of input.matchAll(/"filename"\s*:\s*"([^"]+)"/g)) {
     addStringPath(paths, match[1], roots);
   }
-  // Command output can be large and is seldom a patch: split and parse it only
-  // when it has a `diff --git` line.
   if (input.includes("diff --git")) {
     for (const file of patchFileChunks(input)) addStringPath(paths, file.path, roots);
   }
@@ -139,11 +123,6 @@ export function extractChangedFilePaths(
   return [...paths];
 }
 
-/**
- * Extract changed-file paths from a single completed tool message. Used for the
- * incremental changedFiles path so a tool_call_complete doesn't rescan and
- * re-JSON.parse every historical Write/Edit body (O(session²)).
- */
 export function extractChangedFilePathsFromMessage(
   message: Message,
   roots: ChangedFileRoots = {},
@@ -153,11 +132,6 @@ export function extractChangedFilePathsFromMessage(
   return [...paths];
 }
 
-/**
- * Each path from `cwd`, as an absolute path. A file of a session folder beside
- * the working directory is named with `..` in front (`../api/src/a.ts`): the
- * answer is the real path of the file, with no `..` in it.
- */
 export function toAbsoluteFilePaths(filePaths: readonly string[], cwd?: string): string[] {
   return filePaths.map((path) => {
     if (!cwd || isAbsoluteHostPath(path) || path.startsWith("~")) return path;

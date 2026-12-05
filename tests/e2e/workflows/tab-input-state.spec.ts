@@ -13,21 +13,14 @@ async function setInput(page: import('@playwright/test').Page, text: string) {
 }
 
 test.describe('Per-tab input state', () => {
-  // WHY: each tab owns its own composer state, so a draft typed in one tab must
-  // not bleed into another, and switching tabs must surface that tab's own draft
-  // without any manual save/restore. If switching ever showed the wrong draft (or
-  // a blank editor), tab-scoped input state would be broken.
   test('each tab keeps its own draft and switching restores it', async ({ page }) => {
     const app = new AppPage(page)
     await app.waitForAppReady()
 
-    // The workspace boots with a composer, so one more gives the two tabs this
-    // needs — each holding its own draft.
     await expect(page.getByTestId('tab-item')).toHaveCount(1)
     await app.openNewTab()
     await expect(page.getByTestId('tab-item')).toHaveCount(2)
 
-    // Draft on the first tab.
     await app.switchToTab(0)
     await expect(
       page.locator(`${ACTIVE_SHELL} [data-testid="message-input"] .cm-placeholder`),
@@ -35,7 +28,6 @@ test.describe('Per-tab input state', () => {
     await setInput(page, 'draft for tab one')
     await expect(page.locator(INPUT_EDITOR)).toHaveText('draft for tab one')
 
-    // Draft on the second tab — independent, no bleed-through from tab one.
     await app.switchToTab(1)
     await expect(
       page.locator(`${ACTIVE_SHELL} [data-testid="message-input"] .cm-placeholder`),
@@ -43,18 +35,14 @@ test.describe('Per-tab input state', () => {
     await setInput(page, 'draft for tab two')
     await expect(page.locator(INPUT_EDITOR)).toHaveText('draft for tab two')
 
-    // Switching back surfaces tab one's draft, untouched.
     await app.switchToTab(0)
     await expect(page.locator(INPUT_EDITOR)).toHaveText('draft for tab one')
 
-    // And tab two still has its own.
     await app.switchToTab(1)
     await expect(page.locator(INPUT_EDITOR)).toHaveText('draft for tab two')
   })
 
   test('switching restores identical drafts in different tabs', async ({ page }) => {
-    // WHY: identical draft strings still require real editor sync on tab
-    // switch; the editor instance may currently be showing another tab's doc.
     const app = new AppPage(page)
     await app.waitForAppReady()
 

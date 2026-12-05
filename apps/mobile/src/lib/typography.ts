@@ -19,7 +19,6 @@ export const MOBILE_CODE_SURFACE = {
   lineNumberFontSize: MOBILE_TYPOGRAPHY.micro.fontSize,
 } as const;
 
-/** Class names share the same scaled CSS variables as native text roles. */
 export const MOBILE_TEXT_CLASSES = {
   micro: "text-3xs",
   caption: "text-2xs",

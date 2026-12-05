@@ -27,7 +27,6 @@ export async function createRepositoryFixture(root: string): Promise<{ source: s
   await git(source, ['commit', '-m', 'baseline'])
   const baseline = (await git(source, ['rev-parse', 'HEAD'])).stdout.trim()
   await git(source, ['tag', 'v1.0.0'])
-  // Obsolete binary versions expose whether the server really accepts blob filtering.
   for (let index = 0; index < 8; index++) {
     await writeFile(join(source, 'assets/history.bin'), randomBytes(2 * 1024 * 1024))
     await git(source, ['add', 'assets/history.bin'])
@@ -59,7 +58,6 @@ async function sample(path: string, phase: string, elapsedMs?: number): Promise<
 
 export async function prepareDependencies(path: string): Promise<void> {
   await command('npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: path })
-  // Explicit synthetic disk load, reported separately from the one real npm dependency.
   await mkdir(join(path, 'node_modules/proof-load'), { recursive: true })
   for (let index = 0; index < 16; index++) await writeFile(join(path, `node_modules/proof-load/${index}.bin`), randomBytes(1024 * 1024))
   await mkdir(join(path, 'dist'), { recursive: true })
@@ -94,7 +92,6 @@ async function runLane(root: string, name: string, remote: GitRemote, fixture: {
     await git(sibling, ['commit', '-m', 'isolated agent change'])
     assert.equal((await git(path, ['rev-parse', 'HEAD'])).stdout.trim(), fixture.head)
     assert.equal((await git(sibling, ['show', 'HEAD:agent.txt'])).stdout, 'agent work\n')
-    // Keep linked worktree metadata consistent with its owned disposable directory.
     await git(path, ['worktree', 'remove', sibling])
   })
   await report.check(`${name}: checkpoint restores staged, unstaged, untracked and ignored state`, async () => {

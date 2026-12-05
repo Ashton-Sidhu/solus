@@ -1,20 +1,12 @@
 import { z } from 'zod'
 
-/**
- * The input of one tool call as a code block a reader can scan: a shell
- * command as a script, any other structured input as indented JSON. Desktop,
- * web, and mobile show it under an expanded tool row.
- */
 export interface ToolCallCode {
   language: 'bash' | 'json'
   code: string
 }
 
-/** Claude's `Bash` and Codex's command executions. */
 const COMMAND_TOOLS = new Set(['Bash', 'exec_command', 'shell', 'local_shell', 'command_execution'])
 
-/** Calls whose row already says what they did: a file path, or a prompt that
- *  reads as prose. Their expanded row stays as it is. */
 const DESCRIBED_TOOLS = new Set(['Read', 'NotebookRead', 'Edit', 'NotebookEdit', 'Write', 'Agent', 'Task'])
 
 const commandSchema = z.union([z.string(), z.array(z.string())])
@@ -23,13 +15,11 @@ const jsonSchema = z.json()
 const structuredInputSchema = z.union([z.looseObject({}), z.array(jsonSchema)])
 type JsonValue = z.infer<typeof jsonSchema>
 
-/** The code for a finished call's input, or null when the row needs none. */
 export function toolCallCode(toolName: string, input: string | null | undefined): ToolCallCode | null {
   const source = input?.trim()
   if (!source || DESCRIBED_TOOLS.has(toolName)) return null
   const value = parseJson(source)
   if (COMMAND_TOOLS.has(toolName)) {
-    // Codex sends its command as the bare string, not as JSON.
     const command = value === undefined ? source : commandOf(value)
     return command ? { language: 'bash', code: formatShellCommand(unwrapShell(command)) } : null
   }
@@ -52,15 +42,11 @@ function commandOf(value: JsonValue): string | null {
   const parsed = commandInputSchema.safeParse(value)
   const command = parsed.success ? parsed.data.command ?? parsed.data.cmd : undefined
   if (!Array.isArray(command)) return command?.trim() || null
-  // Codex wraps commands as ["bash", "-lc", "<script>"].
   const [program, flag, script] = command
   if (command.length === 3 && program.endsWith('sh') && flag.startsWith('-')) return script.trim() || null
   return command.join(' ').trim() || null
 }
 
-/** `/bin/zsh -lc 'cd x && make'` → `cd x && make`. Codex runs every command
- *  through a login shell; the wrapper is noise, the script is the call. A
- *  quote this function cannot undo exactly keeps the whole command. */
 function unwrapShell(command: string): string {
   const match = /^(?:\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1$/.exec(command)
   if (!match) return command
@@ -74,12 +60,6 @@ function unwrapShell(command: string): string {
   return body.replace(/\\([\\$"`])/g, '$1')
 }
 
-/**
- * A one-line command with one statement on each line. It breaks after each
- * `&&` and `||` and at each `;` that the shell itself reads, so the result is
- * the same script. A command that already has line breaks, a `case`, or
- * quoting it cannot follow stays as it is.
- */
 export function formatShellCommand(command: string): string {
   const source = command.trim()
   if (source.includes('\n') || /(^|\s)case\s/.test(source)) return source
@@ -96,12 +76,8 @@ export function formatShellCommand(command: string): string {
   return lines.filter(Boolean).join('\n')
 }
 
-/** `[[ a && b ]]` is one test and `$(a; b)` one word: only an operator outside
- *  every group ends a statement. */
 const DEPTH_STEPS = new Map([['[[', 1], [']]', -1], ['(', 1], [')', -1], ['{', 1], ['}', -1]])
 
-/** Where each top-level statement ends, or null when the quoting or grouping
- *  does not close. A comment ends the scan: nothing after it is a statement. */
 function statementBreaks(source: string): Array<{ at: number; operator: string }> | null {
   const breaks: Array<{ at: number; operator: string }> = []
   let depth = 0
@@ -129,14 +105,12 @@ function statementBreaks(source: string): Array<{ at: number; operator: string }
   return depth === 0 ? breaks : null
 }
 
-/** The group opener or closer at `i`, or null. */
 function groupToken(source: string, i: number): string | null {
   const pair = source.slice(i, i + 2)
   if (DEPTH_STEPS.has(pair)) return pair
   return DEPTH_STEPS.has(source[i]) ? source[i] : null
 }
 
-/** The index of the quote that closes the run opening at `start`, or -1. */
 function quotedEnd(source: string, start: number): number {
   const quote = source[start]
   for (let i = start + 1; i < source.length; i++) {

@@ -10,21 +10,6 @@
     type TurnAttributeGroup,
   } from "./lib/turn-attributes";
 
-  /**
-   * Every fact the turn recorded, grouped and copyable.
-   *
-   * Three things this surface owes the reader, and the app's global
-   * `user-select: none` denies by default:
-   *
-   * - **Readable rows.** Long keys and values truncate to keep the list easy
-   *   to scan. Their tooltips preserve the complete recorded text.
-   * - **Copy.** Every row carries its own control, which copies the stored
-   *   value rather than the rounded one on screen; the header copies the list.
-   * - **A way through the length.** A turn carries around forty attributes.
-   *   The groups a reader opens first are shown; the rest are one control away.
-   *   The full-page turn surface already scrolls, so opening this card must
-   *   grow it instead of putting the new rows below an unchanged inner fold.
-   */
   interface Props {
     groups: TurnAttributeGroup[];
     onOpenTask?: (taskId: string) => void;
@@ -69,10 +54,6 @@
           {group.label}
         </h3>
         {#each group.attributes as attribute (attribute.key)}
-          <!-- The copy control is a column of its own, not an overlay: a 28px
-               button positioned against a 20px row can only be aligned by
-               guessing at line boxes. The track is always there, so revealing
-               the button on hover moves nothing. -->
           <div
             class="group/attr grid min-h-7 items-center gap-2 rounded-md py-0.5 pl-1.5 transition-colors hover:bg-[var(--wash-1)]"
             style="grid-template-columns:minmax(0,3fr) minmax(0,2fr) 1.75rem"
@@ -80,9 +61,6 @@
             <TooltipUI.Root>
               <TooltipUI.Trigger>
                 {#snippet child({ props })}
-                  <!-- The label is the fact in words; the column name it was
-                       read from waits in the tooltip, where the reader who is
-                       about to write a query goes looking for it. -->
                   {#if attribute.note}
                     <button
                       {...props}
@@ -136,8 +114,6 @@
                 />
               </TooltipUI.Root>
             </span>
-            <!-- Revealed on hover or keyboard focus so forty rows do not read
-                 as forty buttons, but never absent from the tab order. -->
             <span
               class="flex justify-center opacity-0 transition-opacity group-hover/attr:opacity-100 focus-within:opacity-100"
             >

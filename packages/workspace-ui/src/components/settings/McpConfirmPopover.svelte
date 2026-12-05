@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * The question before a change that cannot be undone from Solus, beside the
-   * menu button that asked for it: Remove from Solus, or Delete from a tool's
-   * config file (docs/plans/mcp-first-class.md §8.8). Focus starts on the
-   * action, so Enter confirms and Escape cancels.
-   */
   import { Button } from "../ui/button";
   import * as Popover from "../ui/popover";
 

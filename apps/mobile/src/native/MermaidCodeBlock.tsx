@@ -26,11 +26,9 @@ type Diagram =
   | { readonly status: "error"; readonly reason: "render"; readonly message: string | null };
 
 let peleLoad: Promise<Pele | null> | null = null;
-// Each diagram type is its own chunk, so a thread with one flowchart only
-// evaluates the flowchart parser and layout.
+
 const typeLoads = new Map<DiagramType, Promise<boolean>>();
-// A message scrolled back into view reuses its settled promise, which `use`
-// reads without suspending, instead of flashing the source.
+
 const diagramLoads = new Map<string, Promise<Diagram>>();
 const DIAGRAM_CACHE_LIMIT = 64;
 
@@ -46,14 +44,12 @@ function loadDiagram(source: string): Promise<Diagram> {
   return load;
 }
 
-// Pele measures labels with metrics close to Helvetica when no canvas is available.
 const DIAGRAM_FONT = Platform.OS === "ios" ? "Helvetica" : "sans-serif";
 
 async function renderDiagram(source: string): Promise<Diagram> {
   peleLoad ??= import("pele/lazy").catch(() => null);
   const pele = await peleLoad;
   if (!pele) {
-    // Not cached, so the next mount tries again.
     peleLoad = null;
     diagramLoads.delete(source);
     return { status: "error", reason: "load" };
@@ -62,7 +58,6 @@ async function renderDiagram(source: string): Promise<Diagram> {
   try {
     type = pele.detectType(source);
   } catch {
-    // An unknown type falls through to render, which reports why.
   }
   if (type) {
     let load = typeLoads.get(type);
@@ -83,7 +78,6 @@ async function renderDiagram(source: string): Promise<Diagram> {
     const { svg, width, height } = pele.render(source, {
       links: false,
       images: false,
-      // Keep the author's direction; a wide diagram scales down to fit instead of turning vertical.
       autoDirection: false,
     });
     return { status: "ready", svg, width, height };
@@ -96,11 +90,9 @@ async function renderDiagram(source: string): Promise<Diagram> {
   }
 }
 
-// The image viewer zooms a bitmap: about twice a phone's screen leaves room to zoom while
-// bounding the memory one image takes.
+
 const EXPORT_LONGEST_SIDE = 3072;
 
-/** Named by content, so a theme change never shows a stale image cached under the same URI. */
 async function writeDiagramImage(xml: string, base64: string): Promise<string> {
   const file = new File(Paths.cache, "t3-diagrams", `${(Hash.string(xml) >>> 0).toString(36)}.png`);
   file.create({ intermediates: true, overwrite: true });
@@ -117,7 +109,6 @@ type MermaidCodeBlockProps = {
   readonly textStyle: NativeMarkdownTextStyle;
 };
 
-/** A complete ```mermaid fence, drawn as its diagram with a toggle back to the source. */
 export function MermaidCodeBlock(props: MermaidCodeBlockProps) {
   return (
     <Suspense fallback={<MermaidBlock {...props} diagram={null} />}>
@@ -166,8 +157,6 @@ function MermaidBlock(props: MermaidCodeBlockProps & { readonly diagram: Diagram
   const exportTree = exportXml ? parse(exportXml) : null;
   const exportScale =
     diagram?.status === "ready" ? EXPORT_LONGEST_SIDE / Math.max(diagram.width, diagram.height) : 0;
-  // In points. iOS draws the copy at its own size and the screen scale, Android at the
-  // requested pixels, so the copy is laid out at the export size for both.
   const exportSize =
     diagram?.status === "ready"
       ? {
@@ -176,18 +165,15 @@ function MermaidBlock(props: MermaidCodeBlockProps & { readonly diagram: Diagram
         }
       : null;
 
-  // Runs once the hidden export copy has laid out.
   const exportDiagram = () => {
     if (!exportSvg.current || !exportXml || !exportSize) return;
     const pixels = Platform.OS === "ios" ? 1 : PixelRatio.get();
     exportSvg.current.toDataURL(
       (base64) => {
-        // A failed capture calls back with nothing; let the next tap try again.
         if (!base64) {
           setExpansion(null);
           return;
         }
-        // iOS wraps the encoding in line feeds.
         writeDiagramImage(exportXml, base64.replace(/\s/g, "")).then(
           (uri) => setExpansion({ status: "open", uri }),
           () => setExpansion(null),
@@ -232,8 +218,6 @@ function MermaidBlock(props: MermaidCodeBlockProps & { readonly diagram: Diagram
           </Text>
         ) : null}
         {svg && diagram?.status === "ready" && !showCode ? (
-          // In a row the width resolves first, so the height follows the shrunk width;
-          // a column with maxWidth would size the height from the full width.
           <View style={styles.diagramRow}>
             <Pressable
               accessibilityRole="imagebutton"
@@ -279,10 +263,8 @@ function MermaidBlock(props: MermaidCodeBlockProps & { readonly diagram: Diagram
           source={{
             kind: "image",
             uri: expansion.uri,
-            // The viewer titles an image by a name with an extension.
             name: "Mermaid diagram.png",
             mimeType: "image/png",
-            // Alone, as on web, rather than paged with the thread's images.
             gallery: [],
             actionsSource: {
               uri: expansion.uri,

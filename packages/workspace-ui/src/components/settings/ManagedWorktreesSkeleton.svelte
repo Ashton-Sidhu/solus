@@ -1,11 +1,7 @@
 <script lang="ts">
-  /** The worktrees section while the host reads it: the toolbar, a group
-   *  header, and a card of rows in the shape of the real ones, so the list
-   *  replaces it without a jump. */
   import { RowCard } from "../ui/row-card";
   import { Skeleton } from "../ui/skeleton";
 
-  // Title widths, so the rows do not read as one repeated bar.
   const TITLE_WIDTHS = [46, 62, 38];
 </script>
 

@@ -1,14 +1,12 @@
 import ExpoModulesCore
 import UIKit
 
-/// One continuous blur with a rounded-rect hole, horizontally centered. A
-/// single masked effect view avoids the seams of tiling separate blurs.
+
 final class T3FrostedCutoutView: ExpoView {
   var cutoutTop: CGFloat = 0 { didSet { setNeedsLayout() } }
   var cutoutWidth: CGFloat = 0 { didSet { setNeedsLayout() } }
   var cutoutHeight: CGFloat = 0 { didSet { setNeedsLayout() } }
   var cutoutRadius: CGFloat = 0 { didSet { setNeedsLayout() } }
-  /// Follows the app theme, which can differ from the system appearance.
   var appearance: String = "dark" {
     didSet {
       effectView.effect = UIBlurEffect(

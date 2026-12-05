@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * The switch of an installed MCP server in the page's project or codebase,
-   * beside its row's menu (docs/plans/project-mcp-servers.md), and whether a
-   * more specific server of the same name replaces it there. Where it runs
-   * in every place is "Where it runs" in the row's menu (`McpServerPlacesMenu`).
-   */
   import type { Integration } from "@solus/contracts/integration-types";
   import { isOnInScope, type McpScope } from "@solus/client-core/mcp-scope";
   import { Switch } from "../ui/switch";
@@ -13,9 +7,7 @@
   interface Props {
     serverId: string;
     integration: Integration;
-    /** The project or codebase of the page's scope. */
     scope: McpScope;
-    /** A more specific server of the same name replaces it in the scope. */
     isReplacedHere: boolean;
     isDisabled: boolean;
   }

@@ -1,4 +1,3 @@
-/** Cloud metadata is link-local. One answer identifies a cloud VM. */
 const METADATA_URL = 'http://169.254.169.254'
 const METADATA_TIMEOUT_MS = 500
 
@@ -19,7 +18,6 @@ export async function detectCloudMachine(fetchImpl: typeof fetch): Promise<boole
       { url: `${METADATA_URL}/metadata/instance?api-version=2021-02-01`, init: { headers: { Metadata: 'true' }, signal: controller.signal } },
     ]
     const probe = Promise.any(requests.map(async ({ url, init }) => {
-      // A metadata server can answer with an error. The answer still proves that it exists.
       await fetchImpl(url, init)
       return true
     })).catch(() => false)

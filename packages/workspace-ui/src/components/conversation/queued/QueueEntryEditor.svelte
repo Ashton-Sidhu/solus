@@ -13,7 +13,6 @@
   function close() { onClose(); requestInputFocus({ tabId }); }
 </script>
 
-<!-- Edits in the queued prompt's own place and shape, so it keeps its slot. -->
 <div class="flex justify-end">
   <div class="w-full max-w-[41.25rem] rounded-[0.875rem] bg-[color-mix(in_oklch,var(--foreground)_3.5%,transparent)] py-2 pr-3.5 pl-3 shadow-[inset_0_0_0_0.03125rem_color-mix(in_oklch,var(--foreground)_18%,transparent)]" role="group" aria-label="Edit queued prompt">
     <!-- svelte-ignore a11y_autofocus -->
@@ -33,8 +32,6 @@
       </div>
     {/if}
     {#if edit.error}<p role="alert" class="mt-1.5 text-transcript-meta text-(--destructive)">{edit.error}</p>{/if}
-    <!-- One quiet meta row: the tools on the left at the transcript-meta rung,
-         and Save as the only filled control, so the next step reads at a glance. -->
     <div class="mt-2 flex items-center gap-1 border-t border-[color-mix(in_oklch,var(--foreground)_8%,transparent)] pt-2 text-transcript-meta">
       <input bind:this={fileInput} type="file" multiple disabled={edit.busy} class="hidden"
         onchange={(event) => { void edit.add(Array.from(event.currentTarget.files ?? [])); event.currentTarget.value = ''; }} />

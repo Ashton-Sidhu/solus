@@ -20,8 +20,6 @@
 
   interface Props {
     ref: PlanMessageRef;
-    /** The task-link identity of what the card shows, once it has a stable
-     *  id: a work id, or a plan's session and tool-use ids. */
     linkTarget?: IssueLinkTarget;
     linkContext?: TaskLinkContext;
     skipMotion?: boolean;
@@ -33,8 +31,6 @@
   const planStatus = $derived(ref.status ?? "pending");
   const isPending = $derived(planStatus === "pending");
 
-  // The type word carries the state; the glyph repeats it. Who decided is a
-  // `permission_decided` activity beside the card (plans/012 §5).
   const planType = $derived(planTypeLabel(planStatus));
 
   const isStreaming = $derived(ref.streaming ?? false);
@@ -135,8 +131,6 @@
   </TranscriptCard>
 {/if}
 
-<!-- The rail's Link control: present once the card has a stable identity to
-     link, absent while a write is still streaming in. -->
 {#snippet taskLink()}
   {#if linkTarget && !isStreaming}
     <TaskLinkControl

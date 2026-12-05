@@ -131,14 +131,12 @@ interface LatestReviewFields {
   readonly isMinimized?: boolean | undefined;
 }
 
-/** Run numbers count up per workflow file, whatever its name; database ids exceed int32. */
 interface WorkflowRunFields {
   readonly event: string;
   readonly runNumber: number;
   readonly workflow: { readonly id: string };
 }
 
-/** Check runs use status/conclusion; commit statuses use a single state. */
 interface CheckFields {
   readonly name?: string | null | undefined;
   readonly context?: string | null | undefined;
@@ -148,13 +146,10 @@ interface CheckFields {
   readonly description?: string | null | undefined;
   readonly detailsUrl?: string | null | undefined;
   readonly targetUrl?: string | null | undefined;
-  /** Empty for app-owned runs; absent for commit statuses. */
   readonly workflowName?: string | null | undefined;
-  /** Absent for commit statuses and app-owned runs. */
   readonly workflowRun?: WorkflowRunFields | null | undefined;
   readonly startedAt?: string | null | undefined;
   readonly completedAt?: string | null | undefined;
-  /** Branch protection requires this check; asked for on github.com only. */
   readonly isRequired?: boolean | null | undefined;
 }
 
@@ -199,7 +194,6 @@ export function gitHubReactionContent(
   return GITHUB_REACTION_BY_CONTENT[content];
 }
 
-/** Keep the viewer in counts, not actors, to avoid duplicating 'You'. */
 export function toReactions(
   groups: ReadonlyArray<ReactionGroup> | null | undefined,
   viewer: string | null,
@@ -255,7 +249,6 @@ export function toPullRequestPreview(
   };
 }
 
-/** Search rejects first > 100 with EXCESSIVE_PAGINATION. */
 export const PULL_REQUEST_SEARCH_MAX_ROWS = 100;
 
 export function pageRows(rows: number): number {
@@ -287,7 +280,6 @@ export function isSubjectOfPullRequest(result: PullRequestSubject.Result): boole
 }
 
 const ReviewSubmissionSchema = Schema.Struct({
-  /** Without it GitHub records the review against whatever the head is when it arrives. */
   commit_id: Schema.optional(Schema.String),
   event: Schema.Literals(["COMMENT", "APPROVE", "REQUEST_CHANGES"]),
   body: Schema.String,
@@ -339,7 +331,6 @@ export function buildReviewSubmission(input: {
       const end = gitHubReviewPosition(comment.position);
       const start =
         comment.startPosition === undefined ? null : gitHubReviewPosition(comment.startPosition);
-      // GitHub refuses a start that is the end itself, so a one-line range is sent as one line.
       const ranged = start !== null && (start.line !== end.line || start.side !== end.side);
       return {
         path: comment.path,
@@ -407,12 +398,10 @@ export interface GitHubPullRequestActivity {
   readonly truncated: boolean;
 }
 
-/** GitHub returns endCursor even on the last page; hasNextPage is authoritative. */
 function nextCursorOf(pageInfo: PageInfoFields | null | undefined): string | null {
   return pageInfo?.hasNextPage === true ? trimmed(pageInfo.endCursor) : null;
 }
 
-/** Defer unknown update access to the host; unknown authorship grants no author actions. */
 function toPullRequestViewerFields(
   raw:
     | {
@@ -443,7 +432,6 @@ interface RequestedTeamFields {
   readonly teamAvatarUrl?: string | null | undefined;
 }
 
-/** org/slug avoids collisions with user logins and verdicts. */
 function toRequestedTeam(raw: object | null | undefined): PullRequestActor | null {
   if (raw == null || !("combinedSlug" in raw)) return null;
   const team = raw as RequestedTeamFields;
@@ -458,7 +446,6 @@ function toCommitActor(raw: {
   readonly login?: string | null | undefined;
   readonly name?: string | null | undefined;
 }): PullRequestActor | null {
-  // Unlinked commit signatures have no login; preserve name/email so co-authors remain visible.
   const login = trimmed(raw.login) ?? trimmed(raw.name) ?? trimmed(raw.email);
   return login === null ? null : { login, name: trimmed(raw.name), avatarUrl: null };
 }
@@ -532,10 +519,6 @@ export function toPullRequestActionSummary(
   };
 }
 
-/**
- * Prefer GitHub's reviewDecision; only use latest reviews when it is absent (e.g. bot approvals).
- * A review a maintainer hid casts no verdict.
- */
 function toReviewDecisionWithReviews(
   value: string | null | undefined,
   reviews: ReadonlyArray<LatestReviewFields> | undefined,
@@ -618,7 +601,6 @@ function toCheckStatus(raw: CheckFields): PullRequestCheckStatus {
   }
 }
 
-/** GitHub's sentinel for timestamps not reached yet. */
 const UNSET_TIMESTAMP = "0001-01-01T00:00:00Z";
 
 const STILL_RUNNING = "9999-12-31T23:59:59Z";
@@ -634,12 +616,6 @@ function isNamelessCheck(raw: CheckFields): boolean {
 
 const PULL_REQUEST_EVENTS = new Set(["pull_request", "pull_request_target"]);
 
-/**
- * Unfinished runs outrank finished runs of the same check across push/PR workflows. A newer pull
- * request run of a workflow supersedes the older one's cancelled checks, whose names can differ
- * (an unexpanded matrix). Other events can run one commit in different scopes (a branch and a
- * tag, dispatch inputs), so their runs replace nothing.
- */
 function toCheckEntries(raw: ReadonlyArray<CheckFields> | null | undefined): ReadonlyArray<{
   readonly check: PullRequestCheck;
   readonly workflowName: string | null;
@@ -664,7 +640,6 @@ function toCheckEntries(raw: ReadonlyArray<CheckFields> | null | undefined): Rea
     const status = toCheckStatus(check);
     const run = check.workflowRun;
     if (status === "cancelled" && run != null) {
-      // Branch protection names required checks, so only a newer same-name check replaces one.
       const replacedBy = check.isRequired === true ? `${lineageOf(run)} ${name}` : lineageOf(run);
       if (run.runNumber < (newestRunNumber.get(replacedBy) ?? run.runNumber)) return [];
     }
@@ -722,8 +697,7 @@ interface RemarkFields {
   readonly isMinimized: boolean;
 }
 
-// Hidden (minimized) remarks are left out, as github.com collapses them: a maintainer marked them
-// spam, off-topic, or outdated, and they should not reach readers or agents.
+
 function toComments(raw: {
   readonly comments: ReadonlyArray<RemarkFields & { readonly createdAt: string }>;
   readonly reviews: ReadonlyArray<
@@ -743,7 +717,6 @@ function toComments(raw: {
       path: null,
       reviewState: null,
     }));
-  // Bodiless COMMENTED reviews only hold line comments read separately.
   const reviews = raw.reviews.flatMap((review): ReadonlyArray<PullRequestComment> => {
     const submittedAt = trimmed(review.submittedAt);
     const reviewState = trimmed(review.state);
@@ -851,7 +824,6 @@ const decodeWorkflowRuns = decodeJsonResult(RawWorkflowRunsSchema);
 const decodeFileEntry = Schema.decodeUnknownExit(RawPullRequestFileSchema);
 const decodeRow = Schema.decodeUnknownExit(PullRequestRow);
 
-/** Decode rows individually so one invalid node cannot blank the entire listing. */
 const LenientRows = Schema.Struct({
   pageInfo: ListingPageInfo,
   nodes: Schema.NullOr(Schema.Array(Schema.Unknown)),
@@ -873,7 +845,6 @@ export const LenientPullRequestList = GraphQL.query(PullRequestList.name, {
 
 type DecodeFailure = Cause.Cause<Schema.SchemaError>;
 
-/** Count skipped invalid rows in rawCount to avoid ending pagination early. */
 export function toPullRequestRows(
   connection:
     | { readonly pageInfo: PageInfoFields; readonly nodes: ReadonlyArray<unknown> | null }
@@ -964,7 +935,6 @@ export function toStackMembership(raw: {
 
 const REPOSITORY_PART = /^[A-Za-z0-9._-]+$/;
 
-/** Invalid selectors can fail an entire aliased request, not just their own lookup. */
 export function pullRequestLookup(changeRequest: {
   readonly repository: string;
   readonly number: number;
@@ -996,7 +966,6 @@ export interface GitHubPullRequestSummary {
   readonly reviewDecision: PullRequestReviewDecision | null;
   readonly checksState: PullRequestChecksState | null;
   readonly mergeability: PullRequestMergeability;
-  /** Null means no stack; absent means not requested. */
   readonly stack?: PullRequestStackMembership | null;
 }
 
@@ -1183,7 +1152,6 @@ export function decodeWorkflowRunsJson(
   });
 }
 
-// Approval-gated runs (action_required) are read separately as action-required checks.
 const UNFINISHED_WORKFLOW_RUN_STATUSES = new Set([
   "requested",
   "queued",
@@ -1192,7 +1160,6 @@ const UNFINISHED_WORKFLOW_RUN_STATUSES = new Set([
   "in_progress",
 ]);
 
-/** Workflow runs GitHub has not finished, which may have no check runs on the head yet. */
 export function decodeUnfinishedWorkflowRunsJson(
   raw: string,
 ): Result.Result<ReadonlyArray<GitHubWorkflowRunApproval>, DecodeFailure> {
@@ -1281,7 +1248,6 @@ export function toPullRequestCommitStats(result: PullRequestCommitStats.Result) 
   );
 }
 
-/** A check context as the rollup reports it; opaque outside this module. */
 export type GitHubCheckContext = CheckFields;
 
 function toCheckContexts(nodes: ReadonlyArray<CheckContext>): ReadonlyArray<GitHubCheckContext> {
@@ -1331,11 +1297,6 @@ export interface GitHubReviewThreadComments {
   readonly reviewers: ReadonlyArray<PullRequestActor>;
   readonly avatarsByLogin: ReadonlyMap<string, string>;
   readonly botLogins: ReadonlySet<string>;
-  /**
-   * Empty wherever the read never happened (an install too old for the field, a degraded page),
-   * which the caller reads as "keep the `gh pr view` list" rather than as "this pull request has
-   * no commits".
-   */
   readonly commits: ReadonlyArray<PullRequestCommit>;
   readonly viewer: { readonly canUpdate: boolean; readonly didAuthor: boolean };
 }
@@ -1423,14 +1384,12 @@ type ReviewThreadsPullRequest = NonNullable<
   NonNullable<ReviewThreads.Result["repository"]>["pullRequest"]
 >;
 
-/** A page of threads and the people commenting on them, whichever query carried it. */
 function toReviewThreadEntries(threads: ReviewThreadPage, viewer: string | null) {
   const threadNodes = nodesOf(threads);
   const entries = threadNodes.flatMap((thread): ReadonlyArray<GitHubReviewThreadEntry> => {
     const path = trimmed(thread.path);
     const id = trimmed(thread.id);
     const loaded = nodesOf(thread.comments);
-    // Hidden comments are left out, as in `toComments`; a thread with none left is dropped.
     const comments = loaded.filter((comment) => !comment.isMinimized);
     if (path === null || id === null || comments.length === 0) return [];
     return [
@@ -1438,7 +1397,6 @@ function toReviewThreadEntries(threads: ReviewThreadPage, viewer: string | null)
         thread: {
           id,
           path,
-          // Outdated threads lose their diff line; list them without a line anchor.
           line: thread.line !== null && thread.line > 0 ? thread.line : null,
           side: thread.diffSide.toUpperCase() === "LEFT" ? "left" : "right",
           isResolved: thread.isResolved,
@@ -1491,7 +1449,6 @@ export function toReviewThreadPage(result: ReviewThreads.Result): GitHubReviewTh
   const requestedReviewers = nodesOf(pullRequest.reviewRequests).map(
     (node): ActorFields | null => node.requestedReviewer,
   );
-  // Someone whose review was hidden is not listed as a reviewer.
   const latestReviews = nodesOf(pullRequest.latestReviews).filter((node) => !node.isMinimized);
   const comments = nodesOf(pullRequest.comments);
   const reviews = nodesOf(pullRequest.reviews);
@@ -1572,17 +1529,12 @@ export interface GitHubRepositoryAccess {
   readonly canWrite: boolean;
 }
 
-/** States in which `gh pr merge --auto` merges at once instead of arming auto-merge. */
 export const IMMEDIATELY_MERGEABLE: ReadonlySet<string> = new Set([
   "CLEAN",
   "HAS_HOOKS",
   "UNSTABLE",
 ]);
 
-/**
- * GitHub answers null only to a GitHub App installation, and no API says what an installation
- * may do, so null is granted and GitHub refuses whatever the app was not given.
- */
 export function toCanWrite(viewerPermission: string | null | undefined): boolean {
   if (viewerPermission === null) return true;
   switch (viewerPermission?.trim().toUpperCase()) {
@@ -1604,7 +1556,6 @@ export interface GitHubBaseComparison {
   readonly viewerCanUpdate: boolean;
 }
 
-/** assignableUsers avoids push/read:org requirements. Keep requested outsiders/apps removable. */
 export function toReviewerCandidates(
   result: ReviewerCandidates.Result,
   query?: string,
@@ -1622,7 +1573,6 @@ export function toReviewerCandidates(
     candidates.set(`${slug === null ? "user" : "team"} ${id}`, {
       id,
       kind: slug === null ? "user" : "team",
-      // Match reviewer rows' org/slug so requests can be withdrawn.
       login: slug === null ? id : (trimmed("combinedSlug" in raw ? raw.combinedSlug : null) ?? id),
       name: trimmed("teamName" in raw ? raw.teamName : "name" in raw ? raw.name : null),
       avatarUrl: trimmed(
@@ -1669,7 +1619,6 @@ export function buildReviewerRequest(
   };
 }
 
-/** Keep applied labels removable even when absent from the repository page. */
 export function toLabelCandidates(
   result: LabelCandidates.Result,
 ): PullRequestLabelCandidateList | null {
@@ -1729,14 +1678,12 @@ export function toRepositoryAuthors(
   };
 }
 
-/** The `search` string for {@link toRepositoryReferences}; a numeric query searches recent items. */
 export function referenceSearchQuery(repository: string, query: string | undefined): string {
   const text = query?.trim() ?? "";
   const titled = text.length === 0 || /^\d+$/.test(text) ? [] : [`in:title ${searchPhrase(text)}`];
   return [`repo:${repository}`, ...titled, "sort:updated-desc"].join(" ");
 }
 
-/** Quote user text so GitHub cannot interpret it as qualifiers that widen the listing. */
 export function searchPhrase(query: string): string {
   return `"${query.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
@@ -1799,9 +1746,7 @@ export interface GitHubViewerAccess {
   readonly canTriage: boolean;
   readonly canUpdate: boolean;
   readonly didAuthor: boolean;
-  /** Permitted and update needed; false also covers current branches. Absent if unread. */
   readonly canUpdateBranch?: boolean;
-  /** Detail-only readiness; omitted by the lightweight action permission read. */
   readonly canMergeNow?: boolean;
 }
 
@@ -1831,7 +1776,6 @@ export interface GitHubPullRequestFilesPatch {
   readonly omittedFileStats: ReadonlyArray<PullRequestOmittedFileStat>;
 }
 
-/** The files API omits diff --git headers; assemble them for unified-patch viewers. */
 export function decodePullRequestFilesJson(
   raw: string,
 ): Result.Result<GitHubPullRequestFilesPatch, DecodeFailure> {
@@ -1859,7 +1803,6 @@ function toFilesPatch(entries: ReadonlyArray<unknown>): GitHubPullRequestFilesPa
     const hunks = value.patch ?? "";
     const status = value.status?.trim().toLowerCase();
     if (hunks.length === 0) {
-      // Hunkless renames are complete; omitted binary changes leave a patch gap.
       const additions = value.additions ?? 0;
       const deletions = value.deletions ?? 0;
       if (additions + deletions > 0) {
@@ -1875,7 +1818,6 @@ function toFilesPatch(entries: ReadonlyArray<unknown>): GitHubPullRequestFilesPa
       ...(status === "removed" ? ["deleted file mode 100644"] : []),
       ...(status === "renamed"
         ? [
-            // The files API has no similarity score; Pierre needs this header to keep the rename.
             `similarity index ${hunks.length > 0 || (value.additions ?? 0) + (value.deletions ?? 0) > 0 ? 0 : 100}%`,
             `rename from ${quoteGitPatchPath(oldPath)}`,
             `rename to ${quoteGitPatchPath(value.filename)}`,

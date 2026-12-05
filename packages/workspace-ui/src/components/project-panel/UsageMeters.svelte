@@ -12,14 +12,10 @@
   import { hiddenUsageProviders } from "./lib/panel-items";
 
   interface Props {
-    /** The host the tab runs on: quota belongs to that host's agent logins. */
     serverId: string;
     sourceId: string;
     antigravityModelId: string | null;
-    /** The panel is mounted for every tab; only the visible one asks for a
-     *  refresh, and the backend's poll suspends when nobody is watching. */
     active?: boolean;
-    /** The person's hidden panel items: a provider hidden there shows no quota. */
     hiddenItems: readonly string[];
   }
   let { serverId, sourceId, antigravityModelId, active = true, hiddenItems }: Props = $props();
@@ -34,7 +30,6 @@
     else draftClaudeAndGptQuotaExpanded = !claudeAndGptQuotaExpanded;
   }
   let now = $state(Date.now());
-  // A tab may name a host that was deleted; it has no quota to show.
   const host = $derived(hosts.get(serverId));
   const usageFact = $derived(host?.usage);
   const usage = $derived(usageFact?.state === "ready" ? usageByProvider(usageFact.value) : {});
@@ -46,7 +41,6 @@
     if (!active) return;
     const watchedHost = host;
     return untrack(() => {
-      // The host reads the quota while the watch holds and pushes each change.
       const releaseUsage = watchedHost?.watchUsage();
       const stopClock = messageTimestampClock.subscribe((value) => { now = value; });
       return () => {
@@ -89,20 +83,12 @@
 {#if rows.length > 0 && (host?.me.may("host.usage.read") ?? true)}
   <div class="flex flex-col">
     {#each rows as row (row.provider)}
-      <!-- The provider reads as a menu row — same glyph column, same size and
-           weight as Files and Terminal — and its windows hang beneath it. Size
-           comes from the rail, as MenuRow's does, so the two rows cannot part
-           company when the display changes rung. Clicking opens Settings → Usage. -->
       <button
         type="button"
         onclick={() => workspace.showSettings("usage", "click")}
         aria-label="Open usage details for {row.label}"
         class="flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 py-[0.3125rem] text-left text-(--solus-text-secondary) transition-colors hover:bg-(--solus-surface-hover) hover:text-(--solus-text-primary) focus-visible:outline focus-visible:outline-(--solus-accent)"
       >
-        <!-- Same marks as the model picker, in the same treatment: Codex's is
-             solid black, so it keeps a white plate to stay legible in dark
-             mode. The slot is fixed at the glyph column's width either way, so
-             both labels land where Files and Terminal's do. -->
         <span
           class="flex size-4 shrink-0 items-center justify-center text-(--solus-accent) {row.provider ===
           'codex'

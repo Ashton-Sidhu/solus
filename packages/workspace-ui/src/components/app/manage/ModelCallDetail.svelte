@@ -13,17 +13,9 @@
   import { callSheetFacts, fieldGroupsMatching, modelCallFieldGroups, type CallSheetTab } from "./lib/call-sheet";
   import { isLongPrompt, modelCallEndText, modelStepDuration, modelStepStateLabel } from "./lib/model-calls";
 
-  /**
-   * One model call (docs/plans/app-models.md §7) as a log document: its key
-   * facts and its error, then its fields, the prompt, what the model wrote,
-   * and its result; its JSON; the operations the model called as its trace;
-   * and the calls around it. A running call reads again as it writes
-   * (`apps.activity`).
-   */
   interface Props {
     serverId: string;
     appId: string;
-    /** The call's row in the log: its version and how it ended. */
     row: AppCallView;
     webhooks?: AppWebhookView[];
     p95Ms?: number | null;
@@ -42,7 +34,6 @@
     return untrack(() => appsStore.modelCallDetail.watch(hostId, id, call));
   });
   const read = $derived(appsStore.modelCallDetail.get(serverId, appId));
-  // The store holds one call of an app at a time: the answer for another call is not this one's.
   const call = $derived(read && read.id === row.id ? read : null);
   const isMissing = $derived(read === null && appsStore.modelCallDetail.queryFor(serverId, appId) === row.id);
   const error = $derived(appsStore.modelCallDetail.errorFor(serverId, appId));
@@ -63,7 +54,6 @@
       {#if tab === "fields"}
         <CallFieldGroups {groups} {columns} {onFilter} {onToggleColumn} />
         {#if !findText.trim()}
-          <!-- The call reads top to bottom as it happened: what the app asked, what the model wrote, and how it ended. -->
           <section class="flex min-w-0 flex-col gap-1 px-6 pt-3.5" aria-label="Prompt">
             <h4 class="m-0 text-xs font-normal text-(--solus-text-tertiary)">Prompt</h4>
             <p class="m-0 text-[13px]/relaxed whitespace-pre-wrap text-pretty text-foreground select-text {isPromptOpen ? 'max-h-[32rem] overflow-auto' : 'line-clamp-4'}">{call.prompt}</p>
@@ -95,7 +85,6 @@
           <CodeBlock text={JSON.stringify(call, null, 2)} lang="json" />
         </div>
       {:else if tab === "trace"}
-        <!-- A model call has no spans; the operations it called are what it waited for. -->
         <div class="min-w-0 px-6 pt-1">
           {#if call.steps.length === 0}
             <p class="m-0 py-2 text-[13px] text-(--solus-text-tertiary)">The model called no operation of the app.</p>

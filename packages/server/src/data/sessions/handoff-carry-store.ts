@@ -11,8 +11,6 @@ const carrySchema = z.object({
 })
 type HandoffCarry = z.infer<typeof carrySchema>
 
-/** Public text from an incomplete turn can outlive its provider process.
- * Private reasoning, tools, child output, and attachments never enter this file. */
 export class HandoffCarryStore {
   private readonly entries = new Map<string, HandoffCarry>()
   constructor(private readonly directory?: string) {}
@@ -55,7 +53,6 @@ export class HandoffCarryStore {
     this.entries.set(threadId, carry)
   }
 
-  /** Native history wins when it already contains the visible partial reply. */
   merge(threadId: string, messages: SessionLoadMessage[]): SessionLoadMessage[] {
     const carry = this.get(threadId)
     if (!carry) return messages

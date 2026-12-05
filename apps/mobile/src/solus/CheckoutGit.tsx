@@ -40,17 +40,11 @@ export function useFolderBranch(hostId: string, cwd: string, enabled = true) {
   return useHostQueryRead(environmentId, source, undefined, enabled);
 }
 
-/**
- * The Git state of one folder on a host, read for the folder's own path. Each
- * session folder has its own branch and its own changes. `includeDetails`
- * adds the line totals and the pull request, which need a scan of the
- * worktree: a list of repositories reads without them.
- */
-export function useFolderGitStatus(hostId: string, cwd: string, includeDetails = true) {
+export function useFolderGitStatus(hostId: string, cwd: string, includeDetails = true, enabled = true) {
   const environmentId = EnvironmentId.make(hostId);
-  const branch = useFolderBranch(hostId, cwd);
+  const branch = useFolderBranch(hostId, cwd, enabled);
   const source = checkoutVcsQueries.status({ environmentId, input: { cwd, includeDetails } });
-  const details = useHostQueryRead(environmentId, source);
+  const details = useHostQueryRead(environmentId, source, undefined, enabled);
   return {
     ...details,
     repositoryStatus: branch.data,
@@ -58,7 +52,6 @@ export function useFolderGitStatus(hostId: string, cwd: string, includeDetails =
   };
 }
 
-/** A session owns its dismissal. The checkout query is shared by every reader of the path. */
 export function useCheckoutPullRequest(hostId: string, sessionId: string, url?: string) {
   const session = useListened(solus.threads.changes, () => solus.threads.thread(hostId, sessionId));
   const state = useListened(solus.threadList.changes, () =>
@@ -94,6 +87,7 @@ export function useCheckoutGit(
   cwd: string,
   target?: Pick<CheckoutGitTarget, "repository" | "folder">,
   includeDetails = true,
+  enabled = true,
 ) {
   const navigation = useNavigation();
   const repository = target?.repository;
@@ -102,16 +96,15 @@ export function useCheckoutGit(
     controller.hostId,
     cwd,
     includeDetails,
+    enabled,
   );
   const action = useSettingsAction(refresh);
   const pullRequest = useCheckoutPullRequest(controller.hostId, controller.run.sessionId, data?.pr?.url);
-  // The session still works in the folder of this sheet: its working directory, or a session folder that is still attached.
   const isCurrent = () =>
     repository === undefined
       ? controller.run.workingDirectory === cwd
       : folder !== undefined &&
         controller.sessionFolders.some((each) => sameHostPath(each.path, folder.path));
-  // A Git call about a session folder names the folder. The session id stays the session's.
   const context = () => (folder ? controller.folderContext(folder) : controller.context());
   const mayWriteGit = useListened(solus.connections.changes, () =>
     solus.connections.may(controller.hostId, "host.git.write"),
@@ -210,8 +203,9 @@ export function useCheckoutGitControls(
   controller: ConversationController,
   cwd: string,
   draft: boolean,
+  enabled = true,
 ) {
-  const git = useCheckoutGit(controller, cwd, undefined, false);
+  const git = useCheckoutGit(controller, cwd, undefined, false, enabled);
   const environmentId = controller.hostId;
   const canOpenFiles = useListened(solus.connections.changes, () =>
     solus.connections.may(environmentId, "host.files.read"),
@@ -221,7 +215,6 @@ export function useCheckoutGitControls(
     environmentId,
     threadId: controller.run.sessionId,
     hasThread: !draft,
-    // A working directory that is no repository still has the repositories of its session folders to review.
     tracksRepositories: folders.some((folder) => folder.state === "git"),
     currentBranch: git.repositoryStatus?.refName ?? null,
     checkoutIsRepo: git.repositoryStatus?.isRepo,
@@ -292,7 +285,6 @@ function useCheckoutBranches(controller: ConversationController) {
 export function useCheckoutCommit(controller: ConversationController, target?: CheckoutGitTarget) {
   const cwd = target?.cwd ?? controller.run.workingDirectory;
   const git = useCheckoutGit(controller, cwd, target);
-  // The session's own context, with the repository that the diff reads (docs/plans/codebases.md §8).
   const repositoryPath = target?.folder?.path;
   const files = useHostSettingsRead(
     controller.hostId,

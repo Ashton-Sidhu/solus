@@ -18,20 +18,16 @@ export interface EnvironmentIssueEntry extends IssueListEntry {
   readonly environmentId: EnvironmentId;
 }
 
-/** Rows from every environment that answered, with any continuation pages laid over them. */
 export interface HeldIssuePage {
   readonly answer: IssueListResult;
   readonly entries: ReadonlyArray<IssueListEntry>;
   readonly errors: ReadonlyArray<IssueListProjectError>;
-  /** What continuations reported, each beside the cursors it was asked to carry on. */
   readonly moreErrors: ReadonlyArray<{
     readonly asked: ReadonlyArray<string>;
     readonly errors: ReadonlyArray<IssueListProjectError>;
   }>;
   readonly nextCursors: IssueListCursors;
-  /** Why the last "Load more" failed, until a retry succeeds or a new first page arrives. */
   readonly moreFailure: string | null;
-  /** Only an explicit retry continues a page that failed. */
   readonly moreFailed: boolean;
 }
 
@@ -39,7 +35,6 @@ export function issueTrackerKey(tracker: Pick<IssueTrackerSummary, "tracker" | "
   return `${tracker.tracker} ${tracker.host.toLowerCase()}`;
 }
 
-/** Continuations are laid over the first page they continue; a new first page forgets them. */
 export function holdIssuePages(
   answers: ReadonlyArray<readonly [EnvironmentId, IssueListResult]>,
   pages: ReadonlyMap<EnvironmentId, HeldIssuePage>,
@@ -65,7 +60,6 @@ export function holdIssuePages(
   return next;
 }
 
-/** Applies settled continuations against the first pages available at the time of the write. */
 export function applyIssueContinuations(
   pages: ReadonlyMap<EnvironmentId, HeldIssuePage>,
   answers: ReadonlyArray<readonly [EnvironmentId, IssueListResult]>,
@@ -87,16 +81,10 @@ export function applyIssueContinuations(
   return updated ?? pages;
 }
 
-/** The cursors of one tracker host, so its "Load more" leaves the other trackers where they are. */
 export function issueCursorsForHost(cursors: IssueListCursors, host: string): IssueListCursors {
   return Object.fromEntries(Object.entries(cursors).filter(([key]) => key.startsWith(`${host} `)));
 }
 
-/**
- * Lays the next page over the rows held; a failure keeps them and says why. `asked` is the
- * cursors the page was asked to carry on: only those move, and what an earlier continuation
- * reported for any of them is replaced, so a retry that works takes its error away.
- */
 export function continueIssuePage(
   page: HeldIssuePage,
   next: IssueListResult | { readonly failure: string },
@@ -119,7 +107,6 @@ export function continueIssuePage(
   };
 }
 
-/** Newest first by the date the trackers were asked to sort on, so merged rows keep that order. */
 export function issueOrder(sort: IssueListSort) {
   const date = (issue: IssueListEntry) =>
     Date.parse(sort === "created" ? issue.createdAt : issue.updatedAt);
@@ -156,7 +143,6 @@ export function groupIssues(
       const key = issueTrackerKey(entry);
       const group = byTracker.get(key);
       if (!group) continue;
-      // A tracker that cannot search is narrowed here instead.
       if (
         needle.length > 0 &&
         group.tracker.capabilities?.search !== true &&
@@ -164,7 +150,6 @@ export function groupIssues(
         !entry.displayKey.toLowerCase().includes(needle)
       )
         continue;
-      // Environments holding the same repository answer the same issue; the first one keeps it.
       if (listed.has(entry.url)) continue;
       listed.add(entry.url);
       group.rows.push({ ...entry, environmentId });
@@ -189,15 +174,12 @@ export function groupIssues(
   );
 }
 
-/** The scopes whose labels and people a list filter offers, each reached through one project. */
 export function issueFilterScopes(
   held: ReadonlyMap<EnvironmentId, HeldIssuePage>,
   projects: ReadonlyArray<EnvironmentProject>,
 ) {
   const scopes: Array<{ readonly environmentId: EnvironmentId; readonly input: IssueScopeRef }> =
     [];
-  // A repository's scope is the same scope on every server. A bound tracker's scope is not: two
-  // accounts, or two servers, may both have an ENG team, so those are deduplicated per server only.
   const fromRepository = new Set<IssueScopeRef>();
   for (const [environmentId, page] of held) {
     for (const project of projects) {
@@ -220,8 +202,6 @@ export function issueFilterScopes(
         scopes.push({ environmentId, input });
       }
     }
-    // A tracker bound in settings (a Linear team) is no repository's; the answer names its scope,
-    // matched or not. Older servers do not, so their rows stand in.
     const covered: ReadonlyArray<IssueScopeRef> =
       page.answer.scopes ??
       page.entries.map(({ projectId, tracker, host, scope }) => ({
@@ -237,7 +217,6 @@ export function issueFilterScopes(
       );
       if (!tracker?.configured) continue;
       if (!tracker.capabilities?.labels && !tracker.capabilities?.assignees) continue;
-      // An answer names each scope once per account; rows standing in for one repeat.
       if (
         scopes.some(
           (s) =>

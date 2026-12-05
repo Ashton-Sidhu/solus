@@ -2,9 +2,6 @@
   import { Checkbox } from "../ui/checkbox";
   import { settingsSyncStore } from "../../contexts/app/settings-sync.store.svelte";
 
-  // The Sync settings checkbox of an add or pair flow (docs/plans/settings-sync-hosts.md).
-  // Each flow turns it on when it opens (`settingsSyncStore.startAdd`). Signed in, the
-  // account keeps every host the same, so it does not show.
   const id = $props.id();
 </script>
 

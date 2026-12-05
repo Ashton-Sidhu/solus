@@ -1,7 +1,5 @@
 <script lang="ts">
-  /** The Google Chrome logo (February 2022), from Google; public domain. */
   let { class: className = "" }: { class?: string } = $props();
-  // Gradient ids are document-global: each mark on screen needs its own.
   const uid = $props.id();
 </script>
 

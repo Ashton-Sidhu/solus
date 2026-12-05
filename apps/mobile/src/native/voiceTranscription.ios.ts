@@ -21,7 +21,6 @@ interface AppleSpeechModule {
 const native = requireOptionalNativeModule<AppleSpeechModule>("T3VoiceTranscription");
 const isVoiceTranscriptionError = Schema.is(VoiceTranscriptionError);
 
-/** The user's ordered Language & Region list, then the app locale; the app ships in English only. */
 function getPreferredLocales(): string[] {
   const languages: unknown = Settings.get("AppleLanguages");
   const preferred = Array.isArray(languages)
@@ -46,7 +45,6 @@ function wrapError(
 
 export async function getLocalVoiceTranscriber(): Promise<VoiceTranscriber | null> {
   const locales = getPreferredLocales();
-  // Availability is a device and OS check; which languages have a model only `prepare` knows.
   if (!native?.isAppleSpeechAvailable?.()) return null;
   return { prepare: (options) => prepareVoiceTranscription(native, locales, options) };
 }
@@ -72,7 +70,6 @@ async function prepareVoiceTranscription(
   const model = prepareLocales(native, locales, signal).then((supported) => {
     locale = supported;
   });
-  // Recorder setup can fail before either consumer observes the model.
   void model.catch(() => {});
 
   async function ready(signal: AbortSignal) {

@@ -1,25 +1,15 @@
 import { chipInsertionIndex, type SidebarRowLane } from './sidebar-row-layout'
 
-/** Pointer travel before a press on a chip becomes a drag, in px. */
 const DRAG_THRESHOLD = 4
 
-/** The lane a `data-row-lane` value names: `hidden`, or a line's index. */
 function laneOf(value: string | undefined): SidebarRowLane | null {
   if (value === 'hidden') return 'hidden'
   const line = Number(value)
   return value !== undefined && value !== '' && Number.isInteger(line) && line >= 0 ? line : null
 }
 
-/**
- * The drag of one chip in the row layout editor. Pointer events, so a mouse,
- * a pen, and a finger drag the same way. Lanes carry `data-row-lane` with
- * their lane, and chips `data-row-chip` with their key.
- */
 export class SidebarRowLayoutDrag {
-  /** The chip being dragged, once the pointer has moved far enough. */
   draggedKey = $state<string | null>(null)
-  /** The gap the chip would drop into now. It changes only when the gap does,
-   *  so the lanes and the preview redraw once per gap, not once per pointer move. */
   target = $state<{ lane: SidebarRowLane; insertion: number } | null>(null)
   private press: { key: string; pointerId: number; x: number; y: number } | null = null
 
@@ -43,7 +33,6 @@ export class SidebarRowLayoutDrag {
     if (gap?.lane !== this.target?.lane || gap?.insertion !== this.target?.insertion) this.target = gap
   }
 
-  /** True when the press was a drag, so the click that follows does nothing. */
   up(event: PointerEvent): boolean {
     const press = this.press
     if (!press || press.pointerId !== event.pointerId) return false
@@ -54,7 +43,6 @@ export class SidebarRowLayoutDrag {
     return wasDrag
   }
 
-  /** True when a drag was in flight, so its Escape stops here. */
   cancel(): boolean {
     const wasDragging = this.draggedKey !== null
     this.press = null

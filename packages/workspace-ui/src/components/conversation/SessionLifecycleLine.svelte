@@ -6,17 +6,10 @@
   import { tabSessionLifecycleActions } from "../session/lib/session-actions";
   import { sessionLifecycleLabel } from "../session/lib/session-lifecycle";
 
-  /**
-   * "Snoozed until Dec 4, 9:00 AM · Wake now" or "Done 3m ago · Reopen" at the
-   * tail of the transcript, after T3 Code's thread status line. It is the way
-   * back for a snoozed or done session from its own conversation, so the
-   * sidebar row's Wake and Reopen can be hidden (`sidebarRowActions`).
-   */
   let { tabId }: { tabId: string } = $props();
 
   const session = getWorkspaceContext();
   const sidebar = getSessionSidebarStore();
-  // A completed shared session leaves the list, but its open tab can reopen it.
   const row = $derived(sidebar.rowForTab(tabId) ?? sidebar.allRows.find((candidate) => candidate.tabIds.includes(tabId)) ?? null);
   const actions = $derived(row && row.lifecycle !== "active" ? tabSessionLifecycleActions(session, sidebar, tabId) : null);
   const action = $derived(
@@ -27,7 +20,6 @@
         : null,
   );
 
-  // "Done 3m ago" moves on the minute while the line shows.
   let now = $state(Date.now());
   $effect(() => {
     if (!action) return;

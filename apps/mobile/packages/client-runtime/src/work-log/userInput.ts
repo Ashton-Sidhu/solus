@@ -24,9 +24,7 @@ export function getQuestionAnswerText(
   question?: Pick<AnsweredQuestion, "options">,
 ): string {
   if (typeof value === "string") {
-    // Options with an explicit value were submitted as that value, not their label.
     const option = question?.options.find((candidate) => candidate.value === value);
-    // Answers holding context chips are stored in provider form.
     return option ? option.label : composerContextProviderTextForDisplay(value);
   }
   if (Array.isArray(value)) {

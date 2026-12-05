@@ -16,12 +16,6 @@
     type ReviewScopeKind,
   } from "./lib/review-header";
 
-  /**
-   * Which change the review reads: the whole branch against its target, the
-   * session's own changes or one of its turns, or the uncommitted working tree.
-   * The host owns the scope, so a choice goes back to it and the map, the guide
-   * and the diff all read the new scope.
-   */
   let {
     scope,
     turns,
@@ -29,10 +23,8 @@
     onSelect,
   }: {
     scope: ReviewScopeKind;
-    /** Empty where turns are not a scope this panel can take. */
     turns: TurnSnapshot[];
     selectedTurnIndex: number | null;
-    /** Absent chooses the branch review. */
     onSelect: (scope: DiffScope | undefined) => void;
   } = $props();
 
@@ -49,7 +41,6 @@
       ? TurnIcon
       : (scopeOptions.find((option) => option.value === scope)?.icon ?? GitBranchIcon),
   );
-  // Newest first: the turn just finished is the one most often read.
   const turnsNewestFirst = $derived(turns.toReversed());
   const latestTurnIndex = $derived(turns.at(-1)?.index ?? null);
   const turnStepHint = $derived(

@@ -17,7 +17,6 @@ import { seatFor } from '../../admission/actor'
 const log = createLogger('main', 'skills-handlers')
 const UPDATE_AGENT_FILES_COMMAND = '/update-agent-files'
 
-/** Instruction files land in the session's folder. A new chat has none until it starts. */
 function agentFilesDirectory(scope: string): string {
   if (!scope || scope === NEW_CHAT_DIRECTORY) throw new Error('Send a first prompt before you update agent files')
   return expandHome(scope)
@@ -27,11 +26,6 @@ async function appendInstructionFile(filePath: string, text: string): Promise<vo
   await appendFile(filePath, `\n${text.endsWith('\n') ? text : `${text}\n`}`, 'utf-8')
 }
 
-/**
- * Whose global skills a call manages. An organization member's are their own,
- * in their seats, where their turns look for them; the host's own are the
- * owner's. A guest never reaches these methods.
- */
 function memberSkillHomes(ctx: HandlerCtx, seats: SeatStore): MemberSkillHomes | undefined {
   if (ctx.principal.kind !== 'org-member') return undefined
   const seat = seatFor(ctx.actor)
@@ -43,15 +37,9 @@ function memberSkillHomes(ctx: HandlerCtx, seats: SeatStore): MemberSkillHomes |
   }
 }
 
-/** A client names its call so it can tell its own progress apart; anything else is not a name. */
 const operationIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,100}$/)
-/**
- * A token is checked in full where it is used (`githubTokenEnv`); here only its type and size.
- * A WebSocket client sends a missing token as `null` (JSON has no `undefined` in an array).
- */
 export const githubTokenSchema = z.string().max(300).nullish().transform((token) => token ?? undefined)
 
-/** Progress of one call, sent only to the client that made it and named it. */
 function progressFor(events: HostEventPublisher, ctx: HandlerCtx, operationId: string | undefined): SkillProgress {
   const clientId = ctx.clientId
   const parsed = operationIdSchema.safeParse(operationId)
@@ -59,7 +47,6 @@ function progressFor(events: HostEventPublisher, ctx: HandlerCtx, operationId: s
   return (event) => { void events.publish(clientId, 'skills.progressed', { operationId: parsed.data, ...event }) }
 }
 
-/** Registers the opt-in skills handlers (Settings → Skills): skills.sh, GitHub repositories, and websites. */
 export function registerSkillsHandlers(server: SolusServer, deps: { sessionRuntime: SessionRuntime; seats: SeatStore; events: HostEventPublisher }): void {
   server.register('skillsList', (_args, ctx) => listInstalledSkills(memberSkillHomes(ctx, deps.seats)))
 
@@ -80,7 +67,6 @@ export function registerSkillsHandlers(server: SolusServer, deps: { sessionRunti
   server.register('skillsInstall', async (args, ctx) => {
     const [id, operationId, githubToken] = args
     const progress = progressFor(deps.events, ctx, operationId)
-    // Always install into every active provider — the cross-provider opt-in goal.
     const agents = deps.sessionRuntime.getBackendIds()
     progress({ phase: 'installing', agents })
     const result = await installSkill(id, agents, memberSkillHomes(ctx, deps.seats), githubTokenSchema.parse(githubToken))

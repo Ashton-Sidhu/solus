@@ -20,7 +20,6 @@ export interface ProvisionedSshEnvironment extends PreparedSshEnvironment {
   readonly label: string;
 }
 
-/** Stable for one signed-in session, including same-account token refreshes. */
 export interface CloudSessionIdentity {
   readonly accountId: string;
 }
@@ -40,11 +39,6 @@ export class RelayDeviceIdentity extends Context.Service<
   }
 >()("@t3tools/client-runtime/platform/capabilities/RelayDeviceIdentity") {}
 
-/**
- * A random id this client keeps across launches. Environments it connects to
- * record its hash, so two environments opened from one device share an owner
- * in analytics even when nobody is signed in.
- */
 export class AnalyticsDevice extends Context.Reference<{
   readonly id: Effect.Effect<Option.Option<string>>;
 }>("@t3tools/client-runtime/platform/capabilities/AnalyticsDevice", {
@@ -68,20 +62,10 @@ export class PrimaryEnvironmentAuth extends Context.Service<
 export class SshEnvironmentGateway extends Context.Service<
   SshEnvironmentGateway,
   {
-    /**
-     * With `expectedEnvironmentId`, a server that is a different machine fails
-     * before its one-time pairing credential is spent.
-     */
     readonly provision: (
       target: DesktopSshEnvironmentTarget,
       expectedEnvironmentId?: EnvironmentId,
     ) => Effect.Effect<ProvisionedSshEnvironment, ConnectionAttemptError>;
-    /**
-     * Starts or reuses the remote server for a saved connection. Returns
-     * `bearerToken`, the token this client saved from an earlier pairing, while
-     * the host still accepts it with the standard scopes, and pairs again only
-     * when it does not, so a reconnect adds no session on the host.
-     */
     readonly prepare: (input: {
       readonly connectionId: string;
       readonly expectedEnvironmentId: EnvironmentId;

@@ -40,30 +40,19 @@
     tabId: string;
     request: QuestionRequest;
     provider?: AgentId | null;
-    /** Answers for another session — a child this conversation sent work to.
-     *  Unset, the answer goes to this tab's own session. */
     respond?: (questionId: string, answers: Record<string, string>) => Promise<boolean> | void;
-    /** Whether the card's global keys act. Off while the tab holds a question of
-     *  its own, so one keystroke never answers two cards. */
     shortcuts?: boolean;
   }
 
   let { tabId, request, provider = null, respond, shortcuts = true }: Props = $props();
 
-  // §11 — the body is the assistant's own renderer, so a fenced block keeps its
-  // chrome strip and its Copy. `breaks` keeps a hand-drawn question's line
-  // endings; `.prose-question` keeps its indentation.
   const bodyRenderers = { code: CodeBlock, codespan: CodeSpan, link: MarkdownLink, list: MarkdownList, blockquote: MarkdownBlockquote };
-  // An option's preview compares choices, so it may also hold a table.
   const previewRenderers = { ...bodyRenderers, table: TranscriptTable };
 
   const session = getWorkspaceContext();
   const sess = $derived(session.sessionFor(tabId));
-  // Addressed to the turn's author (plan 004 F2): "Waiting on Alice" to everyone else.
   const self = $derived(sess ? presenceStore.currentUserId(runHost(sess.run)) : null);
-  // A member who may only read the session reads the question but cannot answer it.
   const mayApprove = $derived(canDriveSession(runHost(sess?.run), sess?.id, "drive.approve"));
-  // Only the turn's author answers: the answer continues the turn on their login.
   const waitsOnAuthor = $derived(mayApprove && !answersTurn(request.turnAuthor, self));
   const canDrive = $derived(mayApprove && !waitsOnAuthor);
   const serverId = $derived(runHost(sess?.run) ?? LOCAL_SERVER_ID);
@@ -73,15 +62,11 @@
     canDriveSession(serverId, sess?.id, "drive.prompt"),
   );
   const agentName = $derived(provider === "codex" ? "Codex" : provider === "claude-code" ? "Claude" : "the agent");
-  // Who asks, in the eyebrow: an MCP server by name, a teammate's turn (plan 004 F2), else the agent.
   const othersTurn = $derived(othersTurnLabel(request.turnAuthor, self));
   const eyebrow = $derived(
     `${request.serverName ?? othersTurn ?? (agentName === "the agent" ? "The agent" : agentName)} asks${request.responseMode === "message" ? " · turn continues" : ""}`,
   );
 
-  // The typed remark lives on the request (`request.remarks`), so it stays when
-  // the card mounts again and goes back to the composer if the question closes
-  // unanswered. The selections stay here: they mean nothing outside the card.
   type QState = { selections: string[]; files: File[] };
 
   let states = $state<Record<string, QState>>({});
@@ -91,9 +76,7 @@
   let attachmentError = $state("");
   let answerField = $state<HTMLTextAreaElement | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
-  // The host closed it unanswered (its run ended), or the answer was sent.
   const closed = $derived(responded || isUploading || !!request.expired);
-  // Callback questions pause a turn. Async questions can remain open after it ends.
   let askedAt = $state(Date.now());
   let now = $state(Date.now());
 
@@ -131,20 +114,12 @@
   );
   const waiting = $derived(formatWaiting(now - askedAt));
 
-  /**
-   * §11 — questions are a conversation, not a modal: an earlier one collapses to
-   * a single line carrying the choice made, and the live question takes the
-   * body. Every earlier question keeps its line, answered or skipped, so the
-   * reader can always go back to it.
-   */
   const trail = $derived(
     request.questions
       .slice(0, currentIndex)
       .map((question, index) => ({ question, index, answer: answerFor(question) })),
   );
 
-  // The options are compared by their previews, so one always shows: the
-  // chosen option's, else the first option that has one (as on mobile).
   const previewOption = $derived.by(() => {
     const q = currentQuestion;
     if (!q) return null;
@@ -197,7 +172,6 @@
     currentIndex -= 1;
   }
 
-  /** A trail row is a clickable target for the same move the pager makes. */
   function goTo(index: number) {
     if (closed) return;
     currentIndex = index;
@@ -263,8 +237,6 @@
     sendAnswers(answers);
   }
 
-  /** An empty answer dismisses a Codex async question. Blocking callbacks
-   *  deliver the empty answer to their provider. */
   function handleDefer() {
     if (closed || !canDrive || !request) return;
     responded = true;
@@ -283,7 +255,6 @@
     }).catch(() => { responded = false; });
   }
 
-  // The card's keys act only in the active tab, and only when it owns them.
   const keysActive = $derived(shortcuts && canDrive && tabId === session.activeTabId);
 
   function handleKeydown(e: KeyboardEvent) {
@@ -301,7 +272,6 @@
       return;
     }
 
-    // Deferring is a decision too, so it gets a key like every other footer action.
     if (e.altKey && e.key === "Enter") {
       e.preventDefault();
       handleDefer();
@@ -344,8 +314,6 @@
     {#key currentIndex}
       <div in:fly={{ y: 4, duration: 140 }} class="flex min-w-0 flex-col gap-3.5">
         <div class="flex min-w-0 flex-col gap-1">
-          <!-- Earlier questions stack as muted lines above the live one, each
-               showing the choice made (or that it was skipped) and reopenable in place. -->
           {#if trail.length > 0}
             {#each trail as entry (entry.index)}
               <button
@@ -383,9 +351,6 @@
         </div>
 
         {#if hasOptions}
-          <!-- Options are soft rows, not boxes: a radio (or a checkbox for
-               multi-select) leads, and each carries a consequence line, which is
-               the part that makes the choice decidable. -->
           <div class="-mx-2 flex flex-col gap-0.5" role={currentQuestion.multiSelect ? "group" : "radiogroup"}>
             {#each currentQuestion.options as opt, i (opt.label)}
               {@const selected = isSelected(currentQuestion, opt.label)}
@@ -437,7 +402,6 @@
               <span class="interrupt-payload-label">{previewOption.label}</span>
             </div>
             {#if isVerbatimPreview(previewOption.preview)}
-              <!-- A monospace box, so a mockup keeps its columns; it scrolls rather than wraps. -->
               <div
                 class="max-h-[18rem] overflow-auto px-3.5 pt-1 pb-2.5 font-mono text-transcript-meta leading-relaxed text-(--solus-text-secondary) [&_code]:!bg-transparent [&_code]:!p-0 [&_pre]:m-0 [&_pre]:!bg-transparent [&_pre]:!p-0 [&_pre]:whitespace-pre"
               >
@@ -448,8 +412,6 @@
                 />
               </div>
             {:else}
-              <!-- Markdown the agent wrote reads as the question body does: prose,
-                   tables, and fenced blocks with their colours and Copy. -->
               <div
                 class="prose prose-question max-h-[18rem] min-w-0 overflow-auto px-3.5 pt-1 pb-2.5 [--prose-size:var(--text-caption)]"
               >
@@ -463,16 +425,7 @@
           </div>
         {/if}
 
-        <!-- Permanent: an off-menu reply must never require abandoning the card.
-             It is one more row in the options' geometry: a pen in the mark
-             column, the words in the label column at the label's size, in the
-             search field's outlined shell. The action that sends it is the filled pill in the footer. -->
         {#if canDrive && !request.expired}
-          <!-- The mic overlays the textarea, so its offsets are measured against
-               that box. `mr-8` reserves its strip outside the field's own box, so
-               a long answer scrolls under the words and not under the mic. The
-               paperclip sits after the mic, at the mic's size, and its negative
-               margin keeps a one-line row at the textarea's height. -->
           <div class="answer-row flex items-start gap-2 py-1.5 pr-2 pl-1.5 [--rc-mic-top:50%] [--rc-mic-right:-0.25rem]">
             <span class="answer-mark" aria-hidden="true"><WriteIcon size={12} /></span>
             <Textarea
@@ -524,7 +477,6 @@
               ><Paperclip size={14} /></Button>
             {/if}
           </div>
-          <!-- The chosen files, in the label column under the words. -->
           {#if canAttach && (files.length || isUploading || attachmentError)}
             <div class="flex flex-wrap items-center gap-1.5 pl-7.5">
               {#each files as file, index}
@@ -555,8 +507,6 @@
   {/if}
 
   {#snippet footer()}
-    <!-- One decision row, as on a permission card: Back at the left, the
-         quiet way out as text, and the filled pill that sends. -->
     <div class="flex items-center justify-end gap-1">
       {#if !isFirst && !closed}
         <button type="button" class="interrupt-pill is-text mr-auto -ml-2" onclick={goPrev}>
@@ -601,7 +551,6 @@
 </InterruptCard>
 
 <style>
-  /* An answered question is history: a muted line the reader can reopen. */
   .trail-row {
     border: none;
     background: transparent;
@@ -620,7 +569,6 @@
     color: color-mix(in oklch, var(--solus-art-3) 62%, var(--foreground));
   }
 
-  /* "recommended" is a note about the option, never part of its name. */
   .option-note {
     margin-left: 0.375rem;
     font-size: 0.6875rem;
@@ -628,8 +576,6 @@
     color: var(--muted-foreground);
   }
 
-  /* A choice is text on the card behind a radio; the radio alone shows the
-     selection, and the label comes to full strength on hover and selection. */
   .option-row {
     border: none;
     border-radius: 0.5rem;
@@ -654,7 +600,6 @@
     color: var(--solus-text-primary);
   }
 
-  /* The radio sits on the label's first line: 1rem box, centred on 1.625 × 0.75rem. */
   .option-mark {
     position: relative;
     display: inline-flex;
@@ -691,7 +636,6 @@
   .option-mark.is-on::after {
     transform: scale(1);
   }
-  /* Multi-select: a rounded square holding a check instead of a dot. */
   .option-mark.is-check {
     border-radius: 0.3125rem;
   }
@@ -706,7 +650,6 @@
     opacity: 1;
   }
 
-  /* §11 — inline code in an option is a chip, at the option's own size. */
   .option-code {
     padding: 0.0625rem 0.25rem;
     border-radius: 0.25rem;
@@ -715,10 +658,7 @@
     font-size: 1em;
   }
 
-  /* The own-words row: an option row on a soft fill, no hairline at rest. A
-     focused row darkens to the focus-ring hairline, as every field on a card. */
-  /* The shell of the shared search field (ui/search-field): no fill, a hairline
-     border that takes the accent on focus. */
+
   .answer-row {
     border: 1px solid color-mix(in srgb, var(--solus-container-border) 60%, transparent);
     border-radius: 0.5rem;
@@ -728,7 +668,6 @@
   .answer-row:focus-within {
     border-color: color-mix(in srgb, var(--solus-accent) 45%, transparent);
   }
-  /* The pen takes the radio's 1rem box and its top offset, so it sits on the first line. */
   .answer-mark {
     display: inline-flex;
     width: 1rem;
@@ -744,7 +683,6 @@
     color: var(--solus-text-secondary);
   }
 
-  /* The digit that selects, at the row's end, visible with the other key hints. */
   .option-index {
     min-width: 0.75rem;
     text-align: right;

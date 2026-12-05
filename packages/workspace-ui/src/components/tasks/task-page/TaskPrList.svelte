@@ -13,20 +13,13 @@
     onOpen: (link: IssueLink) => void;
     onOpenExternal: (url: string) => void;
     onUnlink: (link: IssueLink) => void;
-    /** Null on a client that cannot reach a machine's index (the cloud console). */
     onAdd: (() => void) | null;
-    /** True on the phone rung, where a row has no width for a title, a state
-     *  pill and three controls side by side. The state moves under the title
-     *  with the reference, and the row keeps only the way out and the way in. */
     stacked?: boolean;
   }
 
   let { rows, onOpen, onOpenExternal, onUnlink, onAdd, stacked = false }: Props = $props();
 </script>
 
-<!-- Pull requests are the one linked kind with a lifecycle of their own, so
-     they get a card of their own rather than a row in the Linked table: state
-     is the column that table has nowhere to put. -->
 <div class="text-xs flex flex-col gap-[7px] pt-[26px]">
   <div class="flex items-center gap-2.5">
     <span class="text-xs font-normal text-muted-foreground uppercase">
@@ -144,8 +137,6 @@
           {row.title}
         </span>
 
-        <!-- No badge means no client has read this PR's state yet. Say nothing
-             rather than render a state we would be inventing. -->
         {#if badge}
           <span
             class="flex h-5 shrink-0 items-center gap-1.5 rounded-full pr-2.5 pl-2 font-medium whitespace-nowrap"

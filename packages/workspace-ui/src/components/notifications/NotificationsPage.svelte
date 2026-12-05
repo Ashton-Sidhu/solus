@@ -45,7 +45,6 @@
   const sourceStates = $derived([...store.sources.values()]);
   const sourceOptions = $derived(sourceStates.map((state) => ({ value: state.source.sourceId, label: state.source.label })));
   const rows = $derived(store.entries.filter((row) => matchesNotificationQuery(row.notification, query)));
-  // Ages are read when the rows change; no clock repaints the page.
   const now = $derived.by(() => {
     void rows;
     return Date.now();
@@ -54,8 +53,6 @@
 
   const selection = new ListSelection();
   const rowKeys = $derived(rows.map((row) => hubRowKey(row.sourceId, row.notification.id)));
-  // A row a filter hid, or that its source removed, leaves the selection: the
-  // count stays honest and a bulk action reaches only rows the reader can see.
   $effect(() => {
     selection.setOrder(rowKeys);
     untrack(() => selection.retainVisible());
@@ -69,7 +66,6 @@
     enabled: () => open && selection.active,
   });
 
-  // A source problem is said once per visit, as a toast. Leaving the page lets the next visit say it again.
   const announced = new Set<string>();
   $effect(() => {
     if (!open || !surfaceVisible) {
@@ -93,7 +89,6 @@
     return state?.status === "ready" ? "Waiting for the answer…" : `${state?.source.label ?? "This source"} is unreachable`;
   }
 
-  /** Open the row's resource on its own source; opening an unread row marks it read. */
   async function openRow(row: HubRow): Promise<void> {
     const key = hubRowKey(row.sourceId, row.notification.id);
     const serverId = serverIdOf(row);
@@ -111,11 +106,9 @@
   async function choose(row: HubRow, change: (key: string) => Promise<boolean>): Promise<void> {
     const key = hubRowKey(row.sourceId, row.notification.id);
     if (await change(key)) return;
-    // The source did not confirm the choice; the row shows what it holds after a fresh read.
     toasts.error(`${store.sources.get(row.sourceId)?.source.label ?? "The source"} did not confirm the change. Showing its current state.`);
   }
 
-  /** Apply one choice to the selection. The rows clear at once; a source's refusal comes back as one toast. */
   async function applyToSelection(change: (rowKeys: string[]) => Promise<number>): Promise<void> {
     const selected = rowKeys.filter((key) => selection.has(key));
     selection.clear();
@@ -208,7 +201,6 @@
             <button type="button" class={PAGE_SECONDARY_BTN} onclick={() => void store.loadMore()}>Load more</button>
           </div>
         {/if}
-        <!-- The floating bar must not cover the last row. -->
         {#if selection.active}<div class="h-28 shrink-0" aria-hidden="true"></div>{/if}
       {/if}
     </ListPage>

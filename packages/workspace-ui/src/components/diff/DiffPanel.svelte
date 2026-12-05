@@ -145,7 +145,6 @@
     viewedFiles = null,
   }: {
     tabId: string;
-    /** The pane drawing this diff. Symbol targets open across from it. */
     paneId?: PaneId;
     getCtx?: () => IpcContext;
     getApi?: () => HostApi;
@@ -154,98 +153,50 @@
     worktreePath?: string;
     worktreeBranch: string;
     targetBranch: string;
-    /** Stable identity for a review whose checkout is not owned by `tabId`. */
     reviewLabel?: string;
     isWorktree?: boolean;
     onClose: () => void;
     initialScope?: DiffScope;
-    /** The review band's scope picker. The host owns the scope, so a choice
-     *  (a turn too) goes back to it and returns here as a new `initialScope`. */
     reviewScope?: ReviewScopeKind | null;
     onSelectScope?: (scope: DiffScope | undefined) => void;
-    /** The repositories of the session, for the band's repository picker.
-     *  Empty where the host fixes the checkout. */
     repositories?: DiffRepository[];
-    /** The repository this panel reads. The host owns the choice. */
     repository?: DiffRepository | null;
     onSelectRepository?: (path: string) => Promise<void>;
     initialFilePath?: string;
     navigationRequestId?: number;
-    /** Hosted as a content tab inside another surface (PR review). Hides the
-     *  panel's own close/maximize chrome (the host's tabs and exit button own
-     *  navigation) and the session turn stepper (turn scopes would silently
-     *  replace the host's PR scope with no way back). */
     embedded?: boolean;
     bordered?: boolean;
-    /** The host draws its own header row directly above this panel, so the diff
-     *  toolbar drops the branch identity it would repeat and the gutters it
-     *  reserves for window and pane chrome. Separate from `embedded`: a pane
-     *  hosting the diff still floats its chrome over the toolbar's own row. */
     hasHostHeaderRow?: boolean;
-    /** Disable inline commenting. For views whose line numbers no other surface
-     *  shares (a commit-scoped patch): an anchored comment would point at
-     *  different code once read against the full diff. */
     commentingDisabled?: boolean;
-    /** Commit identity shown in the diff toolbar while the panel is scoped to
-     *  one pull-request commit. */
     commitSha?: string | null;
-    /** Return from a commit-scoped patch to the full pull-request diff. */
     onClearCommitScope?: () => void;
-    /** Optional externally-owned comment list for surfaces that persist comments
-     *  outside the active tab while still reusing the diff UI. */
     externalComments?: DiffComment[] | null;
     onExternalCommentSave?: (comment: ExternalDiffCommentSave) => void;
     onExternalCommentDelete?: (id: string) => void;
-    /** GitHub PR review threads to surface inline in the diff. Interactive when
-     *  the reply / resolve callbacks below are supplied. */
     reviewThreads?: DiffReviewThread[];
-    /** Precomputed unified patch; null keeps the normal scope-backed RPC path. */
     patchOverride?: string | null;
-    /** Full-file loader for a provider-backed patch with omitted context. */
     patchOverrideFileLoader?: FileDiffContentsLoader;
     emptyState?: { title: string; description: string };
     onThreadReply?: (threadId: string, body: string) => Promise<ReviewComment>;
     onThreadResolve?: (threadId: string, resolved: boolean) => Promise<void>;
-    /** Which face of the change is showing. The panel owns Diff and drives this
-     *  back to it on any file- or line-targeted navigation; the host owns the
-     *  other two and supplies them below. */
     view?: ReviewView;
-    /** The host's Map · Guide · Diff row, drawn in the toolbar. */
     viewTabs?: Snippet;
-    /** The map, handed this panel's ordered files so both views describe the
-     *  same change without a second parse of the same patch. */
     mapView?: Snippet<[FileDiffMetadata[]]>;
     guideView?: Snippet<[FileDiffMetadata[]]>;
-    /** The lens, which reads its change on the host rather than this patch. */
     lensView?: Snippet;
-    /** Keep an already-visible route skeleton continuous while this panel
-     *  takes ownership of loading. Direct mounts still use the delayed state
-     *  below so a cached diff does not flash a placeholder. */
     initialSkeletonVisible?: boolean;
-    /** Pane maximize, owned by the review band's window pair. Absent where the
-     *  surface has no pane of its own (the web client's full-height sheet). */
     onToggleMaximize?: (() => void) | null;
     maximized?: boolean;
-    /** The guide's own state, drawn in the header band's overflow. The panel
-     *  does not own the guide — the surface above it does — so this is passed
-     *  down rather than derived here. */
     guide?: GuideHeaderActions;
-    /** A detached review target, such as an external pull request, does not
-     *  belong to the source conversation. Send its feedback to a fresh session. */
     feedbackToNewSession?: boolean;
     feedbackSessionTarget?: {
       workingDirectory: string;
       gitContext: GitCheckout | null;
       serverId?: string;
     };
-    /** The code host's "Viewed" marks for a pull request, when its host keeps
-     *  them. Each file header gets the toggle and the toolbar the count. */
     viewedFiles?: DiffViewedFiles | null;
   } = $props();
 
-  /** The review panel's own chrome: one band that owns the views, the change
-   *  summary, the turn, the overflow, and the window pair. Every other host
-   *  draws its own header above this panel and takes the quieter strip. */
   const usesReviewBand = $derived(!!viewTabs && !hasHostHeaderRow && !embedded);
 
   const hasExternalCommentStore = $derived(externalComments !== null);
@@ -261,13 +212,9 @@
   const canOpenConfiguredEditor = $derived(canOpenFileActions && !!openRoute && fileOpenEditors(openRoute, fileOpenRoot).some((editor) => editor.id === theme.defaultEditor));
   let fileActions = $state<{ path: string; absolutePath: string; x: number; y: number; serverId: string; cwd: string } | null>(null);
 
-  // The in-progress inline-comment draft. Owned here and shared down to
-  // DiffStream (this panel's only consumer) via context, so the selection /
-  // editing / unsaved-text state isn't threaded through as props.
   const draft = new InlineCommentDraft();
   setInlineCommentDraft(draft);
 
-  /** The session folder a request names. Undefined for the working directory. */
   const repositoryPath = $derived(
     repository && !repository.isWorkingDirectory ? repository.path : undefined,
   );
@@ -282,24 +229,10 @@
   const diff = $derived(diffState.diff);
   const loadError = $derived(diffState.loadError);
 
-  /**
-   * The patch this panel currently holds — empty while its load is in flight.
-   *
-   * This panel is the engine that owns the patch, so a host rendering a second
-   * reading of the *same* comparison beside it (the review guide, which quotes
-   * snippets out of these bytes) reads them here rather than requesting the
-   * same diff a second time. Reactive: reading it tracks the panel's own load.
-   */
   export function currentPatch(): string {
     return diffState.patch;
   }
 
-  // The skeleton is delayed, not floored: a load that resolves within
-  // SKELETON_DELAY_MS never shows the skeleton at all, so cached/fast opens feel
-  // instant instead of paying a fixed minimum. Once the skeleton does appear it
-  // stays for SKELETON_MIN_MS so a load finishing just after the delay can't
-  // flash it. The pre-skeleton window is covered by a blank branch in the
-  // template (guarded on diffState.loading) so the empty state never flashes.
   const SKELETON_DELAY_MS = 120;
   const SKELETON_MIN_MS = 140;
   let showLoading = $state(untrack(() => initialSkeletonVisible));
@@ -325,7 +258,6 @@
     }
   });
 
-  // Each repository counts its own turn snapshots, so each has its own list.
   const workingDirectoryTurns = $derived(
     session.lifecycle.turnSnapshots[session.tabs[tabId]?.sessionId ?? ""] ?? [],
   );
@@ -339,8 +271,6 @@
     if (!sess || !repositoryPath) return;
     void diffRepositoryTurns.refresh(getApi(), session.ctxFor(tabId), sess.id, repositoryPath);
   }
-  // A session folder's list is read when the panel moves to it, and again each
-  // time the working directory's list is read: that is at each checkpoint.
   $effect(() => {
     void workingDirectoryTurns;
     void repositoryPath;
@@ -363,8 +293,6 @@
   const startsNewFeedbackSession = $derived(
     isWorkingTreeScope || feedbackToNewSession,
   );
-  // The repository is part of the key: a change of repository is a new change
-  // to read, as a change of scope is.
   const initialScopeKey = $derived(
     `${repositoryPath ?? ""}\n${
       initialScope.kind === "turn"
@@ -376,13 +304,9 @@
   );
 
   let panelWidth = $state(0);
-  // This pane's own box, not the window it sits in. A 380px diff pane on a 27"
-  // display is as narrow as a phone and needs the same one-column treatment.
   const stacked = $derived(isStackedPane(panelWidth));
   let commentsPopoverOpen = $state(false);
   let commentsAnchorEl: HTMLButtonElement | null = $state(null);
-  // The tree starts closed: the stream is the review, the tree is a jump list
-  // the user opens when the change is wide enough to need one.
   let treeCollapsed = $state(true);
   let mobileTreeOpen = $state(false);
   let treeInstance: FileTree | null = $state(null);
@@ -391,9 +315,6 @@
   let findOpen = $state(false);
   let findQuery = $state("");
   let findIndex = $state(0);
-  // Each view is mounted on first visit and then hidden with display:none, so
-  // the stream's scroll position, collapse state, and loaded file contents —
-  // and the map's drill state — all survive switching tabs.
   let hasMountedMap = $state(untrack(() => view === "map"));
   let hasMountedGuide = $state(untrack(() => view === "guide"));
   let hasMountedLens = $state(untrack(() => view === "lens"));
@@ -403,13 +324,10 @@
     else if (view === "lens") hasMountedLens = true;
   });
 
-  /** Every file- or line-targeted navigation lands in the diff view. */
   function showDiffView() {
     if (view !== "diff") view = "diff";
   }
 
-  /** Open a file the host's map drilled into. Exported because the map lives
-   *  with the host now, while the stream it has to move stays here. */
   export async function openFileFromMap(displayPath: string) {
     const fullPath = toFullPath(displayPath);
     view = "diff";
@@ -419,8 +337,6 @@
     streamRef?.scrollToFile(fullPath);
     syncTreeTo(fullPath);
   }
-  // A pane too narrow for two columns closes the tree; widening never reopens
-  // it, because the user chooses when the tree is worth its width.
   const TREE_AUTO_CLOSE_WIDTH = 640;
   $effect(() => {
     if (stacked || (panelWidth > 0 && panelWidth < TREE_AUTO_CLOSE_WIDTH)) {
@@ -488,9 +404,6 @@
     };
   });
 
-  // Refresh when the snapshot list grows (a new turn was just snapshotted).
-  // A move to a different repository, and the first list of a session folder,
-  // are a different list and not a new turn: the move loads its own diff.
   let seenTurns = untrack(() => ({ repositoryPath, count: turns.length, known: !repositoryPath || !!folderTurns }));
   $effect(() => {
     const next = { repositoryPath, count: turns.length, known: !repositoryPath || !!folderTurns };
@@ -500,9 +413,6 @@
     if (next.count !== previous.count) void startLoad();
   });
 
-  // Live mid-turn refresh: changedFiles is recomputed each time a Write/Edit
-  // tool completes, so the panel can follow the agent instead of going stale
-  // until the turn snapshot lands. Debounced and silent (no skeleton flash).
   const LIVE_REFRESH_DEBOUNCE_MS = 600;
   const changedFilesSignal = $derived((sess?.sessionChangedFiles ?? []).join("\n"));
   let prevChangedFilesSignal = untrack(() => changedFilesSignal);
@@ -525,15 +435,11 @@
     const startedAt = performance.now();
     if (patchOverride !== null) diffState.setPatch(selectedScope, patchOverride);
     else await diffState.refresh(selectedScope, { silent: true });
-    // Let the spinner complete at least one revolution so fast refreshes
-    // still read as "something happened".
     const remaining = 400 - (performance.now() - startedAt);
     if (remaining > 0) await new Promise((r) => setTimeout(r, remaining));
     manualRefreshing = false;
   }
 
-  // Shared reset for tab switches and same-tab session resumes: clear all
-  // selection/draft state and reload the diff for the new transcript.
   function resetForNewTranscript() {
     selectedScope = initialScope;
     showAllFiles = false;
@@ -552,9 +458,6 @@
     restoreDraftIfAny();
   });
 
-  // Same-tab session resume: agentSessionId flips from the previous session to
-  // the loaded one. The panel was already mounted (so onMount won't fire), and
-  // local selection/draft state needs to be reset for the resumed transcript.
   let prevAgentSessionId = untrack(() => sess?.agentSessionId ?? null);
   $effect(() => {
     const current = sess?.agentSessionId ?? null;
@@ -578,16 +481,10 @@
     if (selectedKinds !== null && !selectedKinds.includes(changedFileKind(path))) showAllFiles = true;
   }
 
-  // Queued comments belong to the session, and each names its file from the
-  // working directory. The stream and the tree get the comments of the
-  // repository on screen, with the paths its diff uses.
   const sessionComments = $derived(
     externalComments ?? (sess?.diffComments?.slice() ?? []),
   );
   const diffComments = $derived(commentsOfRepository(sessionComments, repository, repositories));
-  // Split view needs room for two columns; below the tree-open threshold the
-  // panel can't fit them without squashing, so fall back to unified while
-  // narrow. The user's stored preference is untouched and resumes when widened.
   const SPLIT_MIN_WIDTH = 640;
   const effectiveDiffStyle = $derived<"unified" | "split">(
     diffViewPreferences.diffStyle === "split" && panelWidth > 0 && panelWidth < SPLIT_MIN_WIDTH
@@ -608,8 +505,6 @@
     return diffHeaderStats(treeFiles);
   });
 
-  // The band names one ref — what you are reading — and puts what it is read
-  // against in the summary popover's footer, where the question is asked once.
   const reviewBranchLabel = $derived(
     reviewLabel
       ? reviewLabel
@@ -624,8 +519,6 @@
   async function handleTurnSelect(index: number | null) {
     const next: DiffScope =
       index === null ? { kind: "session" } : { kind: "turn", index };
-    // Where the host owns the scope, a turn goes through it too, so the guide
-    // and the map read the same turn as the diff.
     if (onSelectScope) {
       selectHostScope(next);
       return;
@@ -636,8 +529,6 @@
     await scrollToFirstFile();
   }
 
-  // A scope the reader chose here opens at its first file once the host hands
-  // it back. A scope the host changes on its own (a file jump) does not.
   let hasPendingScopeChoice = false;
   function selectHostScope(next: DiffScope | undefined) {
     hasPendingScopeChoice = true;
@@ -658,9 +549,6 @@
     allCollapsed = !allCollapsed;
     streamRef?.setAllCollapsed(allCollapsed);
   }
-  // ── External navigation (guide file chips, activity threads, pending tray).
-  // The stream may not be live yet — the Diff tab mounts lazily and the diff
-  // loads async — so the request is buffered and replayed once it is.
   let pendingNavigate: { path: string; line?: number; side: "old" | "new" } | null =
     $state(null);
 
@@ -685,9 +573,6 @@
   $effect(() => {
     const nav = pendingNavigate;
     const stream = streamRef;
-    // A jump that arrives with a new scope waits for that scope's load. Until
-    // the load ends, `diff` and the stream are the old scope's, and the stream
-    // is about to unmount with the jump.
     if (!nav || !diff || diffState.loading) return;
     showDiffView();
     revealFilteredFile(nav.path);
@@ -726,11 +611,9 @@
     runFileAction(action, target.path);
   }
 
-  // The identifier the user asked about, until the card closes.
   let symbolLookup = $state<CodeSymbolLookup | null>(null);
 
   function symbolLookupForHit(path: string, hit: CodeSymbolHit): CodeSymbolLookup | null {
-    // The index describes the working tree; a deleted line has no home in it.
     if (hit.side === "old") return null;
     const root = worktreePath ?? projectPath;
     if (!root) return null;
@@ -775,11 +658,6 @@
     session.openFileInFiles({ path: joinHostPath(root, path), line }, tabId);
   }
 
-  // Single entry point for both selection gestures — the gutter "+" button
-  // (onLineRange) and dragging the line-number column (onLineSelect). Both open
-  // the comment form so the behaviour is consistent regardless of where the drag
-  // starts. Re-selecting within the same draft keeps any text already typed so
-  // adjusting the range doesn't wipe the in-progress comment.
   function handleStreamLineRange(
     filePath: string,
     start: number,
@@ -824,8 +702,6 @@
     streamRef?.clearSelectedLines();
   }
 
-  // Entering a commenting-disabled view (a commit-scoped patch) discards any
-  // in-progress draft: its line anchors belong to the diff being left.
   $effect(() => {
     if (commentingDisabled) untrack(() => resetCommentForm());
   });
@@ -896,9 +772,6 @@
     persistDraft();
   }
 
-  // Deleting an inline comment is one mis-click away from losing review
-  // feedback, so it's soft: remove immediately, then offer a brief undo toast
-  // that restores the comment at its original position.
   function handleDeleteComment(id: string) {
     if (hasExternalCommentStore) {
       onExternalCommentDelete?.(id);
@@ -913,9 +786,6 @@
     toasts.undo("Comment deleted", () => restoreDiffComment(sess, comment, index));
   }
 
-  /** `comment` names its file as the session does: the popover lists the
-   *  comments of each repository, and one in a different repository moves the
-   *  picker there first. */
   async function navigateToComment(comment: DiffComment) {
     const file = diffFileOfSessionPath(repositories, comment.filePath);
     draft.range = {
@@ -933,8 +803,6 @@
     void tick().then(() => streamRef?.scrollToLine(file.path, comment.endLine, comment.side));
   }
 
-  // Only line-anchored threads can be scrolled to; outdated ones (line === null)
-  // have no anchor in the current diff and live in the Activity timeline.
   const navigableThreads = $derived(reviewThreads.filter((t) => t.line != null));
 
   function navigateToThread(t: DiffReviewThread) {
@@ -947,13 +815,7 @@
     void tick().then(() => streamRef?.scrollToLine(t.filePath, line, side));
   }
 
-  // ── Find in diff ───────────────────────────────────────────────────────────
-  // Matches are computed over narrative order — exactly what DiffStream
-  // paints — so next/prev cycle in visual top-to-bottom order. Recomputes
-  // automatically on live mid-turn refresh (derived over reactive fileDiffs).
   const findMatches = $derived.by<DiffFindMatch[]>(() => {
-    // A 1-character query on a large diff yields hundreds of thousands of match
-    // objects and a full stream repaint; wait for a query that can narrow.
     if (findQuery.trim().length < 2) return [];
     return diffState.findMatches(
       findQuery,
@@ -964,13 +826,11 @@
     findMatches[findIndex] ?? null,
   );
 
-  // Keep the active index inside the (possibly shrunk) match list.
   $effect(() => {
     const len = findMatches.length;
     if (findIndex >= len) findIndex = len === 0 ? 0 : len - 1;
     else if (findIndex < 0) findIndex = 0;
   });
-  // Push match set + active match into the stream's highlighter.
   $effect(() => {
     streamRef?.setFindMatches(findMatches);
   });
@@ -980,7 +840,6 @@
 
   function openFind() {
     if (treeFiles.length === 0) return;
-    // Find matches live in the stream, which the map view keeps hidden.
     showDiffView();
     findOpen = true;
     void tick().then(() => findBarRef?.focusInput());
@@ -994,7 +853,6 @@
     requestInputFocus();
   }
 
-  // Expand (if collapsed), scroll into view, and emphasize a match.
   async function revealMatch(match: DiffFindMatch) {
     streamRef?.ensureExpanded(match.path);
     await tick();
@@ -1002,9 +860,6 @@
     streamRef?.setFindActive(match);
   }
 
-  // Editing the query jumps to the first match (like browser/editor find), so
-  // results are visible without an extra keypress. tick() lets the derived
-  // recompute against the new query before we read it.
   async function revealFirstMatch() {
     await tick();
     const match = findMatches[0];
@@ -1054,8 +909,6 @@
     handleBeforeSend();
     if (hasExternalCommentStore) return;
     const general = sess?.diffGeneralComment?.trim() ?? "";
-    // Detached changes aren't bound to the current agent turn, so feedback
-    // always spawns a fresh session — matching the action bar's only send target.
     const sent = startsNewFeedbackSession
       ? await session.submitDiffFeedbackToNewSession({
           generalComment: general,
@@ -1158,8 +1011,6 @@
   });
   const treeGitStatus = $derived(toGitStatusEntries(treeFiles));
 
-  // Keep the stream, keyboard navigation, find results, and mobile file sheet
-  // in the same hierarchical order as the file tree.
   const orderedFiles = $derived(orderDiffFiles(treeFiles));
 
   function toFullPath(p: string): string {
@@ -1185,8 +1036,6 @@
     streamRef?.scrollToFile(fullPath);
   }
 
-  // Mobile file navigation: the desktop tree is hidden on phones, so a
-  // bottom-sheet list is the only way to jump between changed files.
   async function handleMobileFileSelect(path: string) {
     draft.clear();
     mobileTreeOpen = false;
@@ -1331,9 +1180,6 @@
   />
   {/if}
 
-  <!-- The guide is not a view of the diff load: it has its own loader and its
-       own progress screen, so it sits outside the states below rather than
-       being covered by a skeleton for a patch it does not read. -->
   {#if hasMountedGuide}
     <div
       class="flex min-h-0 flex-1 flex-col"
@@ -1358,8 +1204,6 @@
   {#if showLoading}
     <DiffLoadingSkeleton variant={view === "map" ? "map" : "diff"} {stacked} />
   {:else if diffState.loading}
-    <!-- Pre-skeleton window: a fast load resolves here and swaps straight to
-         content without ever flashing the skeleton or the empty state. -->
     <div class="flex-1 min-h-0"></div>
   {:else if loadError}
     <DiffErrorState
@@ -1485,11 +1329,6 @@
   />
 
   {#if !hasExternalCommentStore}
-    <!-- One footer for every view: a comment written on a guide's diff card and
-         one written in the stream are the same comment, and this is what sends
-         them. Feedback targets lines you are reading, and the map has none, so
-         the bar hides there — display:none keeps the typed draft alive. The
-         lens has its own edit bar, so the footer hides there too. -->
     <div class="contents" class:panel-view-hidden={view === "map" || view === "lens"}>
       <DiffActionBar
         {tabId}
@@ -1515,8 +1354,6 @@
 </div>
 
 <style>
-  /* Keeps the inactive panel view mounted (stream scroll/collapse state, map
-     drill state) while removing it from layout, paint, and hit testing. */
   .panel-view-hidden {
     display: none !important;
   }

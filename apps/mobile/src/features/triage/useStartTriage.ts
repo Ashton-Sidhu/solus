@@ -23,10 +23,6 @@ import { usePrepareTriage } from "./usePrepareTriage";
 
 const CLI_COMMAND = "npx t3 triage";
 
-/**
- * In-app `t3 triage`, as on web: the server writes the session files and
- * clones the matching source, then a No project draft opens with the prompt.
- */
 export function useStartTriage() {
   const navigation = useNavigation();
   const gt = useGT();
@@ -64,8 +60,6 @@ export function useStartTriage() {
   };
 
   return async (environmentId: EnvironmentId) => {
-    // If the user goes elsewhere while this waits, the draft stays closed
-    // instead of pulling them away. Split view changes params, not the route.
     const startRoute = activeRoute();
     const routeChanged = () => {
       const route = activeRoute();

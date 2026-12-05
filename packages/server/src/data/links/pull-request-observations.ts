@@ -9,37 +9,19 @@ import { pullRequestStateSchema, type PullRequestState } from './resource-links'
 
 const log = createLogger('main', 'pull-request-observations')
 
-/**
- * PR facts, once per organization and source authority (plans/029 §5.1). The
- * observation and every `keeps_session` bit that depends on it are written in
- * one transaction, so a read never sees a closed pull request still keeping its
- * session listed, or the reverse.
- */
 
-/**
- * The authority of an observation: the visibility context the read had. The
- * host's own reads are one authority; each person's account is another. It
- * names a person by key, never by token.
- */
 export function authorityKeyOf(scope: ActingScope | null): string {
   return scope?.personKey ? `person:${scope.personKey}` : 'host'
 }
 
-/** The bit an active session→pull-request edge stores: 1 while the pull request is open or not yet observed. */
 export function keepsSession(state: PullRequestState | null): 0 | 1 {
   return state === null || state === 'open' ? 1 : 0
 }
 
-/**
- * The observation an edge reads, as `o`, for a read that selects
- * `resource_links`. A null `authority_key` on the edge joins nothing: PR sync
- * has not answered for it yet.
- */
 export const OBSERVATION_JOIN: SQL = sql`LEFT JOIN ${pullRequestObservations} AS o
   ON o.organization_id = resource_links.organization_id AND o.authority_key = resource_links.authority_key
   AND o.repository = resource_links.repository AND o.number = resource_links.number`
 
-/** The observation's columns as a reader's row schema parses them, after `OBSERVATION_JOIN`; spread them into the row object. */
 export const OBSERVATION_ROW_COLUMNS = {
   pr_state: pullRequestStateSchema.nullable(),
   pr_draft: z.number().nullable(),
@@ -49,16 +31,10 @@ export const OBSERVATION_ROW_COLUMNS = {
 export const observationColumnsSchema = z.object(OBSERVATION_ROW_COLUMNS)
 export type ObservationColumns = z.infer<typeof observationColumnsSchema>
 
-/** The observation's columns as the readers name them, after `OBSERVATION_JOIN`. */
 export const OBSERVATION_COLUMNS: SQL = sql`o.state AS pr_state, o.draft AS pr_draft, o.title AS pr_title, o.updated_at AS pr_updated_at`
 
 const latestRowSchema = z.object({ authority_key: z.string(), state: pullRequestStateSchema })
 
-/**
- * The observation a new edge of this pull request binds to: the one most
- * recently written in the organization, whatever its authority. Null when
- * nothing has observed the pull request yet.
- */
 export async function latestObservation(db: Db, organizationId: string, repository: string, number: number): Promise<{ authorityKey: string; state: PullRequestState } | null> {
   const row = latestRowSchema.nullish().parse(await db.get(sql`
     SELECT authority_key, state FROM ${pullRequestObservations}
@@ -69,14 +45,10 @@ export async function latestObservation(db: Db, organizationId: string, reposito
 }
 
 export interface ObservationWrite {
-  /** `host/owner/repo`, lower case. */
   repository: string
   number: number
-  /** Every raw scope that names the repository: its key, and the checkout paths that resolved to it. */
   scopes: readonly string[]
-  /** Null: the code host says that the pull request does not exist. */
   pullRequest: PullRequest | null
-  /** Defaults to the authority of the current acting scope. */
   authorityKey?: string
   now?: number
 }
@@ -93,16 +65,6 @@ const edgeRowSchema = z.object({
 
 const aliasRowSchema = z.object({ title: z.string(), pinned: z.number() })
 
-/**
- * Write what PR sync saw for one pull request, and bind every edge that names
- * it to that observation, in one transaction. Answers the sessions and tasks
- * whose edges changed, for the callers to announce.
- *
- * An edge whose raw scope is a checkout path gets its canonical identity here.
- * Two raw aliases of one source that resolve to one pull request are never
- * silently merged: when the second alias disagrees with the first on its title
- * or its pin, it stays unresolved and is logged (`resource_link_alias_conflict`).
- */
 export async function recordObservation(db: Db, write: ObservationWrite): Promise<{ sessionIds: string[]; taskIds: string[] }> {
   const repository = write.repository.toLowerCase()
   const authority = write.authorityKey ?? authorityKeyOf(captureActingScope())
@@ -131,7 +93,6 @@ export async function recordObservation(db: Db, write: ObservationWrite): Promis
       `)
     }
 
-    // Resolution: a raw alias takes the canonical identity, unless another alias of its source holds it already and disagrees.
     for (const edge of edges) {
       if (edge.repository !== null) continue
       const held = aliasRowSchema.nullish().parse(await tx.get(sql`
@@ -152,8 +113,6 @@ export async function recordObservation(db: Db, write: ObservationWrite): Promis
       `)
     }
 
-    // The bit and the authority, on every edge that now names the observation. A
-    // title-only change writes no edge.
     const bit = keepsSession(state)
     await tx.run(sql`
       UPDATE ${resourceLinks} SET authority_key = ${authority},
@@ -171,7 +130,6 @@ export async function recordObservation(db: Db, write: ObservationWrite): Promis
 
 const stateRowSchema = z.object({ state: pullRequestStateSchema })
 
-/** Whether any observation of this pull request, under any authority, says that it is merged. */
 export async function pullRequestObservedMerged(db: Db, repository: string, number: number): Promise<boolean> {
   const rows = stateRowSchema.array().parse(await db.all(sql`
     SELECT state FROM ${pullRequestObservations} WHERE repository = ${repository.toLowerCase()} AND number = ${number}

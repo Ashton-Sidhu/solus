@@ -8,32 +8,19 @@ import { notificationSources, type NotificationSourceList } from '@solus/client-
 import { accountStore } from '../account/account.store.svelte'
 import { serversStore } from '../connections/servers.store.svelte'
 
-/**
- * The notifications hub's renderer state (plans/015-notifications-hub.md §6): one
- * engine per signed-in identity over every host and organization home this
- * client reaches, whatever organization the window selected. Delivery of
- * sounds, toasts, and system alerts stays in `notifications.store`; this store
- * holds history and never alerts.
- *
- * The engine writes the `SvelteMap`s below entry by entry, so a row's change
- * invalidates that row alone.
- */
 class NotificationHubStore {
   readonly rows = new SvelteMap<string, HubRow>()
   readonly sources = new SvelteMap<string, HubSourceState>()
   readonly pending = new SvelteSet<string>()
   view = $state<NotificationView>('all')
   kinds = $state<NotificationKind[]>([])
-  /** Sources the page shows; empty shows every source. */
   sourceIds = $state<string[]>([])
-  /** Organization ids two directories list, which no single service answers for. */
   conflicts = $state<string[]>([])
   private client: NotificationHubClient | null = null
   private readonly unreadRoseListeners = new Set<(serverId: string) => void>()
   private stopTracking: (() => void) | null = null
   private historyReaders = 0
 
-  /** The identity a feed is read for: a signed-in account, or this device's own hosts. */
   private get identity(): string {
     const account = accountStore.state
     return account.kind === 'signed-in' ? `account:${account.identity.sub}` : 'device'
@@ -48,17 +35,13 @@ class NotificationHubStore {
     )
   }
 
-  /** Begin reading; the shells call it once at boot. Answers the stop. */
   start(): () => void {
     if (this.stopTracking) return this.stopTracking
     accountStore.start()
     const onVisible = () => { if (document.visibilityState === 'visible') void this.client?.refresh() }
     document.addEventListener('visibilitychange', onVisible)
     const stopEffects = $effect.root(() => {
-      // The engine is outside Svelte; the identity and the source list are synced into it.
       $effect(() => {
-        // The initial signed-out value is provisional until the account answers.
-        // Reading it would start a device feed and then read the same host again.
         if (!accountStore.hasAnswered) return
         const identity = this.identity
         const list = this.sourceList
@@ -95,14 +78,11 @@ class NotificationHubStore {
     return this.kinds.length ? { view: this.view, kinds: [...this.kinds] } : { view: this.view }
   }
 
-  /** Hear when a source's unread count goes up: something new is addressed
-   *  to the reader on that server. */
   onUnreadRose(listener: (serverId: string) => void): () => void {
     this.unreadRoseListeners.add(listener)
     return () => { this.unreadRoseListeners.delete(listener) }
   }
 
-  /** A visible page owns history; the shell owns counts and subscriptions. */
   showHistory(): () => void {
     this.historyReaders++
     this.client?.setHistoryVisible(true)
@@ -124,7 +104,6 @@ class NotificationHubStore {
     this.client?.setFilter(this.filter)
   }
 
-  /** Read every source again, as a person asked. */
   refresh(): Promise<void> {
     return this.client?.refresh() ?? Promise.resolve()
   }
@@ -133,9 +112,7 @@ class NotificationHubStore {
     return this.client?.loadMore() ?? Promise.resolve()
   }
 
-  /** The merged rows the page shows, newest first. */
   get entries(): HubRow[] {
-    // Read both maps so the derivation tracks them; the engine merges.
     void this.rows.size
     void this.sources.size
     const sourceIds = this.sourceIds.length ? new Set(this.sourceIds) : undefined
@@ -172,12 +149,10 @@ class NotificationHubStore {
     return this.client?.setArchived(rowKey, archived) ?? Promise.resolve(false)
   }
 
-  /** Answers how many rows no source confirmed. */
   setReadMany(rowKeys: readonly string[], read: boolean): Promise<number> {
     return this.client?.setReadMany(rowKeys, read) ?? Promise.resolve(rowKeys.length)
   }
 
-  /** Answers how many rows no source confirmed. */
   setArchivedMany(rowKeys: readonly string[], archived: boolean): Promise<number> {
     return this.client?.setArchivedMany(rowKeys, archived) ?? Promise.resolve(rowKeys.length)
   }

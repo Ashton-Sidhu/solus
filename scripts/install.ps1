@@ -1,38 +1,19 @@
-# Installer for the Solus standalone server on Windows. It is the Windows form
-# of install.sh and needs only Windows PowerShell 5.1.
-#
-# It downloads the packaged release (Node + server + CLI), verifies its
-# checksum, and installs it as an immutable version in the runtime folder:
-#
-#   %LOCALAPPDATA%\solus\runtime\versions\<version>\   one install per version
-#   %LOCALAPPDATA%\solus\runtime\current               junction to the active version
-#   %USERPROFILE%\.local\bin\solus.cmd                 stable launcher; never version-specific
-#
-# `solus update` and the remote update RPC point `current` at a new version
-# the same way (docs/plans/host-and-provider-updates.md, docs/plans/windows.md §5.7).
-#
-# Run it:
-#   irm https://github.com/Ashton-Sidhu/solus/releases/latest/download/install.ps1 | iex
-# With flags:
-#   & ([scriptblock]::Create((irm <url>))) -Link CODE
-#
-# Env overrides (mainly to test a release that is not published):
-#   SOLUS_VERSION             install this exact version, not the latest release
-#   SOLUS_INSTALL_ARCHIVE     path to a downloaded zip; skips the download
-#   SOLUS_INSTALL_SHA256SUMS  path to that zip's SHA256SUMS; required with the above
-#   SOLUS_RUNTIME_DIR         overrides %LOCALAPPDATA%\solus\runtime
-#   SOLUS_BIN_DIR             overrides %USERPROFILE%\.local\bin
-#   SOLUS_RELEASE_REPO        overrides Ashton-Sidhu/solus
-#
-# Flags:
-#   -Setup            run `solus setup` after the install
-#   -Link CODE        run `solus setup --link CODE`: start the logon task and
-#                     link this host to Solus Cloud with a code from onboarding.
-#                     The code decides the kind: a personal host, or a cloud host
-#                     of an organization
-#   -Address URL      optional: the HTTPS address of this machine. The internet
-#                     reaches the host there. Without it the host gets a tunnel
-#   -CloudUrl URL     the Solus Cloud origin that issued the code
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 param(
   [switch]$Setup,
@@ -42,14 +23,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-# Windows PowerShell 5.1 shows a progress bar that makes a download many times slower.
 $ProgressPreference = 'SilentlyContinue'
-# Windows PowerShell 5.1 can default to TLS 1.0, which GitHub refuses.
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 function Get-SolusTarget {
-  # A 32-bit PowerShell on a 64-bit machine reports x86 in PROCESSOR_ARCHITECTURE
-  # and the real one in PROCESSOR_ARCHITEW6432, so read that first.
   $arch = $env:PROCESSOR_ARCHITEW6432
   if (-not $arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
   switch ($arch) {
@@ -73,12 +50,10 @@ function Assert-Sha256([string]$File, [string]$SumsFile, [string]$Artifact) {
   }
   if (-not $expected) { throw "SHA256SUMS did not contain $Artifact" }
   $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $File).Hash
-  # -ne compares without case: Get-FileHash gives upper case, SHA256SUMS lower case.
   if ($actual -ne $expected) { throw "Checksum mismatch for $Artifact (expected $expected, got $actual)" }
 }
 
-# Check an unpacked release before it becomes a version: its manifest, its
-# files, and that its own Node runs its own CLI.
+
 function Assert-Release([string]$Dir, [string]$Version) {
   $manifest = Get-Content -Raw -LiteralPath (Join-Path $Dir 'server-release.json') | ConvertFrom-Json
   if ($manifest.version -ne $Version) { throw 'Release version mismatch' }
@@ -90,9 +65,7 @@ function Assert-Release([string]$Dir, [string]$Version) {
   if ("$printed".Trim() -ne $Version) { throw "The release CLI reports version $printed, not $Version" }
 }
 
-# Point `current` at the version. A junction needs no administrator rights,
-# where a directory symlink does. An old junction is removed, never its
-# target: Directory.Delete on a reparse point removes only the link.
+
 function Set-CurrentVersion([string]$RuntimeDir, [string]$VersionDir) {
   $current = Join-Path $RuntimeDir 'current'
   $old = Get-Item -LiteralPath $current -Force -ErrorAction SilentlyContinue
@@ -103,11 +76,8 @@ function Set-CurrentVersion([string]$RuntimeDir, [string]$VersionDir) {
   New-Item -ItemType Junction -Path $current -Target $VersionDir | Out-Null
 }
 
-# The stable command. It hands over to the active version's launcher without
-# `call`, so cmd.exe does not come back to it and the exit code is solus's.
+
 function Write-Launcher([string]$BinDir, [string]$RuntimeDir, [bool]$IsDefaultRuntime) {
-  # The default folder stays a variable, so a user name with non-ASCII letters
-  # is not written into a file that cmd.exe reads in the OEM code page.
   $runtime = if ($IsDefaultRuntime) { '%LOCALAPPDATA%\solus\runtime' } else { $RuntimeDir.Replace('%', '%%') }
   $text = "@echo off`r`n" +
     "setlocal`r`n" +
@@ -117,11 +87,8 @@ function Write-Launcher([string]$BinDir, [string]$RuntimeDir, [bool]$IsDefaultRu
   [IO.File]::WriteAllText((Join-Path $BinDir 'solus.cmd'), $text, (New-Object Text.UTF8Encoding $false))
 }
 
-# Add the command folder to the user PATH, which needs no administrator
-# rights. A new terminal reads it; this one gets it now for -Setup.
-# [Environment]::SetEnvironmentVariable would rewrite the PATH as a plain string,
-# and every %VAR% entry in it would stop expanding. The registry keeps the
-# value's kind, as the desktop app's Install does (apps/cli/src/lib/windows-launcher.ts).
+
+
 function Add-UserPath([string]$BinDir) {
   $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
   $userPath = [string]$key.GetValue('Path', '', 'DoNotExpandEnvironmentNames')
@@ -134,7 +101,6 @@ function Add-UserPath([string]$BinDir) {
       $kind = [Microsoft.Win32.RegistryValueKind]::String
     }
     $key.SetValue('Path', ((@($entries) + $BinDir) -join ';'), $kind)
-    # Tell Explorer, so a terminal opened from it sees the new PATH.
     Add-Type -Namespace SolusInstall -Name Env -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint Msg, System.UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out System.UIntPtr lpdwResult);'
     $result = [System.UIntPtr]::Zero
     [void][SolusInstall.Env]::SendMessageTimeout([System.IntPtr]0xffff, 0x1A, [System.UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
@@ -146,13 +112,11 @@ function Add-UserPath([string]$BinDir) {
   }
 }
 
-# With SOLUS_INSTALL_PROGRESS set, a host that installs over SSH reads these
-# lines to draw a progress bar: `solus-progress <stage> [percent]`.
+
 function Write-InstallProgress([string]$Line) {
   if ($env:SOLUS_INSTALL_PROGRESS) { Write-Host "solus-progress $Line" }
 }
 
-# The release archive, read in blocks so its download percentage can be told.
 function Get-Archive([string]$Uri, [string]$OutFile) {
   if (-not $env:SOLUS_INSTALL_PROGRESS) {
     Invoke-WebRequest -UseBasicParsing -Uri $Uri -OutFile $OutFile
@@ -204,7 +168,6 @@ function Install-Solus {
   $runSetup = $Setup -or [bool]$Link
 
   if (Test-Path -LiteralPath (Join-Path $runtimeDir 'current')) {
-    # A second run with a link code still links: the code is the point.
     if (-not $runSetup) { throw 'Solus is already installed. Use solus update.' }
     Write-Host 'Solus is already installed.'
     Invoke-SolusSetup $binDir

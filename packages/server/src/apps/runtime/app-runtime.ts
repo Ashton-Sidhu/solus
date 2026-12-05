@@ -58,42 +58,26 @@ import { SolusServiceClient } from './solus-service-client'
 
 const log = createLogger('apps', 'app-runtime.ts')
 
-/**
- * The runtime of one deployment (docs/plans/app-deploy.md §5.1): the program
- * in a `solus-apps-runtime` container. It is the Apps service of a host with
- * one app in it, over its own data folder, and with no source: Solus builds
- * each version and sends it here (§5.3). It answers the app's UI in a
- * visitor's browser (§7), and it runs the app's schedules and workflows. What
- * a host owns and a deployment does not (a connection, a session, an
- * automation) it asks of Solus over the service API (§5.2), or refuses.
- */
 
 const NO_SOLUS = 'This deployment has no Solus to ask for that.'
 const NO_BUILD = 'A deployment does not build. Publish the version from Solus.'
 const DAY_MS = 24 * 60 * 60_000
-/** How long a visitor who came in with the link stays in. A new link ends each session at once. */
 const SESSION_MS = 30 * DAY_MS
-/** How long a person who signed in stays in. Their role is read again at the next sign-in, so a change of the list holds in half a day. */
 const PERSON_SESSION_MS = 12 * 60 * 60_000
 const SIGN_IN_TIMEOUT_MS = 20_000
 
-/** A request that is valid, and that this deployment does not take. */
 export class AppRuntimeRefusal extends Error {}
 
-/** The access as the deployment keeps it: the hash of the link's secret, never the secret. */
 const storedAccessSchema = z.object({ mode: appAccessModeSchema, role: appVisitorRoleSchema, secretHash: z.string().regex(/^[a-f0-9]{64}$/), signIn: appSignInSchema.optional() })
 type StoredAccess = z.infer<typeof storedAccessSchema>
 
-/** Who a request at the address is: what they may do, and the person when they signed in. */
 export interface AppVisitor {
   role: AppCallerRole
   user?: AppCallerUser
 }
 
-/** The person of a session, as its cookie carries it. */
 const personSchema = z.object({ user: appCallerUserSchema, role: appCallerRoleSchema })
 
-/** What a webhook's request gets back. */
 export interface AppWebhookAnswer {
   status: 200 | 401 | 404 | 409
   error: string | null
@@ -103,7 +87,6 @@ function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex')
 }
 
-/** What a viewer may call: what reads. Each other call changes something. */
 function isRead(target: AppCallTarget, descriptor: AppDescriptor | null): boolean {
   if (target.kind === 'config') return true
   if (target.kind === 'storage') return target.operation === 'get' || target.operation === 'keys'
@@ -112,15 +95,11 @@ function isRead(target: AppCallTarget, descriptor: AppDescriptor | null): boolea
 }
 
 export interface AppRuntimeOptions {
-  /** The Solus release this runtime was made from. */
   release: string
-  /** The env vars of the process: the app's own secrets are `SOLUS_APP_SECRET_<NAME>`. */
   env?: NodeJS.ProcessEnv
   runners?: AppRunnersOptions
   now?: () => number
-  /** The Solus of this deployment: its URL and the app key (§5.2). Null or absent, the app runs with no Solus. */
   solus?: { url: string; appKey: string } | null
-  /** How the deployment asks Solus Cloud for the person of a sign-in (§7.3). */
   fetchImpl?: typeof fetch
 }
 
@@ -131,12 +110,10 @@ export class AppRuntime {
   private readonly schedules: AppSchedules
   private readonly workflows: AppWorkflows
   private readonly builds = new DeploymentBuilds()
-  /** The names of the secrets that each app's active version declares. */
   private readonly declaredSecrets = new Map<string, string[]>()
   private readonly env: NodeJS.ProcessEnv
   private readonly now: () => number
   private access: StoredAccess | null = null
-  /** The deployment itself, which acts as the app's owner: a visitor has no identity in Solus. */
   private readonly owner: AppAuthority = { principal: INTERNAL_PRINCIPAL, actor: actorFor(INTERNAL_PRINCIPAL) }
 
   constructor(private readonly options: AppRuntimeOptions) {
@@ -164,7 +141,6 @@ export class AppRuntime {
       },
       files: this.files,
     }
-    // With a Solus, each tool of an app connection is a call to it (§5.2).
     if (solus) deps.remoteTools = solus
     this.apps = new Apps(deps)
     this.schedules = new AppSchedules(this.apps, this.now)
@@ -177,16 +153,12 @@ export class AppRuntime {
       activated: async (app, descriptor) => { this.declaredSecrets.set(app.id, descriptor.secrets.map((secret) => secret.name)) },
       removed: async (app) => { this.declaredSecrets.delete(app.id) },
     }
-    // The secrets part is first: a start reads the secrets of the version it starts.
-    // With a Solus, the signals of the app go there: its owner's signal actions are in Solus.
     for (const part of [secrets, this.schedules, ...(solus ? [] : [signals]), this.workflows]) this.apps.addLifecyclePart(part)
     this.apps.useWorkflows(this.workflows)
     this.apps.useSignals(solus ?? signals)
-    // A model call runs in Solus, with the owner's model account. With no Solus, the app's code gets the refusal of `Apps`.
     if (solus) this.apps.useModelCalls(solus)
   }
 
-  /** The process started: what a stop interrupted is marked, and the timers of the app start again. */
   async start(): Promise<void> {
     useAppSecretSource((appId) => this.secretsOf(appId))
     await failInterruptedBuilds()
@@ -214,7 +186,6 @@ export class AppRuntime {
     return join(dataDir(), 'apps', 'access.json')
   }
 
-  /** The app's own secrets, from the env vars of the process (decision 14). */
   private secretsOf(appId: string): AppSecretValues {
     const secrets: AppSecretValues = {}
     for (const name of this.declaredSecrets.get(appId) ?? []) {
@@ -224,28 +195,20 @@ export class AppRuntime {
     return secrets
   }
 
-  /** The one app of this deployment; null before the first version arrived. */
   private async app(): Promise<AppRecord | null> {
     return (await listApps(ANY_ORGANIZATION))[0] ?? null
   }
 
-  /**
-   * What a platform reads with no key: that the process answers, and when
-   * the app must run next. A platform that stops an idle container (§8.3)
-   * starts it again at that time, and keeps it while a run is in progress.
-   */
   async health(): Promise<AppRuntimeHealth> {
     const app = await this.app()
     if (!app || app.stopped) return { ok: true, nextWakeAt: null }
     const schedules = (await this.schedules.list(this.owner, app.id)).flatMap((schedule) => (schedule.nextRunAt === null ? [] : [schedule.nextRunAt]))
-    // A run in progress is due now: the container must stay until it ends or sleeps.
     const running = (await listRuns(app.id, 1, { state: 'running' })).map(() => this.now())
     const sleeping = (await listRuns(app.id, 100, { state: 'sleeping' })).map((run) => run.wakeAt ?? this.now())
     const due = [...schedules, ...running, ...sleeping]
     return { ok: true, nextWakeAt: due.length > 0 ? Math.min(...due) : null }
   }
 
-  /** One operation of the app for a model call that Solus runs for this deployment (§5.2). */
   async callOperation(request: AppManagementOperation): Promise<StoredValue> {
     const app = await this.app()
     if (!app) throw new AppRuntimeRefusal('This deployment has no version yet.')
@@ -264,13 +227,6 @@ export class AppRuntime {
     }
   }
 
-  /**
-   * Takes one version that Solus built and makes it active (§5.3). The first
-   * version makes the app's record, with the id it has in Solus. A version
-   * that does not start is recorded as failed, and the version before it
-   * still runs. A push of a version that is here already makes it active
-   * again, so Solus can send the same request twice.
-   */
   async receiveVersion(push: AppVersionPush): Promise<AppVersionPushReceipt> {
     const at = this.now()
     const descriptor = appDescriptorSchema.parse(push.build.descriptor)
@@ -289,7 +245,6 @@ export class AppRuntime {
     } else if (app.latestRevision !== push.sourceCommit) {
       await saveApp({ ...app, latestRevision: push.sourceCommit, updatedAt: at })
     }
-    // The access is of the deployment, not of the version: it holds when the version does not start.
     if (push.access) await this.setAccess(push.access)
 
     const existing = await loadVersion(app.id, push.number)
@@ -307,7 +262,6 @@ export class AppRuntime {
       })
       await saveVersionBuild({ appId: app.id, number: push.number, buildCommit, descriptor, hasBackend: push.build.backend !== null, hasUi: push.build.ui !== null, iconHash: null, buildLog: null, buildMs: null })
     }
-    // A start reads the secrets this version declares, which the last active version may not have.
     this.declaredSecrets.set(app.id, descriptor.secrets.map((secret) => secret.name))
     try {
       await this.apps.activate(this.owner, app.id, push.number)
@@ -319,7 +273,6 @@ export class AppRuntime {
       log.warn('app_runtime_version_failed', { appId: app.id, version: push.number, error: reason })
       return { version: push.number, active: false, error: reason }
     }
-    // The app runs here with the config it has in Solus. A field the version does not declare is not a value of it.
     for (const field of descriptor.config) {
       const value = push.config[field.name]
       if (value !== undefined) await this.apps.configSet(this.owner, app.id, field.name, value).catch((error) => log.warn('app_runtime_config_refused', { appId: app.id, name: field.name, error: error instanceof Error ? error.message : String(error) }))
@@ -334,7 +287,6 @@ export class AppRuntime {
     await writeFile(this.accessFile(), JSON.stringify(this.access), { mode: 0o600 })
   }
 
-  // ─── A visitor (§7) ───
 
   private mac(text: string, access: StoredAccess): string {
     return createHmac('sha256', access.secretHash).update(text).digest('hex')
@@ -344,12 +296,10 @@ export class AppRuntime {
     return timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(given, 'hex'))
   }
 
-  /** How a visitor comes in: with the link, with a sign-in, or with nothing when the app is public. Null before the first publish. */
   accessMode(): StoredAccess['mode'] | null {
     return this.access?.mode ?? null
   }
 
-  /** The session of a visitor who has the link: it holds while the link does. Null for a secret that is not the link's. */
   enter(secret: string): { session: string; maxAgeSeconds: number } | null {
     const access = this.access
     if (!access || access.mode !== 'link' || !this.sameMac(sha256(secret), access.secretHash)) return null
@@ -357,12 +307,6 @@ export class AppRuntime {
     return { session: `${expiresAt}.${this.mac(`session\n${expiresAt}`, access)}`, maxAgeSeconds: Math.floor(SESSION_MS / 1000) }
   }
 
-  /**
-   * Who the bearer of this session is; null for nobody. A public app answers
-   * each person. An app with a link answers a session that the link made. An
-   * app for named people answers a session that a sign-in made, and that
-   * session names the person. A deployment with no access yet answers nobody.
-   */
   visitorOf(session: string | null): AppVisitor | null {
     const access = this.access
     if (!access) return null
@@ -382,12 +326,6 @@ export class AppRuntime {
     }
   }
 
-  /**
-   * The start of a sign-in (§7.3): where the browser goes, and what this
-   * deployment keeps in a cookie of that browser until it comes back. The
-   * verifier never leaves the cookie; Solus Cloud gets only its hash, so a
-   * code that another program saw is of no use to it.
-   */
   signInStart(): { location: string; pending: string } | null {
     const signIn = this.access?.mode === 'people' ? this.access.signIn : undefined
     if (!signIn) return null
@@ -400,12 +338,6 @@ export class AppRuntime {
     return { location: location.toString(), pending: `${state}.${verifier}` }
   }
 
-  /**
-   * The end of a sign-in: Solus Cloud says who the person is and what the
-   * owner lets them do, and they get a session. The answer is a refusal when
-   * the app is not shared with the person; the deployment then never learns
-   * who they are.
-   */
   async signInFinish(code: string, state: string, pending: string | null): Promise<{ session: string; maxAgeSeconds: number } | { refusal: string }> {
     const access = this.access
     const signIn = access?.mode === 'people' ? access.signIn : undefined
@@ -427,15 +359,7 @@ export class AppRuntime {
     return { session: `p.${expiresAt}.${person}.${this.mac(`person\n${expiresAt}\n${person}`, access)}`, maxAgeSeconds: Math.floor(PERSON_SESSION_MS / 1000) }
   }
 
-  // ─── A webhook (§7.4) ───
 
-  /**
-   * One request of another service for a webhook that the active version
-   * declares. The check of the request is the one the webhook has in Solus,
-   * with the same signing secret, which is an env var here. A deployment
-   * keeps no delivery log and no replay: the request runs the mutation once,
-   * or it is refused.
-   */
   async webhook(name: string, method: string, headers: Iterable<[string, string]>, query: Iterable<[string, string]>, body: Buffer): Promise<AppWebhookAnswer> {
     const app = await this.app()
     const version = app?.activeVersion == null ? null : await loadVersion(app.id, app.activeVersion)
@@ -452,13 +376,11 @@ export class AppRuntime {
       await this.apps.callOperation(app.id, declared.run, webhookInput(data), { kind: 'webhook', webhookId: name }, null)
       return { status: 200, error: null }
     } catch (error) {
-      // The sender tries again on a failure. The reason is in the call log of the deployment, not in the answer.
       log.warn('app_runtime_webhook_failed', { appId: app.id, webhook: name, error: error instanceof Error ? error.message : String(error) })
       return { status: 409, error: 'The app did not take the request.' }
     }
   }
 
-  /** The built UI of the active version, and the network hosts its page may reach; null when the app has none. */
   async ui(): Promise<{ html: string; name: string; network: string[] } | null> {
     const app = await this.app()
     if (!app) return null
@@ -467,7 +389,6 @@ export class AppRuntime {
     return ui && version ? { html: ui.html, name: app.customName ?? app.name, network: version.descriptor.permissions.network } : null
   }
 
-  /** One call of the app's UI for a visitor: `{ value }` as JSON text. A viewer runs only what reads. */
   async uiCall(name: string, argumentsJson: string, visitor: AppVisitor): Promise<string> {
     const app = await this.app()
     if (!app) throw new Error('This app has no version yet.')
@@ -475,11 +396,9 @@ export class AppRuntime {
     if (!target) throw new Error(`This app cannot call ${name}.`)
     const version = app.activeVersion === null ? null : await loadVersion(app.id, app.activeVersion)
     if (visitor.role === 'viewer' && !isRead(target, version?.descriptor ?? null)) throw new Error('You can read in this app, and you cannot change it.')
-    // `ctx.caller` has the role, and the person only when they signed in: a visitor with the link is nobody to Solus.
     return this.apps.call(this.owner, app.id, name, argumentsJson, visitor)
   }
 
-  /** Calls `listener` each time the app's data changed. Returns the way to stop. */
   onDataChanged(listener: () => void): () => void {
     return onAppDataChanged(() => listener())
   }

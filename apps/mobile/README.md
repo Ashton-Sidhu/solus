@@ -25,5 +25,4 @@ For Android use `APP_VARIANT=development npx expo run:android`. For a production
 Run the mobile checks from the Solus repository root.
 
 ```sh
-bun run --cwd apps/mobile test:logic
 ```

@@ -1,12 +1,4 @@
 <script lang="ts">
-  /**
-   * The open step of the Atlassian CLI's setup
-   * (docs/plans/atlassian-cli-server.md §13): Install, Sign in, or Choose
-   * site. The host owns the setup and `mcpStore.cliSetups` follows it, so the
-   * connect dialog, the server's row, and the connect card show the same step.
-   * A message of a step is a callout: a warning for a state that one action
-   * recovers, an error for a failure of the step.
-   */
   import { LoaderCircle } from "@lucide/svelte";
   import { Progress } from "../../ui/progress";
   import MarkdownAlert from "../../ui/MarkdownAlert.svelte";
@@ -21,17 +13,10 @@
     serverId: string;
     integrationId: string;
     step: CliSetupStepKey;
-    /** The person signs in with an API token, not with a code. The surface keeps it, because the step's title says it. */
     usesApiToken?: boolean;
-    /** The connect card's buttons. */
     compact?: boolean;
     isOffline?: boolean;
-    /** Where the person chose the CLI as one of two methods: the way back to the Rovo MCP server when this host cannot run the CLI. */
     onUseRovo?: () => void;
-    /**
-     * This step shows its own Cancel for a download or a sign-in that runs.
-     * False in the connect dialog, whose footer has the one Cancel.
-     */
     ownsCancel?: boolean;
   }
 
@@ -49,7 +34,6 @@
     void mcpStore.integrations.openInBrowser(ATLASSIAN_API_TOKENS_URL);
   }
 
-  /** Back to the code. A code that waits stays; else the person asked for one now. */
   function useOAuth() {
     mcpStore.cliSetups.clearError(serverId);
     usesApiToken = false;
@@ -125,14 +109,12 @@
       <AtlassianCliCode {serverId} {integrationId} userCode={signIn.userCode} verificationUrl={signIn.verificationUrl} expiresAt={signIn.expiresAt}
         isOpened={hostSetup?.openedCode === signIn.userCode} {compact} {isOffline} {ownsCancel} onUseApiToken={useApiToken} />
     {:else}
-      <!-- An expired code needs one action, so it is a warning. A sign-in that the person cancelled needs no message. -->
       {#if signIn.state === "failed" && signIn.reason === "expired"}
         {@render callout("warning", signIn.message)}
       {:else if signIn.state === "failed" && signIn.reason !== "cancelled"}
         {@render callout("error", signIn.message)}
       {/if}
       {#if requestError}{@render callout("error", requestError)}{/if}
-      <!-- One row: the action that moves the step on, then the other way to sign in. -->
       <div class="flex flex-wrap items-center gap-2 {compact ? 'flex-row-reverse justify-start' : ''}">
         <AtlassianCliAction kind="main" {compact} disabled={isOffline} onclick={() => void mcpStore.cliSetups.signIn(serverId, integrationId)}>
           {signIn.state === "failed" && signIn.reason === "expired" ? "New code" : signIn.state === "failed" && signIn.reason !== "cancelled" ? "Try again" : "Sign in"}

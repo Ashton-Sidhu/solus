@@ -1,10 +1,5 @@
 <script lang="ts">
   import { policySearchWords as searchWords } from "../lib/settings-search-data";
-  /** Settings → Policy (plans/030 §7). First, what applies on this host: each
-   *  policy, in the order it wins, with its rules in words. Then, for a signed-in
-   *  member, the organization's policies, which owners edit and assign to hosts.
-   *  Last, a policy file to download for an MDM tool. Each save is sent against
-   *  the revision that was read. */
   import { untrack } from "svelte";
   import { Copy as CopyIcon, Plus as PlusIcon } from "@lucide/svelte";
   import { accountStore, hosts, serversStore } from "../../../contexts";
@@ -42,7 +37,6 @@
 
   const ORGANIZATION: PolicyEditorTarget = { kind: "organization" };
   const hostPolicies = $derived(ready?.hostPolicies?.policies ?? []);
-  /** The one policy whose editor is open: "organization", a host policy id, or null. */
   let openPolicyKey = $state<string | null>(null);
   let isCreatingHostPolicy = $state(false);
   let newPolicyName = $state("");

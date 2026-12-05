@@ -12,7 +12,6 @@ import { useWorkspaceTabs } from "./WorkspaceTabsContext";
 import type { PullRequestFilterMenu } from "../../pull-requests/PullRequestListFilters";
 import { openSettings } from "../../settings/settings-navigation";
 
-/** Pull request and issue search share the thread list's Android header. */
 export function ListSearchToolbar(props: {
   readonly tab: SharedSlotTab;
   readonly filters?: PullRequestFilterMenu | null;
@@ -46,8 +45,6 @@ export function ListSearchToolbar(props: {
   useEffect(() => {
     if (!searching) return;
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      // Frozen Home screens stay mounted under a detail route or another tab,
-      // so back only applies while this list is in front.
       const state = navigation.getState();
       if (!state || state.routes[state.index]?.name !== "Home" || !isTabActive(section))
         return false;

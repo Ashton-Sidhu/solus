@@ -24,49 +24,30 @@ import type {
 } from '@solus/contracts/observability-types'
 import { asStringOrNull } from './result-columns'
 
-// The SQL editor's language intelligence.
-//
-// There is no language server: completion, diagnostics, and hover are assembled
-// from CodeMirror extensions over the field registry, and SQLite's own
-// `prepare()` is the validator. Rename and go-to-definition are meaningless for
-// a single statement over half a dozen views.
-//
-// Everything here is pure setup over injected callbacks — the schema cache and
-// the distinct-value cache live in the insights store, so completion reads them
-// synchronously and never issues an RPC per keystroke.
 
-/** Columns the value-completion source will offer literals for. Matches the
- *  server's registered low-cardinality columns. */
+
+
+
+
+
 const VALUE_COLUMNS = new Set(['tool', 'model', 'provider', 'status', 'service', 'kind', 'origin'])
 const PRIMARY_TABLES = new Set(['turns', 'events'])
 
-// The menu is one flat ranked list, as an IDE's is. Sections were tried and
-// removed: CodeMirror adds -1e5 per section to every score, so a section's rank
-// outweighs relevance completely — a weak column match in a `Columns` section
-// renders above the exact keyword `from` in an `SQL` section. Rank is carried by
-// `boost`, and identity by the row's icon.
+
+
 
 export interface SqlEditorSources {
-  /** The field registry, already fetched. Null until the first load resolves. */
   schema: () => MetricsSchema | null
-  /** Cached distinct values for a registered column, or null if not cached yet.
-   *  Returning null asks the editor to request them and re-run completion. */
   cachedValues: (column: string) => MetricsValue[] | null
   requestValues: (column: string) => void
-  /** SQLite-authoritative validation. Debounced by the linter's own delay. */
   validate: (sql: string) => Promise<MetricsSqlValidation>
-  /** Reported on every successful prepare so the console can preview columns. */
   onValidation?: (validation: MetricsSqlValidation) => void
 }
 
 type SchemaCompletionType =
   | 'table' | 'column' | 'primary-key' | 'foreign-key' | 'snippet' | 'value' | 'function'
 
-/** A row in the menu: an icon for what the thing is, its name, the source it
- *  comes from in parentheses, and its type on the right — the layout every SQL
- *  IDE uses, because a name alone does not say which table it belongs to. */
 export interface SchemaCompletion extends Completion {
-  /** Rendered dim beside the label. The table(s) that own this column. */
   qualifier?: string
 }
 
@@ -74,8 +55,6 @@ export interface SchemaCompletionResult extends CompletionResult {
   options: readonly SchemaCompletion[]
 }
 
-/** Reads the qualifier off a completion CodeMirror hands back as a plain
- *  `Completion`, without asserting a type onto it. */
 function completionQualifier(completion: Completion): string | null {
   const candidate: Partial<SchemaCompletion> = completion
   return candidate.qualifier ?? null
@@ -90,8 +69,6 @@ function columnCompletionType(column: string, tables: string[]): SchemaCompletio
   return 'column'
 }
 
-/** The right-hand column. The key roles the icons already carry are not
- *  repeated here; the data type is what the icon cannot say. */
 function columnDetail(column: MetricsFieldDescriptor, type: SchemaCompletionType): string {
   if (type === 'primary-key') return `${column.type} · primary key`
   if (type === 'foreign-key') return `${column.type} · join key`
@@ -140,9 +117,6 @@ function namespaceFor(schema: MetricsSchema): SQLNamespace {
       children: completionsFor(view.columns, view.view),
     }
   }
-  // The fact table every view reads from, which a cross-kind query targets
-  // directly. Its own registered columns, not a union of the views' — `kind`
-  // and `attrs` exist only here.
   namespace[schema.base.table] = {
     self: tables.get(schema.base.table)!,
     children: completionsFor(schema.base.columns, schema.base.table),
@@ -188,10 +162,6 @@ function referencedTables(text: string, sources: SchemaSource[]): SchemaSource[]
   return found
 }
 
-/** Context-aware schema options for an unqualified identifier. CodeMirror's
- *  SQL source owns keywords and qualified `alias.column` completion; this
- *  source makes the common unqualified path useful before a FROM clause exists
- *  and narrows it to the tables already named after one does. */
 export function schemaCompletionsAtCursor(
   text: string,
   cursor: number,
@@ -204,8 +174,6 @@ export function schemaCompletionsAtCursor(
   if (/\.\s*$/.test(beforeWord)) return null
 
   const sources = schemaSources(schema)
-  // CodeMirror's schema source already knows that this is a table position.
-  // Returning the same tables here would render every match twice.
   if (tablePosition(beforeWord)) return null
 
   const referenced = referencedTables(beforeWord, sources)
@@ -239,9 +207,6 @@ function schemaCompletions(sources: SqlEditorSources) {
   }
 }
 
-/** Time-bucket and percentile patterns that are tedious to type and easy to get
- *  subtly wrong — SQLite has no native percentile, so the window form is the
- *  house pattern. */
 const SNIPPET_COMPLETIONS: Completion[] = [
   {
     label: 'bucket_hour',
@@ -277,8 +242,6 @@ const SNIPPET_COMPLETIONS: Completion[] = [
   },
 ]
 
-/** Which registered column a string literal is being compared against, if any.
- *  Matches `column = '…'`, `column in ('…'`, and `column like '…'`. */
 export function valueColumnAtCursor(text: string): string | null {
   const match = /([a-z_][a-z0-9_]*)\s*(?:=|!=|<>|\bin\b\s*\(|\blike\b)\s*'[^']*$/i.exec(text)
   const column = match?.[1]?.toLowerCase()
@@ -315,13 +278,6 @@ function snippetCompletions(context: CompletionContext): CompletionResult | null
   return { from: word.from, options: SNIPPET_COMPLETIONS, validFor: /^\w*$/ }
 }
 
-/** The SQL a person actually writes here.
- *
- *  The dialect's own keyword list is every SQLite reserved word, so typing
- *  `group` offered `current_default_transform_group` and never offered
- *  `group by` — a clause is two words and a reserved-word list holds one. This
- *  surface is a guarded read-only `select`, so the clauses it accepts are a
- *  short closed list, and writing them whole is the point. */
 const CLAUSE_LABELS = [
   'select', 'select distinct', 'from', 'where', 'group by', 'order by', 'having',
   'limit', 'offset', 'join', 'left join', 'inner join', 'on', 'as', 'and', 'or',
@@ -330,8 +286,6 @@ const CLAUSE_LABELS = [
   'asc', 'desc', 'over', 'partition by',
 ]
 
-/** `${…}` marks where the cursor lands, so a function arrives ready to fill in
- *  rather than needing the closing paren typed by hand. */
 const FUNCTION_TEMPLATES: { template: string; label: string; detail: string }[] = [
   { template: 'count(*)', label: 'count(*)', detail: 'aggregate' },
   { template: 'count(${expr})', label: 'count()', detail: 'aggregate' },
@@ -359,23 +313,14 @@ export const SQL_COMPLETIONS: Completion[] = [
     snippetCompletion(template, { label, detail, type: 'function' })),
 ]
 
-/** Matches the word under the cursor and offers the whole list against it, so a
- *  two-word clause can complete from the first word alone. CodeMirror scores
- *  and highlights the rest: a prefix match costs 100, a scattered one about
- *  2000, which is why ranking never needed help from us. */
 function sqlCompletions(context: CompletionContext): CompletionResult | null {
   const word = context.matchBefore(/\w+$/)
   if (!word && !context.explicit) return null
   return { from: word ? word.from : context.pos, options: SQL_COMPLETIONS, validFor: /^\w*$/ }
 }
 
-// Regular-weight paths from the Phosphor icons used throughout Solus. These
-// render into CodeMirror-owned DOM, where a Svelte icon component cannot mount
-// without leaving a component lifecycle behind for every completion row.
+
 const ICON_PATHS = {
-  // Tag, not Columns, for a column: two vertical bars at 13px are
-  // indistinguishable from a rendering fault, and a column is a named field of
-  // a row rather than a picture of a column of values.
   table: 'M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM40,112H80v32H40Zm56,0H216v32H96ZM216,64V96H40V64ZM40,160H80v32H40Zm176,32H96V160H216v32Z',
   column: 'M243.31,136,144,36.69A15.86,15.86,0,0,0,132.69,32H40a8,8,0,0,0-8,8v92.69A15.86,15.86,0,0,0,36.69,144L136,243.31a16,16,0,0,0,22.63,0l84.68-84.68a16,16,0,0,0,0-22.63Zm-96,96L48,132.69V48h84.69L232,147.31ZM96,84A12,12,0,1,1,84,72,12,12,0,0,1,96,84Z',
   'primary-key': 'M216.57,39.43A80,80,0,0,0,83.91,120.78L28.69,176A15.86,15.86,0,0,0,24,187.31V216a16,16,0,0,0,16,16H72a8,8,0,0,0,8-8V208H96a8,8,0,0,0,8-8V184h16a8,8,0,0,0,5.66-2.34l9.56-9.57A79.73,79.73,0,0,0,160,176h.1A80,80,0,0,0,216.57,39.43ZM224,98.1c-1.09,34.09-29.75,61.86-63.89,61.9H160a63.7,63.7,0,0,1-23.65-4.51,8,8,0,0,0-8.84,1.68L116.69,168H96a8,8,0,0,0-8,8v16H72a8,8,0,0,0-8,8v16H40V187.31l58.83-58.82a8,8,0,0,0,1.68-8.84A63.72,63.72,0,0,1,96,95.92c0-34.14,27.81-62.8,61.9-63.89A64,64,0,0,1,224,98.1ZM192,76a12,12,0,1,1-12-12A12,12,0,0,1,192,76Z',
@@ -391,10 +336,6 @@ function isSchemaCompletionType(value: string | undefined): value is SchemaCompl
     || value === 'function'
 }
 
-/** The leading glyph, in the tinted tile the command palette gives its rows —
- *  the same object, so a completion row reads as a Solus menu row. A clause has
- *  no glyph and gets an empty tile of the same size, which is how the palette
- *  keeps icon-less commands aligned. */
 function completionIcon(completion: Completion): Node {
   const tile = document.createElement('span')
   tile.className = 'cm-insights-completion-tile'
@@ -412,8 +353,6 @@ function completionIcon(completion: Completion): Node {
   return tile
 }
 
-/** The owning table, dim and in parentheses beside the name — a column name is
- *  ambiguous across `turns` and `events` without it. */
 function completionSource(completion: Completion): Node | null {
   const qualifier = completionQualifier(completion)
   if (!qualifier) return null
@@ -431,8 +370,6 @@ function sqlLinter(sources: SqlEditorSources) {
       const validation = await sources.validate(text)
       sources.onValidation?.(validation)
       if (validation.ok) return []
-      // The offset SQLite reports points at the offending token; without one the
-      // whole statement is the only honest anchor.
       const from = validation.offset != null ? Math.min(validation.offset, text.length - 1) : 0
       const to = validation.offset != null ? Math.min(from + 1, text.length) : text.length
       return [
@@ -450,8 +387,6 @@ function sqlLinter(sources: SqlEditorSources) {
 
 function fieldDocs(schema: MetricsSchema | null, word: string): { view: string; detail: string } | null {
   if (!schema) return null
-  // The fact table leads: `kind` and `attrs` resolve nowhere else, and hovering
-  // `spans` should explain what it is rather than fall through to a view.
   const sources = [
     { name: schema.base.table, description: schema.base.description, columns: schema.base.columns },
     ...schema.views.map((view) => ({
@@ -484,8 +419,6 @@ function sqlHover(sources: SqlEditorSources) {
       end,
       above: true,
       create: () => {
-        // Classed, not Tailwind-utility'd: this is CodeMirror-owned DOM, and
-        // the editor's theme styles the whole tooltip family in one place.
         const dom = document.createElement('div')
         dom.className = 'cm-insights-hover'
         const name = document.createElement('div')
@@ -501,8 +434,6 @@ function sqlHover(sources: SqlEditorSources) {
   })
 }
 
-/** Every language extension the SQL editor mounts, in one call. Rebuilt through
- *  a compartment when the schema arrives, so completion is never stale. */
 export function sqlEditorExtensions(sources: SqlEditorSources): Extension[] {
   const schema = sources.schema()
   const support = sql({
@@ -521,8 +452,6 @@ export function sqlEditorExtensions(sources: SqlEditorSources): Extension[] {
     autocompletion({
       icons: false,
       override: completionSources,
-      // CodeMirror's own renderers sit at 50 (label) and 80 (detail), so the
-      // icon leads and the owning table falls between the two.
       addToOptions: [
         { render: completionIcon, position: 20 },
         { render: completionSource, position: 60 },

@@ -9,19 +9,13 @@
   import { mergeProps } from "bits-ui";
   import { closesRowTooltip } from "./lib/row-tooltip";
 
-  /** A pinned session with no open conversation. It has the slim shape of a
-   *  shelved row: the project mark, the title, and Unpin on hover. A pin never
-   *  shows its provider. */
   interface Props {
     pin: PinnedSession;
-    /** The codebase of the pinned session: its mark is the codebase's badge. */
     codebaseId?: string;
     isAutomation: boolean;
     isGuest?: boolean;
-    /** Settings covers the sidebar: the tooltip stays shut. */
     isTooltipQuiet?: boolean;
     automationName?: string;
-    /** Its conversation is the one on screen. */
     isCurrentSession: boolean;
     onOpen: () => void;
     onUnpin: () => void;
@@ -36,8 +30,6 @@
 <TooltipUI.Root bind:open={isTooltipOpen} disabled={isTooltipQuiet}>
   <TooltipUI.Trigger>
     {#snippet child({ props: tooltipProps })}
-      <!-- The row's click runs after the tooltip's, never instead of it: a
-           click on the row closes its tooltip. -->
       <div
         {...mergeProps(tooltipProps, { onclick: onOpen })}
         {@attach closesRowTooltip({

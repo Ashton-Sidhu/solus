@@ -1,12 +1,10 @@
 export const PASTED_TEXT_ATTACHMENT_THRESHOLD_BYTES = 32 * 1024;
-/** Solus: a paste with this many line breaks is attached too, whatever its size. */
 export const PASTED_TEXT_ATTACHMENT_THRESHOLD_LINE_BREAKS = 100;
 
 const textEncoder = new TextEncoder();
 
 export type PastedTextDisposition = "attachment" | "inline";
 
-/** Non-Latin layouts (Cyrillic, Greek) report the typed letter; fall back to the physical key. */
 function isVKey(event: { readonly key: string; readonly code?: string }): boolean {
   const key = event.key.toLowerCase();
   return /^[a-z]$/.test(key) ? key === "v" : event.code === "KeyV";
@@ -26,10 +24,6 @@ export function isPasteAsTextShortcut(
   );
 }
 
-/**
- * The threshold is byte-based: character counts substantially understate the
- * context cost of some Unicode-heavy clipboard contents.
- */
 export function pastedTextDisposition(input: {
   readonly text: string;
   readonly canAttach: boolean;

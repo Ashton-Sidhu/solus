@@ -4,7 +4,6 @@ import type { WorkPolicy } from '@solus/contracts/host-policies'
 import type { RunLedger } from '../../data/sessions/run-ledger'
 import { SessionRequestQueue, type QueuedRequest } from './session-request-queue'
 import { sessionQueueMutationSchema, type SessionQueueMutation, type SessionQueueSnapshot } from '@solus/contracts/session-queue'
-import { AUTO_MODEL_ID } from '@solus/contracts/model-routing'
 import { createLogger } from '../../logger'
 import type { AgentTool } from '../agents/tools/agent-tool'
 import { solusToolbox } from '../agents/tools/solus-toolbox'
@@ -21,10 +20,6 @@ const log = createLogger('SessionRuntime', 'run-scheduler.ts')
 
 const MAX_QUEUE_DEPTH = 32
 
-/**
- * The durable queue of a session: entry order, edits, provider switches in
- * delivery order, holds and Resume, and the drain that starts the next run.
- */
 export class RunScheduler {
   readonly requestQueue: SessionRequestQueue
   private readonly reservedQueueEntries = new Set<string>()
@@ -44,8 +39,6 @@ export class RunScheduler {
     return this.requestQueue.get(sessionId)?.some((request) => request.queueId === queueId) ?? false
   }
 
-  /** Rewrite a queued prompt this host sent itself, such as a report that later
-   *  reports merge into. Same effect as a person editing it in the queue. */
   replaceQueuedPrompt(sessionId: string, queueId: string, text: string, reportExchangeIds?: string[], exchangeIds?: string[]): boolean {
     return this.editQueued(sessionId, queueId, text, undefined, { reportExchangeIds, exchangeIds })
   }
@@ -60,11 +53,9 @@ export class RunScheduler {
       rateLimitSessionId?: string
       releaseAt?: number
       rateLimitType?: string
-      /** 'first' puts the prompt ahead of the queue; a prompt queued behind it waits. */
       position?: 'first' | 'last'
     },
   ): SessionRunLifecycle {
-    // A prompt keeps the provider it was sent with (plans/021).
     const requestedInput = { ...run.input }
     const { options } = run
     const queueKey = metadata.sessionId
@@ -92,8 +83,6 @@ export class RunScheduler {
       clientPromptId: options.clientPromptId,
     }
     if (options.via) queuedEvent.via = options.via
-    // A held prompt names its author like a sent one: the queue is read by
-    // everyone in the room, and a drained turn runs under this person's seat.
     if (run.actor?.user) queuedEvent.author = run.actor.user
     if (options.suggestedBy) queuedEvent.suggestedBy = options.suggestedBy
 
@@ -135,7 +124,6 @@ export class RunScheduler {
       queueId,
     }
     if (metadata.reason === 'rate_limit') {
-      // The release time counts seconds; the sender's readers count milliseconds.
       lifecycle.rateLimitHold = {}
       if (metadata.releaseAt !== undefined) lifecycle.rateLimitHold.resetsAt = metadata.releaseAt * 1000
       if (metadata.rateLimitType) lifecycle.rateLimitHold.limitType = metadata.rateLimitType
@@ -150,8 +138,6 @@ export class RunScheduler {
     for (let i = queue.length - 1; i >= 0; i--) {
       const req = queue[i]
       this.requestQueue.remove(sessionId, req.queueId)
-      // A queued prompt never reaches the normal settlement path when Stop
-      // drains it, so its sender would otherwise stay held forever.
       this.rt.cancelRunExchanges(req.run)
       req.reject(reason)
       this.rt.publish(req.sessionId, { type: 'prompt_dequeued', queueId: req.queueId })
@@ -177,7 +163,6 @@ export class RunScheduler {
     return this.changeSessionQueue(sessionId, sessionQueueMutationSchema.parse(input), actor)
   }
 
-  /** A queue change by session id, for a person's client and an agent's tool. */
   async changeSessionQueue(sessionId: string, mutation: SessionQueueMutation, actor: Actor): Promise<SessionQueueSnapshot> {
     if (mutation.kind === 'resume') {
       const entries = this.requestQueue.get(sessionId) ?? []
@@ -237,8 +222,6 @@ export class RunScheduler {
       const author = entry.run.actor?.user ?? entry.author
       if (author && (!actor.user || !sameUser(author.id, actor.user.id))) throw new Error('Only its author can promote a prompt to steering.')
       if (!this.rt.sharesRunSeat(entry.sessionId, actor)) throw new Error('This turn runs on another person\'s login. The prompt runs after it, on yours.')
-      // Reserve the entry while the provider answers. A concurrent edit cannot
-      // change the text after it was sent, and a completed turn cannot drain it.
       entry.held = true
       entry.revision = (entry.revision ?? 0) + 1
       this.requestQueue.save(entry.sessionId)
@@ -264,7 +247,7 @@ export class RunScheduler {
     if (!mutation.selection) return undefined
     if (!policy) throw new Error('A model edit requires the session policy.')
     const { provider, modelConfig } = mutation.selection
-    if (modelConfig.modelId === AUTO_MODEL_ID) throw new Error('Choose a specific model for this queued prompt.')
+    if (modelConfig.modelId === 'auto') throw new Error('Choose a specific model for this queued prompt.')
     const metadata = this.rt.backendFor(provider).metadata
     enforce(policy.runDenial({ provider, model: modelConfig.modelId ?? metadata.defaultModel, mode: entry.run.input.permissionMode }))
     if (metadata.available === false) throw new Error(metadata.unavailableReason ?? 'This provider is unavailable on the host.')
@@ -287,7 +270,6 @@ export class RunScheduler {
     return this.cancelQueued(sessionId, queueId, actor)
   }
 
-  /** Callers outside the renderer name the session by its provider thread. */
   cancelQueued(sessionId: string, queueId: string, actor?: Actor): boolean {
     const queue = this.requestQueue.get(sessionId)
     if (!queue) return false
@@ -306,8 +288,6 @@ export class RunScheduler {
     return true
   }
 
-  /** Rewrite a prompt that is still waiting its turn: its shown text changes and
-   *  its agent text is built again. A queued suggestion is refused (`SessionRequestQueue.edit`). */
   editQueuedPrompt(ctx: IpcContext, queueId: string, text: string, actor: Actor): boolean {
     const sessionId = this.rt.sessionIdForCtx(ctx)
     return sessionId ? this.editQueued(sessionId, queueId, text, actor) : false
@@ -328,11 +308,6 @@ export class RunScheduler {
     return true
   }
 
-  /**
-   * Someone removed or edited a prompt another person held (plan 004 D2): the
-   * prompt's author and everyone else read who did it. A person changing their
-   * own held prompt, and the host draining the queue, record nothing.
-   */
   private recordHeldPromptChange(req: QueuedRequest, actor: Actor | undefined, change: 'removed' | 'edited'): void {
     const by = actor?.user
     const author = req.run.actor?.user ?? undefined
@@ -343,19 +318,11 @@ export class RunScheduler {
     void this.rt.recordActivity({ kind: 'session', id: req.sessionId }, actor, kind)
   }
 
-  /** Whether the next drain would actually dispatch — the same question
-   *  `processQueueForSession` asks, for callers that must decide before it is
-   *  safe to run the drain itself. */
   hasReadyQueuedRequest(sessionId: string): boolean {
     const next = this.requestQueue.get(sessionId)?.[0]
     return !!next && this.isQueuedRequestReady(next)
   }
 
-  /**
-   * Another person's prompt never goes into a query that background work keeps
-   * open on someone else's login: it waits for that query's process to end
-   * (docs/plans/provider-terms-compliance.md decision 3).
-   */
   private waitsForAnotherLogin(req: QueuedRequest, session: BackendSession): boolean {
     return !!session.agentSessionId && hasOpenBackgroundQuery(session, this.rt.backgroundTasks)
       && !this.rt.sharesRunSeat(req.sessionId, req.run.actor)
@@ -366,8 +333,6 @@ export class RunScheduler {
     if (req.held) return false
     if (this.rt.statuses.isStoppingProviderRun(req.sessionId)) return false
     if (this.rt.turns.stoppable(req.sessionId)?.phase.phase === 'starting') return false
-    // A change on the same provider must wait if it needs a new query with
-    // different settings. A handoff starts a different provider thread.
     const session = this.rt.activeSessions.get(req.sessionId)
     if (session?.agentSessionId && session.backendId === req.run.input.provider
       && req.hasEditedModel && hasOpenBackgroundQuery(session, this.rt.backgroundTasks) && !usesActiveModel(req.run.input, session.runInput)
@@ -377,8 +342,6 @@ export class RunScheduler {
     if (!req.rateLimitSessionId) return true
     const event = this.rt.rateLimitPark.rateLimits.current(req.rateLimitSessionId, Date.now() / 1000)
     if (!event) return true
-    // A limit with no known reset never becomes ready on its own; only an
-    // explicit send releases it.
     if (event.resetsAt === null) return false
     return event.resetsAt * 1000 <= Date.now()
   }
@@ -390,8 +353,6 @@ export class RunScheduler {
     const resident = this.rt.activeSessions.get(sessionId)
     if (resident && isSessionBusyStatus(resident.status) && resident.status !== 'background') return false
 
-    // Only process the oldest (first) request. If it isn't ready yet, don't
-    // skip ahead — the queue is FIFO and later entries may depend on this one.
     const req = queue[0]
     if (!this.isQueuedRequestReady(req)) return false
 
@@ -423,14 +384,9 @@ export class RunScheduler {
       sessionId: req.sessionId,
       servedQueueId: req.queueId,
       servedEnqueuedAt: req.enqueuedAt,
-      // SAFETY: the shared executor validates each tool's declared Zod fields
-      // before invoking it. Restore the full catalog, never persisted closures.
       tools: req.run.tools.length ? req.run.tools : Object.values(solusToolbox).flatMap((group) => Object.values(group)) as AgentTool[],
       options: { ...req.run.options, promptSource: 'queued' },
     }
-    // A session with background work still has its provider query open. A
-    // second run would resume the same thread beside it, so the prompt goes into
-    // the open query; a fresh run is only the fallback once that query has closed.
     const backgroundThreadId = dispatchSession && queuedBackgroundThread(req, dispatchSession, this.rt.backgroundTasks)
     const lifecycle = dispatchSession && backgroundThreadId
       ? this.rt.launcher.steerActiveTurn(run, backgroundThreadId, dispatchSession)
@@ -460,6 +416,7 @@ export class RunScheduler {
         provider: r.run.input.provider,
         modelConfig: { modelId: r.run.input.preferredModel, reasoningEffort: r.run.input.reasoningEffort, contextWindow: r.run.input.contextWindow, fastMode: r.run.input.fastMode },
         attachments: r.run.options.queueAttachments,
+        composer: r.run.options.queueComposer,
         clientPromptId: r.run.options.clientPromptId,
         text: r.prompt,
         enqueuedAt: r.enqueuedAt,

@@ -14,8 +14,6 @@ interface SessionCompletion {
   checkScope?(): void
 }
 
-/** Discover children from their saved records and write each completion at its home.
- * Complete the parent last so a failed child write leaves the action available to retry. */
 export async function completeSessionTree(
   root: SessionCompletionTarget,
   completion: SessionCompletion,

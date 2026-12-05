@@ -18,7 +18,6 @@ import * as Schema from "effect/Schema";
 
 import { withoutOwnerMark } from "../shared/definition.ts";
 
-/** Source sends times as epoch milliseconds. */
 const EpochMillis = Schema.Finite;
 const Login = Schema.String;
 
@@ -62,7 +61,6 @@ export const SourcePullDetail = Schema.Struct({
 });
 export type SourcePullDetail = typeof SourcePullDetail.Type;
 
-/** `GET /pulls/{n}/checks`: the required checks of the base branch and whether it may merge. */
 export const SourceMergeChecks = Schema.Struct({
   headSha: Schema.optional(Schema.NullOr(Schema.String)),
   checks: Schema.Array(
@@ -78,7 +76,6 @@ export const SourceMergeChecks = Schema.Struct({
 });
 export type SourceMergeChecks = typeof SourceMergeChecks.Type;
 
-/** `GET /check-runs?sha=`: Source CI jobs (with a job id) and checks synced from GitHub (url). */
 export const SourceCheckRun = Schema.Struct({
   jobId: Schema.optional(Schema.String),
   name: Schema.String,
@@ -115,7 +112,6 @@ export const SourceCiRunDetail = Schema.Struct({
   ),
 });
 
-/** The job of a run a check came from, which its log and re-run are addressed by. */
 export interface SourceCiJob {
   readonly runId: string;
   readonly workflow: string;
@@ -138,7 +134,6 @@ const TimelineEntry = Schema.Struct({
 type TimelineEntry = typeof TimelineEntry.Type;
 
 export const SourceTimeline = Schema.Struct({
-  // Events such as `head_updated` sit between the comments and carry no id.
   timeline: Schema.Array(Schema.Union([TimelineEntry, Schema.Struct({ event: Schema.String })])),
   next: Schema.NullOr(Schema.String),
 });
@@ -245,14 +240,9 @@ export const iso = (millis: number) => DateTime.formatIso(DateTime.makeUnsafe(mi
 export const pullUrl = (host: string, repository: string, number: number) =>
   `https://${host}/@${withoutOwnerMark(repository)}/pull/${number}`;
 
-/**
- * A GitHub-synced pull request from a fork names its head only by its pull ref, and a private
- * one as `owner:branch`. A branch name holds no colon, so the owner is all that one can precede.
- */
 export const headBranchName = (head: string) =>
   head.replace(/^refs\/heads\//u, "").replace(/^[^/:]+:/u, "");
 
-/** Absent when Source names no visibility, so a reader tells unknown from public. */
 const visibilityOf = (pull: Pick<SourcePull, "visibility">) =>
   pull.visibility === "private" || pull.visibility === "public"
     ? { visibility: pull.visibility }
@@ -276,7 +266,6 @@ interface RepositoryOnHost {
   readonly host: string;
 }
 
-/** List rows name no base; the caller fills it from the detail read or the stack. */
 export function toChangeRequest(
   pull: SourcePull & {
     readonly base?: string | undefined;
@@ -299,7 +288,6 @@ export function toChangeRequest(
     additions: 0,
     deletions: 0,
     createdAt,
-    // Source reports no update time; creation is the latest it can vouch for.
     updatedAt: createdAt,
     reviewRequestLogins: pull.reviewRequests ?? [],
     labels: toLabels(pull.labels),
@@ -320,10 +308,8 @@ function checkStatus(run: SourceCheckRun): PullRequestCheck["status"] {
   return COMPLETED_STATUS[run.conclusion ?? ""] ?? "failure";
 }
 
-/** A Source CI job's page: its run, scrolled to the job. Also how its log is found again. */
 const ciJobUrl = (job: SourceCiJob) => `${job.runUrl}?${new URLSearchParams({ job: job.key })}`;
 
-/** The run and job a Source CI check's URL names. */
 export function parseCiJobUrl(
   url: string | null,
   host: string,
@@ -335,10 +321,6 @@ export function parseCiJobUrl(
   return runId === undefined || job === null || job === "" ? null : { runId, job };
 }
 
-/**
- * Source lists every run of a commit's checks, so a re-run arrives beside the run it replaced.
- * The newest run of a name is the check's state; an older failure is history.
- */
 export function toChecks(input: {
   readonly runs: ReadonlyArray<SourceCheckRun>;
   readonly jobs: ReadonlyMap<string, SourceCiJob>;
@@ -474,7 +456,6 @@ export function toStack(
   };
 }
 
-/** The line comment a review draft names, as Source's review takes it. */
 export function toReviewComment(draft: PullRequestReviewCommentDraft, commitId: string) {
   const line = (position: PullRequestReviewCommentDraft["position"]) =>
     position.kind === "added"
@@ -498,7 +479,6 @@ export function toReviewComment(draft: PullRequestReviewCommentDraft, commitId: 
   };
 }
 
-/** The sections of a unified patch, by the path each one changes. */
 export function patchSections(patch: string): ReadonlyMap<string, string> {
   const sections = new Map<string, string>();
   const starts = [...patch.matchAll(/^diff --git a\/(.*) b\/(.*)$/gmu)];

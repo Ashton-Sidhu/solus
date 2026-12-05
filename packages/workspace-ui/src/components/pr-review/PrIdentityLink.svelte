@@ -1,21 +1,13 @@
 <script lang="ts">
   import { ExternalLink as ArrowSquareOutIcon } from "@lucide/svelte";
 
-  /**
-   * Which pull request this is, the way its host names it: `owner/repo` in
-   * quiet type and the number as the link to the host page. The two homes it
-   * has — the masthead row above a page-shaped review and the eyebrow over the
-   * title when there is no masthead — read identically.
-   */
   let {
     repo,
     number,
     onOpenPage,
   }: {
-    /** `owner/repo`, or null when the target does not carry its repository. */
     repo: string | null;
     number: number;
-    /** Open the pull request on its host. Absent until the host page is known. */
     onOpenPage?: () => void;
   } = $props();
 </script>

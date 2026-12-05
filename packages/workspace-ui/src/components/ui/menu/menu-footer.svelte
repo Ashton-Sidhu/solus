@@ -2,13 +2,8 @@
   import type { Snippet } from "svelte";
   import Kbd from "../Kbd.svelte";
 
-  /** Teaches the keys. Pairs with `MenuSearch` on every list menu so the
-   *  surface reads the same wherever it opens. Like `MenuSearch` it spans the
-   *  full surface, so it sits beside the padded body in a `p-0` menu. */
   interface Props {
-    /** Key/label pairs, left to right — `[["⏎", "check out"]]`. */
     hints: [key: string, label: string][];
-    /** Right-aligned tally, e.g. "18 branches". */
     summary?: string;
     children?: Snippet;
   }

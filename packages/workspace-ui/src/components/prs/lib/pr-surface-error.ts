@@ -2,9 +2,6 @@ import type { PrUnavailableReason } from '@solus/contracts/providers'
 
 export type PrSurfaceError =
   | { kind: 'github-auth' | 'generic'; message: string }
-  /** A project with no pull requests to read — a chat, a plain folder, a
-   *  repository that was never pushed. Not a failure, so no surface reports it
-   *  as one. The host names the reason; nothing parses it out of a message. */
   | { kind: 'unavailable'; reason: PrUnavailableReason; message: string }
 
 const GITHUB_AUTH_MESSAGES = [
@@ -27,8 +24,6 @@ export function prUnavailable(reason: PrUnavailableReason): PrSurfaceError {
   return { kind: 'unavailable', reason, message: UNAVAILABLE_MESSAGES[reason] }
 }
 
-/** The project's own name in the statement: the page scope is shared with the
- *  other project pages, so the project may have been picked on another one. */
 export function prUnavailableTitle(reason: PrUnavailableReason, projectLabel: string | null): string {
   if (!projectLabel) return UNAVAILABLE_MESSAGES[reason]
   if (reason === 'not-a-repository') return `${projectLabel} is not a git repository.`

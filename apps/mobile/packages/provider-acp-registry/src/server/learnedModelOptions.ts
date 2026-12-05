@@ -20,7 +20,6 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import type { AcpRegistrySettings } from "../settings.ts";
 import type { AcpRegistryLiveConfiguration } from "./probe.ts";
 
-/** The options an ACP agent reports for one model only (thought_level, model_config), by model. */
 export type AcpRegistryLearnedModelOptions = ReadonlyMap<
   string,
   ReadonlyArray<ProviderOptionDescriptor>
@@ -53,10 +52,6 @@ interface LearnedState {
     | undefined;
 }
 
-/**
- * Per-model options kept on disk, trusted only for the agent version they were read from.
- * Live sessions replace an entry; discovery only fills models nothing has reported yet.
- */
 export const makeAcpRegistryLearnedModelOptionsStore = Effect.fn(
   "makeAcpRegistryLearnedModelOptionsStore",
 )(function* (input: {
@@ -119,7 +114,6 @@ export const makeAcpRegistryLearnedModelOptionsStore = Effect.fn(
     setVersion: (version: string | null) =>
       update((current) => {
         if (version === null || version === current.version) return current;
-        // Options learned before the version was known came from this same binary.
         const learnedThisRun = current.version === null ? current.models : new Map();
         const stored =
           current.saved?.version === version ? current.saved.models : new Map<string, never>();
@@ -144,13 +138,11 @@ export const makeAcpRegistryLearnedModelOptionsStore = Effect.fn(
   };
 });
 
-/** The model-specific options a session reported for its current model. */
 export function acpRegistryCurrentModelOptions(
   configuration: AcpRegistryLiveConfiguration,
 ):
   | { readonly modelId: string; readonly options: ReadonlyArray<ProviderOptionDescriptor> }
   | undefined {
-  // An empty report without a model select is a placeholder, not a statement about the model.
   if (
     configuration.currentModelId === null ||
     (configuration.configOptions.length === 0 && configuration.modelsFromModelSelect !== true)
@@ -164,7 +156,6 @@ export function acpRegistryCurrentModelOptions(
   };
 }
 
-/** Adds learned options to models that are not the session's own and lack them. */
 export function withAcpRegistryLearnedModelOptions(
   provider: ServerProvider,
   learned: AcpRegistryLearnedModelOptions,
@@ -175,7 +166,6 @@ export function withAcpRegistryLearnedModelOptions(
     const options = learned.get(model.slug);
     if (model.isCustom || model.isDefault === true || options === undefined) return model;
     const current = model.capabilities?.optionDescriptors ?? [];
-    // Levels the model advertises itself (`_meta`) keep their place.
     const missing = options.filter((option) => !current.some(({ id }) => id === option.id));
     if (missing.length === 0) return model;
     changed = true;
@@ -187,10 +177,6 @@ export function withAcpRegistryLearnedModelOptions(
   return changed ? { ...provider, models } : provider;
 }
 
-/**
- * Visible models whose options no session has reported yet: favorites first, then the
- * user's model order, then the agent's. Models that advertise their levels are skipped.
- */
 export function acpRegistryModelsToDiscover(input: {
   readonly provider: Pick<ServerProvider, "instanceId" | "models">;
   readonly settings: Pick<ServerSettings, "favorites" | "providerModelPreferences">;

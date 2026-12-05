@@ -3,31 +3,18 @@ import { existsSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { createLogger } from '@solus/server/logger'
 
-/**
- * macOS privacy permissions, asked for when a feature first needs them.
- *
- * Solus does not ask at launch. A new user gets one system prompt for the
- * microphone on their first voice recording, and one for Screen Recording on
- * their first screenshot. macOS lists an app in System Settings only after the
- * app has asked, so both paths ask first and send the user to Settings only
- * after that.
- */
 
 const log = createLogger('main', 'mac-permissions')
 
 const MICROPHONE_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
 const SCREEN_RECORDING_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 
-/** What a request of an app window gets (docs/plans/app-desktop-capabilities.md §3); null for any other page. */
 export type AppWindowPermissionRequest = (
   webContents: WebContents,
   permission: string,
   details: { isMainFrame: boolean; mediaTypes?: readonly string[] },
 ) => Promise<boolean> | null
 
-/** Makes a renderer microphone request ask macOS first, and gives an app
- *  window's requests to its grants. Other permission requests keep Electron's
- *  default, which grants them. */
 export function handlePermissionRequests(appWindowRequest: AppWindowPermissionRequest | null): void {
   if (process.platform !== 'darwin' && !appWindowRequest) return
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
@@ -64,15 +51,6 @@ async function microphoneAccess(): Promise<boolean> {
   return false
 }
 
-/**
- * Whether Solus can capture the screen now.
- *
- * macOS reports Screen Recording only as granted or not, so a flag file records
- * that Solus has asked once. The first call asks through `desktopCapturer`,
- * which shows the system prompt and adds Solus to the Settings list. A later
- * call without access opens that list. macOS applies a new grant only after the
- * app reopens.
- */
 export async function ensureScreenCaptureAccess(): Promise<boolean> {
   if (process.platform !== 'darwin') return true
   if (systemPreferences.getMediaAccessStatus('screen') === 'granted') return true

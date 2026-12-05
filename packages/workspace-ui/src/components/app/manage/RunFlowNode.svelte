@@ -14,13 +14,6 @@
   import { stepState } from "./lib/states";
   import StateIcon from "./StateIcon.svelte";
 
-  /**
-   * One node of the run graph: the trigger, or a step with its state mark,
-   * its name, and its time or tries. A step that did not run is dashed, and
-   * the selected step has the accent ring. The mark alone says the state:
-   * the node takes no tint.
-   * A press or Enter on a step selects it for the inspector.
-   */
   let { data }: NodeProps<RunFlowNode> = $props();
 
   const view = getRunFlowView();

@@ -4,11 +4,6 @@ import { homedir } from 'os'
 import { basename, extname, join } from 'path'
 import { platformServices } from './services'
 
-/**
- * Moves `path` to the host's Trash. `unavailable` means this host has no Trash
- * for the path — a headless Linux box without `gio`, or a volume the Trash
- * cannot reach — and the caller must ask before it deletes permanently.
- */
 export async function moveToTrash(path: string): Promise<'trashed' | 'unavailable'> {
   const shellTrash = platformServices().trashItem
   try {
@@ -22,8 +17,7 @@ export async function moveToTrash(path: string): Promise<'trashed' | 'unavailabl
   }
 }
 
-// The path travels in the environment, never in the script text, so no name
-// can be read as PowerShell.
+
 const RECYCLE_SCRIPT = [
   'Add-Type -AssemblyName Microsoft.VisualBasic',
   '$p = $env:SOLUS_TRASH_PATH',
@@ -31,7 +25,6 @@ const RECYCLE_SCRIPT = [
   "else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin') }",
 ].join('; ')
 
-/** Finder's own rule: a name already in the Trash gets a counter, never a replacement. */
 async function renameIntoTrash(path: string, trashDir: string): Promise<void> {
   const name = basename(path)
   const extension = extname(name)

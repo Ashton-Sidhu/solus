@@ -15,12 +15,6 @@
   import { runDeviceBuild } from "./lib/run-build";
   import type { RunApp } from "./lib/run-app.svelte";
 
-  /**
-   * Every app build on the host, newest first, whoever made it. Open one to
-   * pick the devices it can go on and install it on all of them at once; each
-   * device shows how its install went, and a toast sums it up. A build's menu
-   * finds the host's devices again, downloads an APK, or deletes the build.
-   */
   interface Props { serverId: string; sessionId: string | null; deviceState: DeviceState; runApp: RunApp; onInstalled: () => void }
   let { serverId, sessionId, deviceState, runApp, onInstalled }: Props = $props();
   const workspace = getWorkspaceContext();

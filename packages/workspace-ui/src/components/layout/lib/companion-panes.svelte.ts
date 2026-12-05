@@ -1,25 +1,11 @@
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import type { PaneEntry, PaneId } from '../../../contexts/workspace/routing/location'
 
-/** A closing pane keeps its shell on screen briefly so the split collapses
- *  rather than snapping shut. */
 export const COMPANION_EXIT_MS = 140
-/** Heavy surfaces mount a frame after the shell so the pane opens as one
- *  movement instead of janking on the surface's first layout. */
 export const COMPANION_CONTENT_DELAY_MS = 90
 
-/**
- * Which companion panes are on screen, which of them are still animating out,
- * and what a closing pane should keep showing while it does.
- *
- * The router removes a pane the instant it closes; this holds the last entry a
- * beat longer so the exit has something to render. Keyed by pane id throughout,
- * so it costs nothing to have three companions instead of one.
- */
 export class CompanionPanes {
-  /** Rendered ids in order, including panes on their way out. */
   ids = $state<PaneId[]>([])
-  /** Panes whose surface has passed the entry delay and may mount. */
   readonly settled = new SvelteSet<PaneId>()
   private readonly closing = new SvelteSet<PaneId>()
   private readonly retained = new SvelteMap<PaneId, PaneEntry>()
@@ -35,14 +21,12 @@ export class CompanionPanes {
     return this.retained.get(paneId)
   }
 
-  /** Reconcile against the router's companion panes. Call from one effect. */
   sync(live: readonly PaneEntry[]): void {
     const liveIds = new Set(live.map((pane) => pane.id))
 
     for (const pane of live) {
       this.retained.set(pane.id, pane)
       const isNew = !this.ids.includes(pane.id)
-      // A pane opened again while it closes lost its settled mark, so it settles again.
       const isReopened = this.closing.delete(pane.id)
       if (isNew) this.ids.push(pane.id)
       if (isNew || isReopened) this.schedule(pane.id, COMPANION_CONTENT_DELAY_MS, () => this.settled.add(pane.id))

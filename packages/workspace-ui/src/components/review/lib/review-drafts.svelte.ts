@@ -12,7 +12,6 @@ interface ReviewDraftOptions {
   canWrite?: () => boolean;
 }
 
-/** One saved review shared by the review form, guide, lens and diff panes. */
 export class ReviewDrafts {
   drafts = $state<ReviewDraftComment[]>([]);
   readonly diffComments: DiffComment[] = $derived(this.drafts.map(toDiffComment));
@@ -60,8 +59,6 @@ export class ReviewDrafts {
     }
   }
 
-  /** Upsert from a guide/diff comment card (edit when `id` is set, otherwise
-   *  keyed on the path/side/line anchor). Returns the draft's id. */
   save(comment: GuideDiffCommentSave): string | null {
     if (!this.ready) return null;
     let id: string | null = null;
@@ -91,7 +88,6 @@ export class ReviewDrafts {
     void this.persist();
   }
 
-  /** A reply from the provider may arrive after another pane edits a draft. */
   captureSubmission(): () => Promise<void> {
     const summary = this.#summary;
     const comments = new Map(this.drafts.map((draft) => [draft.id, JSON.stringify(draft)]));
@@ -137,8 +133,6 @@ export class ReviewDrafts {
       drafts: this.drafts.map((draft) => ({ ...draft })),
       summary: this.#summary,
     };
-    // Send immediately so a window close cannot strand a write in a client queue.
-    // The host commits writes for one scope in arrival order.
     const version = ++this.#writeVersion;
     try {
       const saved = await getApi().writeReviewState(getCtx(), state, pullRequest);

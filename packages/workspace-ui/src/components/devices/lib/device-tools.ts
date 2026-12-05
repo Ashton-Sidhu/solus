@@ -1,6 +1,5 @@
 import type { DeviceAction, DeviceColorFilter, DeviceOrientation, DeviceTextSize, DeviceToggle } from '@solus/contracts/device-types'
 
-/** Labels and pending keys for the device Tools drawer. */
 
 export function toggleLabel(setting: DeviceToggle): string {
   return {
@@ -25,7 +24,6 @@ export function colorFilterLabel(filter: DeviceColorFilter): string {
   return { none: 'None', grayscale: 'Grayscale', 'red-green': 'Red/green (protanopia)', 'green-red': 'Green/red (deuteranopia)', 'blue-yellow': 'Blue/yellow (tritanopia)' }[filter]
 }
 
-/** The control an action belongs to, so only that control shows as pending. */
 export function pendingKey(action: DeviceAction): string {
   return action.type === 'setToggle' ? `setToggle:${action.setting}` : action.type
 }

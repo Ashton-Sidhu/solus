@@ -2,16 +2,9 @@ import { z } from 'zod'
 import { GoogleSolusServer } from './google'
 import { solusTool, vendorJson, type VendorAnswer } from './solus-server'
 
-/**
- * Google Forms as a Solus MCP server (docs/plans/mcp-integrations.md §13.6):
- * Google publishes no usable Forms MCP server. The tools read a form and its
- * responses, create a form, and add, change, and delete its questions over
- * the Forms API v1. Both scopes are sensitive, not restricted.
- */
 
 const API = 'https://forms.googleapis.com/v1/forms'
 
-/** `forms.body` reads and writes forms; `forms.responses.readonly` reads their responses. */
 export const GOOGLE_FORMS_SCOPES = [
   'https://www.googleapis.com/auth/forms.body',
   'https://www.googleapis.com/auth/forms.responses.readonly',
@@ -19,7 +12,6 @@ export const GOOGLE_FORMS_SCOPES = [
 
 const formId = z.string().min(1).describe('A form id, or the form\'s edit URL, such as https://docs.google.com/forms/d/<id>/edit.')
 
-/** The form id in an id or an edit URL. A responder URL carries a published id, which the API does not take. */
 function formIdOf(value: string): string {
   const text = value.trim()
   if (/\/forms\/d\/e\//.test(text)) {
@@ -69,7 +61,6 @@ const formSchema = z.object({
 type FormItem = z.output<typeof itemSchema>
 type FormQuestion = z.output<typeof questionSchema>
 
-/** A question's kind in the words add_question uses, or the API's own name for the rest. */
 function questionType(question: FormQuestion): string {
   if (question.choiceQuestion) {
     const type = question.choiceQuestion.type
@@ -102,7 +93,6 @@ function optionsOf(item: FormItem): string[] | null {
   return options ? options.map((option) => option.isOther ? '(Other)' : option.value ?? '') : null
 }
 
-/** An item as an agent reads it; `index` is the place delete_item and add_question take. */
 function itemSummary(item: FormItem, index: number): VendorAnswer {
   const question = item.questionItem?.question
   const scale = question?.scaleQuestion
@@ -118,7 +108,6 @@ function itemSummary(item: FormItem, index: number): VendorAnswer {
   }
 }
 
-/** Question ids to the titles responses are read with; a grid row reads as `grid — row`. */
 function questionTitles(items: FormItem[]): Map<string, string> {
   const titles = new Map<string, string>()
   for (const item of items) {
@@ -167,7 +156,6 @@ interface QuestionInput {
   highLabel?: string
 }
 
-/** A Forms API question, as add_question sends it. */
 interface QuestionBody {
   required: boolean
   textQuestion?: { paragraph: boolean }
@@ -175,13 +163,11 @@ interface QuestionBody {
   choiceQuestion?: { type: (typeof CHOICE_TYPES)[keyof typeof CHOICE_TYPES], options: { value: string }[] }
 }
 
-/** The batchUpdate requests these tools send. */
 type FormRequest =
   | { createItem: { item: { title: string, description?: string, questionItem: { question: QuestionBody } }, location: { index: number } } }
   | { updateFormInfo: { info: { title?: string, description?: string }, updateMask: string } }
   | { deleteItem: { location: { index: number } } }
 
-/** The Forms API's question for one add_question call. */
 function questionBody(input: QuestionInput): QuestionBody {
   const { type, required } = input
   if (type === 'text' || type === 'paragraph') return { required, textQuestion: { paragraph: type === 'paragraph' } }
@@ -269,7 +255,6 @@ export const googleFormsServer = new GoogleSolusServer({
       readOnly: false,
       destructive: false,
       run: async (input, { fetch }) => {
-        // The API takes only the titles on create; the description is a second call.
         const created = formSchema.parse(await vendorJson(await fetch(API, { method: 'POST', body: JSON.stringify({ info: { title: input.title, documentTitle: input.documentTitle } }) })))
         if (input.description) {
           await vendorJson(await fetch(...batchUpdate(created.formId, [{ updateFormInfo: { info: { description: input.description }, updateMask: 'description' } }])))

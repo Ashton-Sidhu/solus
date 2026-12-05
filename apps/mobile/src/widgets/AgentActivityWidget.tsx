@@ -17,16 +17,12 @@ import type {
   AgentActivityRowProps,
 } from "./AgentActivity";
 
-// Home-screen and Lock Screen counterpart of the AgentActivity Live Activity.
-// It shares the Live Activity's name, but expo-widgets stores widget and Live
-// Activity layouts under different keys, so each needs its own registration.
+
 export function AgentActivityWidget(
   publishedProps: Partial<AgentActivityProps> | undefined,
   environment: WidgetEnvironment,
 ) {
   "widget";
-  // The extension evaluates this function without the app's module scope.
-  // Before the app's first publish, the embedded layout renders with no props.
   const props = publishedProps ?? {};
   const text = props.text;
   const family = environment.widgetFamily;
@@ -97,8 +93,6 @@ export function AgentActivityWidget(
     ? (props.subtitle ?? text?.noActiveAgents ?? "No active agents")
     : "Open Solus to load agent activity";
 
-  // Widget taps open the containing app, and every build accepts the prod
-  // scheme as a link prefix, so dev and preview builds route this too.
   const linkRow = rows[0];
   const deepLink =
     linkRow && linkRow.deepLink.startsWith("/") && !linkRow.deepLink.startsWith("//")
@@ -111,8 +105,6 @@ export function AgentActivityWidget(
     ...(deepLink ? [widgetURL(deepLink)] : []),
   ];
 
-  // The template image ignores frame/foregroundStyle applied to itself; size
-  // and tint it through a container the resizable image fills.
   const renderLogo = (height: number) => (
     <HStack
       modifiers={[frame({ width: height, height }), foregroundStyle(primaryForeground)]}

@@ -54,12 +54,6 @@ function issuePath(idOrKey: string): string {
   return `/rest/api/3/issue/${encodeURIComponent(idOrKey)}`
 }
 
-/**
- * The parent of the issue as its epic, with the description the agent reads.
- * The issue answer has only the key and the summary of the parent, so the
- * description is one more read. Jira Cloud gives an epic through `parent` for
- * each project type, so the retired Epic Link field is not read.
- */
 async function readEpic(
   jira: JiraTransport,
   cloudId: string,
@@ -75,8 +69,6 @@ async function readEpic(
     )
     return { ...named, title: epic.fields.summary ?? named.title, body: adfToMarkdown(epic.fields.description) }
   } catch (error) {
-    // An epic the person cannot read must not fail the read of an issue they
-    // can. The task still names the epic; only the description is absent.
     log.warn('jira_epic_read_failed', {
       issueKey: issue.key,
       epicKey: named.externalId,
@@ -86,12 +78,6 @@ async function readEpic(
   }
 }
 
-/**
- * Read one issue by its numeric id or its key, with its comments, its epic,
- * its newest changes and its legal transitions. One call gives all but the
- * epic's description: the issue page needs no history read, and a move needs
- * no transitions read.
- */
 export async function readJiraTask(jira: JiraTransport, cloudId: string, idOrKey: string): Promise<ProviderTaskDetails> {
   const issue = await jira.request(
     { cloudId, path: issuePath(idOrKey), query: { fields: ISSUE_FIELDS, expand: ISSUE_DETAIL_EXPAND } },
@@ -120,7 +106,6 @@ export async function readJiraTask(jira: JiraTransport, cloudId: string, idOrKey
       reactions: [],
       pullRequests: [],
       events: changeEvents(changes),
-      // Older changes are read from the oldest page; the client drops the ones it already holds.
       historyCursor: issue.changelog && issue.changelog.total > changes.length ? '0' : null,
       capabilities: JIRA_PROVIDER_CAPABILITIES,
       unavailableReason: 'Jira supports one assignee and has no issue reactions.',
@@ -128,8 +113,6 @@ export async function readJiraTask(jira: JiraTransport, cloudId: string, idOrKey
   }
 }
 
-/** The host's copy after a transition: the status it reached, and no
- *  transitions, which belonged to the status it left. */
 export function movedJiraTask(current: ProviderTask, to: JiraTransition['to']): ProviderTask {
   const task = structuredClone(current)
   task.state = { name: to.name, category: jiraStatusCategory(to.statusCategory.key) }
@@ -143,17 +126,6 @@ export function movedJiraTask(current: ProviderTask, to: JiraTransition['to']): 
   return task
 }
 
-/**
- * Move an issue by a workflow transition: Jira has no other write of a status.
- * Only a transition that the current status permits is legal. When no legal
- * transition has a destination that `accepts`, this fails loudly. A guess of a
- * near state would put the issue where nobody asked, and Solus would then show
- * a status that Jira does not hold.
- *
- * The transitions come from the host's copy (`home.transitions`). When they
- * name no legal move, or the copy has none, this reads them once: the status
- * may have changed in Jira since the copy was read.
- */
 export async function transitionJiraIssue(
   jira: JiraTransport,
   home: JiraHome,
@@ -176,12 +148,6 @@ export async function transitionJiraIssue(
   return legal.to
 }
 
-/**
- * Create an issue with the default issue type of the project, and answer it as
- * a task. `statusIds` names the statuses of the column to start in: a new
- * issue starts where the workflow starts, so only a different status needs a
- * transition.
- */
 export async function createJiraTask(
   jira: JiraTransport,
   input: { cloudId: string; projectKey: string; draft: TaskDraft; statusIds: string[] | null; columnName: string },
@@ -194,8 +160,6 @@ export async function createJiraTask(
     { cloudId, path: `/rest/api/3/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes` },
     issueTypesSchema,
   )
-  // A subtask cannot be created without a parent, so it is never the default
-  // type of a task that Solus creates.
   const issueType = issueTypes.find((type) => !type.subtask)
   if (!issueType) throw new Error(`Jira project ${projectKey} has no issue type Solus can create.`)
 
@@ -230,17 +194,10 @@ const ATTACHMENT_MIME = new Map([
   ['mov', 'video/quicktime'],
 ])
 
-/** Each attachment is a link: ADF cannot embed a file by URL, and the label
- *  the author wrote is the only thing that tells a reader what it is. */
 function jiraAssetMarkdown(reference: AssetReference, url: string): string {
   return `[${reference.label || reference.assetId}](${url})`
 }
 
-/**
- * The Jira half of the one Atlassian connection. Everything Jira-shaped stops
- * here: the ADF bodies, the priority names, and the workflow. Jira has no
- * "set the status" write, only the transitions the current status permits.
- */
 export class JiraTaskProvider implements TaskProviderAdapter {
   readonly id = 'jira' as const
 
@@ -251,7 +208,6 @@ export class JiraTaskProvider implements TaskProviderAdapter {
     return readJiraTask(this.jira, ref.cloudId, ref.id)
   }
 
-  /** One PUT. Jira answers it with no body, so the answer is the host's copy with the written fields. */
   async update(home: TaskHome, patch: IssueUpdatePatch, current: ProviderTask): Promise<ProviderTask> {
     const { cloudId, key } = jiraHome(home)
     if (patch.assignees !== undefined || patch.assignee !== undefined || patch.dueDate !== undefined) {
@@ -275,7 +231,6 @@ export class JiraTaskProvider implements TaskProviderAdapter {
     return task
   }
 
-  /** A transition to a status of the category. Each such destination is good. */
   async setState(home: TaskHome, category: IssueStatusCategory, current: ProviderTask): Promise<ProviderTask> {
     const to = await transitionJiraIssue(
       this.jira,
@@ -289,7 +244,6 @@ export class JiraTaskProvider implements TaskProviderAdapter {
   async comment(home: TaskHome, body: string, audience?: IssueCommentAudience): Promise<ProviderComment> {
     const target = jiraHome(home)
     const { cloudId, key } = target
-    // The issue may have moved since the client read it. Confirm its current project before any write.
     const issue = await this.jira.request(
       { cloudId, path: issuePath(key), query: { fields: 'project' } },
       issueProjectSchema,
@@ -327,26 +281,16 @@ export class JiraTaskProvider implements TaskProviderAdapter {
     return commentFromJira(comment)
   }
 
-  /** Solus does not write the assignee of a Jira issue, so it lists no candidates. */
   async assignees(home: TaskHome): Promise<IssueAssigneeCandidate[]> {
     jiraHome(home)
     return []
   }
 
-  /** Jira attaches each file type to an issue, and the 10 MB cap of the asset
-   *  store is the default attachment limit of Jira, so nothing is refused. */
   unpublishableAssets(home: TaskHome, _body: string): AssetReference[] {
     jiraHome(home)
     return []
   }
 
-  /**
-   * Jira attaches files to the issue, not to the body, so a published
-   * reference becomes a link to the content URL of the attachment. A
-   * publication is recorded for each issue, because the bytes are there: one
-   * picture on two issues uploads two times, and on one issue one time, for
-   * each number of retries.
-   */
   async publishAssets(home: TaskHome, body: string): Promise<string> {
     const { cloudId, key } = jiraHome(home)
     const references = assetReferencesIn(body)
@@ -360,16 +304,12 @@ export class JiraTaskProvider implements TaskProviderAdapter {
         continue
       }
       const url = await this.uploadAttachment(cloudId, key, assetId)
-      // Record before the body is sent. An upload cannot be undone, so a failure
-      // after this point must not cost a second one when the caller retries.
       await recordAssetPublication(assetId, this.id, target, url)
       urlByAssetId.set(assetId, url)
     }
     return withPublishedAssets(body, urlByAssetId, jiraAssetMarkdown)
   }
 
-  /** `POST /issue/{key}/attachments`, the one multipart write to Jira.
-   *  Answers the content URL of the new attachment. */
   private async uploadAttachment(cloudId: string, key: string, assetId: string): Promise<string> {
     const bytes = await readFile(storedAssetPath(assetId))
     if (!bytes.length) throw new Error(`Attachment ${assetId} is empty.`)

@@ -11,15 +11,6 @@ import { deviceBuildFits } from '@solus/contracts/device-types'
 import { AGENT_LABELS } from '@solus/contracts/types'
 import { resolveHomePath } from '../platform/paths'
 
-/**
- * The agent's device verbs (plan 016, P17): list, open, screenshot, close,
- * and install.
- * Driving happens through the bound `agent-device` CLI that `device_open`
- * returns; wrapping its commands here would only lag behind it. Every call
- * rechecks that device support and agent access are on, and works only in
- * the calling session. Adapted from T3 Code's device toolkit (MIT,
- * pingdotgg/t3code@43bd667, apps/server/src/mcp/toolkits/device).
- */
 
 const TOOL_DEADLINE_MS = 30 * 60_000
 
@@ -46,7 +37,6 @@ function deviceTool<F extends Fields>(spec: {
       if (!settings.agentAccessEnabled) return { ok: false, text: 'Agent device access is off. The user can turn it on in Devices setup; manual previews still work.' }
       let timer: ReturnType<typeof setTimeout> | undefined
       try {
-        // SAFETY: executeAgentTool parsed the call against these exact fields.
         const parsed = input as z.output<z.ZodObject<F>>
         return await Promise.race([
           spec.execute(parsed, context, domain, sessionId),
@@ -63,7 +53,6 @@ function deviceTool<F extends Fields>(spec: {
   }
 }
 
-/** Flags that pin every agent-device command to one device. */
 export function agentDeviceTargetArgs(device: DeviceSummary): string[] {
   return device.platform === 'ios'
     ? ['--platform', 'ios', '--udid', device.deviceId]
@@ -72,7 +61,6 @@ export function agentDeviceTargetArgs(device: DeviceSummary): string[] {
 
 const shellWord = (value: string) => (/^[a-zA-Z0-9_./:@-]+$/.test(value) ? value : `'${value.replaceAll("'", `'"'"'`)}'`)
 
-/** The just-in-time guide `device_open` returns. Only sessions that open a device pay for it. */
 export function agentDeviceQuickStart(device: DeviceSummary, command: string, args: string[], hostLabel: string, sourceKind?: 'local' | 'ssh' | 'simlock'): string {
   const exe = shellWord(command)
   const target = args.map(shellWord).join(' ')
@@ -152,9 +140,7 @@ export const deviceOpenAgentTool = deviceTool({
     const state = await manager.list()
     const hostKind = state.hosts.find((host) => host.deviceHostId === (input.deviceHostId ?? LOCAL_DEVICE_HOST_ID))?.kind
     const target = pickDevice(state.devices, input, hostKind === 'simlock')
-    // Agent tools must be running before the device is booted or bound.
     await manager.agentReadiness(target.deviceHostId)
-    // The CLI runs on this Solus host even when the device is on an SSH host.
     const node = await resolveNodeRuntime(process.env, runDeviceCommand)
     if ('error' in node) throw new Error(node.error)
     const cli = await toolchain.ensure('agent')
@@ -270,8 +256,6 @@ export const deviceInstallAgentTool = deviceTool({
     }
     let target = { deviceHostId: input.deviceHostId ?? LOCAL_DEVICE_HOST_ID, deviceId: input.deviceId }
     const holder = { kind: 'agent' as const, sessionId, label: `${AGENT_LABELS[context.provider]} agent` }
-    // A simulator or emulator opens beside the conversation (booting if it
-    // is stopped), so the person sees the app the moment it launches.
     const chosen = (await manager.resolveDevice(target.deviceHostId, target.deviceId)).device
     if (!chosen.physical) {
       const preview = await manager.open({ sessionId, deviceHostId: chosen.deviceHostId, deviceId: chosen.deviceId, platform: chosen.platform }, 'agent')

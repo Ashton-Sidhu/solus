@@ -10,23 +10,6 @@ import { codebaseNamingSchema, isTaskFolderPath } from '@solus/contracts/codebas
 import { worktreeProjectRoot } from '@solus/contracts/types'
 import { git, gitOutputPath } from '../git/exec'
 
-/**
- * Project config lives in the repository, at `.solus/config.json`.
- *
- * In the repo rather than in the host database because it describes the
- * project, not the machine: whether a merged pull request closes its task, how
- * a worktree branch is named. That is a team decision, so it is committable,
- * reviewable in a pull request, and editable by an agent with an ordinary file
- * edit. The database row it replaced was addressed by a sha256 of the repo root
- * — correct, but unreadable, and impossible for a user to inspect or share.
- *
- * Task sources are not here: they are the person's own, in their personal
- * settings (docs/tasks.md). A file that still lists them reads without them.
- *
- * `tasks.project_key` is a repository *path*, not this hash, despite the name.
- * Callers that hand it to `loadProjectConfig` are passing a valid working
- * directory.
- */
 
 const PROJECT_CONFIG_DIR = '.solus'
 const PROJECT_CONFIG_FILE = 'config.json'
@@ -40,7 +23,6 @@ const projectConfigInputSchema = z.object({
       && ['localhost', '127.0.0.1', '[::1]', '0.0.0.0', '[::]'].includes(url.hostname)
   }, 'Use a local HTTP or HTTPS URL without credentials.')).max(16).optional(),
   taskDoneOnMerge: z.boolean().optional(),
-  // A malformed override is dropped, not fatal: the rest of the file still applies.
   worktreeBranchNaming: worktreeBranchNamingSchema.optional().catch(undefined),
   codebaseNaming: codebaseNamingSchema.optional().catch(undefined),
   deviceRuns: z.array(deviceRunProfileSchema).max(MAX_DEVICE_RUN_PROFILES).optional().catch(undefined),
@@ -53,17 +35,6 @@ const projectConfigInputSchema = z.object({
 
 type ProjectConfigInput = z.infer<typeof projectConfigInputSchema>
 
-/**
- * The repository a working directory belongs to, with the Solus worktree
- * segment stripped, so every worktree of a repo reads and writes one config.
- * The path of a worktree in a task folder does not name its repository, so
- * Git answers for it. A folder of a task folder that is in no worktree stands
- * in for a plain member through links, so it answers itself, and its config
- * file is the linked one of the member.
- *
- * Memoized: the toplevel for a cwd is stable for the process lifetime, and this
- * sync git spawn would otherwise block the main process on every config call.
- */
 export function resolveProjectRoot(cwd: string): string {
   const cached = rootByCwd.get(cwd)
   if (cached) return cached
@@ -72,26 +43,17 @@ export function resolveProjectRoot(cwd: string): string {
     const checkoutRoot = gitOutputPath(cwd, git(['rev-parse', '--show-toplevel'], cwd, { timeout: 5_000 }))
     root = isTaskFolderPath(checkoutRoot) ? repositoryOfWorktree(checkoutRoot) : worktreeProjectRoot(checkoutRoot)
   } catch {
-    // Not a repository — the directory is its own project.
     root = cwd
   }
   rootByCwd.set(cwd, root)
   return root
 }
 
-/**
- * The repository that a linked worktree at `checkoutRoot` is a checkout of:
- * the folder of the Git directory that its worktrees share. A checkout that
- * is not a linked worktree of a repository (a submodule in a worktree)
- * answers itself.
- */
 function repositoryOfWorktree(checkoutRoot: string): string {
   const sharedGitDirectory = gitOutputPath(checkoutRoot, git(['rev-parse', '--git-common-dir'], checkoutRoot, { timeout: 5_000 }))
   return basename(sharedGitDirectory) === '.git' ? dirname(sharedGitDirectory) : checkoutRoot
 }
 
-/** Stable key for a project, used to co-locate per-host data such as the
- *  projects manifest and the recents list. No longer addresses project config. */
 export function resolveProjectKey(cwd: string): string {
   return createHash('sha256').update(resolveProjectRoot(cwd)).digest('hex')
 }
@@ -130,21 +92,10 @@ export async function loadProjectConfig(cwd: string): Promise<ProjectConfig | nu
   return existsSync(path) ? parseConfig(readFileSync(path, 'utf-8')) : null
 }
 
-/**
- * The `ignoreRepositories` of the config file in `folder` itself
- * (docs/plans/codebases.md §5). A root of a codebase can be a folder with no
- * repository, so this reads `<folder>/.solus/config.json` and does not ask Git
- * for the repository that holds the folder.
- */
 export async function readIgnoredRepositories(folder: string): Promise<string[]> {
   return (await readFolderConfig(folder))?.ignoreRepositories ?? []
 }
 
-/**
- * The `worktreeLayout` commands of the config file in `folder` itself
- * (docs/plans/codebases.md §7), or null. The working member of a task folder
- * can be a folder with no repository, so this does not ask Git either.
- */
 export async function readWorktreeLayout(folder: string): Promise<NonNullable<ProjectConfig['worktreeLayout']> | null> {
   return (await readFolderConfig(folder))?.worktreeLayout ?? null
 }
@@ -160,7 +111,6 @@ export async function saveProjectConfig(cwd: string, config: ProjectConfig): Pro
   return normalized
 }
 
-/** Trailing newline because this file is meant to be committed and diffed. */
 function writeConfigFile(path: string, config: ProjectConfig): void {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`)

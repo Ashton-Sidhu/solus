@@ -22,10 +22,6 @@ export function sameThreadPullRequests(
   return left === right || sameLinks(left, right);
 }
 
-/**
- * Links are compared apart from the rest of the row because a deferred snapshot arrives without
- * them; such a row keeps its links until they fill in.
- */
 export function reuseUnchangedThreadShells(
   previous: OrchestrationV2ShellSnapshot | null,
   next: OrchestrationV2ShellSnapshot,
@@ -71,11 +67,6 @@ function retainRepositoryIdentity(
 }
 
 export interface MergeShellSnapshotOptions {
-  /**
-   * Metadata-only enrichment refresh: structure and sequence never change;
-   * listed roots accept identity exactly (including null).
-   * Omit this options object for authoritative HTTP/initial WebSocket snapshots.
-   */
   readonly resolvedRepositoryIdentityRoots: ReadonlyArray<string>;
 }
 
@@ -99,8 +90,6 @@ export function mergeShellSnapshotProjects(
         return project;
       }
       if (resolvedRootSet?.has(project.workspaceRoot) === true) {
-        // Refreshes re-resolve every root; an unchanged identity keeps the project's identity
-        // so every subscriber (each pull request row, the sidebar) skips re-rendering.
         if (sameRepositoryIdentity(project.repositoryIdentity, candidate.repositoryIdentity)) {
           return project;
         }
@@ -117,7 +106,6 @@ export function mergeShellSnapshotProjects(
   }
 
   const previousById = new Map(previous.projects.map((project) => [project.id, project] as const));
-  // Project atoms and shell persistence compare by reference, so unchanged projects keep their objects.
   const projects = next.projects.map((project) => {
     const prior = previousById.get(project.id);
     const merged = retainRepositoryIdentity(prior, project);
@@ -137,10 +125,6 @@ export function applyShellStreamEvent(
 
   switch (event.kind) {
     case "project.updated": {
-      // Enrichment is async. A project mutation can land with null
-      // repositoryIdentity while an earlier snapshot already resolved it.
-      // Keep the prior identity for the same workspace root so multi-env
-      // grouping does not split until a full snapshot refresh arrives.
       const previous = snapshot.projects.find((project) => project.id === event.project.id);
       const project = retainRepositoryIdentity(previous, event.project);
       return {
@@ -171,9 +155,6 @@ export function applyShellStreamEvent(
           event.location === "active"
             ? upsertById(snapshot.threads, event.thread)
             : withoutThread(snapshot.threads),
-        // The archive has its own bounded query/subscription. Older servers may
-        // still send archive-located deltas here; remove them from the normal
-        // shell instead of growing its persisted cache again.
         archivedThreads: withoutThread(snapshot.archivedThreads),
         snapshotSequence: event.sequence,
       };
@@ -190,7 +171,6 @@ export function applyShellStreamEvent(
   }
 }
 
-/** Index a collection lazily and materialize it only if a delta changes its rows. */
 function batchRows<T extends { readonly id: unknown }>(rows: ReadonlyArray<T>) {
   let byId: Map<T["id"], T> | undefined;
   let changed = false;
@@ -219,12 +199,10 @@ export type ShellStreamEvent = Extract<
   { readonly sequence: number }
 >;
 
-/** Apply ordered deltas with one index and at most one new array per collection. */
 export function applyShellStreamEvents(
   snapshot: OrchestrationV2ShellSnapshot,
   events: ReadonlyArray<ShellStreamEvent>,
 ): OrchestrationV2ShellSnapshot {
-  // Avoid indexing the whole shell for the common single-event delivery.
   if (events.length === 1) return applyShellStreamEvent(snapshot, events[0]!);
   const projects = batchRows(snapshot.projects);
   const threads = batchRows(snapshot.threads);
@@ -248,7 +226,6 @@ export function applyShellStreamEvents(
         } else {
           threads.remove(id);
         }
-        // Legacy archive deltas remove rows from the shell; the archive is queried separately.
         archivedThreads.remove(id);
         break;
       }

@@ -12,7 +12,6 @@ import { AppText as Text } from "../../components/ui/AppText";
 
 const FOLDED_HEIGHT = 176;
 
-// Fold only when opening at least doubles what is on screen, matching web's useTallEnoughToFold.
 const isTallEnoughToFold = (height: number) => height >= FOLDED_HEIGHT * 2;
 
 export function CollapsibleUserMessageBody(props: {
@@ -39,7 +38,6 @@ export function CollapsibleUserMessageBody(props: {
         <View
           ref={contentRef}
           onLayout={(event: LayoutChangeEvent) => {
-            // Folded, Yoga reports the clipped height, which would read as short and unfold it in a loop.
             if (!collapsed) setTallEnough(isTallEnoughToFold(event.nativeEvent.layout.height));
           }}
         >

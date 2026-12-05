@@ -1,8 +1,3 @@
-/**
- * After pairing, the dialog shrinks into the new host's row in the host list,
- * so the person sees where the host went. Rows opt in with `data-host-row`;
- * with no row on screen, or with reduced motion, nothing moves.
- */
 export function landInHostList(dialog: HTMLElement, hostId: string): void {
   const row = document.querySelector<HTMLElement>(`[data-host-row="${CSS.escape(hostId)}"]`)
   if (!row || matchMedia('(prefers-reduced-motion: reduce)').matches) return
@@ -10,7 +5,6 @@ export function landInHostList(dialog: HTMLElement, hostId: string): void {
   const to = row.getBoundingClientRect()
   if (to.width === 0 || to.bottom < 0 || to.top > innerHeight) return
 
-  // SAFETY: a deep clone of an element is an element of the same kind.
   const card = row.cloneNode(true) as HTMLElement
   card.removeAttribute('data-host-row')
   card.setAttribute('aria-hidden', 'true')

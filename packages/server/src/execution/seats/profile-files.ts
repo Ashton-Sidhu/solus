@@ -14,29 +14,16 @@ import {
 } from '@solus/contracts/agent-profile'
 import type { SeatProvider } from '@solus/contracts/seats'
 
-/**
- * The file part of an agent profile (plans/020-agent-profile.md §2): the
- * subagents, commands, prompts, and hand-written skills in a provider home. Read from the homes of the machine a person works on,
- * written into their seats on another host. Every path, size, and link is
- * checked before anything changes; an I/O failure part way is repaired by the
- * next copy. There is no staging or rollback. `AgentProfileManager` owns the
- * manifest; this module takes what the manifest held and answers what it holds now.
- */
 
-/** A directory tree deeper than this is not a skill. */
 const MAX_DEPTH = 8
 const SKIPPED_DIRECTORIES = new Set(['node_modules'])
 
-/** One provider's part of a checked copy, decoded and ready to write. */
 export interface ProviderFileWrite {
   provider: SeatProvider
   home: string
   files: { path: string; content: Buffer; executable: boolean }[]
-  /** Paths the source reported but could not send: a copy already here stays. */
   skipped: Set<string>
-  /** On an owner's host, the host's own files a copy left in place. */
   kept: AgentProfileSkip[]
-  /** The paths an earlier copy put in this home. */
   previous: string[]
 }
 
@@ -44,18 +31,11 @@ export function sha256Hex(content: Buffer): string {
   return createHash('sha256').update(content).digest('hex')
 }
 
-/** What a read of the homes found: the files that fit, and what did not. */
 export interface ProfileFilesRead {
   files: AgentProfileFileEntry[]
   skipped: AgentProfileSkip[]
 }
 
-/**
- * The files in the homes `homesFor` names (first one wins a path), within the
- * size limits; what does not fit is reported. A folder under `skills/` named in
- * `registrySkills` is a registry install, carried as a reference, so its files
- * are not read.
- */
 export function readProfileFiles(homesFor: (provider: SeatProvider) => string[], registrySkills: ReadonlySet<string>): ProfileFilesRead {
   const files: AgentProfileFileEntry[] = []
   const skipped: AgentProfileSkip[] = []
@@ -64,7 +44,6 @@ export function readProfileFiles(homesFor: (provider: SeatProvider) => string[],
     const taken = new Set<string>()
     for (const [index, home] of homesFor(provider).entries()) {
       for (const entry of AGENT_PROFILE_ENTRIES[provider]) {
-        // A home after the first contributes skills alone.
         if (index > 0 && entry !== 'skills') continue
         walk(join(home, entry), entry, 0, new Set(), (path, absolutePath) => {
           if (taken.has(path) || !isAgentProfilePath(provider, path)) return
@@ -98,11 +77,6 @@ export function readProfileFiles(homesFor: (provider: SeatProvider) => string[],
   return { files, skipped }
 }
 
-/**
- * Every refusal, before the first change: the entries come over the network.
- * `ownerHost`: the homes are the owner's own, so a file the host already has is
- * kept, never replaced.
- */
 export function planProfileFiles(options: {
   entries: AgentProfileFileEntry[]
   skipped: AgentProfileSkip[]
@@ -129,9 +103,6 @@ export function planProfileFiles(options: {
     if (totalBytes > AGENT_PROFILE_MAX_TOTAL_BYTES) throw new Error('The agent profile is larger than a host accepts.')
     write.files.push({ path: file.path, content, executable: file.executable === true })
   }
-  // An owner's homes are theirs to arrange: a copy never replaces a file, or
-  // follows a link, it did not put there itself. The same rule keeps a copy
-  // aimed at the machine it came from from changing anything.
   if (options.ownerHost) for (const write of writes) keepHostFiles(write)
   for (const { home, files, previous } of writes) {
     const paths = new Set(files.map((file) => file.path))
@@ -145,12 +116,6 @@ export function planProfileFiles(options: {
   return writes
 }
 
-/**
- * Write one provider's planned files: files the profile no longer holds are
- * removed, the rest written. Anything else in the home — the login, the
- * transcript link, what the person made there — is left alone. Answers the
- * paths this copy now owns in the home.
- */
 export function writeProfileFiles(write: ProviderFileWrite, user: ProcessUser | null): string[] {
   const { home, files, skipped, previous } = write
   const kept = new Set(files.map((file) => file.path))
@@ -163,7 +128,6 @@ export function writeProfileFiles(write: ProviderFileWrite, user: ProcessUser | 
   for (const file of files) {
     changes.push({ kind: 'write', path: join(home, file.path), content: file.content, mode: file.executable ? 0o700 : 0o600 })
   }
-  // On a host where each member is their own user, the copy runs as the member (docs/plans/member-isolation.md §5).
   try {
     applyMemberFiles(user, changes)
   } catch (error) {
@@ -172,7 +136,6 @@ export function writeProfileFiles(write: ProviderFileWrite, user: ProcessUser | 
   return [...kept, ...retained]
 }
 
-/** Every file under `absolutePath`, through links (the skills CLI links skills in), never into a hidden name or a loop. */
 function walk(
   absolutePath: string,
   path: string,
@@ -203,7 +166,6 @@ function walk(
   }
 }
 
-/** Remove the folders a deleted file leaves empty, up to its profile entry; a folder still in use stays, and so do its parents. */
 function emptyParentRemovals(home: string, path: string): MemberFileChange[] {
   const segments = path.split('/')
   const removals: MemberFileChange[] = []
@@ -216,7 +178,6 @@ export function resolvedHome(home: string): string {
   return realpathSync(home)
 }
 
-/** Move each file the host holds of its own out of `write`, into `kept`. */
 function keepHostFiles(write: ProviderFileWrite): void {
   const owned = new Set(write.previous)
   write.files = write.files.filter((file) => {
@@ -235,17 +196,11 @@ function keepHostFiles(write: ProviderFileWrite): void {
   })
 }
 
-/** `skills/a/b/SKILL.md` → `skills/a/b`, `skills/a`, `skills`. */
 function* ancestorsOf(path: string): Generator<string> {
   const segments = path.split('/')
   for (let depth = segments.length - 1; depth > 0; depth--) yield segments.slice(0, depth).join('/')
 }
 
-/**
- * Refuse a path that passes through a link already in the seat: a write or a
- * removal there would land outside the member's home. The home itself may be
- * a link; it was resolved before this check.
- */
 function refuseLinks(home: string, path: string): void {
   const segments = path.split('/')
   for (let depth = 1; depth <= segments.length; depth++) {

@@ -1,7 +1,5 @@
 import type { Transaction } from '@tiptap/pm/state'
 
-/** A language choice renders Mermaid where the editor supports diagrams.
- *  Editors without that node keep the same source as a normal code block. */
 export function setCodeBlockLanguage(transaction: Transaction, position: number, language: string): boolean {
   const node = transaction.doc.nodeAt(position)
   if (node?.type.name !== 'codeBlock') return false

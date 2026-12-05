@@ -15,11 +15,6 @@ import {
   pairApprovalPrompts,
 } from "./connectDeviceApproval";
 
-/**
- * Asks to approve machines that wait to pair with a host this phone may decide
- * for (`host.local.reach`; docs/plans/add-machine-card.md). The requests come
- * from `solus.pairApprovals`; T3's prompt queue shows them one at a time.
- */
 export function ConnectDeviceApprovalCoordinator() {
   const open = useListened(solus.pairApprovals.changes, () => solus.pairApprovals.open);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a new approval request opens a native alert
@@ -27,7 +22,6 @@ export function ConnectDeviceApprovalCoordinator() {
   return null;
 }
 
-/** "gone": the request expired or was answered elsewhere before this answer arrived. */
 type ApprovalAnswer = "done" | "failed" | "gone";
 
 interface QueuedApprovalPrompt extends ConnectDeviceApprovalPrompt {
@@ -39,11 +33,9 @@ interface QueuedApprovalPrompt extends ConnectDeviceApprovalPrompt {
 const isOpen = (prompt: QueuedApprovalPrompt) =>
   solus.pairApprovals.approvalsOf(prompt.hostId).some((request) => request.requestId === prompt.requestId);
 
-// One queue for every host: a second Android alert would replace an unanswered first one.
 const approvalPrompts = createApprovalPromptQueue<QueuedApprovalPrompt>((prompt, answer) => {
   const respond = (action: () => Promise<ApprovalAnswer>, failure: string) => () =>
     void action().then((outcome) => {
-      // A request that is no longer open cannot be retried; let the next prompt show.
       if (outcome === "done" || !isOpen(prompt)) return answer("done");
       if (outcome === "gone") {
         return Dialog.alert(
@@ -58,7 +50,6 @@ const approvalPrompts = createApprovalPromptQueue<QueuedApprovalPrompt>((prompt,
         failure,
         m(msg("The request is still waiting. Try again.")),
         [{ text: m(msg("OK")), onPress: retryIfOpen }],
-        // Another dialog took the screen; offer the request again on the next update.
         { onDismiss: () => answer("later") },
       );
     });
@@ -71,7 +62,6 @@ const approvalPrompts = createApprovalPromptQueue<QueuedApprovalPrompt>((prompt,
         onPress: respond(prompt.deny, m(msg("Could not deny the machine"))),
       },
       {
-        // The host's page lists its open requests, so the alert does not come back.
         text: m(msg("Review")),
         onPress: () => {
           answer("done");
@@ -86,7 +76,6 @@ const approvalPrompts = createApprovalPromptQueue<QueuedApprovalPrompt>((prompt,
         onPress: respond(prompt.approve, m(msg("Could not approve the machine"))),
       },
     ],
-    // Another dialog took the screen; offer the request again on the next update.
     { cancelable: false, onDismiss: () => answer("later") },
   );
 });
@@ -99,7 +88,6 @@ const decide = (hostId: string, requestId: string, decision: "approve" | "deny")
 
 function offerPrompts(open: readonly OpenPairApproval[]) {
   const openIds = new Set(open.map(({ hostId, request }) => `${hostId}:${request.requestId}`));
-  // A request that closed, or a host that went away, holds up no other prompt.
   approvalPrompts.drop((prompt) => !openIds.has(prompt.pairingLinkId));
   const hostIds = new Set(open.map(({ hostId }) => hostId));
   const now = Date.now();

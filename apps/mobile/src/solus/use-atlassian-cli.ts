@@ -20,7 +20,6 @@ import { hostQuery } from "./host-query";
 import { solus } from "./runtime";
 import { useHostQueryRead } from "./use-host-settings-read";
 
-/** One read of a host: the person's Atlassian CLI server there, and their setup of it. */
 interface AtlassianCliRead {
   readonly integration: Integration | null;
   readonly setup: AtlassianCliSetup | null;
@@ -32,7 +31,6 @@ function apiOf(hostId: string) {
   return connection.api;
 }
 
-/** Read again on `integration.changed`, when the app returns, and after a reconnect (`hostQuery`). */
 const atlassianCliServer = hostQuery(async (hostId, _input: null): Promise<AtlassianCliRead> => {
   const api = apiOf(hostId);
   const integration = (await api.integrationList()).find(isAtlassianCliServer) ?? null;
@@ -56,7 +54,6 @@ type ServerChange =
   | { readonly kind: "add" }
   | { readonly kind: "sign-out" | "remove"; readonly id: string };
 
-/** `add` makes the record and starts the install at once; the two ways out read the server again. */
 const serverChange = hostCommand(
   "atlassian-cli:server",
   "host.use",
@@ -82,14 +79,12 @@ const serverChange = hostCommand(
   },
 );
 
-/** The address of the Rovo MCP server, from the catalog of the host. The phone has no catalog of its own. */
 export async function rovoServerAddress(hostId: string): Promise<string | null> {
   const page = await apiOf(hostId).integrationCatalogList({ query: "Atlassian", limit: 50 });
   return rovoServerOf(page.entries)?.url ?? null;
 }
 
 type WithoutId<Request> = Request extends { id: string } ? Omit<Request, "id"> : never;
-/** One step of the setup that the person asks for. `read` is the hook's own. */
 export type AtlassianCliAction = Exclude<WithoutId<AtlassianCliSetupRequest>, { action: "read" }>;
 
 function failureOf(result: AtomCommandResult<unknown, unknown>): string | null {
@@ -98,13 +93,11 @@ function failureOf(result: AtomCommandResult<unknown, unknown>): string | null {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** A copy of the setup from an event or an answer, with the connection it came on. */
 interface HeldSetup {
   readonly generation: number | undefined;
   readonly setup: AtlassianCliSetup;
 }
 
-/** The copy to hold after `setup` arrived: a copy from an older connection does not count. */
 function heldWith(
   current: HeldSetup | null,
   generation: number | undefined,
@@ -114,33 +107,23 @@ function heldWith(
   return { generation, setup: newestSetup(held, setup) ?? setup };
 }
 
-/** The host's answer to an add or a remove, shown until the next read of the host replaces the one it applies to. */
 interface ServerAnswer {
   readonly base: AtlassianCliRead | undefined;
   readonly integration: Integration | null;
 }
 
 export interface AtlassianCli {
-  /** `loading`: the host did not answer the first read yet. */
   readonly phase: "loading" | "error" | "ready";
   readonly error: string | null;
-  /** The person's Atlassian CLI server on the host. Null when they did not add one. */
   readonly integration: Integration | null;
   readonly setup: AtlassianCliSetup | null;
   readonly refresh: () => void;
-  /** Each command answers with the reason when the host refused, else null. */
   readonly add: () => Promise<string | null>;
   readonly send: (action: AtlassianCliAction) => Promise<string | null>;
   readonly signOut: () => Promise<string | null>;
   readonly remove: () => Promise<string | null>;
 }
 
-/**
- * The person's Atlassian CLI server on one host and their setup of it
- * (docs/plans/atlassian-cli-server.md §15). The host owns the setup: this
- * keeps the copy with the highest revision from the read, the answers, and
- * `integration.cliSetupChanged`, and a new connection starts from a new read.
- */
 export function useAtlassianCli(hostId: string): AtlassianCli {
   const environmentId = EnvironmentId.make(hostId);
   const read = useHostQueryRead(
@@ -177,7 +160,6 @@ export function useAtlassianCli(hostId: string): AtlassianCli {
     const base = data;
     const result = await sendChange({ environmentId, input });
     if (AsyncResult.isSuccess(result)) {
-      // The record stays after a sign-out; an add or a remove changes it.
       if (input.kind !== "sign-out") setAnswer({ base, integration: result.value?.integration ?? null });
       if (result.value?.setup) keep(result.value.setup);
     }

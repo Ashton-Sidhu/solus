@@ -11,9 +11,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Credentials from "./TanStackSourceCredentials.ts";
 import * as Hosts from "./tanStackSourceHosts.ts";
 
-/** Source sends `: ok` every 15 seconds and ends each stream after 60. */
 const SILENCE_LIMIT = Duration.seconds(45);
-/** A stream that stayed open this long was healthy however it ended; Source closes at 60s. */
 const HEALTHY_AFTER = Duration.seconds(30);
 const MAX_FAILURES = 6;
 const MAX_BACKOFF_MS = 60_000;
@@ -25,11 +23,6 @@ export interface PullRequestEventsInput {
   readonly number: number;
 }
 
-/**
- * Reads Source's stream a line at a time; true where a frame that reports a change ends. Source
- * also sends frames with an id alone, which only move the cursor, and `: ok` keep-alives; a
- * generic SSE decoder drops the former without recording their id.
- */
 export function frameReader(cursor: { lastEventId: string | undefined }) {
   let reports = false;
   return (line: string): boolean => {
@@ -48,14 +41,8 @@ export function frameReader(cursor: { lastEventId: string | undefined }) {
   };
 }
 
-/** How one connection ended: Source closes every stream after a minute, which is `reconnect`. */
 type Ending = { readonly _tag: "reconnect"; readonly healthy: boolean } | { readonly _tag: "stop" };
 
-/**
- * Follows the pull request's live event stream: once when it first connects, so a reader catches
- * up, then once per change Source reports. Reconnects resume from the last event, so nothing in
- * between is lost. Ends quietly when Source refuses it; readers then poll.
- */
 export const make = Effect.gen(function* () {
   const httpClient = yield* HttpClient.HttpClient;
   const credentials = yield* Credentials.TanStackSourceCredentials;
@@ -92,8 +79,6 @@ export const make = Effect.gen(function* () {
         if (response.status !== 200)
           return Stream.succeed<Ending>({ _tag: "reconnect", healthy: false });
         const openedAt = yield* Clock.currentTimeMillis;
-        // A stream with nothing to resume from is a catch-up point; one sent `Last-Event-ID`
-        // resumes where the last left off, so it misses nothing and needs no refresh of its own.
         const opening = cursor.lastEventId === undefined ? (["changed"] as const) : [];
         const readLine = frameReader(cursor);
         let events = 0;
@@ -112,7 +97,6 @@ export const make = Effect.gen(function* () {
               Clock.currentTimeMillis.pipe(
                 Effect.map((closedAt): Ending => ({
                   _tag: "reconnect",
-                  // An event, or a stream that ran most of its minute, proves it worked.
                   healthy: events > 0 || closedAt - openedAt >= Duration.toMillis(HEALTHY_AFTER),
                 })),
               ),

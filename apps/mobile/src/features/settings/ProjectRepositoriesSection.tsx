@@ -23,27 +23,18 @@ import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsSection } from "./components/SettingsSection";
 
-/**
- * The folders of one Solus codebase, in one section: the folders on the environment that
- * `member` names, then the folders on each other environment of the codebase, each with the name
- * of its environment below it.
- */
 export function ProjectRepositoriesSection(props: {
   readonly member: Pick<EnvironmentProject, "environmentId" | "trackedFolders">;
   readonly codebaseId: string;
   readonly title: string;
-  /** In the heading of the section, for example the menu of the codebase. */
   readonly trailing?: ReactNode;
-  /** Rows after the folders, for example an action that adds a folder. */
   readonly children?: ReactNode;
 }) {
   const { member, codebaseId } = props;
   const gt = useGT();
   const tracked = member.trackedFolders ?? [];
   const canEdit = useAtomValue(codebaseFolders.update.permissionAtom(member.environmentId));
-  // The record and the members of a codebase need the same permission.
   const canReadFiles = canEdit;
-  // Read from disk: the record holds the roots only.
   const listQuery = useEnvironmentQuery(
     canReadFiles
       ? codebaseFolders.listFolders({
@@ -53,9 +44,7 @@ export function ProjectRepositoriesSection(props: {
       : null,
   );
   const folders: ReadonlyArray<CodebaseFolderRow> = listQuery.data?.folders ?? tracked;
-  // A folder on a different environment is not a path of this one.
   const onMember = folders.filter((folder) => folder.otherHost === undefined);
-  // Only a workspace file's folders are offered: the rest is found without asking.
   const scanQuery = useEnvironmentQuery(
     canReadFiles
       ? codebaseFolders.scanFolders({
@@ -67,12 +56,9 @@ export function ProjectRepositoriesSection(props: {
   const suggested = suggestedTrackedFolders(onMember, scanQuery.data?.folders ?? []);
   const updateProject = useAtomCommand(codebaseFolders.update, { reportFailure: false });
   const [isSaving, setIsSaving] = useState(false);
-  // A save builds on the listed folders, so it waits for the list that follows the last one.
   const isBusy = isSaving || listQuery.isPending;
   const added = onMember.filter((folder) => folder.discovered !== true);
 
-  // One folder in or out: the server applies it to its own list, which another client may have
-  // changed while a confirmation was open here.
   const save = async (
     change: { readonly track: ProjectTrackedFolder } | { readonly untrack: CodebaseFolderRow },
   ) => {
@@ -142,7 +128,6 @@ export function ProjectRepositoriesSection(props: {
               : undefined
           }
           accessory={
-            // A repository inside the project folder is there for as long as it is on disk.
             folder.discovered === true ? undefined : (
               <Pressable
                 accessibilityRole="button"

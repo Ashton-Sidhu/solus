@@ -181,16 +181,6 @@ change.
 These encode behavior that stays and must pass without change, other than the
 places that set the fields directly:
 
-- `tests/unit/session-runtime-background-status.test.ts` (32 tests), including
-  "a command that outlives the next prompt stays stoppable, and its end reaches
-  the clients" and "Stop with nothing running tells the clients that no work
-  runs, and succeeds".
-- `tests/unit/session-runtime-mcp-task-hold.test.ts`
-- `tests/unit/provider-events-background-outcome.test.ts`
-- `tests/unit/codex-background-command-wake.test.ts`
-- `tests/unit/claude-steering.test.ts`
-- `tests/unit/session-orchestrator.test.ts`
-
 New tests:
 
 - Replace the run record with a fresh object while a task runs, then settle the
@@ -199,8 +189,7 @@ New tests:
 - A handoff with a task on the old thread: a prompt to the new provider does not
   steer into the old query (`hasOpenBackgroundQuery` filters by thread).
 
-Run them with `bun scripts/test-unit.ts <files>`, because some files mock
-`node:sqlite` through the runner. Typecheck with
+Typecheck with
 `bunx tsc --noEmit -p packages/server/tsconfig.json`.
 
 ## Risks

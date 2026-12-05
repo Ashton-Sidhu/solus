@@ -5,8 +5,6 @@ import { serverConnections } from '@solus/client-core/server-connections'
 import type { CheckoutChange, CheckoutSnapshot, CheckoutState } from '@solus/contracts/checkout'
 import type { GitCheckout } from '@solus/contracts/types'
 
-/** The one client projection of checkout identity. Status scans, session
- * attachments, and browser pages may supply fallbacks, never overwrite it. */
 export class CheckoutStore {
   private states = new SvelteMap<string, CheckoutState>()
   private generations = new Map<string, string>()
@@ -54,8 +52,6 @@ export class CheckoutStore {
 
   async ensure(serverId: string, cwd: string): Promise<void> {
     if (!cwd || cwd === '~' || this.get(serverId, cwd)) return
-    // The initial host snapshot may already contain this path. Wait for it
-    // before requesting the same identity again; a missing path still loads.
     await this.recoveries.get(serverId)?.catch(() => {})
     if (this.get(serverId, cwd)) return
     const key = hostKey(serverId, cwd)
@@ -73,7 +69,6 @@ export class CheckoutStore {
     }
     const stopEvents = subscribeAllHosts('git.checkoutChanged', (serverId, change) => this.apply(serverId, change))
     const stopConnections = serverConnections.onReadinessChange((serverId, status) => {
-      // Invalidate requests from the previous transport even on a failed reconnect.
       this.requests.set(serverId, (this.requests.get(serverId) ?? 0) + 1)
       this.recoveries.delete(serverId)
       if (status === 'ready') recover(serverId)

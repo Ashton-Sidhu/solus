@@ -11,17 +11,11 @@ import type { ObjectStore } from '../git-storage/object-store'
 import { R2ObjectStore } from '../git-storage/r2-object-store'
 import type { RepositoryProvider } from '../git-storage/repository-provider'
 
-/** Where the session repositories and their code bundles are. One switch makes both (docs/plans/session-storage.md decision 10). */
 export interface SessionRemoteStorage {
   repositories: RepositoryProvider
   code: ObjectStore
 }
 
-/**
- * The cloud storage of session repositories that `SOLUS_SESSION_STORAGE` names. The record service owns credentials;
- * hosts receive a single repository token or a URL for one object. `cloudflare-artifacts` needs both Artifacts and R2:
- * a missing setting stops the startup.
- */
 export async function sessionRemoteProvider(db: Db, env: NodeJS.ProcessEnv = process.env, requestFetch: typeof fetch = fetch): Promise<SessionRemoteStorage | null> {
   const kind = env.SOLUS_SESSION_STORAGE ?? 'off'
   if (kind === 'off') return null

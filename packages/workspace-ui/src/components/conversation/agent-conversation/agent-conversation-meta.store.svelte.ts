@@ -7,21 +7,6 @@ import { readSessionMeta } from '@solus/client-core/session-meta'
 
 type SolusApi = HostApi
 
-/**
- * Indexed metadata for agents shown in conversation cards: slug title, provider,
- * model and working directory. Where each exchange stands comes from the host's
- * orchestrator, not from here.
- *
- * These agents have no bound tab, so their metadata can't come from the tab
- * registry — it is hydrated from the session index, and re-hydrated when the
- * index names a tracked agent. An agent lives on whichever server its caller's
- * tab is bound to, so each agent is tracked against that tab's api and the topic
- * subscription is made once per distinct host.
- *
- * A transcript mounts every one of its cards in the same frame, so hydration
- * reads go through the batching meta reader: one `getSessionInfos` per host per
- * frame rather than one `getSessionInfo` per card.
- */
 class AgentConversationMetaStore {
   private metas = new SvelteMap<string, SessionMeta>()
   private apiByAgent = new Map<string, SolusApi>()
@@ -30,8 +15,6 @@ class AgentConversationMetaStore {
   private consumers = new Map<string, number>()
   private hydrationGeneration = new Map<string, number>()
   private subscribedServerIds = new Set<string>()
-  /** One stable hosts view per store, so the meta reader keeps one batch queue
-   *  for it. Answers with the api a card handed us for that host. */
   private readonly hosts = {
     resolveId: (serverId: string) => serverConnections.resolveId(serverId),
     apiFor: (serverId: string): Pick<HostApi, 'getSessionInfos'> =>
@@ -46,17 +29,13 @@ class AgentConversationMetaStore {
     if (this.subscribedServerIds.has(serverId)) return
     this.subscribedServerIds.add(serverId)
     this.eventsFor(serverId).subscribe('session.indexChanged', (event) => {
-      // Only tracked agents, so the map stays bounded by agents actually shown.
       for (const sessionId of event.sessionIds ?? []) {
         if (this.apiByAgent.has(sessionId)) void this.hydrate(sessionId)
       }
     })
   }
 
-  /** Retain an agent while at least one mounted card can display it. */
   retain(agentSessionId: string, api: SolusApi, serverId: string | undefined): () => void {
-    // An agent with no named host cannot be hydrated (see `hydrate`), so there
-    // is nothing for a subscription to feed either.
     if (serverId) {
       const resolvedServerId = serverConnections.resolveId(serverId)
       this.subscribe(resolvedServerId)

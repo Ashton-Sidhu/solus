@@ -2,7 +2,6 @@ import { SvelteMap } from 'svelte/reactivity'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { hostCatalog } from '@solus/client-core/host-catalog'
 import { unencryptedPasswordMessage } from '@solus/client-core/ssh-password'
-import { uplinkAccountSource } from '@solus/client-core/uplink-account'
 import type { ForwardedHost } from '@solus/contracts/remote-machines'
 import { hosts, serversStore } from '../../contexts'
 import { forwardsNewlyWaiting } from '../servers/lib/add-over-ssh'
@@ -13,33 +12,19 @@ interface Watcher {
   stop: () => void
 }
 
-/**
- * The machines a host reaches through an SSH forward it holds (docs/plans/host-routes.md
- * D7, D9), per host. Read with `hostsListForwarded` and kept current by
- * `host.forwardedHostsChanged`. On the machine that holds the forwards (the desktop's
- * own host), the saved routes of those hosts follow the forwards, so a forward that
- * opens again on a new port is still dialed.
- */
 class ForwardedHostsStore {
-  /** Absent until the host answers; an older host without the method stays absent. */
   readonly hostsByServer = new SvelteMap<string, ForwardedHost[]>()
-  /** The forwarded host an action runs on now, by installation id. */
   busyInstallationId = $state<string | null>(null)
-  /** The last action's error, by installation id. */
   readonly errorByInstallation = new SvelteMap<string, string>()
-  /** A forward of this device's host began to wait for a password. */
   onNeedsAuth: ((serverId: string, host: ForwardedHost) => void) | null = null
-  /** The forwards of this device's host that wait for a password, so each one asks once. */
   private waitingForAuth = new Set<string>()
   private readonly watchers = new Map<string, Watcher>()
-  /** Bumped by each read, so an older answer never overwrites a newer one. */
   private readonly readGenerations = new Map<string, number>()
 
   hostsFor(serverId: string): ForwardedHost[] | undefined {
     return this.hostsByServer.get(serverId)
   }
 
-  /** Reads the host now, and again on each change and each reconnect. The returned function stops it. */
   watch(serverId: string): () => void {
     const existing = this.watchers.get(serverId)
     if (existing) {
@@ -70,30 +55,16 @@ class ForwardedHostsStore {
       const forwarded = await serverConnections.apiFor(serverId).hostsListForwarded()
       if (this.readGenerations.get(serverId) === generation) this.apply(serverId, forwarded)
     } catch {
-      // An older host without forwards, or one that is not reachable: the section stays hidden.
     }
   }
 
   async remove(serverId: string, installationId: string, stopRemote: boolean): Promise<boolean> {
     return this.run(installationId, async () => {
       await serverConnections.apiFor(serverId).hostsRemoveForwarded({ installationId, stopRemote })
-      // The host sends the new list as well; reading it here shows the change when the event is late.
       await this.load(serverId)
     })
   }
 
-  /** Links the forwarded host to the account with a fresh ticket. The forward stays as a route (D9). */
-  async link(serverId: string, installationId: string): Promise<boolean> {
-    return this.run(installationId, async () => {
-      const link = await uplinkAccountSource()?.issueEnrollmentTicket()
-      if (!link) throw new Error('Solus Cloud did not give a link ticket. Sign in and try again.')
-      await serverConnections.apiFor(serverId).hostsLinkForwarded({ installationId, link })
-      await this.load(serverId)
-      void serversStore.refreshDirectory()
-    })
-  }
-
-  /** Gives a forward in `needs-auth` its password. A refusal comes back on the forward's own `error`. */
   async unlock(serverId: string, installationId: string, authSecret: string, holderName: string): Promise<boolean> {
     return this.run(installationId, async () => {
       if (!serverConnections.hasEncryptedConnection(serverId)) throw new Error(unencryptedPasswordMessage(holderName))
@@ -119,11 +90,9 @@ class ForwardedHostsStore {
 
   private apply(serverId: string, forwarded: ForwardedHost[]): void {
     this.hostsByServer.set(serverId, forwarded)
-    // Only the machine that holds the forwards can dial them, so only its known routes follow them.
     if (serverId !== hosts.device?.id) return
     for (const host of forwardsNewlyWaiting(forwarded, this.waitingForAuth)) this.onNeedsAuth?.(serverId, host)
     this.waitingForAuth = new Set(forwarded.filter((host) => host.state === 'needs-auth').map((host) => host.installationId))
-    // A connection whose forward moved is re-aimed when the catalog changes.
     hostCatalog.applyForwarded(forwarded)
   }
 }

@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The host addresses where a webhook takes requests (docs/webhooks.md): the
-   *  owner sees the URL at each one, copies it, removes an address, or adds one.
-   *  A request at an address that is not in the list gets 404. */
   import { Copy as CopyIcon, Plus as PlusIcon, X as XIcon } from "@lucide/svelte";
   import { HOST_ADDRESS_REACH, type HostAddressSource } from "@solus/contracts/host-addresses";
   import type { Webhook, WebhookUrl } from "@solus/contracts/webhooks";
@@ -19,7 +16,6 @@
     onCopy,
   }: {
     webhook: Webhook;
-    /** The owner's read: one URL for each host address. Null for another person. */
     urls: WebhookUrl[] | null;
     isOwner: boolean;
     disabled: boolean;

@@ -18,14 +18,6 @@ import {
 import { hostCommand } from "./host-command";
 import { solus } from "./runtime";
 
-/**
- * The folder list of T3's repositories section, from the codebases model
- * (docs/plans/codebases.md §10). The model owns each read: these atoms give
- * its answer for one codebase, as one host of the phone sees it, in the shape
- * that the T3 queries give. They are the demand that makes the model read the
- * members. The app reads the codebases themselves from its start
- * (`startSolus`).
- */
 
 interface CodebaseHostTarget {
   readonly environmentId: EnvironmentId;
@@ -51,7 +43,6 @@ function hostAnswer<A>(select: (hosts: readonly CodebaseHostMembers[], hostId: s
         let shown = read();
         let isDisposed = false;
         let stop: (() => void) | undefined;
-        // The model tells its listeners when a read starts. That must not occur during this read.
         queueMicrotask(() => {
           if (!isDisposed) stop = solus.codebases.watchMembers(codebaseId);
         });
@@ -84,15 +75,11 @@ function installationIdOf(hostId: string): string {
 }
 
 export const codebaseFolders = {
-  /** T3's `listFolders` for one codebase: the folders on the host, then the folders on each other host, with what is on each disk now. */
   listFolders: hostAnswer((hosts, hostId) => ({ folders: codebaseFolderRows(hosts, hostId) })),
-  /** The members of one codebase on one host with what the host says of each: a repository with no commit and a submodule cannot get a worktree. Null until the host answers. */
   members: hostAnswer((hosts, hostId) => codebaseMembersOf(onHost(hosts, hostId))),
-  /** T3's `scanFolders` for the roots on the host: the folders that their `.code-workspace` files list. */
   scanFolders: hostAnswer((hosts, hostId) => ({
     folders: codebaseScannedFolders(onHost(hosts, hostId)),
   })),
-  /** T3's project update for the folder list: one root of the codebase in or out. The host scans a new root. A root on a different host leaves by the installation id of its row. */
   update: hostCommand(
     "codebases.folders.update",
     "host.use",
@@ -117,10 +104,6 @@ export const codebaseFolders = {
   ),
 };
 
-/**
- * One read of the model whose answer a screen reads as a store snapshot: the
- * same object comes back until the answer changes.
- */
 function shownAnswers<A>() {
   const held = new Map<string, { revision: number; value: A }>();
   return (key: string, read: () => A): A => {
@@ -137,14 +120,12 @@ function shownAnswers<A>() {
 const folderCodebases = shownAnswers<readonly Codebase[]>();
 const pageCodebases = shownAnswers<ProjectPageCodebases>();
 
-/** The codebases that hold a folder on a host of this phone, by name: the folder is a root, or it is inside a root. */
 export function readFolderCodebases(hostId: string, path: string): readonly Codebase[] {
   return folderCodebases(JSON.stringify([hostId, path]), () =>
     solus.codebases.codebasesOfFolder(hostId, path),
   );
 }
 
-/** What the project page shows of codebases for the checkouts of one project. */
 export function readProjectPageCodebases(
   checkouts: readonly ProjectCheckout[],
 ): ProjectPageCodebases {
@@ -154,7 +135,6 @@ export function readProjectPageCodebases(
   );
 }
 
-/** Project-filter options and checkout paths for T3's existing PR list query. */
 export function usePullRequestCodebase(
   scope: string | undefined,
   environmentId: string | null,

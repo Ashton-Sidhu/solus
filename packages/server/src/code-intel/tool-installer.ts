@@ -11,10 +11,6 @@ export interface CodeIntelToolInstallDeps {
   run?(binary: string, args: string[]): Promise<void>
 }
 
-/**
- * Install a known adapter without ever accepting a command or argument from
- * the client. The adapter table is the installation allowlist.
- */
 export async function installCodeIntelTool(
   adapter: CodeIntelAdapter,
   deps: CodeIntelToolInstallDeps = {},

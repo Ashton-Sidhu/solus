@@ -5,8 +5,6 @@ import { comboHint } from '../../../../lib/keybindings/manifest'
 
 type ArtifactsShell = Pick<WorkspaceContext, 'focusedChatTabId' | 'sessionFor' | 'openArtifacts'>
 
-/** "Open threads", beside the focused conversation or as the destination.
- *  Offered only while a conversation has focus. */
 export function artifactsPaletteCommands(shell: ArtifactsShell): Command[] {
   const sessionId = shell.focusedChatTabId ? shell.sessionFor(shell.focusedChatTabId)?.id : undefined
   if (!sessionId) return []

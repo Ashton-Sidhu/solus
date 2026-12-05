@@ -1,20 +1,10 @@
-/**
- * The pull request search a code host is asked, in GitHub's own syntax.
- *
- * Two inputs reach it: the qualifiers typed in a list's search field, and the
- * choices made in the list's filter menus. Both go to the host, so a filter
- * narrows every page the host reads, not only the rows a client has loaded.
- * Shared by the workspace UI and the mobile app.
- */
 
 export type PrSearchReview = 'approved' | 'changes-requested' | 'review-required' | 'none'
 export type PrSearchChecks = 'passing' | 'failing'
 
 export interface PrSearchQualifiers {
-  /** Each inner list is one `label:` qualifier; a row needs one name from each. */
   labels?: string[][]
   excludedLabels?: string[]
-  /** A login, or `me` for the viewer. */
   author?: string
   draft?: 'only' | 'hide'
   review?: PrSearchReview
@@ -26,7 +16,6 @@ export interface PrSearchQuery {
   qualifiers: PrSearchQualifiers
 }
 
-/** What a list's filter menus chose, in the qualifiers' terms. */
 export interface PrMenuQualifiers {
   labels?: string[][]
   excludedLabels?: string[]
@@ -45,12 +34,6 @@ function quoted(name: string): string {
   return `"${name.replaceAll('"', '')}"`
 }
 
-/**
- * The query with the menu choices added. Labels add up, because every label
- * group must hold. The host takes one author and one draft state, so one
- * typed in the field wins over the menu's; the rows on screen are still
- * narrowed by both.
- */
 export function withMenuQualifiers(query: PrSearchQuery, menu: PrMenuQualifiers): PrSearchQuery {
   const typed = query.qualifiers
   const qualifiers: PrSearchQualifiers = { ...typed }
@@ -63,11 +46,6 @@ export function withMenuQualifiers(query: PrSearchQuery, menu: PrMenuQualifiers)
   return { text: query.text, qualifiers }
 }
 
-/**
- * The query the code host is asked. Empty when there is nothing to narrow by,
- * which is the signal to read the ordinary listing instead. `author:me`
- * becomes GitHub's `author:@me`, so the host resolves who "me" is.
- */
 export function hostSearchQuery(query: PrSearchQuery): string {
   const { qualifiers } = query
   const parts: string[] = []

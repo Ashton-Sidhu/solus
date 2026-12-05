@@ -94,7 +94,6 @@
     </div>
   {/if}
 
-  <!-- Not keyed: a rename must keep the row, and the focus inside it. -->
   {#each editor.visible as entry}
     <div
       data-term-row

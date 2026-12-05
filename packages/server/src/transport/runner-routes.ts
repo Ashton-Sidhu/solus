@@ -9,20 +9,10 @@ const log = createLogger('main', 'runner-routes')
 
 type RunnerPrincipal = Extract<Principal, { kind: 'runner' }>
 
-/** What the Solus API does with one delivered batch (sync/runner-intake.ts). */
 export interface RunnerDeliveryIntake {
   deliver: (runner: RunnerPrincipal, request: RunnerDeliverRequest) => Promise<RunnerDeliverResponse>
 }
 
-/**
- * The runner route (docs/plans/simplify-auth-and-sync.md §4.5, §4.6): the Solus API
- * only. A host delivers what a person's work produced with that person's delegated
- * token (plans/010-standard-oauth.md): the token names the person and, in `act`,
- * the host acting for them. A token for one organization delivers to that
- * organization; the owner's personal token delivers to their own scope
- * (`data/sessions/mirror-scope.ts`). The body's `hostId` must be that host: a host
- * cannot deliver as another. A host that does not speak this protocol is told to update.
- */
 export function registerRunnerRoutes<E extends Env>(app: Hono<E>, opts: {
   isApiMode?: boolean
   runner?: RunnerDeliveryIntake
@@ -46,10 +36,7 @@ export function registerRunnerRoutes<E extends Env>(app: Hono<E>, opts: {
       return null
     }
     const runner = { hostId: claims.act.host_id, ownerUserId: claims.sub, expiresAt: claims.exp * 1000 }
-    // A host acting for a person in one organization delivers to that organization.
     if (claims.access === 'org-member') return runnerPrincipalFor({ ...runner, organizationId: claims.organizationId })
-    // A personal host acting for its owner delivers their personal sessions to their own scope,
-    // which the token names (`sub`) and the body cannot (the rule of the session repository routes).
     if (claims.access === 'owner' && (!claims.hostKind || claims.hostKind === 'personal')) return runnerPrincipalFor({ ...runner, organizationId: personMirrorScope(claims.sub) })
     log.info('runner_token_rejected', { reason: 'no-delivery-scope' })
     return null

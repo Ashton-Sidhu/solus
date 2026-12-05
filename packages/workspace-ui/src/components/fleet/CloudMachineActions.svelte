@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** Icon-only lifecycle actions for a cloud machine (Start, Restart, Stop, Delete,
-   *  and optionally Open), with tooltips and an inline delete confirmation. */
   import { ArrowUpRight, LoaderCircle, Play, RotateCw, Square, Trash2, X } from "@lucide/svelte";
   import type { KnownHostUplink } from "@solus/client-core/known-host";
   import { managedHostsStore } from "../../contexts";

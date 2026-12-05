@@ -21,12 +21,6 @@ function isNotFoundError<T>(err: T): boolean {
   return parsed.success && parsed.data.status === 404
 }
 
-/**
- * Reuses a matching existing repository (by owner/name) instead of failing a
- * retry. An absent `owner` means the authenticated account — which is the only
- * owner every caller is guaranteed to be able to write to, and saves the client
- * having to discover whose credential the checkout actually uses.
- */
 async function ensureGithubRepository(
   client: GitHubClient,
   owner: string | undefined,
@@ -51,8 +45,6 @@ async function ensureGithubRepository(
   }
 }
 
-/** Adds a credential-free remote, or reuses one that already matches. Refuses
- *  to overwrite a remote pointing at a different repository. */
 async function ensureGitRemote(
   cwd: string,
   remoteName: string,
@@ -62,9 +54,6 @@ async function ensureGitRemote(
   const existingUrl = await runAsync('git', ['remote', 'get-url', remoteName], cwd).catch(() => null)
   if (existingUrl) {
     const parsed = parseRemoteUrl(existingUrl)
-    // The host is part of the identity: `gitlab.com/acme/widgets` is a
-    // different repository from `github.com/acme/widgets`, and publishing
-    // must never treat one as the other.
     const matches = !!parsed
       && parsed.host.toLowerCase() === 'github.com'
       && `${parsed.owner}/${parsed.repo}`.toLowerCase() === expectedFullName.toLowerCase()
@@ -81,8 +70,6 @@ async function ensureGitRemote(
   }
 }
 
-/** Pushes only when there is something to push — a freshly initialized
- *  repository with no commits publishes as a remote-only checkout. */
 async function pushInitialCommits(
   cwd: string,
   remoteName: string,
@@ -104,16 +91,9 @@ async function pushInitialCommits(
 export interface PublishRepositoryToGithubOptions extends GithubPublishRepositoryRequest {
   client: GitHubClient
   cwd: string
-  /** The GitHub token the host's HTTPS push uses; a member's push uses their own home. */
   token: string | null
 }
 
-/**
- * Creates or reuses a GitHub repository, adds a credential-free remote, and
- * pushes existing commits. Every stage resolves independently — a later
- * failure never hides an earlier stage's success (e.g. a created repository
- * URL survives a failed push, so the caller can show it and retry).
- */
 export async function publishRepositoryToGithub(
   options: PublishRepositoryToGithubOptions,
 ): Promise<GithubPublishRepositoryResult> {
@@ -123,8 +103,6 @@ export async function publishRepositoryToGithub(
     return { success: false, repository, remote: { status: 'skipped' }, push: { status: 'skipped' } }
   }
 
-  // GitHub hands back the HTTPS clone URL; the same retargeting the clone flow
-  // uses turns it into the protocol the user picked.
   const remoteUrl = applyCloneProtocol(repository.url, options.protocol)
   const remote = await ensureGitRemote(options.cwd, remoteName, remoteUrl, repository.fullName)
   if (remote.status === 'failed') {

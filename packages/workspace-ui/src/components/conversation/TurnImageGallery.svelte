@@ -12,8 +12,6 @@
   const options = { align: "start" as const, slidesToScroll: "auto" as const };
   const hasSlides = $derived(hasGallerySlides(messages));
 
-  // The children read their own messages. Count mounted slides rather than
-  // parsing every reply again when one message streams or a capture arrives.
   $effect(() => {
     const gallery = api;
     if (!gallery) return;

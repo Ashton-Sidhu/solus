@@ -10,10 +10,6 @@
     type NavItem,
   } from "./lib/minimap";
 
-  // Editor-mode message navigator: a rail of dashes (one per user message) in the
-  // reading gutter, anchored to the pane edge so sidebar resizing cannot shift
-  // the ticks within the gutter. Hover expands it into a preview list; clicking scrolls to the
-  // message. Only renders when the gutter is wide enough to clear the text.
   let {
     items,
     scrollEl,
@@ -42,7 +38,6 @@
 
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  // Missing historical nodes stay absent until the mounted window changes.
   let nodeMap = new Map<string, HTMLElement>();
   let firstMountedIndex = -1;
 
@@ -64,8 +59,6 @@
     const el = scrollEl;
     if (!el) return;
     paneWidth = el.clientWidth;
-    // At the very bottom the last message is "current" even if its top never
-    // crossed the active line (e.g. a short final message) — no rects needed.
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
     if (atBottom) {
       activeIndex = Math.max(0, items.length - 1);
@@ -84,13 +77,6 @@
       return;
     }
     const containerTop = el.getBoundingClientRect().top;
-    // Transcript windowing leaves older navigation items in the rail while
-    // their message nodes are not mounted. They are above the current window,
-    // not below its active line. Treating every missing node as +Infinity made
-    // the loop stop at item zero, so only the first and last ticks could become
-    // active on the web client.
-    // Lazy top reads: pickActiveIndex stops at the first message below the active
-    // line, so getBoundingClientRect is never called for messages past the fold.
     activeIndex = pickActiveIndex(
       items.length,
       (i) => {
@@ -103,8 +89,6 @@
     );
   }
 
-  // One layout read per frame, taken in the frame: a read in the DOM update
-  // that mounts a transcript forced its layout before the update finished.
   let recomputeFrame = 0;
   function scheduleRecompute() {
     if (recomputeFrame) return;
@@ -114,9 +98,6 @@
     });
   }
 
-  // Observe size + scroll on the container only (stable across streaming ticks).
-  // Guard on isActive: a ResizeObserver + scroll listener on a hidden tab's
-  // scroll container is wasted work that fires on every layout/scroll event.
   $effect(() => {
     const el = scrollEl;
     if (!el || !isActive) return;
@@ -131,8 +112,6 @@
     };
   });
 
-  // Paging can mount older messages without changing the navigation items.
-  // Returning to a hidden tab rebuilds its index after any deferred changes.
   $effect(() => {
     if (!isActive || !scrollEl) return;
     void items;

@@ -5,7 +5,6 @@ import { AppTextInput } from "./AppText";
 import { SecretRevealButton } from "./SecretRevealButton";
 import type { SecretTextInputProps } from "./SecretTextInput.types";
 
-/** Masked field for a value that must stay out of password managers and suggestions. */
 export function SecretTextInput({ onMount, secret = true, ...props }: SecretTextInputProps) {
   const [revealed, setRevealed] = useState(false);
   const returnKeyType = props.returnKeyType ?? "done";

@@ -1,7 +1,4 @@
-/** Where a lifted card would land: which column, and at what index among that
- *  column's remaining visible cards. */
 export interface DropTarget {
-  /** A board column's id (`BoardColumn.id`). */
   columnId: string
   index: number
 }
@@ -9,12 +6,8 @@ export interface DropTarget {
 export interface DragState {
   taskId: string
   from: string
-  /** The lifted card's own box, so the floating copy is the same size as the
-   *  hole it left rather than a generic ghost. */
   width: number
   height: number
-  /** Grab point inside the card, so it stays under the same pixel it was
-   *  picked up by however far it travels. */
   offsetX: number
   offsetY: number
   x: number
@@ -22,33 +15,17 @@ export interface DragState {
 }
 
 interface Wiring {
-  /** The ids of the board's columns, left to right. */
   columns: () => string[]
-  /** A column's visible task ids, in render order. */
   idsIn: (columnId: string) => string[]
   onDrop: (taskId: string, from: string, target: DropTarget) => void
 }
 
-// A press has to travel this far before it becomes a drag, so a click on a card
-// still opens it and a slightly unsteady hand doesn't reorder the board.
+
 const DRAG_THRESHOLD_PX = 5
 
-/**
- * Pointer-driven card dragging for the kanban board ("Tasks page" spec, board
- * layout).
- *
- * HTML5 drag-and-drop can only say *which element* you are over; the spec's
- * board also has to say *where between two cards* the drop will land, and to
- * render the lifted card tilted under the cursor. Both need live geometry, so
- * this drives the drag from raw pointer events and measures the cards itself.
- */
 export class BoardDrag {
-  /** The in-flight drag, or null when nothing is moving. */
   drag = $state<DragState | null>(null)
-  /** The slot the drop would take. Survives a moment outside any column so the
-   *  preview doesn't flicker when the cursor crosses a gap. */
   target = $state<DropTarget | null>(null)
-  /** The card that just moved, ringed briefly so the eye can follow it. */
   flashId = $state<string | null>(null)
 
   #wiring: Wiring
@@ -64,20 +41,16 @@ export class BoardDrag {
     this.#wiring = wiring
   }
 
-  /** Svelte action: give the controller a card's element to measure. */
   card = (node: HTMLElement, taskId: string) => {
     this.#cards.set(taskId, node)
     return { destroy: () => this.#cards.delete(taskId) }
   }
 
-  /** Svelte action: give the controller a column well's element to hit-test. */
   column = (node: HTMLElement, columnId: string) => {
     this.#columns.set(columnId, node)
     return { destroy: () => this.#columns.delete(columnId) }
   }
 
-  /** Arm a drag on pointer-down. Nothing visible happens until the pointer
-   *  actually travels — see `DRAG_THRESHOLD_PX`. */
   press(event: PointerEvent, taskId: string, from: string): void {
     if (event.button !== 0) return
     const node = this.#cards.get(taskId)
@@ -90,19 +63,12 @@ export class BoardDrag {
     window.addEventListener('pointercancel', this.#onUp)
   }
 
-  /**
-   * Whether the click now arriving is the tail of a drag rather than a real
-   * click. A pointer-up always fires a click, and opening the task you just
-   * finished rearranging is the one thing a drag must not do.
-   */
   swallowsClick(): boolean {
     if (!this.#justDragged) return false
     this.#justDragged = false
     return true
   }
 
-  /** Ring a card as if it had just been dropped there — the keyboard moves use
-   *  this so a card moved without the pointer is just as easy to follow. */
   flash(taskId: string): void {
     this.flashId = taskId
     clearTimeout(this.#flashTimer)
@@ -124,8 +90,6 @@ export class BoardDrag {
       const travelled =
         Math.abs(event.clientX - pending.startX) + Math.abs(event.clientY - pending.startY)
       if (travelled < DRAG_THRESHOLD_PX) return
-      // Text selection and an I-beam across a board being rearranged read as a
-      // bug, so the whole document commits to the drag for its duration.
       document.body.style.userSelect = 'none'
       document.body.style.cursor = 'grabbing'
       this.drag = {
@@ -150,11 +114,6 @@ export class BoardDrag {
     this.target = this.#hitTest(event.clientX, event.clientY) ?? this.target
   }
 
-  /**
-   * Which column and slot the cursor is over. The column is whichever one the
-   * cursor is horizontally inside, falling back to the nearest — dragging above
-   * the columns or into the gap between two still has an obvious intent.
-   */
   #hitTest(x: number, y: number): DropTarget | null {
     const drag = this.drag
     if (!drag) return null
@@ -177,8 +136,6 @@ export class BoardDrag {
     const columnId = inside ?? nearest
     if (columnId === null) return null
 
-    // Index by card midpoints: the drop lands above the first card whose middle
-    // the cursor has passed, which is the rule the placeholder draws.
     const ids = this.#wiring.idsIn(columnId).filter((id) => id !== drag.taskId)
     let index = ids.length
     for (let i = 0; i < ids.length; i++) {

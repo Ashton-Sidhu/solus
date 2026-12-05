@@ -18,37 +18,13 @@ import { loadTask } from './task-store'
 const log = createLogger('main', 'task-done-on-merge')
 
 export interface MergedPullRequestCompletion {
-  /** The code host's `updatedAt` of the merged pull request, for the log. */
   mergedAt: string
-  /** Whether a Solus session is still mid-turn. Work merged under a session
-   *  that is still working is not finished yet; the next poll asks again. */
   isSessionBusy: (sessionId: string) => boolean
   isMerged?: (target: PrLinkTarget) => Promise<boolean>
 }
 
 const taskIdRowSchema = z.object({ issue_id: z.string() })
 
-/**
- * Finish the work a merged pull request finished: move each task that links it
- * to the category `done` on its provider.
- *
- * A task is done when every pull request it links is merged. The pull request
- * named here is known merged. A task's other links answer from what PR sync
- * last saw, never from the network; a link it has not seen merged leaves the
- * task alone (`linkedPullRequestIsMerged`).
- *
- * A task has no project of its own, and its sources are the person's
- * (docs/tasks.md). The link is the request: a task that links the pull
- * request, itself or through a working session, asked Solus to finish it. The
- * pull request's project can say no: a project of this host (a listed
- * project, or the checkout of one of the task's working sessions) whose
- * `origin` is the pull request's repository and that sets `taskDoneOnMerge` to
- * false leaves the task alone.
- *
- * This is the one place the rule lives. Called by the merge handler, which has
- * authoritative success, and by `PrSync` for a merge made outside Solus. A
- * provider that refuses the move is logged, and the other tasks still move.
- */
 export async function completeTasksForMergedPullRequest(
   scope: RecordScope,
   repositoryScope: string,
@@ -59,8 +35,6 @@ export async function completeTasksForMergedPullRequest(
   const db = getDatabase()
   const repository = repositoryScope.toLowerCase()
   const inScope = scopeClause(scope, sql`resource_links.organization_id`)
-  // A task links the pull request itself, or reads it through a session that
-  // owns the link (docs/plans/session-pull-requests.md).
   const rows = taskIdRowSchema.array().parse(await db.all(sql`
     SELECT DISTINCT resource_links.source_id AS issue_id FROM ${resourceLinks}
     WHERE ${inScope} AND resource_links.source_kind = 'issue' AND (
@@ -78,7 +52,6 @@ export async function completeTasksForMergedPullRequest(
   const completed: string[] = []
   for (const { issue_id: taskId } of rows) {
     const task = await loadTask(taskId)
-    // A task this host never read has no copy to judge.
     if (!task || task.category === 'done') continue
     const working = ((await taskSessions(scope, taskId))[taskId] ?? []).filter((link) => link.role !== 'referenced')
     const sessionIds = working.map((link) => link.sessionId)
@@ -110,12 +83,6 @@ export async function completeTasksForMergedPullRequest(
   return completed
 }
 
-/**
- * Whether the pull request's project sets `taskDoneOnMerge` to false: a
- * listed project of this host, or the project of one of these checkouts,
- * whose `origin` is `repository`. Only a project that turned the rule off
- * asks git for its origin.
- */
 async function projectTurnedRuleOff(repository: string, checkoutPaths: readonly string[]): Promise<boolean> {
   const listed = (await listProjects()).map((project) => project.path)
   for (const root of new Set([...checkoutPaths.map(worktreeProjectRoot), ...listed])) {

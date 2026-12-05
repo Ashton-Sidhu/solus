@@ -4,12 +4,18 @@ import type { CodebaseMark } from "@solus/contracts/codebase-badge";
 import { T, useGT } from "gt-react-native";
 import type { ReactNode } from "react";
 import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
-import Animated, { useAnimatedStyle, type AnimatedStyle } from "react-native-reanimated";
+import Animated, {
+  FadeOut,
+  ReduceMotion,
+  useAnimatedStyle,
+  type AnimatedStyle,
+} from "react-native-reanimated";
 import { Platform, Pressable, View, type ViewStyle } from "react-native";
 import { NativeScrollEdgeEffectsContext } from "../../native/NativeScrollViewMarker";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
 import { AppText as Text } from "../../components/ui/AppText";
 export const SHORT_DRAFT_VIEWPORT_HEIGHT = 380;
+const DRAFT_HERO_EXITING = FadeOut.duration(140).reduceMotion(ReduceMotion.System);
 const HEADING_PROJECT_SLOT = "\uE000";
 export function NewTaskProjectHero(props: {
   title: string;
@@ -145,8 +151,6 @@ export function DraftViewport({
   children: ReactNode;
 }) {
   const { height } = useReanimatedKeyboardAnimation();
-  // Keep the heading in place as the composer grows. The smaller scroll viewport
-  // still lets the user reach the project and host above a tall composer.
   const heroLayout = useAnimatedStyle(() => ({
     minHeight: Math.max(0, heroLayoutHeight + height.value),
   }));
@@ -156,6 +160,7 @@ export function DraftViewport({
     >
       <Animated.View
         collapsable={false}
+        exiting={DRAFT_HERO_EXITING}
         style={[
           {
             position: "absolute",

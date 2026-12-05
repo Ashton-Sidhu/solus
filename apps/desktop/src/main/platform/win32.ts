@@ -17,8 +17,6 @@ import { windowsAppLaunchers } from './win32-app-launchers'
 const log = createLogger('main', 'platform-win32')
 const LINK_SCHEME = 'solus'
 
-/** The notification area draws 16px icons at 100% scale. Windows scales a
- *  1024px source down badly, so give it one sharp size per common display scale. */
 const TRAY_SCALES = [1, 1.25, 1.5, 2]
 
 export const win32Platform: DesktopPlatform = {
@@ -26,13 +24,9 @@ export const win32Platform: DesktopPlatform = {
   keys: WINDOWS_KEYS,
 
   prepare(app) {
-    // Windows groups taskbar buttons and notifications by this id; it must
-    // match the installer's `appId`.
     app.setAppUserModelId('com.solus.app')
   },
   ready() {
-    // The default menu bar shows File/Edit/View above the workspace, and its
-    // Alt mnemonics take Alt+F, Alt+E, Alt+V, Alt+W, and Alt+H.
     Menu.setApplicationMenu(null)
   },
   singleInstance: true,
@@ -40,9 +34,6 @@ export const win32Platform: DesktopPlatform = {
   windowOptions: {},
 
   bringToFront(app, window) {
-    // Windows refuses focus to a background app; the global shortcut gives it
-    // the right to take the foreground, and moveTop raises it above the window
-    // that had focus.
     app.focus()
     window.moveTop()
   },
@@ -58,11 +49,8 @@ export const win32Platform: DesktopPlatform = {
     }
     return icon
   },
-  // A Windows tray icon opens its menu on a right click only.
   trayShowsOnClick: true,
   setActivityBadge(_app, window, count, description) {
-    // `setBadgeCount` does nothing on Windows; the count is an overlay icon on
-    // the taskbar button.
     if (!window) return
     if (count === 0) {
       window.setOverlayIcon(null, '')
@@ -73,14 +61,11 @@ export const win32Platform: DesktopPlatform = {
   },
   appBadgesOnOwnWindow: true,
   async setOpenAtLogin(app, isOn, install) {
-    // The Run key starts this program with these arguments; a development run needs the app's folder first.
     app.setLoginItemSettings({ openAtLogin: isOn, path: install.executablePath, args: [...install.launchArguments, install.loginArgument] })
     return 'done'
   },
 
   terminal: {
-    // Windows has no tmux: each request opens its own window, and the one
-    // terminal choice is named for what it opens.
     async resolve() {
       const { name } = windowsTerminalLaunch(await windowsTerminalPrograms(), '', undefined)
       return { id: 'default-terminal', name, source: 'fallback' }
@@ -91,14 +76,12 @@ export const win32Platform: DesktopPlatform = {
       const quote = (value: string) => `'${value.replace(/'/g, "''")}'`
       const command = `$env:SOLUS_TERMINAL_ID=${quote(randomUUID())}; $env:SOLUS_SESSION_ID=${quote(request.sessionId ?? '')}; $env:SOLUS_TERMINAL_CWD=${quote(cwd ?? '')}; ${request.command}`
       const launch = windowsTerminalLaunch(await windowsTerminalPrograms(), command, cwd)
-      // Detached gives a console program its own window.
       return startDetached(launch.file, launch.args, cwd, launch.name)
     },
     async detect() {
       const { name } = await win32Platform.terminal.resolve('default-terminal')
       return [{ id: 'default-terminal', name }]
     },
-    // The terminal opens PowerShell in the folder.
     shellCommand: () => '',
     hidesAppAfterLaunch: false,
   },
@@ -111,22 +94,17 @@ export const win32Platform: DesktopPlatform = {
     open(app, filePaths, cliPath) {
       const program = editorProgram(app, cliPath)
       if (!program) { log.warn('editor_not_installed', { editorId: app.id }); return Promise.resolve(false) }
-      // An editor may run until the user closes it, so this answers when it starts.
       return startDetached(program, [...(app.args ?? []), ...filePaths], undefined, app.name)
     },
   },
 
   appLaunchers: (install) => windowsAppLaunchers(install, shell),
-  // The person's own classes key (`HKCU\\Software\\Classes\\solus`) runs this program with the link.
-  // Each launch writes it again, because an update moves the program to a new folder.
   async registerLinkScheme(app, install) {
     if (!install.isPackaged) return
     if (!app.setAsDefaultProtocolClient(LINK_SCHEME)) log.warn('link_scheme_register_failed', { scheme: LINK_SCHEME })
   },
 
   async captureScreen(path) {
-    // Windows gives an app no region picker to wait on, so a capture takes the
-    // whole display under the pointer at its native pixels.
     const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
     const thumbnailSize = {
       width: Math.round(display.size.width * display.scaleFactor),
@@ -140,8 +118,6 @@ export const win32Platform: DesktopPlatform = {
   },
 }
 
-/** Windows Terminal and PowerShell, from the CLI PATH. Windows Terminal's
- *  `wt.exe` is an app execution alias under WindowsApps, which is on PATH. */
 async function windowsTerminalPrograms(): Promise<WindowsTerminalPrograms> {
   const path = await warmCliPath()
   return {
@@ -150,8 +126,6 @@ async function windowsTerminalPrograms(): Promise<WindowsTerminalPrograms> {
   }
 }
 
-/** A GUI editor's program: its install folder first, because the command on
- *  PATH is a `.cmd` that Node cannot start; then a PATH program. */
 function editorProgram(app: EditorApp, cliPath: string): string | null {
   const installed = windowsEditorProgram(app, windowsInstallRoots(process.env))
   if (installed) return installed

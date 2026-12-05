@@ -5,10 +5,8 @@ const { getDefaultConfig } = require("expo/metro-config");
 const { withUniwindConfig } = require("uniwind/metro");
 const extraThemes = require("./generated-uniwind-theme-names.json");
 
-// Lazy bundling names each split bundle by its path from this folder, so a dynamic import of a file in
-// ../../packages is requested as `/../../packages/...`. The URL drops the `../..`: Metro then fails to
-// find the file, or serves the same path under ./packages (T3's contracts/src/settings.ts for
-// `@solus/contracts/settings`). Release builds keep dynamic imports in the main bundle; dev does too.
+
+
 process.env.EXPO_NO_METRO_LAZY ??= "1";
 
 /** @type {import("expo/metro-config").MetroConfig} */
@@ -28,7 +26,6 @@ config.resolver.resolveRequest = (context, name, platform) => {
   const resolve = resolveUpstream ?? context.resolveRequest;
   if (name.startsWith("@solus-mobile/"))
     return resolve(context, path.join(solusMobile, name.slice("@solus-mobile/".length)), platform);
-  // The host cards share the mounted appearance provider and the fork's native controls.
   if (context.originModulePath.startsWith(solusMobile + path.sep) && name.startsWith(".")) {
     const source = path.relative(
       solusMobile,
@@ -43,7 +40,6 @@ config.resolver.resolveRequest = (context, name, platform) => {
     }[source];
     if (shared) return resolve(context, path.join(__dirname, "src", shared), platform);
   }
-  // Native packages and React must use the version installed in this binary.
   if (
     context.originModulePath.startsWith(solusRoot + path.sep) &&
     !context.originModulePath.startsWith(workspaceRoot + path.sep) &&

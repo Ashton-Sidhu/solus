@@ -12,15 +12,6 @@ import { loadWork } from './works'
 
 const log = createLogger('folio', 'artifact-stills.ts')
 
-/**
- * A small picture of each `artifact` work, for the cards that show what a
- * session made (docs/plans/session-artifacts.md). An artifact draws itself
- * with script, so its HTML and its text preview say nothing of what it shows;
- * a still of its render does. The host takes one for each appearance the
- * first time a reader lists the work, and again when its content changes.
- * The pictures are assets; a small file named by the work and its content
- * hash points at them.
- */
 
 const stillsSchema = z.object({ light: z.string(), dark: z.string() })
 
@@ -28,7 +19,6 @@ function pointerPath(workId: string, contentHash: string): string {
   return join(dataDir(), 'artifact-stills', `${encodeURIComponent(workId)}.${encodeURIComponent(contentHash)}.json`)
 }
 
-/** The stills of this content of the work. Null before the host took them. */
 export async function readArtifactStills(workId: string, contentHash: string): Promise<ArtifactStills | null> {
   try {
     return stillsSchema.parse(JSON.parse(await readFile(pointerPath(workId, contentHash), 'utf8')))
@@ -37,16 +27,9 @@ export async function readArtifactStills(workId: string, contentHash: string): P
   }
 }
 
-/** The content each still was asked for, taken or failed: a reader that lists the work again asks for nothing more until a restart. */
 const asked = new Set<string>()
-/** One render at a time: each opens a page of the headless browser. */
 let queue: Promise<void> = Promise.resolve()
 
-/**
- * Take the stills of this content of the work after every still asked for
- * before it, then call `onTaken`. Nothing happens on a host with no headless
- * browser: its cards keep their icon.
- */
 export function requestArtifactStills(scope: RecordScope, workId: string, contentHash: string, onTaken: () => void): void {
   const key = `${workId} ${contentHash}`
   if (asked.has(key) || !browserHeadlessHost()) return
@@ -62,7 +45,6 @@ export function requestArtifactStills(scope: RecordScope, workId: string, conten
 
 async function takeStills(scope: RecordScope, workId: string, contentHash: string): Promise<boolean> {
   const work = await loadWork(scope, workId)
-  // The work changed or went while it waited; a read of its new content asks again.
   if (!work || work.contentHash !== contentHash || !work.content.trim()) return false
   const stills: ArtifactStills = {
     light: await storeStill(work.content, 'light'),

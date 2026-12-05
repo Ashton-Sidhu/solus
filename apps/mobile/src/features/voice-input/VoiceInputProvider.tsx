@@ -35,7 +35,6 @@ import {
   releaseAudioSession,
 } from "../../lib/audioSession";
 
-// The native constructor expects platform-flattened options, as built by useAudioRecorder.
 const { ios: IOS_RECORDING_OPTIONS, android: ANDROID_RECORDING_OPTIONS } =
   RecordingPresets.HIGH_QUALITY;
 const VOICE_RECORDING_OPTIONS = {
@@ -50,14 +49,12 @@ const VOICE_RECORDING_OPTIONS = {
 function keepScreenAwake(tag: string): () => void {
   const activation = activateKeepAwakeAsync(tag);
   void activation.catch(() => {});
-  // Release after activation settles, even if the recording ends immediately.
   return () => void activation.then(() => deactivateKeepAwake(tag)).catch(() => {});
 }
 
 export const deviceMicrophoneOrder = (saved?: ReadonlyArray<MicrophoneEntry>) =>
   microphoneOrder(saved, Platform.OS === "android" ? "android" : "ios");
 
-/** "checking" until the first availability probe settles; re-probed on foreground. */
 export const localVoiceTranscriberAtom = makePermissionStatusAtom<
   VoiceTranscriber | null | "checking"
 >({
@@ -73,13 +70,8 @@ const voiceInputAvailableAtom = Atom.make((get) => {
   return transcriber !== null && transcriber !== "checking";
 });
 
-/**
- * The app has one microphone and one dictation at a time, so the session
- * lives for the registry's lifetime rather than any screen's.
- */
 export const voiceInputAtom = Atom.make((get) => {
   const registry = get.registry;
-  // Mounted so the recorder can read known microphones synchronously.
   get.mount(mobilePreferencesAtom);
   const audioLevels = makeMutable<ReadonlyArray<number>>(
     Array<number>(VOICE_WAVEFORM_SAMPLE_COUNT).fill(0),

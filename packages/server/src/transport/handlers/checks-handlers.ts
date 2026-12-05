@@ -7,27 +7,14 @@ import { prIndex } from '../../prs/pr-index'
 import type { SolusServer } from '../server'
 
 const log = createLogger('main', 'checks-handlers')
-/** How long a pull request's checks are shared before the next read asks again. */
 const STALE_MS = 30_000
-/** A number not read for this long is forgotten. */
 const FORGET_MS = 10 * STALE_MS
-/** Repositories held at once; the one read least recently goes first. */
 const CACHE_CAPACITY = 64
 
-/**
- * What the reads learned about a repository's pull requests — not where the
- * check runs are kept. Those live on each `PullRequest` in `PrIndex`, because
- * a pull request's checks are a fact about that pull request.
- *
- * Each pull request has its own read time, so a read asks the code host only
- * for the numbers it names that are unknown or stale. A number that no read
- * names again costs nothing.
- */
 interface RepoChecksCache {
   repo: RepoRef
   provider: Provider
   readAt: Map<number, number>
-  /** The read in flight for each number; true when that read failed. */
   reading: Map<number, Promise<boolean>>
 }
 
@@ -36,7 +23,6 @@ const caches = new Map<string, RepoChecksCache>()
 function ensureCache(repo: RepoRef, provider: Provider): RepoChecksCache {
   const key = repoKey(repo)
   const cache = caches.get(key) ?? { repo, provider, readAt: new Map(), reading: new Map() }
-  // A Map keeps insertion order: moved to the end, the oldest stays first.
   caches.delete(key)
   caches.set(key, cache)
   const oldest = caches.keys().next()
@@ -44,8 +30,6 @@ function ensureCache(repo: RepoRef, provider: Provider): RepoChecksCache {
   return cache
 }
 
-/** Reads the stale numbers in one call, shares a read already in flight, and
- *  answers whether any read of these numbers failed. */
 async function readChecks(cache: RepoChecksCache, numbers: readonly number[]): Promise<boolean> {
   const now = Date.now()
   for (const [number, readAt] of cache.readAt) if (now - readAt >= FORGET_MS) cache.readAt.delete(number)
@@ -77,12 +61,6 @@ interface ChecksHandlersDeps {
   resolveReviewTarget?: typeof reviewTargetForRepo
 }
 
-/**
- * Check runs as a read. A list asks for the rows it shows and gets the checks
- * of those rows only; an answer younger than `STALE_MS` is shared. An open
- * review pane's checks are kept fresh by PR sync (docs/plans/pr-sync.md), not
- * by this handler.
- */
 export function registerChecksHandlers(server: SolusServer, deps: ChecksHandlersDeps = {}): void {
   const resolveReviewTarget = deps.resolveReviewTarget ?? reviewTargetForRepo
   server.register('prChecks', async (args) => {

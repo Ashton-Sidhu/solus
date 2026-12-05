@@ -1,6 +1,5 @@
 import type { VcsRef } from "@t3tools/contracts";
 
-/** An empty base is automatic: the project's default branch, else `main` or `master`. */
 export function scheduledTaskWorktreeBaseRef(
   baseRef: string,
   refs: ReadonlyArray<Pick<VcsRef, "name" | "isDefault">>,

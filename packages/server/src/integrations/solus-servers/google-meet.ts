@@ -2,24 +2,15 @@ import { z } from 'zod'
 import { GoogleSolusServer } from './google'
 import { solusTool, vendorJson, type SolusToolContext } from './solus-server'
 
-/**
- * Google Meet as a Solus MCP server (docs/plans/mcp-integrations.md §13.6),
- * over the Meet REST API v2. The tools create a meeting, read one, end its
- * call, and read what past calls left: participants, transcripts, and
- * recordings. A transcript reads as `name: text` lines, not Meet's entries.
- */
 
 const API = 'https://meet.googleapis.com/v2'
 
-/** `meetings.space.created` creates and ends meetings this app made; `meetings.space.readonly` reads any meeting the user can see. */
 export const GOOGLE_MEET_SCOPES = [
   'https://www.googleapis.com/auth/meetings.space.created',
   'https://www.googleapis.com/auth/meetings.space.readonly',
 ] as const
 
-/** A transcript stops at this many characters, so it fits one tool result. */
 const TRANSCRIPT_MAX_CHARS = 50_000
-/** Participants are read for names up to this many pages; a name not found stays a resource name. */
 const PARTICIPANT_MAX_PAGES = 4
 
 const meeting = z.string().min(1).describe('A meeting as a space name (spaces/abc), a meeting code (abc-mnop-xyz), or a link (https://meet.google.com/abc-mnop-xyz).')
@@ -27,11 +18,9 @@ const conferenceRecord = z.string().regex(/^(conferenceRecords\/)?[\w-]+$/).desc
 const pageSize = z.number().int().min(1).max(100).default(25)
 const pageToken = z.string().optional().describe('The nextPageToken of an earlier answer, for the next page.')
 
-/** The space name for a meeting, which Meet also takes as `spaces/{meeting code}`. */
 function spaceName(input: string): string {
   const text = input.trim()
   const code = URL.canParse(text) ? new URL(text).pathname.replace(/^\/+|\/+$/g, '') : text.replace(/^spaces\//, '')
-  // The pattern keeps the name inside the Meet API path.
   if (!/^[\w-]+$/.test(code)) throw new Error(`Not a meeting: ${input}`)
   return `spaces/${code}`
 }
@@ -64,7 +53,6 @@ const entriesSchema = z.object({
   nextPageToken: z.string().optional(),
 })
 
-/** Display names by participant resource name, for one conference record. */
 async function participantNames({ fetch }: SolusToolContext, record: string): Promise<Map<string, string>> {
   const names = new Map<string, string>()
   let token: string | undefined
@@ -171,7 +159,6 @@ export const googleMeetServer = new GoogleSolusServer({
       readOnly: true,
       destructive: false,
       run: async (input, context) => {
-        // Entries name participants by resource name; the call's participant list gives their display names.
         const names = await participantNames(context, input.transcript.split('/transcripts/')[0])
         const lines: string[] = []
         let length = 0

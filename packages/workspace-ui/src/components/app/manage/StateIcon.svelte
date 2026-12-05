@@ -4,24 +4,14 @@
   import { DOT_MATRIX_BOX_PX } from "../../ui/lib/dot-matrix";
   import type { ManageState } from "./lib/states";
 
-  /**
-   * The one mark for how a thing of the Manage page stands: an app, a call, a
-   * run, a step, a version, a delivery. It draws the session marks
-   * (`SessionStatusGlyph`, `getAttentionMark`), so a reader learns one set of
-   * marks for sessions and apps. A state is never a word beside the mark: with
-   * a `label` it is read aloud and shown on hover; without one the text beside
-   * it says the state.
-   */
   interface Props {
     state: ManageState;
     label?: string;
-    /** The box of the mark, in px. A dot mark fills it as a 16px line glyph does. */
     size?: number;
     class?: string;
   }
   let { state, label, size = 16, class: className = "" }: Props = $props();
 
-  /** The grid of a dot mark is the drawn circle of a line glyph: 13px in a 16px box. */
   const dotBox = $derived((size * DOT_MATRIX_BOX_PX) / 16);
 </script>
 

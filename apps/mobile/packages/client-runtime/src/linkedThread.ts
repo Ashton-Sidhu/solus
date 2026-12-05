@@ -26,32 +26,20 @@ import {
   type ThreadStreamState,
 } from "./state/threadStream.ts";
 
-/** A thread on a linked environment, read through the environment that holds the link. */
 export interface LinkedThreadTarget {
-  /** The environment this client is connected to, which reads the thread over its link. */
   readonly viaEnvironmentId: EnvironmentId;
-  /** The linked environment the thread lives in. */
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-  /** What to call the linked environment and the thread until the first page names them. */
   readonly label: string;
   readonly title: string | null;
 }
 
 export type LinkedThreadOpen = "direct" | "linked" | "unavailable";
 
-/**
- * How a client opens a thread on `environmentId` that a thread or link in `viaEnvironmentId`
- * points at. A connection of the client's own always wins, since it can do more than read. Without
- * one, the environment holding the link reads it. A saved environment that neither answers nor is
- * linked still opens directly, where the client says it is offline.
- */
 export function resolveLinkedThreadOpen(input: {
   readonly environmentId: EnvironmentId;
   readonly viaEnvironmentId: EnvironmentId;
-  /** The client's own saved connection to `environmentId`, when it has one. */
   readonly own: { readonly connected: boolean } | undefined;
-  /** Whether `viaEnvironmentId` holds a link to `environmentId`. */
   readonly linked: boolean;
 }): LinkedThreadOpen {
   if (input.environmentId === input.viaEnvironmentId) return "direct";
@@ -61,25 +49,14 @@ export function resolveLinkedThreadOpen(input: {
 }
 
 export type LinkedEnvironmentConnection =
-  /** This client paired with the linked environment and saved it. */
   | { readonly type: "connected" }
-  /** No address the linking environment knows answers from this device. */
   | { readonly type: "unreachable"; readonly label: string }
-  /** The user pairs with a code of their own, in the add-environment flow, with this filled in. */
   | { readonly type: "manual"; readonly label: string; readonly host: string | null };
 
-/**
- * Connects this client to a linked environment. The linking environment asks it for a one-time
- * pairing over a full-access link, and the client redeems that at an address it can reach itself.
- * Anything short of that leaves the user to pair by hand.
- */
 export async function connectLinkedEnvironment(options: {
   readonly label: string;
-  /** Asks the linking environment for a pairing; null when it could not answer. */
   readonly requestPairing: () => Promise<PeerLinkClientPairingResult | null>;
-  /** Whether an address answers this device as the linked environment. */
   readonly reaches: (host: string) => Promise<boolean>;
-  /** Pairs at `host` with the one-time credential and saves the environment. */
   readonly pair: (input: {
     readonly host: string;
     readonly pairingCode: string;
@@ -88,7 +65,6 @@ export async function connectLinkedEnvironment(options: {
   const pairing = await options.requestPairing();
   if (pairing === null) return { type: "manual", label: options.label, host: null };
   const { label, urls } = pairing;
-  // Asked together, taken in the linking environment's order of preference.
   const probes = urls.map((url) =>
     options.reaches(url).then(
       (reached) => (reached ? url : null),
@@ -114,7 +90,6 @@ const hasStringField = <K extends string>(value: unknown, key: K): value is Reco
   value !== null &&
   typeof (value as Record<string, unknown>)[key] === "string";
 
-/** Whether a failed read can succeed later with nothing changed: the linked environment was only out of reach. */
 const isLinkedThreadUnreachable = (error: unknown): boolean =>
   hasStringField(error, "_tag") &&
   error._tag === "PeerLinkThreadReadError" &&
@@ -124,14 +99,9 @@ const isLinkedThreadUnreachable = (error: unknown): boolean =>
 export interface LinkedThreadFailure {
   readonly title: string;
   readonly detail: string;
-  /** Whether reading again can succeed without the user changing something first. */
   readonly retryable: boolean;
 }
 
-/**
- * A failed read in the user's words. `via` and `label` name the two environments as the client
- * knows them; the server's own label wins once it has answered with one.
- */
 export function linkedThreadFailure(
   error: unknown,
   names: { readonly via: string; readonly label: string },
@@ -140,7 +110,6 @@ export function linkedThreadFailure(
   const via = names.via;
   const serverMessage = hasStringField(error, "message") ? error.message : "";
   if (!hasStringField(error, "_tag") || error._tag !== "PeerLinkThreadReadError") {
-    // An environment from before this read answers with an unknown method.
     return {
       title: resolve(msg("Could not read this thread through {via}", { via })),
       detail:
@@ -213,7 +182,6 @@ export function linkedThreadFailure(
 
 const WORKING_STATUSES = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
-/** Whether the thread has work under way, for the note that stands where its composer would. */
 export function isLinkedThreadWorking(projection: OrchestrationV2ThreadProjection): boolean {
   return (
     WORKING_STATUSES.has(deriveThreadStructureRuntime(projection)?.status ?? "") ||
@@ -221,7 +189,6 @@ export function isLinkedThreadWorking(projection: OrchestrationV2ThreadProjectio
   );
 }
 
-/** How long a view waits before asking again for a thread whose environment did not answer. */
 export const LINKED_THREAD_RETRY_MS = 15_000;
 
 type HistoryAnchor = Pick<OrchestrationV2ProjectedTurnItem, "sourceThreadId" | "sourceItemId">;
@@ -243,28 +210,18 @@ function includesHistoryAnchor(rows: ReadonlyArray<HistoryAnchor>, anchor: Histo
   );
 }
 
-/** A linked thread as its view holds it: the thread's own stream, reduced as any thread's is. */
 export interface LinkedThreadView {
   readonly thread: ThreadStreamState;
-  /** Why the stream stopped, while the view waits to ask again; the next item clears it. */
   readonly error: unknown;
   readonly history: { readonly loading: boolean; readonly failed: boolean };
-  /** Pagination progress survives the temporary view that hides the cursor during reconnect. */
   readonly loadedHistory: {
     readonly window: LinkedHistoryWindow;
     readonly nextCursor: string | null;
-    /** The oldest row still to recover, even if a read fails or the view closes during backfill. */
     readonly restoreThrough: HistoryAnchor | null;
   } | null;
-  /** Loads the turns before the ones shown. Does nothing while a page loads or none is left. */
   readonly loadEarlier: () => void;
 }
 
-/**
- * What a view keeps once its stream shows `next`. A stream that was opened again has read nothing
- * until its snapshot arrives, so the thread read before stays, with the new stream's state beside
- * it. Its earlier turns load again only once that stream has a thread of its own to add them to.
- */
 export const keepLinkedThreadView = (
   kept: LinkedThreadView | null,
   next: LinkedThreadView,
@@ -277,12 +234,6 @@ export const keepLinkedThreadView = (
         loadedHistory: kept.loadedHistory,
       };
 
-/**
- * Follows a linked environment's thread for as long as something consumes the result. The thread
- * is built from the same stream items and with the same reducer as a guest page's, and older
- * turns load through the same cursor. A linked environment that stops answering is asked again
- * after a wait, with what was read kept; any other failure ends the stream.
- */
 export const followLinkedThread = <E, R, E2, R2>(source: {
   readonly items: Stream.Stream<OrchestrationV2ThreadStreamItem, E, R>;
   readonly historyPage: (cursor: string) => Effect.Effect<OrchestrationV2ThreadHistoryPage, E2, R2>;
@@ -327,7 +278,6 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
             : { sequence: thread.sequence, cursor: thread.historyCursor };
         let loadedHistory: LinkedThreadView["loadedHistory"] = null;
         if (window && kept?.thread.projection && loaded) {
-          // A live update can advance the revision and move the window without invalidating held rows.
           if (
             kept.thread.sequence === window.sequence &&
             (window.sequence > loaded.window.sequence || window.cursor === loaded.window.cursor)
@@ -405,7 +355,6 @@ export const followLinkedThread = <E, R, E2, R2>(source: {
         ),
       );
 
-      // Reduce snapshots, live items and history results in publication order.
       return Stream.merge(attempt(), earlier, { haltStrategy: "left" }).pipe(
         Stream.filterMap((update) => {
           if (update.kind === "item") return Result.succeed(onItem(update.item));

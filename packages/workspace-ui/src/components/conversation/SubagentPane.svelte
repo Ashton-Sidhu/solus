@@ -17,12 +17,6 @@
   import { runHost, workingPlace, runDirectoryName } from "../../contexts/workspace/run-location";
   import { sessionTreeStore } from "../../contexts/sessions/session-tree.store.svelte";
 
-  /**
-   * A sub-agent's run, read as a conversation: the brief the main agent wrote,
-   * then what the sub-agent did and said. There is no input bar — a sub-agent
-   * takes no prompts from here. Expand and close stay with PaneChrome's
-   * floating cluster.
-   */
   interface Props {
     sessionId: string;
     serverId?: string;
@@ -33,7 +27,6 @@
 
   const sessions = getSessionRecords();
   const surface = getSurfaceContext();
-  // The companion strip draws the seam for the pane it heads.
   const isUnderStrip = underStrip();
 
   const currentSession = $derived(sessions.byId[sessionId]);
@@ -46,9 +39,6 @@
     currentSession?.messages.find((m) => requestedToolId ? m.toolId === requestedToolId : m.id === messageId),
   );
 
-  // A call without recorded child rows reads its provider history from the
-  // host. The store is keyed on plain values, so an unrelated change to the
-  // run does not start a new read.
   const toolId = $derived(requestedToolId ?? message?.toolId);
   const provider = $derived((requestedToolId ? currentSession?.threadProvider : null) ?? currentSession?.run.provider ?? node?.record.provider);
   const projectPath = $derived(currentSession ? (workingPlace(currentSession.run)?.path ?? runDirectoryName(currentSession.run)) : node?.record.projectPath);
@@ -71,8 +61,6 @@
   });
 
   let now = $state(Date.now());
-  // Read off the message, not off `row` — a clock the row depends on would
-  // tear down and rebuild its own subscription on every tick.
   const running = $derived(message?.toolStatus === "running");
   $effect(() => {
     if (!running) return;
@@ -93,7 +81,6 @@
   );
   const restored = $derived(saved ? providerSubagentMessages(saved.page.messages) : []);
   const childMessages = $derived(message?.subMessages?.length ? message.subMessages : restored);
-  // A live run keeps its own rows; only a restored run is given the read ones.
   const messages = $derived(
     !message ? restored
       : message.subMessages?.length ? subagentConversation(message)
@@ -105,8 +92,6 @@
     message ? subagentTranscriptText(childMessages) : "",
   );
 
-  // Follow a live run while the reader is at the end; leave them where they
-  // are once they scroll up.
   let scroller = $state<HTMLDivElement | null>(null);
   let followsEnd = true;
   function onScroll() {
@@ -128,9 +113,6 @@
     ? ''
     : 'border-l border-(--solus-container-border)'}"
 >
-  <!-- The chrome row. Its gutter is a margin, not padding: this row is a window
-       drag region, and a drag rect that reached under PaneChrome's cluster
-       would swallow its clicks as window moves. -->
   <div
     class="workspace-titlebar flex h-(--solus-chrome-row-h,2.5rem) min-w-0 shrink-0 items-center gap-2.5 mr-[max(0.75rem,var(--solus-pane-chrome-inset,0px))] pl-[max(0.75rem,var(--solus-chrome-lead-inset,0px))]"
   >
@@ -187,7 +169,6 @@
           workFor={() => undefined}
         />
         {#if liveStep}
-          <!-- What the agent is doing this second. -->
           <div class="flex min-w-0 items-baseline gap-2 py-2" data-testid="subagent-live-step">
             <span class="activity-shimmer shrink-0">{liveStep.activity}</span>
             {#if liveStep.target}

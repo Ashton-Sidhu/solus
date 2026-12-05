@@ -3,10 +3,6 @@
   import { useSvelteFlow, useViewport } from "@xyflow/svelte";
   import { Button } from "../../ui/button";
 
-  /**
-   * Zoom out and in of a flow canvas, with the zoom between. It moves at
-   * once, with no animation. It lives inside the canvas's Svelte Flow.
-   */
   let { minZoom, maxZoom }: { minZoom: number; maxZoom: number } = $props();
 
   const flow = useSvelteFlow();

@@ -96,7 +96,6 @@ export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
       })
     )
       return;
-    // Replace this leaf sheet so the child enters the workspace stack expected by Home's Back button.
     navigation.dispatch(
       StackActions.replace("Thread", {
         environmentId: child.environmentId,
@@ -109,7 +108,6 @@ export function ThreadAgentsSheet({ route }: StaticScreenProps<AgentsTarget>) {
     <ScrollView
       nestedScrollEnabled
       className="flex-1"
-      // UIKit must inset content beneath the floating translucent iOS header.
       contentInsetAdjustmentBehavior="automatic"
       contentContainerClassName="px-5 pb-6"
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}

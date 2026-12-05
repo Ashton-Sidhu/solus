@@ -1,4 +1,3 @@
-/** One open gallery. Keep its order fixed while new reply images arrive. */
 export class ImageGallery {
   readonly paths: readonly string[];
   index = $state(0);

@@ -60,17 +60,12 @@ export const browseProjectFolders = hostQuery(
   5_000,
 );
 
-/** One row of `browseHostFiles`: a folder to open, or a file to choose. */
 export interface HostFileEntry {
   readonly name: string;
   readonly fullPath: string;
   readonly isDir: boolean;
 }
 
-/**
- * The folders and files of one folder on a host, for a picker that chooses a
- * file (an SSH identity file). Hidden entries stay: keys live in `~/.ssh`.
- */
 export const browseHostFiles = hostQuery(
   async (
     id,
@@ -90,13 +85,6 @@ export const browseHostFiles = hostQuery(
   5_000,
 );
 
-/**
- * Add a folder on a host as a project, and answer where its draft opens. A
- * container (a folder that is no repository and that holds two or more
- * repositories) is a codebase, not a project: the host makes its codebase,
- * no project list shows the folder, and the draft opens in the folder
- * (docs/plans/codebases.md decision 14).
- */
 export async function addLocalProject(
   environmentId: EnvironmentId,
   path: string,
@@ -121,7 +109,6 @@ export async function addLocalProject(
   return lookup();
 }
 
-/** Add a folder on a host to a codebase. The host scans it, and the resolved path is the new root. */
 export async function addCodebaseFolder(
   environmentId: EnvironmentId,
   codebaseId: string,
@@ -132,12 +119,6 @@ export async function addCodebaseFolder(
   await solus.codebases.addRoot(codebaseId, { hostId: environmentId, path });
 }
 
-/**
- * Make a codebase of two folders on one host: the folder of a project and a
- * second folder that the person chose (docs/plans/codebases.md decision 14).
- * A container needs no such step: the host makes its codebase when the
- * folder is added (`addLocalProject`).
- */
 export async function makeCodebase(
   environmentId: EnvironmentId,
   name: string,

@@ -14,9 +14,7 @@
     Server as HostIcon,
     MessagesSquare as ChatsIcon,
     Copy as CopyIcon,
-    Link as LinkIcon,
     Moon as MoonIcon,
-    Unlink as UnlinkIcon,
     Pen as PencilSimpleIcon,
     Pin as PinIcon,
     PinOff as PinOffIcon,
@@ -37,11 +35,13 @@
   import { selectSessionRename } from "./lib/session-context-menu";
   import { SNOOZE_CHOICES, snoozeUntilFor } from "./lib/snooze";
   import { askInsights } from "../insights/lib/ask-insights";
-  import { taskOfTab, unlinkTabFromTask } from "../../contexts/workspace/session-task-link";
+  import { issuesOfTab, unlinkTabFromIssue } from "../../contexts/workspace/session-task-link";
+  import type { Issue } from "@solus/contracts/task-types";
   import { canDriveSession } from "../../contexts/sharing/resource-roles";
   import { checkoutGit } from "../../contexts/workspace/run-location";
   import { sessionPullRequestsStore } from "../../contexts/prs/session-pull-requests.store.svelte";
   import PullRequestsMenu from "./PullRequestsMenu.svelte";
+  import IssuesMenu from "./IssuesMenu.svelte";
   import { prOpenTarget } from "./lib/pr-open-target";
   import type { PrChoice } from "./lib/sidebar-rows";
   import { comboHint } from "../../lib/keybindings/manifest";
@@ -52,48 +52,26 @@
   interface Props {
     x: number;
     y: number;
-    /** The open tab this menu targets, if any. Session actions (fork, worktree,
-     *  split, close) need a live tab; a pinned session that isn't open has none. */
     tabId?: string | null;
-    /** Session id to copy when the target has no resolvable session (e.g. a
-     *  pinned session that isn't currently open as a tab). */
     sessionId?: string | null;
-    /** The host of `sessionId`. With it and no `tabId`, the menu finds the
-     *  session's open tab itself, for a surface that may not read the tabs. */
     serverId?: string | null;
-    /** The workspace variant surfaces split-pane actions; the sidebar can too. */
     showSplit?: boolean;
-    /** Override for "Open in split" — pinned sessions resume before splitting. */
     onOpenInSplit?: () => void;
-    /** Override for "Rename" — the sidebar edits its row in place instead of
-     *  opening the dialog every other surface uses. */
     onStartRename?: (tabId: string) => void;
-    /** Closed pinned sessions regenerate through their owning sidebar store. */
     onRegenerateTitle?: () => Promise<void> | void;
-    /** What the sidebar's rows moved off themselves and into this menu. Omitted
-     *  everywhere else: a compact tab has no user-set "done". */
     rowActions?: {
-      /** Present only while something in the row is still working. */
       onStop?: () => void;
       done?: boolean;
       onToggleDone?: () => void;
-      /** Applies a preset, or opens the picker when no time is given. */
       onSnooze?: (until?: number) => void;
       onWake?: () => void;
-      /** Archives the row's session (docs/plans/session-archive.md). */
       onArchive?: () => void;
-      /** Returns an archived session to the list. */
       onUnarchive?: () => void;
-      /** Pins a listed session that has no open tab. */
       onPin?: () => Promise<void>;
     } | null;
-    /** A sidebar can dismiss its row without closing the mounted tab. Other
-     *  surfaces keep the ordinary workspace close behavior. */
     onCloseTab?: (tabId: string) => void;
     closeTabLabel?: string;
     closeTabIsDestructive?: boolean;
-    /** Where the menu portals to. Overlay callers must keep the menu in their
-     *  own layer so it paints above the surface that opened it. */
     portalTarget?: HTMLElement | null;
     onClose: () => void;
   }
@@ -124,15 +102,9 @@
       (sessionId && serverId ? (session.tabIdForHostSession(sessionId, serverId) ?? null) : null),
   );
   const sess = $derived(tabId ? session.sessionFor(tabId) : null);
-  // A member who may only read a shared session gets the menu's reading
-  // actions; stopping, renaming, linking, settling, and snoozing are an editor's.
   const canDrive = $derived(canDriveSession(tabId ? session.serverIdFor(tabId) : serverId, sess?.id ?? sessionId));
   const copyableSessionId = $derived(sess?.agentSessionId ?? sessionId ?? null);
-  /** Telemetry is keyed by Solus's own session id, not the provider thread's,
-   *  so an open session answers from its tab and a closed one from the id the
-   *  surface listed it under. */
   const insightsSessionId = $derived(sess?.id ?? sessionId ?? null);
-  /** A session that never reached the provider has no turns to show. */
   const canOpenInsights = $derived(
     !!insightsSessionId && (!!sess?.agentSessionId || !!sessionId),
   );
@@ -150,8 +122,6 @@
     serverIdFor: (id) => session.serverIdFor(id),
     listed: (id) => sessionListStore.listed(id),
   };
-  /** The chip this session adds to a prompt — the keyboard path of dragging
-   *  its row onto the input bar. A conversation does not reference itself. */
   const promptReference = $derived(
     tabId
       ? tabId === session.onScreenTabId
@@ -166,8 +136,6 @@
     const reference = promptReference;
     onClose();
     if (!reference) return;
-    // After the menu has closed and given focus back, so the caret stays
-    // after the chip.
     requestAnimationFrame(() => {
       if (!referenceSessionsInPrompt([reference]))
         toasts.info("Open a conversation to add this session to its prompt");
@@ -202,7 +170,6 @@
     const targetTabId = tabId;
     onClose();
     if (!targetTabId) return;
-    // The picker opens on the session's action row: the tab comes on screen first.
     session.selectTab(targetTabId);
     session.continuations.openPicker(targetTabId);
   }
@@ -214,8 +181,6 @@
   }
 
   async function copySessionId() {
-    // Read the id before onClose() unmounts this component and tears down the
-    // derived it comes from.
     const id = copyableSessionId;
     onClose();
     if (!id) return;
@@ -223,8 +188,6 @@
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(id);
       } else {
-        // navigator.clipboard is unavailable on non-secure origins (e.g. the web
-        // client served over plain http on a LAN). Fall back to execCommand.
         const ta = document.createElement("textarea");
         ta.value = id;
         ta.style.position = "fixed";
@@ -299,8 +262,7 @@
     else sidebarStore.closeTabs([targetTabId]);
   }
 
-  /** The task this session belongs to, or will join at its first prompt. */
-  const linkedTask = $derived(tabId ? taskOfTab(session, tabId) : null);
+  const linkedIssues = $derived(tabId ? issuesOfTab(session, tabId) : []);
 
   function linkToTask() {
     const targetTabId = tabId;
@@ -308,19 +270,17 @@
     if (targetTabId) session.ui.linkPrompt = { kind: "session-task", tabId: targetTabId };
   }
 
-  function openTask() {
-    const task = linkedTask;
+  function openTask(task: Issue) {
     onClose();
-    if (!task) return;
     session.goToTask(task.id, "click");
   }
 
-  async function unlinkFromTask() {
+  async function unlinkFromIssue(task: Issue) {
     const targetTabId = tabId;
     onClose();
     if (!targetTabId) return;
     try {
-      await unlinkTabFromTask(session, targetTabId);
+      await unlinkTabFromIssue(session, targetTabId, task);
     } catch (error) {
       toasts.error("Couldn't unlink the session from the issue", {
         description: error instanceof Error ? error.message : String(error),
@@ -329,8 +289,6 @@
     requestInputFocus();
   }
 
-  // The session's pull requests, in the same menu its sidebar chip opens: the
-  // one place to open, unlink, and link them (docs/plans/session-pull-requests.md).
   const pullRequestServerId = $derived(tabId ? session.serverIdFor(tabId) : serverId);
   const pullRequestChoices = $derived(
     sess && pullRequestServerId
@@ -338,7 +296,6 @@
       : [],
   );
 
-  // The session's pull request is read through the session's host.
   function openPullRequest(choice: PrChoice) {
     onClose();
     void session.prReview.openPullRequest(prOpenTarget(choice), { serverId: pullRequestServerId ?? undefined, via: "click" });
@@ -369,7 +326,6 @@
     pinListedSession: rowActions?.onPin,
   }));
 
-  /** Sharing needs the session's host, which only an open tab names. */
   const hasSession = $derived(!!tabId && !!sess?.id);
   const canShare = $derived(hasSession && sharesStore.canShareFrom(session.serverIdFor(tabId!), "session"));
 
@@ -411,12 +367,7 @@
     {#if promptReference || copyableSessionId}
       <ContextMenu.Separator />
     {/if}
-    <!-- Each item reads its action before onClose: closing clears the parent's
-         menu state, and rowActions is a getter over it. -->
-    <!-- Stopping a run and ticking a task off are the two things the sidebar's
-         rows used to spend a button on each. They live here now: one is
-         destructive, the other is the user's own verdict, and neither is worth
-         four glyphs appearing under the cursor. -->
+
     {#if canDrive && rowActions?.onStop}
       <ContextMenu.Item
         onSelect={() => {
@@ -489,8 +440,6 @@
         Wake now
       </ContextMenu.Item>
     {/if}
-    <!-- Archive writes the reader's own view, so a member who may only read a
-         shared session archives it too (docs/plans/shared-with-you.md §2). -->
     {#if rowActions?.onArchive}
       <ContextMenu.Item
         onSelect={() => {
@@ -541,26 +490,24 @@
       {/if}
       <ContextMenu.Separator />
     {/if}
-    <!-- What the session belongs to. A session joins a task, and owns the pull
-         requests it works on (docs/plans/session-pull-requests.md). -->
-    {#if tabId && (canDrive || linkedTask)}
-      {#if linkedTask}
-        <ContextMenu.Item onSelect={openTask}>
+    {#if tabId && (canDrive || linkedIssues.length)}
+      <ContextMenu.Sub>
+        <ContextMenu.SubTrigger>
           <TaskIcon />
-          Open issue
-        </ContextMenu.Item>
-        {#if canDrive}
-          <ContextMenu.Item onSelect={() => void unlinkFromTask()}>
-            <UnlinkIcon />
-            Unlink from issue
-          </ContextMenu.Item>
-        {/if}
-      {:else}
-        <ContextMenu.Item onSelect={linkToTask}>
-          <LinkIcon />
-          Link to issue…
-        </ContextMenu.Item>
-      {/if}
+          Issues
+          {#if linkedIssues.length}
+            <ContextMenu.Shortcut class="tabular-nums">{linkedIssues.length}</ContextMenu.Shortcut>
+          {/if}
+        </ContextMenu.SubTrigger>
+        <ContextMenu.SubContent class="w-[min(20rem,calc(100vw-2rem))] max-h-96 overflow-y-auto overscroll-contain">
+          <IssuesMenu
+            issues={linkedIssues}
+            onOpen={openTask}
+            onUnlink={canDrive ? (task) => void unlinkFromIssue(task) : undefined}
+            onLink={canDrive ? linkToTask : undefined}
+          />
+        </ContextMenu.SubContent>
+      </ContextMenu.Sub>
       {#if canDrive && sess?.agentSessionId}
         <ContextMenu.Sub>
           <ContextMenu.SubTrigger>

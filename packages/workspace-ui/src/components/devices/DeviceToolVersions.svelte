@@ -5,17 +5,11 @@
   import { Button } from "../ui/button";
   import { shownToolVersion } from "./lib/device-settings";
 
-  /**
-   * A device host's tool versions as one quiet chip, with the details in a
-   * popover (adapted from T3 Code `apps/web/src/components/device/DeviceToolVersions.tsx`, MIT).
-   * With `kind` the chip names that tool's version; without it, both tools.
-   */
 
   let { tools, kind, error, action }: {
     tools: DeviceToolVersions | undefined;
     kind?: keyof DeviceToolVersions;
     error?: string;
-    /** Sits under the details: Install or Update when this host can do it. */
     action?: Snippet;
   } = $props();
 

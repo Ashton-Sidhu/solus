@@ -4,7 +4,6 @@ import { LIST_MY_SESSIONS_OPERATION_PATH, SESSION_TURN_DIFF_OPERATION_PATH, list
 import * as queries from './queries'
 
 const empty = z.strictObject({})
-/** Runtime validation, route discovery, and OpenAPI all use this registry. */
 export const solusApiOperations = {
   capabilities: { method: 'get', path: '/capabilities', query: empty, response: schemas.workspaceCapabilitiesSchema, status: 200 },
   openApi: { method: 'get', path: '/openapi.json', query: empty, status: 200 },
@@ -22,24 +21,15 @@ export const solusApiOperations = {
   searchSessions: { method: 'get', path: '/sessions/search', scope: 'sessions:read', query: queries.workspaceSessionSearchQuerySchema, response: schemas.workspaceSessionSearchResultSchema, status: 200 },
   getSession: { method: 'get', path: '/sessions/:sessionId', scope: 'sessions:read', query: queries.workspaceSessionGetQuerySchema, response: schemas.workspaceSessionSchema, status: 200 },
   admitSession: { method: 'post', path: '/session-admissions', scope: 'sessions:admit', query: empty, body: schemas.workspaceSessionAdmissionRequestSchema, response: schemas.workspaceSessionAdmissionSchema, status: 201 },
-  /** A prompt reached the session on its machine: the session's home makes it active (docs/plans/session-archive.md). */
   admitSessionTurn: { method: 'post', path: '/sessions/:sessionId/turns', scope: 'sessions:admit', query: empty, body: empty, status: 204 },
-  /** Settle a session for every person, or archive and snooze it in the caller's own list. */
   updateSession: { method: 'patch', path: '/sessions/:sessionId', scope: 'sessions:write', query: empty, body: schemas.workspaceUpdateSessionSchema, response: schemas.workspaceSessionChangedSchema, status: 200 },
   listSessionLinks: { method: 'get', path: '/sessions/:sessionId/links', scope: 'sessions:read', query: empty, response: schemas.workspaceSessionLinkListSchema, status: 200 },
   listSessionPullRequests: { method: 'get', path: '/sessions/:sessionId/pull-requests', scope: 'sessions:read', query: queries.workspaceSessionPullRequestQuerySchema, response: schemas.workspaceSessionPullRequestListSchema, status: 200 },
-  /**
-   * Link a task or a session to another record. The same link again changes nothing.
-   * It needs `issues:write` from a task and `sessions:write` from a session, and editor on `from`.
-   * Removing a pull request from a session leaves it removed: PR sync does not link it again.
-   */
   putLink: { method: 'put', path: '/links', query: empty, body: schemas.workspaceLinkSchema, status: 204 },
   deleteLink: { method: 'delete', path: '/links', query: empty, body: schemas.workspaceLinkDeleteSchema, status: 204 },
   listSessionMessages: { method: 'get', path: '/sessions/:sessionId/messages', scope: 'sessions:read', query: queries.workspacePageQuerySchema, response: schemas.workspaceTranscriptPageSchema, status: 200 },
   listSessionActivity: { method: 'get', path: '/sessions/:sessionId/activity', scope: 'sessions:read', query: queries.workspaceActivityQuerySchema, response: schemas.workspaceActivityListSchema, status: 200 },
-  /** Activity that names the caller, from every record kind the credential may read; each row's record is checked. */
   listMyActivity: { method: 'get', path: '/me/activity', query: queries.workspaceMyActivityQuerySchema, response: schemas.workspaceActivityListSchema, status: 200 },
-  /** The caller's notifications at this home (plans/015-notifications-hub.md). Every row's record is checked. */
   listMyNotifications: { method: 'get', path: '/me/notifications', query: queries.workspaceNotificationQuerySchema, response: schemas.workspaceNotificationPageSchema, status: 200 },
   countMyNotifications: { method: 'get', path: '/me/notifications/count', query: empty, response: schemas.workspaceNotificationCountSchema, status: 200 },
   setMyNotificationRead: { method: 'post', path: '/me/notifications/:notificationId/read', query: empty, body: schemas.workspaceNotificationReadSchema, response: schemas.workspaceNotificationSchema, status: 200 },

@@ -19,7 +19,6 @@ export interface SearchState {
 
 export const searchPluginKey = new PluginKey<SearchState>("documentSearch");
 
-/** Read the live search state for the find bar (counter, current match). */
 export function getSearchState(state: EditorState): SearchState | undefined {
   return searchPluginKey.getState(state);
 }
@@ -169,7 +168,6 @@ export const SearchExtension = Extension.create({
           const s = searchPluginKey.getState(state);
           if (!s || s.results.length === 0) return false;
           if (dispatch) {
-            // Replace last-to-first so earlier match positions stay valid.
             for (let i = s.results.length - 1; i >= 0; i--) {
               const m = s.results[i];
               tr.insertText(s.replaceTerm, m.from, m.to);
@@ -197,15 +195,10 @@ export const SearchExtension = Extension.create({
         state: {
           init: () => EMPTY,
           apply(tr, value, _oldState, newState) {
-            // SAFETY: only this extension writes this plugin key, always with a SearchState patch.
             const meta = tr.getMeta(searchPluginKey) as
               | Partial<SearchState>
               | undefined;
 
-            // Selection-only transactions — and edits with no active search —
-            // can't change the match set. Reuse the previous state instead of
-            // rescanning the doc and rebuilding the DecorationSet on every
-            // keystroke/click.
             if (!meta && (!tr.docChanged || !value.searchTerm)) return value;
 
             let searchTerm = value.searchTerm;

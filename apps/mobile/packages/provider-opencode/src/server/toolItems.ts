@@ -28,7 +28,6 @@ export function openCodeToolOutput(
     : { content: [...(output ? [{ type: "text", text: output }] : []), ...images] };
 }
 
-// Search results stay on the timeline wire, so keep their text a preview.
 const SEARCH_PREVIEW_MAX_CHARS = 8_000;
 
 type ToolItemBase = Omit<
@@ -106,16 +105,13 @@ function nativeReadOutput(output: string): string {
   const header = /^<path>[^\r\n]+<\/path>\r?\n<type>(directory|file)<\/type>\r?\n/.exec(output);
   if (header === null) return output;
   const body = output.slice(header[0].length);
-  // File lines are numbered; only a closing tag on its own line ends the envelope.
   const envelope =
     header[1] === "directory"
       ? /^<entries>\r?\n([\s\S]*?)\r?\n<\/entries>(?=\r?\n|$)/.exec(body)
       : /^<content>(?:\r?\n)?([\s\S]*?)\r?\n<\/content>(?=\r?\n|$)/.exec(body);
-  // OpenCode can append instructions after the envelope; keep that suffix verbatim.
   return envelope === null ? output : envelope[1] + body.slice(envelope[0].length);
 }
 
-/** OpenCode's shell tool succeeds when the command exits non-zero. */
 export function openCodeCommandFailed(toolName: string, completedMetadata: unknown): boolean {
   const exitCode = recordNumber(completedMetadata, "exit", "exitCode");
   return (
@@ -145,7 +141,6 @@ function openCodeCodeModeToolCalls(
   });
 }
 
-/** Code Mode reports nested calls with their input but no result, so pages are found by input. */
 export function openCodeCodeModeHtmlRenders(
   completedMetadata: unknown,
   mcpServerName: string,
@@ -153,7 +148,6 @@ export function openCodeCodeModeHtmlRenders(
   return openCodeCodeModeToolCalls(completedMetadata, mcpServerName, HTML_RENDER_TOOL_NAME);
 }
 
-/** Code Mode reports nested calls with their input but no result, so sent messages are found by input. */
 export function openCodeCodeModeSentMessages(
   completedMetadata: unknown,
   mcpServerName: string,
@@ -233,7 +227,6 @@ function stripSentMessageFromValue(value: unknown, seen: ReadonlySet<string>, de
       continue;
     }
     const isEnvelopeKey = key === "structuredContent" || key === "result" || key === "content";
-    // compactDynamicToolOutput decodes JSON strings under these keys, so suppression must too.
     const strippedText =
       isEnvelopeKey && typeof entry === "string"
         ? stripSentMessageFromJsonText(entry, seen, depth + 1)
@@ -252,7 +245,6 @@ function stripSentMessageFromValue(value: unknown, seen: ReadonlySet<string>, de
   return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }
 
-/** Remove a duplicate returned sentMessage from Code Mode text output while preserving other fields/images. */
 export function stripOpenCodeReturnedSentMessage(
   toolName: string,
   output: string | undefined,

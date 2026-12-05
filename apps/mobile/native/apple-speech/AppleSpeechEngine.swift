@@ -1,4 +1,3 @@
-// Adapted from AppleTranscriptionImpl.swift in @react-native-ai/apple (MIT, Callstack).
 import AVFoundation
 import Foundation
 import Speech

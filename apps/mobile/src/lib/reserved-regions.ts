@@ -19,7 +19,6 @@ export interface NativeLayoutMetrics {
     readonly right: number;
   };
   readonly reservedRegions: ReadonlyArray<ReservedRegion>;
-  /** How far above the bottom edge UIKit floats a 48pt bottom bar, level with its tab bar. iOS 27.1+. */
   readonly bottomBarInset?: number;
 }
 
@@ -69,10 +68,6 @@ export function deriveBottomControlInsets(metrics: NativeLayoutMetrics | null) {
   return { left, right: metrics.width - right, bottom: metrics.height - bottom };
 }
 
-/**
- * Where a bar can share the top safe area with the system status, as Safari does on iPhone Duo:
- * the status block covers one end of that band, so the rest of it is free. Null otherwise.
- */
 export function deriveSharedTopBand(metrics: NativeLayoutMetrics | null) {
   if (!metrics || metrics.safeArea.top <= 0) return null;
   const blocks = metrics.reservedRegions.filter(

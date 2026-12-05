@@ -4,17 +4,7 @@ import { z } from 'zod'
 import { getDatabase } from '../../db/database'
 import { resourceLinks } from '../links/schema'
 
-/**
- * The pull requests sessions watch (docs/plans/pr-watch.md): the watch fields
- * of a session's pull request edge in `resource_links` (plans/029 §3.5). The
- * four fields are set together and cleared together; a dismissed edge holds
- * none. The watcher keeps the watches in memory and reads them only at start
- * and when a change names a session, so every write here goes through a
- * function that emits one.
- */
 
-/** What a watch told the agent, so the next read reports only what is new
- *  (`prs/pr-watch-rules.ts`). */
 export const pullRequestWatchStateSchema = z.object({
   headSha: z.string().nullable(),
   failedChecks: z.array(z.string()),
@@ -24,16 +14,8 @@ export const pullRequestWatchStateSchema = z.object({
   remarkIdsAtWatermark: z.array(z.string()),
   conflicting: z.boolean(),
   remarkOnlyWakes: z.number(),
-  /** Optional checks still running when the required ones passed: owed one
-   *  wake when every check has passed. With a failed gate, the checks still
-   *  running: owed one wake when the last finishes. */
   owedChecks: z.array(z.string()),
-  /** When the head was first read with no check at all, until a check shows
-   *  up or the agent is told none did; null after either. */
   checksAwaitedSince: z.string().nullable(),
-  /** Checks that wait for a maintainer's approval on this head: no pass or
-   *  no-checks news until a check of that name finishes or the head moves.
-   *  A state stored before this field has no hold. */
   approvalChecks: z.array(z.string()).default([]),
   rerunChecks: z.array(z.object({ name: z.string(), previous: z.string() })).optional(),
 })
@@ -41,14 +23,11 @@ export type PullRequestWatchState = z.infer<typeof pullRequestWatchStateSchema>
 
 export interface PullRequestWatch {
   sessionId: string
-  /** `host/owner/repo`, lower case. */
   repository: string
   number: number
-  /** New at each start: a write for an older watch does nothing. */
   watchId: string
   startedAt: number
   state: PullRequestWatchState
-  /** Whose account the watcher reads with; null for the host. */
   actingUserKey: string | null
 }
 
@@ -62,7 +41,6 @@ const rowSchema = z.object({
   watch_user_id: z.string().nullable(),
 })
 
-/** An active session→pull-request edge: the only row a watch can be on. */
 const WATCHABLE = sql`resource_links.source_kind = 'session' AND resource_links.target_kind = 'pr'
   AND resource_links.relation = 'pull-request' AND resource_links.status = 'active'`
 
@@ -74,7 +52,6 @@ const mergeWakes = new Set<string>()
 
 const storedStates = new WeakMap<PullRequestWatch, string>()
 
-/** Hear each session whose watches started or stopped. */
 export function onPullRequestWatchesChanged(listener: ChangeListener): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
@@ -84,10 +61,6 @@ export function emitPullRequestWatchesChanged(sessionId: string): void {
   for (const listener of listeners) listener(sessionId)
 }
 
-/** Start watching, or start over: a watch that exists gets a new id and a
- *  new state, so a read in flight for the old one writes nothing. The link
- *  must be live: a session watches only a pull request it links.
- *  `actingUserKey` is the person whose account reads the pull request. */
 export async function startPullRequestWatch(
   sessionId: string,
   repository: string,
@@ -110,7 +83,6 @@ export async function startPullRequestWatch(
   return watch
 }
 
-/** Stop one watch. False when the session did not watch the pull request. */
 export async function stopPullRequestWatch(sessionId: string, repository: string, number: number): Promise<boolean> {
   const stopped = (await getDatabase().run(sql`
     UPDATE ${resourceLinks} SET ${CLEARED}
@@ -121,7 +93,6 @@ export async function stopPullRequestWatch(sessionId: string, repository: string
   return stopped
 }
 
-/** Stop every watch of a session: it settled or was stopped. */
 export async function stopSessionPullRequestWatches(sessionId: string): Promise<boolean> {
   const stopped = (await getDatabase().run(sql`
     UPDATE ${resourceLinks} SET ${CLEARED}
@@ -131,8 +102,6 @@ export async function stopSessionPullRequestWatches(sessionId: string): Promise<
   return stopped
 }
 
-/** End the watch the watcher read, unless it was stopped or started over
- *  while the read ran: the generation guard is the watch id. */
 export async function endPullRequestWatch(watch: PullRequestWatch): Promise<boolean> {
   const ended = (await getDatabase().run(sql`
     UPDATE ${resourceLinks} SET ${CLEARED} WHERE resource_links.watch_id = ${watch.watchId}
@@ -141,7 +110,6 @@ export async function endPullRequestWatch(watch: PullRequestWatch): Promise<bool
   return ended
 }
 
-/** Keep settlement on hold between claiming a merge notice and admitting its prompt. */
 export async function claimPullRequestMergeWake(watch: PullRequestWatch, wake: () => Promise<void>): Promise<void> {
   if (mergeWakes.has(watch.sessionId)) return
   mergeWakes.add(watch.sessionId)
@@ -157,17 +125,12 @@ export function isDeliveringPullRequestMergeWake(sessionId: string): boolean {
   return mergeWakes.has(sessionId)
 }
 
-/** Store what a read told the agent. Does nothing when the watch was stopped
- *  or started over while the read ran, and answers whether it wrote. The
- *  watcher already holds the new state, so this emits no change. */
 export async function recordPullRequestWatchState(watch: PullRequestWatch, state: PullRequestWatchState): Promise<boolean> {
   return (await getDatabase().run(sql`
     UPDATE ${resourceLinks} SET watch_state = ${JSON.stringify(state)} WHERE resource_links.watch_id = ${watch.watchId}
   `)).changes > 0
 }
 
-/** Reopen checks on this head only, keeping the remark watermark. Rotation
- * invalidates an in-flight sweep and triggers a reload of the same watch. */
 export async function reopenPullRequestWatchChecks(
   watch: PullRequestWatch, headSha: string, checks: NonNullable<PullRequestWatchState['rerunChecks']>,
 ): Promise<boolean> {
@@ -185,7 +148,6 @@ export async function reopenPullRequestWatchChecks(
   return changed
 }
 
-/** Whether this merge is still owed to one of the task's working sessions. */
 export async function isPullRequestWatchedBySessions(repository: string, number: number, sessionIds: readonly string[]): Promise<boolean> {
   if (!sessionIds.length) return false
   return !!await getDatabase().get(sql`
@@ -197,7 +159,6 @@ export async function isPullRequestWatchedBySessions(repository: string, number:
   `)
 }
 
-/** The watches of the named sessions, or of every session. */
 export async function readPullRequestWatches(sessionIds?: readonly string[]): Promise<PullRequestWatch[]> {
   if (sessionIds && !sessionIds.length) return []
   const onlySessions = sessionIds

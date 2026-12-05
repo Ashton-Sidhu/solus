@@ -1,5 +1,5 @@
 import { CheckoutStore } from './checkout.store.svelte'
-import { isChat } from '@solus/contracts/chat'
+import { isChat, NEW_CHAT_DIRECTORY } from '@solus/contracts/chat'
 import type { SessionFolder } from '@solus/contracts/codebases'
 import { sameHostPath } from '@solus/contracts/host-path'
 import { createAppContext } from '../app/create-app-context'
@@ -10,7 +10,7 @@ import { hostKey } from '@solus/client-core/host-key'
 import { serverConnections } from '@solus/client-core/server-connections'
 import { SvelteMap, SvelteSet } from 'svelte/reactivity'
 import { hosts } from '../hosts/hosts.svelte'
-import { adoptGit, checkoutGit, isDispatch, pendingClone, projectHome, projectRoot, runHost, samePlace, startsWorktree, workingPlace, worktreeBaseBranch } from '../workspace/run-location'
+import { adoptGit, checkoutGit, isChatRun, isDispatch, pendingClone, projectHome, projectRoot, runHost, samePlace, startsWorktree, workingPlace, worktreeBaseBranch } from '../workspace/run-location'
 
 export type GitRefreshLevel = 'status' | 'details' | 'full'
 
@@ -20,7 +20,6 @@ export interface GitRefreshResult {
   refs: boolean
   registration: boolean
   ok: boolean
-  /** First meaningful failure reason, surfaced to the user when `ok` is false. */
   error?: string
 }
 
@@ -30,12 +29,9 @@ interface GitFacetOutcome {
 }
 
 interface GitStatusOutcome extends GitFacetOutcome {
-  /** The status answer carried the project's refs too, so no refs scan is owed. */
   refsApplied?: boolean
 }
 
-/** What the host was last told a session's checkout is, and on which
- *  connection, so an unchanged checkout is not registered again. */
 interface RegisteredGitEnvironment {
   serverId: string
   generation: number
@@ -43,7 +39,6 @@ interface RegisteredGitEnvironment {
   gitContext: GitCheckout | null
 }
 
-/** Which reads of a checkout another open session already keeps current. */
 interface LiveFacets {
   status: boolean
   details: boolean
@@ -52,7 +47,6 @@ interface LiveFacets {
 
 const NO_LIVE_FACETS: LiveFacets = { status: false, details: false, refs: false }
 
-/** How long a details read of a watched checkout is trusted without a change. */
 const DETAILS_CURRENT_MS = 60_000
 
 function withoutRefs({ refs: _refs, ...status }: GitState): GitState {
@@ -63,8 +57,6 @@ function gitErrorText(error: Parameters<typeof String>[0]): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** Compose a self-describing failure: what we were doing, then the raw Git
- *  reason when there is one. Callers surface this verbatim in a toast. */
 function gitFailure(doing: string, reason?: string): string {
   const detail = reason?.trim()
   return detail ? `${doing}: ${detail}` : doing
@@ -79,32 +71,20 @@ export interface SessionStartTarget {
 export interface SessionEnvironmentWorkspace {
   activeTabId: string
   tabOrder: string[]
-  /** Where work happens when no source names a run of its own. */
   readonly defaultRunConfig: RunConfig
-  /** The run a source owns. A tab and a session draft both hold one in the same
-   *  position, which is why neither needs its own environment refresh. */
   runFor(sourceId: string): RunConfig | undefined
-  /** Move a source's run through its owner, so a draft sees a Git answer land. */
   moveRun(sourceId: string, next: RunLocation): void
-  /** Only a started session has one — the answer to "is there something for the
-   *  host to register this environment against". */
   sessionFor(sourceId: string): Session | undefined
   ctxFor(sourceId: string): IpcContext
   apiFor?(sourceId: string): HostApi
-  /** The host that surface belongs to, named by the run rather than recovered
-   *  from the API object. Present exactly when `apiFor` is. */
   serverIdFor?(sourceId: string): string
   apiForSession?(sessionId: string): HostApi
-  /** The branch the organization set for new worktrees of this run's project,
-   *  or null to use the repository's own default (docs/plans/project-model.md §7). */
   projectDefaultBranchFor?(run: RunConfig): string | null
 }
 
 export type EnvironmentKind = 'workspace' | 'branch' | 'worktree'
 
 export interface SessionEnvironment {
-  /** The folder the run reads files and Git from, or null for a new chat: its
-   *  host has not made its folder yet (docs/plans/new-chat-location.md). */
   cwd: string | null
   checkout: GitCheckout | null
   kind: EnvironmentKind
@@ -118,18 +98,17 @@ export interface SessionEnvironment {
   status: GitState | null | undefined
 }
 
-/** A session folder as a Git view names it: where the session works, and the repository of that place. */
 export type SessionFolderPlace = Pick<SessionFolder, 'path' | 'repositoryPath'>
 
-/** The session folder of `session` at `cwd`, or undefined: the working directory of a session is not one. */
 function sessionFolderAt(session: Session | undefined, cwd: string): SessionFolder | undefined {
   return session?.sessionFolders.find((folder) => sameHostPath(folder.path, cwd))
 }
 
-/** The folder a run's project is known by. A dispatched run's project is its
- *  home folder, not the clone it works in; any other run's is its repository. */
 export function environmentProjectKey(environment: SessionEnvironment, run?: RunConfig | null): string {
-  return (isDispatch(run) ? projectRoot(run) : null) ?? environment.repoRoot ?? environment.cwd ?? '~'
+  return (isDispatch(run) ? projectRoot(run) : null)
+    ?? environment.repoRoot
+    ?? environment.cwd
+    ?? (isChatRun(run) ? NEW_CHAT_DIRECTORY : '~')
 }
 
 export function environmentBranchKey(environment: SessionEnvironment, run?: RunConfig | null): string {
@@ -141,7 +120,6 @@ export function environmentBranchKey(environment: SessionEnvironment, run?: RunC
 const WORKSPACE_NAME = 'Workspace'
 const PENDING_WORKTREE_NAME = 'New worktree'
 
-/** Renderer authority for session environment identity and live Git state. */
 export class SessionEnvironmentStore {
   constructor(readonly checkouts = new CheckoutStore()) {}
   byCwd = $state<Record<string, GitState | null>>({})
@@ -161,11 +139,7 @@ export class SessionEnvironmentStore {
   private dispatchBranchesByTarget = new SvelteMap<string, string[]>()
   private dispatchBranchesLoading = new SvelteSet<string>()
   private dispatchRefsInflight = new Map<string, Promise<boolean>>()
-  /** By session id: the host holds a session's registration however many
-   *  times a tab opens it, so a reopened session does not register again. */
   private readonly registrations = new Map<string, RegisteredGitEnvironment>()
-  /** A registration still on the wire. Boot runs several refreshes for one
-   *  session at once; the later ones join this rather than asking again. */
   private registrationsInflight = new WeakMap<Session, { fingerprint: string; promise: Promise<string | undefined> }>()
   private readonly registrationGenerationByServerId = new Map<string, number>()
 
@@ -173,8 +147,6 @@ export class SessionEnvironmentStore {
     this.workspace = workspace
   }
 
-  /** A restarted host has forgotten its session-to-checkout registry. The next
-   * environment refresh must restore it even when the checkout did not change. */
   invalidateRegistrationsForHost(serverId: string): void {
     const generation = this.registrationGenerationByServerId.get(serverId) ?? 0
     this.registrationGenerationByServerId.set(serverId, generation + 1)
@@ -196,24 +168,12 @@ export class SessionEnvironmentStore {
     }
   }
 
-  /**
-   * One projection for every surface that displays where a session runs.
-   *
-   * Takes the run config rather than a tab id: an environment is a function of
-   * three of its fields and nothing else, so a session draft — which has no tab
-   * and no session — projects through exactly the same path as a started tab.
-   * `undefined` means "nothing chosen yet", which falls back to the default run.
-   */
   environmentFor(run?: RunConfig | null): SessionEnvironment {
     if (!this.workspace) throw new Error('SessionEnvironmentStore must be bound to a workspace')
     const target = run ?? this.workspace.defaultRunConfig
     const attachedCheckout = checkoutGit(target)
-    // "Will branch" and "branches from X" are separate questions: a run can want
-    // a worktree before the host has said which branch it would fork from.
     const wantsWorktree = startsWorktree(target)
     const baseBranch = worktreeBaseBranch(target)
-    // The host that holds the folder is the one asked. A clone reads the checkout
-    // it copies until Send makes it.
     const place = workingPlace(target)
     if (!place) return this.project(null, null, null, false, null)
     const cwd = place.path
@@ -222,13 +182,6 @@ export class SessionEnvironmentStore {
     return this.project(cwd, checkout, status, wantsWorktree, baseBranch)
   }
 
-  /**
-   * The environment of one session folder of a run (docs/plans/codebases.md
-   * §8), or of the run itself when `folder` is null. A session folder has its
-   * own checkout and status, read by its path on the run host. It never asks
-   * for a new worktree: only the working directory of a run starts one. A
-   * folder whose path is not its repository is a worktree in a task folder.
-   */
   environmentIn(run: RunConfig | null | undefined, folder: SessionFolderPlace | null | undefined): SessionEnvironment {
     if (!folder) return this.environmentFor(run)
     if (!this.workspace) throw new Error('SessionEnvironmentStore must be bound to a workspace')
@@ -282,26 +235,6 @@ export class SessionEnvironmentStore {
     }
   }
 
-  /**
-   * Refresh every Git facet requested for one source's checkout, and land the
-   * answer on the run that source owns.
-   *
-   * A *source* is a tab or a session draft. Where work will happen is a fact
-   * about a run config and the machine it names, never about having a session
-   * yet, so both resolve through this one path — including a draft pointed at
-   * another host, whose directory only that host can describe. With neither, an
-   * empty workspace's own start defaults are the target.
-   *
-   * A refresh reads the host by default, which is what a caller needs after a
-   * Git mutation. `force: false` accepts the store's live state: when an open
-   * session is registered on the same host, directory, and checkout, the host's
-   * watcher already keeps that status live, so the source takes it instead of
-   * reading it again.
-   *
-   * A `cwd` that is a session folder of the source is not where its run works.
-   * Its answer goes to the status cache only: nothing lands on the run, and the
-   * host registers nothing (the host watches the folders of a session itself).
-   */
   async refreshEnvironment(
     workspace: SessionEnvironmentWorkspace,
     opts: { sourceId?: string; cwd?: string; level?: GitRefreshLevel; force?: boolean; worktreeRequested?: boolean } = {},
@@ -310,16 +243,11 @@ export class SessionEnvironmentStore {
     const run = workspace.runFor(sourceId)
     const target = run ?? workspace.defaultRunConfig
     const level = opts.level ?? 'status'
-    // A clone has no folder until Send. Its branch list reads the checkout it
-    // copies, which the run did not leave when it chose the clone.
     if (pendingClone(target)) return { status: false, details: false, refs: false, registration: false, ok: false, error: 'This session has no folder until it is sent.' }
     const working = workingPlace(target)
     const cwd = opts.cwd ?? working?.path
     if (!working || !cwd || cwd === '~' || isChat(cwd)) return { status: false, details: false, refs: false, registration: false, ok: false, error: 'This session has no Git working directory.' }
     const place: Place = { serverId: working.serverId, path: cwd }
-    // The host that holds the directory is the only one that can read it, and
-    // the run is what names that host. A host this client does not know (it was
-    // deleted) or one that runs nothing (the workspace service) has no checkout.
     const serverId = workspace.serverIdFor?.(sourceId)
     if (serverId && !hosts.hasExecution(serverId)) {
       return { status: false, details: false, refs: false, registration: false, ok: false, error: 'This session has no machine to read Git from.' }
@@ -335,26 +263,15 @@ export class SessionEnvironmentStore {
     const attachedCheckout = checkoutGit(run)
     const worktreePath = attachedCheckout?.worktreePath
     const worktreeRequested = opts.worktreeRequested ?? startsWorktree(run)
-    // The source moved to a different checkout while a read was in flight, so
-    // its answer describes a directory the source has left.
     const movedAway = (): boolean => {
       const current = workingPlace(workspace.runFor(sourceId))
       return !current || !samePlace(current, place)
     }
-    // A draft's run is replaced on every edit, so an answer lands on the run the
-    // source owns when it arrives, not the one it owned when the read began.
     const land = (gitContext: GitCheckout | null, baseBranch: string | null): void => {
       const current = workspace.runFor(sourceId)
       if (current) workspace.moveRun(sourceId, adoptGit(current.location, place, gitContext, worktreeRequested ? { baseBranch } : null))
     }
 
-    // On a genuinely cold load nothing can render a session's environment until
-    // Git answers: the sidebar can't group it, the home can't offer the worktree
-    // toggle. Land identity first — repo + branch, all O(1) — and let the
-    // working-tree scan below overwrite it. Both passes agree on every field, so
-    // nothing re-keys or flickers. A cold target has no checkout yet, so the
-    // provisional answer is always a plain branch. With no run there is nothing
-    // to land it on: the default run projects from the status cache alone.
     if (run && attachedCheckout === null && this.statusForHost(serverId, cwd) === undefined) {
       const identity = await api.gitIdentity(cwd).catch(() => null)
       if (identity && !movedAway()) land(gitCheckoutFromState(identity), identity.targetBranch)
@@ -378,23 +295,15 @@ export class SessionEnvironmentStore {
       return { status: false, details: false, refs: false, registration: false, ok: false, error: gitFailure('Couldn’t read the working tree', resolved.error) }
     }
     const { gitContext } = resolved.target
-    // The project's shared default branch, when the organization set one, is
-    // where a new worktree starts; else the branch the host detected.
     const worktreeBaseBranch = (run && worktreeRequested ? workspace.projectDefaultBranchFor?.(run) : null)
       ?? resolved.target.worktreeBaseBranch
 
-    // Landing a result on a source that has moved on is not a failure; report it
-    // as superseded so callers don't flash a misleading error.
     const supersededError = 'The environment changed during refresh — try again.'
     if (run) {
       if (movedAway()) {
         return { status: true, details: false, refs: false, registration: false, ok: false, error: supersededError }
       }
-      // Keep the request even when this host named no branch to fork from, or an
-      // unresolvable checkout would silently cancel the worktree.
       land(gitContext, worktreeBaseBranch)
-      // A draft has no session for the host to hold an environment against, and
-      // nothing is running in it yet — registration waits until Send makes one.
       const session = workspace.sessionFor(sourceId)
       if (session) {
         const registrationError = await this.registerCheckout(api, serverId, session, workspace.ctxFor(sourceId), cwd, gitContext)
@@ -404,14 +313,11 @@ export class SessionEnvironmentStore {
       }
     }
 
-    // A full refresh asks for refs on the same round trip as the details. A
-    // reused checkout skips each facet another source has already read.
     const detailsOutcome: GitStatusOutcome = !needsDetails
       ? { ok: true }
       : resolved.statusOutcome
     const currentStatus = this.statusForHost(serverId, cwd)
     const projectRoot = currentStatus?.repoRoot ?? gitContext?.repoRoot
-    // A host that predates refs-with-status answers without them; scan separately.
     const refsOutcome: GitFacetOutcome = level !== 'full' || !projectRoot || reused.refs || detailsOutcome.refsApplied
       ? { ok: true }
       : await this.refreshRefsOutcomeForHost(serverId, projectRoot, workspace.ctxFor(sourceId), { force: true })
@@ -430,8 +336,6 @@ export class SessionEnvironmentStore {
     }
   }
 
-  /** Read one session folder again, after a Git action there or when a person
-   *  asks. Its branch picker reads the refs of its repository when it opens. */
   private async refreshSessionFolder(serverId: string, folder: SessionFolderPlace, level: GitRefreshLevel): Promise<GitRefreshResult> {
     const withDetails = level !== 'status'
     const outcome = await this.refreshStatusForHost(serverId, folder.path, { force: true, details: withDetails, bypassCache: withDetails })
@@ -445,9 +349,6 @@ export class SessionEnvironmentStore {
     }
   }
 
-  /** Tell the host which checkout a session runs in, once per distinct answer
-   *  per connection. Resolves to the failure text, or undefined when the host
-   *  now knows — including when it already did. */
   private async registerCheckout(
     api: HostApi,
     serverId: string,
@@ -469,8 +370,6 @@ export class SessionEnvironmentStore {
     if (inflight?.fingerprint === fingerprint) return inflight.promise
     const promise = api.gitRegisterEnvironment($state.snapshot(ctx), cwd, $state.snapshot(gitContext))
       .then((): undefined => {
-        // A copy: the same object becomes the run's reactive checkout, and a
-        // later in-place branch update must not rewrite this record.
         this.registrations.set(session.id, {
           serverId,
           generation,
@@ -486,9 +385,6 @@ export class SessionEnvironmentStore {
     return promise
   }
 
-  /** The facets of a checkout this store already holds live, so a source there
-   *  need not read them again. Nothing is live unless an open session keeps the
-   *  host watching the checkout. */
   private liveFacets(
     workspace: SessionEnvironmentWorkspace,
     serverId: string,
@@ -506,17 +402,11 @@ export class SessionEnvironmentStore {
     }
   }
 
-  /** Details are not pushed. A details read stays current until a status change
-   *  lands with no surface watching details, or until it is too old to trust. */
   private hasCurrentDetails(key: string): boolean {
     const readAt = this.detailsLastRefresh.get(key)
     return readAt !== undefined && Date.now() - readAt < DETAILS_CURRENT_MS
   }
 
-  /** Whether an open session is registered on this checkout with the current
-   *  host generation. The host watches every registered checkout and pushes its
-   *  status, so this is when a cached status is still live. A source with no
-   *  checkout yet is a new tab in that directory, which shares it. */
   private isWatchedByHost(
     workspace: SessionEnvironmentWorkspace,
     serverId: string,
@@ -534,9 +424,6 @@ export class SessionEnvironmentStore {
     })
   }
 
-  /** Register a checkout the caller resolved itself — a resume reads identity on
-   *  its critical path — so the refresh that follows finds it already known and
-   *  does not register it a second time. Failure is left to that refresh. */
   async registerEnvironment(
     workspace: SessionEnvironmentWorkspace,
     sourceId: string,
@@ -550,9 +437,6 @@ export class SessionEnvironmentStore {
     await this.registerCheckout(api, serverId, session, workspace.ctxFor(sourceId), cwd, gitContext)
   }
 
-  /** Resolve where a session will start. Callers apply this snapshot as one unit
-   * so directory, checkout, and worktree intent cannot come from different
-   * refresh ticks. */
   private async resolveSessionStartTarget(
     serverId: string,
     workingDirectory: string,
@@ -580,8 +464,6 @@ export class SessionEnvironmentStore {
     await this.checkouts.ensure(serverId, workingDirectory)
     const status = this.statusForHost(serverId, workingDirectory) ?? null
     const detected = gitCheckoutFromState(status, options.worktreePath, options.fallbackGitContext?.repoRoot)
-    // Retain worktree routing while detached instead of treating a valid
-    // checkout as a non-repository.
     const gitContext = this.checkouts.resolve(serverId, workingDirectory, detected
       ?? (status && options.worktreePath ? options.fallbackGitContext ?? null : null))
     return {
@@ -596,57 +478,43 @@ export class SessionEnvironmentStore {
     }
   }
 
-  /** Resolves to true when the status fetch succeeded, false when it threw. */
   async refresh(serverId: string, cwd: string, opts: { force?: boolean; details?: boolean; bypassCache?: boolean } = {}): Promise<boolean> {
     return (await this.refreshStatusForHost(serverId, cwd, opts)).ok
   }
 
-  /** A details read contains the summary too. Only normal consumers may join
-   * a broader read; a forced refresh must run after any pending exact read. */
   private pendingStatusRead(key: string, level: 'summary' | 'details' | 'details+refs', force: boolean): Promise<GitStatusOutcome> | undefined {
     const exact = this.inflight.get(`${key}\0${level}`)
     const full = this.inflight.get(`${key}\0details+refs`)
     const details = this.inflight.get(`${key}\0details`)
-    // Any earlier scan can carry pre-mutation summary fields. A forced read
-    // waits for it even when the new request asks for a different detail level.
     if (force) return exact ?? full ?? details ?? this.inflight.get(`${key}\0summary`)
     if (exact || level === 'details+refs') return exact
     if (full || level === 'details') return full
     return details
   }
 
-  /** Status/details scan that also carries the failure reason, for callers that
-   *  report it (e.g. the Environment panel's refresh button). */
   private async refreshStatusForHost(
     serverId: string,
     cwd: string,
     opts: { force?: boolean; details?: boolean; bypassCache?: boolean; refs?: boolean } = {},
   ): Promise<GitStatusOutcome> {
-    // A chat has no repository, and a new chat has no folder yet.
     if (isChat(cwd)) return { ok: true }
     const key = hostKey(serverId, cwd)
     const includeDetails = opts.details === true
-    // Refs only ride along with a details scan; a summary stays the cheap read
-    // the watcher and every completed edit can afford.
     const includeRefs = includeDetails && opts.refs === true
     const now = Date.now()
     const refreshTimes = includeDetails ? this.detailsLastRefresh : this.lastRefresh
     const last = refreshTimes.get(key) ?? 0
     if (!opts.force && !includeRefs && now - last < 2_000) return { ok: true }
-    // The host pushes a watched checkout's status, so the cache already holds it.
     if (!opts.force && !includeDetails && this.isLive(serverId, cwd)) return { ok: true }
     const level = includeRefs ? 'details+refs' : includeDetails ? 'details' : 'summary'
     const inflightKey = `${key}\0${level}`
     const existing = this.pendingStatusRead(key, level, opts.force === true)
-    // A forced lifecycle refresh must observe state after the existing scan,
-    // rather than silently joining a request that may predate a Git mutation.
     if (existing) {
       if (!opts.force) return existing
       await existing
       return this.refreshStatusForHost(serverId, cwd, opts)
     }
     const version = this.versions.get(key) ?? 0
-    // A path names a folder on one machine only, so the read goes to its host.
     const api = serverConnections.apiFor(serverId)
     if (includeRefs) this.refsLoading.add(key)
     let requestOptions: GitStateOptions | undefined
@@ -656,16 +524,11 @@ export class SessionEnvironmentStore {
     }
     const promise = api.gitRefreshState(cwd, requestOptions)
       .then((answer): GitStatusOutcome => {
-        // Refs are not status: they are keyed by project, not checkout, and a
-        // watcher push never supersedes them.
         const refs = answer?.refs
         const plainStatus = answer ? withoutRefs(answer) : null
-        // A watcher push that landed while this request ran is newer.
         const superseded = (this.versions.get(key) ?? 0) !== version
         const applied = !superseded && this.applyStatus(serverId, cwd, plainStatus, includeDetails)
         this.lastRefresh.set(key, Date.now())
-        // Details count as current only once they reach the store. A read a
-        // push superseded is read again for a surface that still shows them.
         if (includeDetails && applied) this.detailsLastRefresh.set(key, Date.now())
         else if (includeDetails && superseded) this.scheduleDetailsRefresh(serverId, cwd)
         if (plainStatus && refs) {
@@ -686,12 +549,6 @@ export class SessionEnvironmentStore {
     return promise
   }
 
-  /** A details read waits for the change counts and a pull request lookup. A
-   *  checkout with no status yet reads the summary beside it, so its branch
-   *  shows without that wait. The host answers both from one status scan. The
-   *  summary fills only an empty slot: the details answer, or a watcher push,
-   *  is the same scan or newer. A later summary read joins this one, not the
-   *  details read. */
   private readFirstSummary(api: HostApi, key: string, cwd: string, version: number): void {
     const summaryKey = `${key}\0summary`
     if (this.inflight.has(summaryKey)) return
@@ -710,7 +567,6 @@ export class SessionEnvironmentStore {
     this.inflight.set(summaryKey, promise)
   }
 
-  /** Land a status pushed from the main-process Git watcher. */
   set(serverId: string, cwd: string, status: GitState | null): void {
     const key = hostKey(serverId, cwd)
     this.versions.set(key, (this.versions.get(key) ?? 0) + 1)
@@ -725,15 +581,12 @@ export class SessionEnvironmentStore {
     this.onStatusChanged(serverId, cwd)
   }
 
-  /** Whether the cached status of this checkout is kept current by host pushes. */
   private isLive(serverId: string, cwd: string): boolean {
     return !!this.workspace
       && this.statusForHost(serverId, cwd) !== undefined
       && this.isWatchedByHost(this.workspace, serverId, cwd, null)
   }
 
-  /** A status change moves the details too: re-read them for a watching
-   *  surface, or mark them stale so the next surface to watch reads them. */
   private onStatusChanged(serverId: string, cwd: string): void {
     const key = hostKey(serverId, cwd)
     if (this.detailWatchers.has(key)) this.scheduleDetailsRefresh(serverId, cwd)
@@ -744,10 +597,6 @@ export class SessionEnvironmentStore {
     const key = hostKey(serverId, cwd)
     const previousCount = this.detailWatchers.get(key) ?? 0
     this.detailWatchers.set(key, previousCount + 1)
-    // A reactive consumer can unsubscribe and subscribe again while the same
-    // checkout remains visible. Only the first live consumer starts a scan;
-    // later consumers share the same status and refresh timer. A tab switch
-    // back to a watched checkout whose details are current reads nothing.
     if (previousCount === 0 && !(this.isLive(serverId, cwd) && this.hasCurrentDetails(key))) {
       void this.refreshStatusForHost(serverId, cwd, { details: true })
     }
@@ -764,12 +613,9 @@ export class SessionEnvironmentStore {
     }
   }
 
-  /** Whether the answer landed; a details answer for another checkout does not. */
   private applyStatus(serverId: string, cwd: string, status: GitState | null, includeDetails: boolean): boolean {
     const key = hostKey(serverId, cwd)
     const current = this.byCwd[key]
-    // A details answer includes the summary too. Watcher versions reject older
-    // answers before this method, so a current full answer updates every field.
     const next = includeDetails ? status : this.statusWithVisibleDetails(serverId, cwd, status)
     if (JSON.stringify(current) === JSON.stringify(next)) return true
     this.byCwd[key] = next
@@ -814,7 +660,6 @@ export class SessionEnvironmentStore {
     return (await this.refreshRefsOutcomeForHost(serverId, projectRoot, ctx, opts)).ok
   }
 
-  /** Refs scan that also carries the failure reason, for callers that report it. */
   private async refreshRefsOutcomeForHost(serverId: string, projectRoot: string, ctx: IpcContext, opts: { force?: boolean } = {}): Promise<GitFacetOutcome> {
     const key = hostKey(serverId, projectRoot)
     const now = Date.now()
@@ -827,8 +672,6 @@ export class SessionEnvironmentStore {
       return this.refreshRefsOutcomeForHost(serverId, projectRoot, ctx, opts)
     }
     const api = serverConnections.apiFor(serverId)
-    // The refs on disk answer at once; a fetch can take seconds on a large
-    // remote, so it runs behind them and replaces the branches when it lands.
     const promise = Promise.allSettled([
       api.worktreeListProject($state.snapshot(ctx)),
       api.worktreeBranches($state.snapshot(ctx), { skipFetch: true }),
@@ -862,9 +705,6 @@ export class SessionEnvironmentStore {
     return this.refsForHost(serverId, projectRoot)
   }
 
-  /** Whether a worktree/branch scan is in flight for this project, so a picker
-   *  that has nothing cached yet can say it is loading rather than say the repo
-   *  has no branches. */
   private fetchBranches(serverId: string, projectRoot: string, ctx: IpcContext): void {
     const key = hostKey(serverId, projectRoot)
     if (this.refsFetching.has(key)) return
@@ -878,7 +718,6 @@ export class SessionEnvironmentStore {
       .finally(() => this.refsFetching.delete(key))
   }
 
-  /** Whether the branches on screen are waiting for a fetch from the remote. */
   refsFetchingFor(serverId: string, projectRoot: string | null | undefined): boolean {
     if (!projectRoot) return false
     return this.refsFetching.has(hostKey(serverId, projectRoot))
@@ -889,8 +728,6 @@ export class SessionEnvironmentStore {
     return this.refsLoading.has(hostKey(serverId, projectRoot))
   }
 
-  /** Existing isolated worktrees from this device's checkout on the selected
-   * host. The base checkout is absent because dispatched sessions stay isolated. */
   dispatchWorktreesFor(run: RunConfig | null | undefined): WorktreeEntry[] {
     const pending = pendingClone(run)
     if (!pending) return []
@@ -900,9 +737,6 @@ export class SessionEnvironmentStore {
     return this.refsForHost(serverId, root).worktrees.filter((worktree) => worktree.path !== root)
   }
 
-  /** Origin branches that do not already have a worktree on the target. A
-   * branch appears once in the picker: as its existing worktree when present,
-   * otherwise as the source for a new target worktree. */
   dispatchBranchesFor(run: RunConfig | null | undefined): string[] {
     const pending = pendingClone(run)
     if (!pending) return []
@@ -926,7 +760,6 @@ export class SessionEnvironmentStore {
     return this.dispatchBranchesLoading.has(hostKey(serverId, pending.repoKey))
   }
 
-  /** Load device-scoped target worktrees and source origin branches together. */
   async refreshDispatchWorktrees(
     run: RunConfig | null | undefined,
     ctxForDirectory: (cwd: string) => IpcContext,
@@ -939,7 +772,6 @@ export class SessionEnvironmentStore {
     const existing = this.dispatchRefsInflight.get(key)
     if (existing) return existing
     const targetApi = serverConnections.apiFor(serverId)
-    // Origin branches are listed from the checkout the clone copies.
     const sourceServerId = serverConnections.resolveId(home.serverId)
     const sourceApi = serverConnections.apiFor(sourceServerId)
     const sourceRoot = projectRoot(run)
@@ -967,9 +799,6 @@ export class SessionEnvironmentStore {
           ctxForDirectory(root),
           { force: true },
         )
-        // Do not expose an origin branch until the target worktrees are known.
-        // Otherwise a branch that already has a worktree briefly looks new and
-        // can create a duplicate when selected during the refresh.
         this.dispatchBranchesByTarget.set(key, branches)
         return worktreesOutcome.ok && branchesResult.status === 'fulfilled'
       })

@@ -66,24 +66,13 @@
   import { checkoutGit, checkoutPlace, codebaseOf, openFolder, projectHome, runHost, runDirectoryName, checkoutHost } from "../../contexts/workspace/run-location";
 
   interface Props {
-    /** The session on screen — the last crumb. Empty for a draft, which has no
-     *  tab until its first prompt is sent. */
     tabId: string;
-    /** The draft on screen, when the band names one that has yet to become a
-     *  session. Its path is what the draft will create rather than where a
-     *  conversation already is. */
     draft?: SessionDraft | null;
-    /** A draft is already new work, so it does not need an action that starts
-     *  another task. */
     showNewSessionAction?: boolean;
-    /** Inline breadcrumbs fill pane chrome; floating breadcrumbs overlay a transcript. */
     variant?: "floating" | "inline";
-    /** Split panes own a separate project-panel toggle beside the breadcrumb. */
     showProjectPanelAction?: boolean;
-    /** Explicit rail state and command for a pane whose rail is not frame-owned. */
     projectPanelOpen?: boolean;
     onProjectPanelToggle?: () => void;
-    /** Optional pane-close control in the shared header action cluster. */
     onClose?: () => void;
     closeLabel?: string;
   }
@@ -100,28 +89,20 @@
   }: Props = $props();
 
   const session = getWorkspaceContext();
-  /** The band draws the leaf session; its share badge names it. */
   const bandSession = $derived(session.sessionFor(tabId));
   const bandSessionName = $derived(
     bandSession ? sessionName(bandSession, (automationId, serverId) => sidebarStore.automationName(automationId, serverId)) : "",
   );
-  // A member who may only read a shared session cannot rename it.
   const canDrive = $derived(
     canDriveSession(session.serverIdFor(tabId), bandSession?.id),
   );
   const sidebarStore = getSessionSidebarStore();
   let taskQuery = $state("");
 
-  // A draft is in no list, so its task crumb is the record it names — nothing
-  // when it names none — and its session crumb has no siblings to offer.
   const draftTaskId = $derived(draft ? existingTaskId(draft.task) : null);
   const task = $derived(draft ? null : sidebarStore.rowForTab(tabId));
-  // The task the crumb names: the one the draft is aimed at, or the one the
-  // session is linked to. A task has no row of its own.
   const crumbTaskId = $derived(draft ? draftTaskId : (task?.linkedTask?.taskId ?? null));
   const sessions = $derived(draft ? [] : sidebarStore.sessionsForTab(tabId));
-  // The project the band stands in: a draft names its own, so the crumb reads
-  // off the run it will use rather than off a task row it does not have.
   const projectKey = $derived(
     draft
       ? (homeGitDetails(
@@ -132,12 +113,9 @@
           runDirectoryName(draft.run))
       : (task?.projectKey ?? "~"),
   );
-  // The project the crumb names, grouped as the column groups it: every
-  // checkout of one repository is one project.
   const projectGroupKey = $derived(
     draft ? groupKeyFor(runHost(draft.run), projectKey) : (task?.groupKey ?? "~"),
   );
-  // A session in a codebase shows the codebase's badge, not the mark of one of its projects.
   const codebaseId = $derived(draft ? codebaseOf(draft.run) : (task?.codebaseId ?? null));
   const projectOption = $derived(
     sidebarStore.projectSummaries.find((summary) => summary.project.key === projectGroupKey)?.project ?? null,
@@ -145,7 +123,6 @@
   const projectLabel = $derived(
     projectOption?.label ?? (draft ? projectDirLabel(projectKey) : (task?.projectLabel ?? "~")),
   );
-  // The crumb names the codebase of a session in one this client knows, as its sidebar row does.
   const crumbLabel = $derived((codebaseId ? codebasesStore.codebaseOf(codebaseId)?.name : undefined) ?? projectLabel);
   const tasksInProject = $derived(sidebarStore.rowsForProject(projectGroupKey));
   const filteredTasksInProject = $derived(
@@ -154,10 +131,6 @@
     ),
   );
   const taskGroups = $derived(breadcrumbTaskGroups(filteredTasksInProject));
-  // Completed work is history, so it stays folded away until asked for — either
-  // by clicking the section or by typing a query that lands inside it. A click
-  // is remembered against the query it was made at, so it can fold a search's
-  // matches away again without the next keystroke inheriting that decision.
   let completedOverride = $state<CompletedSectionOverride | null>(null);
   const completedVisible = $derived(
     completedSectionExpanded(
@@ -173,8 +146,6 @@
     if (!draft && hasSessionStarted(displayedSession)) return null;
     return target?.kind === "existing" ? "existing-task" : "no-task";
   });
-  // A session with no task has no task crumb. A session linked to a task
-  // names that task.
   const leafLabels = $derived(
     breadcrumbLeafLabels(
       draft
@@ -184,9 +155,6 @@
       draftMode,
     ),
   );
-  // Undelivered agent writes against this task (ADR-0007): while any exist the
-  // crumb carries a dot, because the board the user files this task on is
-  // behind by exactly that much.
   const taskSyncOps = $derived(
     crumbTaskId ? session.outboxStore.pendingOpsFor("tasks", crumbTaskId) : [],
   );
@@ -197,7 +165,6 @@
   const currentLive = $derived(current ? sidebarStore.liveFactsOf(current, current.attention) : {});
   const statusIcon = $derived(getAttentionMark(current?.attention ?? null, currentLive));
   const currentStatusColor = $derived(statusColor(currentStatus));
-  // Whose turn waits: "Needs you" to its author, "Needs Alice" to everyone else (plan 004 F2).
   const currentNeeds = $derived(
     needsLabel(
       bandSession?.permissionQueue[0]?.turnAuthor ??
@@ -206,10 +173,6 @@
     ),
   );
 
-  // Every crumb is a click, not a hover: a menu that opens on the way past
-  // fights the click that would toggle it, and on the mac workspace the drag
-  // region between crumbs swallows the pointer, so hover could not even be
-  // trusted to close it. One menu at a time; a click elsewhere or Esc closes it.
   let menu = $state<"project" | "task" | "session" | null>(null);
   let bandEl = $state<HTMLElement | null>(null);
 
@@ -217,10 +180,6 @@
     menu = menu === kind ? null : kind;
   }
 
-  // Dismissal lives on the document, not on a scrim: a click on another crumb
-  // has to open that crumb's menu in the same press, and a click on the
-  // transcript has to reach it. Esc runs in the capture phase so it wins over
-  // the page's own Esc handler and does not close the pane underneath.
   $effect(() => {
     if (!menu) return;
     const onPointerDown = (event: PointerEvent) => {
@@ -241,8 +200,6 @@
       document.removeEventListener("keydown", onKeydown, true);
     };
   });
-  // The leaf crumb edits its own name in place, mirroring the sidebar rows: set
-  // to the leaf's tabId while its label is a live input rather than text.
   let renamingTabId = $state<string | null>(null);
   let sessionMenuAnchor = $state<HTMLElement | null>(null);
   let contextMenu = $state<
@@ -278,9 +235,6 @@
     };
   }
 
-  /** Picking a session on a draft files the draft under that session's task
-   *  rather than navigating away — the draft is what is being aimed, and its
-   *  prompt comes with it. */
   function selectTask(next: SidebarSession) {
     menu = null;
     if (draft) {
@@ -312,17 +266,12 @@
     requestInputFocus();
   }
 
-  /** Closing the row you are standing on moves you elsewhere, so the menu that
-   *  described the old location has to go with it. Closing any other row leaves
-   *  the menu open — you came here to tidy up, and one close is rarely one. */
   function closeRow(item: SidebarSession) {
     if (item.key === task?.key) menu = null;
     sidebarStore.removeRow(item);
     requestInputFocus();
   }
 
-  /** Completing from the band clears the mounted conversation too, the same
-   *  way the sidebar checkmark and the row's close control do. */
   async function completeTask(item: SidebarSession) {
     try {
       await sidebarStore.completeTask(item);
@@ -341,12 +290,8 @@
     requestInputFocus();
   }
 
-  /** Choosing a project lands on its most urgent session — or, on a draft,
-   *  moves the draft itself into that project. */
   function pickProject(leadTaskKey: string, nextGroupKey: string) {
     menu = null;
-    // A draft moves to the project's checkout on its own host; with none
-    // there, it lands on the project's session like any other crumb.
     const host = draft ? checkoutHost(draft.run) : null;
     const nextPath = draft && host ? projectsStore.checkoutPathOn(host, nextGroupKey) : null;
     if (draft && host && nextPath) {
@@ -361,7 +306,6 @@
     requestInputFocus();
   }
 
-  /** Starting a session is the host's to give (permissions.md): a guest has only the one it was let into. */
   const canStartSessions = $derived(hosts.get(session.serverIdFor(tabId))?.me.may("host.sessions.start") ?? true);
 
   async function newSession() {
@@ -394,7 +338,6 @@
   }
 </script>
 
-<!-- One task row, shared by the open and completed sections of the picker. -->
 {#snippet taskRow(item: SidebarSession)}
   {@const note = statusNote(item.status)}
   <div class="group/row relative">
@@ -433,9 +376,6 @@
 {/snippet}
 
 {#if task || draft}
-  <!-- Scrim: the transcript dissolves into the background under the band rather
-       than being clipped by a hard edge. It ends where the transcript starts, so
-       the first row is never faded when the transcript is at its top. -->
   {#if variant === "floating"}
     <div
       class="pointer-events-none absolute inset-x-0 top-0 z-[2]"
@@ -444,11 +384,6 @@
     ></div>
   {/if}
 
-  <!-- One band across the top of the window: traffic lights and the panel toggle
-       on the left (owned by the frame), the crumb continuing across it. On the
-       mac workspace its height matches the native titlebar band so both rows share
-       a centreline. The crumb has no container of its own — it is plain text on
-       the band, and the only affordance is the hover wash under each part. -->
   <div
     bind:this={bandEl}
     class="workspace-titlebar crumb-band @container z-[3] flex items-center gap-px text-workspace-chrome {variant ===
@@ -459,17 +394,10 @@
       ? "padding-left:max(1.125rem, var(--solus-chrome-lead-inset, 0px))"
       : undefined}
   >
-    <!-- no-drag on the whole crumb, not only its buttons: on the mac workspace the
-         band is a window-drag region, and the separators, the gaps, and the
-         edges of each item would otherwise belong to the window rather than
-         to the pointer — dead spots a click could land on and lose. The empty
-         run to the right of the crumb is what drags the window. -->
     <Breadcrumb.Root
       aria-label="Location"
       class="no-drag flex min-w-0 shrink items-center"
     >
-      <!-- The band, not the list, owns the type scale and the neutral colour:
-           each crumb states its own, and the leaf stays full-contrast. -->
       <Breadcrumb.List class="min-w-0 flex-nowrap gap-px text-foreground">
         <Breadcrumb.Item class="relative shrink-0">
           <Breadcrumb.Link
@@ -559,9 +487,6 @@
         >
 
         {#if leafLabels.task}
-          <!-- Click to switch: a crumb is a menu. Enter and Space are clicks
-               too, so the keyboard reaches it without a focus handler that
-               would reopen the menu the moment a click tries to close it. -->
           <Breadcrumb.Item
             class="relative min-w-0 max-w-[clamp(6rem,16cqw,12rem)] shrink"
           >
@@ -582,8 +507,6 @@
                     >{leafLabels.task}</span
                   >
                   {#if taskSyncOps.length}
-                    <!-- Agent task writes recorded on the execution host that
-                         have not reached the task's own host yet (ADR-0007). -->
                     <span
                       class="ml-1 size-1.5 shrink-0 rounded-full {taskSyncFailed
                         ? 'bg-red-500'
@@ -620,14 +543,6 @@
 
                       {#if taskGroups.open.length > 0}
                         <Command.Group>
-                          <!-- Both section headers are written here rather than
-                               taken from the group's own heading slot: one of
-                               them is a control, and the two only read as a pair
-                               while they share one type and one label column.
-                               Every label in the list — header, task, footer —
-                               starts at the row padding; the caret that opens
-                               the completed section is a trailing affordance so
-                               nothing is pushed off that edge. -->
                           <div
                             class="mb-1 flex h-[1.625rem] items-center gap-1.5 px-[0.5625rem] text-chrome-shelf font-medium tracking-[0.08em] whitespace-nowrap text-muted-foreground uppercase"
                           >
@@ -644,10 +559,6 @@
 
                       {#if taskGroups.completed.length > 0}
                         <Command.Group>
-                          <!-- A row, not a label beside one: the pointer moving
-                               onto it has to take the highlight off the task
-                               above, and the keyboard has to be able to arrow
-                               onto it and open the section with Enter. -->
                           <Command.Item
                             value="completed tasks section"
                             class="{completedVisible
@@ -707,17 +618,12 @@
           >
         {/if}
 
-        <!-- Capped like the task crumb: on a narrow band the leaf otherwise
-             keeps the whole remainder and pushes the trailing actions off. -->
         <Breadcrumb.Item
           class="relative min-w-0 shrink {renamingTabId === tabId
             ? 'w-[min(20rem,42vw)]'
             : 'max-w-[clamp(9rem,28cqw,20rem)]'}"
         >
           {#if renamingTabId === tabId}
-            <!-- Editing in place: the leaf keeps its column and type ramp, only
-                 the text turns into a field. Commit or cancel returns it to a
-                 crumb and hands the caret back to the composer. -->
             <span class="flex h-[1.875rem] w-full items-center">
               <SessionNameInput
                 value={current?.label ?? leafLabels.session}
@@ -785,7 +691,6 @@
                 class="menu-surface w-[min(18rem,calc(100vw-2rem))] p-[0.3125rem] text-chrome-dense"
               >
                 {#each sessions as child (child.sessionId ?? child.tabId)}
-                  <!-- The crumb already shows the current session's status. -->
                   {@const status =
                     child.tabId === tabId
                       ? null
@@ -858,11 +763,7 @@
 
     <span class="min-w-4 flex-1 self-stretch" aria-hidden="true"></span>
 
-    <!-- Share opens the trailing group. It is the band's one labelled button, so a
-         visitor finds it without hovering. -->
     {#if bandSession?.id}
-      <!-- Who else is in the room, right before the control that decides who may
-           be. The faces survive the narrow band; the button beside them does not. -->
       <SessionPresence
         serverId={session.serverIdFor(tabId)}
         sessionId={bandSession.id}
@@ -918,7 +819,6 @@
   {#if contextMenu?.kind === "session"}
     {@const menuChild = contextMenu.child}
     {@const menuAt = { x: contextMenu.x, y: contextMenu.y }}
-    <!-- Completion belongs to a session's own row, as in the sidebar. -->
     {@const menuSessionRow = menuChild.tabId
       ? sidebarStore.rowForTab(menuChild.tabId)
       : null}

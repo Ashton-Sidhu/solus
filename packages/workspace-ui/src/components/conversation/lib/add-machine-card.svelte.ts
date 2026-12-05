@@ -21,26 +21,18 @@ import {
 } from './add-machine-card'
 import { newCheckCode } from '../../../lib/check-code'
 
-/** What the card needs from the hosts. The SSH add and the pairing run on the session host. */
 export interface AddMachineCardDeps {
   candidates: () => readonly AddMachineCandidate[]
-  /** The agent's ask: an SSH target or a key in it fills the card. */
   ask?: () => AddMachineAsk
   addOverSsh: (request: SshAddRequest) => Promise<SshAddResult>
   pair: (request: HostPairRequest) => Promise<HostListing>
   watchSshProgress: (requestId: string, onProgress: (progress: SshAddProgress) => void) => () => void
-  /** A pairing code made on a host this client reaches as its owner. */
   mint: (serverId: string) => Promise<string>
-  /** Answers the card with `respondQuestion`. False when the card is no longer open. */
   answer: (answers: Record<string, string>) => Promise<boolean>
-  /** Why a password must not go to the session host now; empty when it can. */
   passwordIssue: () => string
-  /** The user name on the session host: the SSH user field starts with it, as `ssh host` would. */
   sessionHostUser: () => string
-  /** After an SSH add: this client keeps the host when it can dial it. */
   afterSshAdd: (result: SshAddResult) => Promise<void>
   deviceLabel: () => string
-  /** The card leaves once it is answered, so the person hears of the new machine elsewhere. The id is the new host's. */
   noticeAdded: (label: string, hostId: string) => void
 }
 
@@ -48,13 +40,11 @@ export type AddMachineCardPhase = 'choose' | 'sending' | 'added' | 'closed'
 
 type Added = { installationId: string; label: string; attempt: CardAttempt }
 
-/** SSH refuses the key because other users can read it. Fix permissions sends the same add with the fix. */
 export interface KeyPermissionsIssue {
   identityFile: string
   message: string
 }
 
-/** The add that runs, or the last one sent: what its setup card shows. */
 interface SentAttempt {
   id: string
   way: AddMachineWay
@@ -62,45 +52,27 @@ interface SentAttempt {
   sshTarget?: string
 }
 
-/**
- * One Add machine card (docs/plans/add-machine-card.md). The typed values live
- * only here, are cleared after each send, and go to the session host only in
- * the call of the chosen way. The card answers `respondQuestion` with the
- * outcome only, never with a code or a password.
- */
 export class AddMachineCardState {
-  /** The text of the "Other machine…" row: an SSH target or an address (`otherMachineWay`). */
   otherMachine = $state('')
-  /** A private key on the session host, as with `ssh -i`. Sent only when the SSH details show. */
   identityFile = $state('')
-  /** Add on an SSH row opened its details: the user, a password, and an identity file. Nothing is sent before. */
   isSshDetailsOpen = $state(false)
-  /** The SSH user. Empty: SSH chooses, from `~/.ssh/config` or the session host's own user. */
   sshUser = $state('')
-  /** The key that SSH refuses until its permissions are fixed. */
   keyPermissions = $state<KeyPermissionsIssue | null>(null)
-  /** The next SSH add asks the host to fix the key first: the person chose Fix permissions. */
   #isFixingKey = false
   code = $state('')
   password = $state('')
-  /** The person chose to type a code for the selected machine. */
   useCode = $state(false)
-  /** The person chose to ask the target's owner to approve: the one way that needs somebody there. */
   useApproval = $state(false)
-  /** SSH refused the key: the password field shows. */
   isPasswordAsked = $state(false)
   phase = $state<AddMachineCardPhase>('choose')
   failure = $state<{ field: CardField; message: string } | null>(null)
-  /** An approval request waits on the target's owner. */
   approval = $state<{ checkCode: string; expiresAt: number } | null>(null)
-  /** The steps the host reported for the SSH add of the sent attempt. */
   sshSteps = $state<SshAddProgress[]>([])
   addedLabel = $state('')
   #pickedKey = $state<string | null>(null)
   #sent = $state<SentAttempt | null>(null)
 
   constructor(private readonly deps: AddMachineCardDeps) {
-    // The agent's SSH target and key fill the card once; after that the fields are the person's.
     const ask = deps.ask?.()
     this.otherMachine = ask?.sshTarget?.trim() ?? ''
     this.identityFile = ask?.identityFile?.trim() ?? ''
@@ -110,10 +82,6 @@ export class AddMachineCardState {
     return [...this.deps.candidates().map((candidate) => candidate.key), OTHER_MACHINE_KEY]
   }
 
-  /**
-   * The person's pick. Until they pick: the agent's SSH target (its config row,
-   * else "Other machine…"), or the best match.
-   */
   get selectedKey(): string {
     const keys = this.rowKeys
     if (this.#pickedKey && keys.includes(this.#pickedKey)) return this.#pickedKey
@@ -128,60 +96,46 @@ export class AddMachineCardState {
     return this.selectedKey === OTHER_MACHINE_KEY
   }
 
-  /** "Other machine…" holds an SSH target, or nothing yet. */
   get isSshTargetRow(): boolean {
     return this.isOtherRow && otherMachineWay(this.otherMachine) === 'ssh'
   }
 
-  /** "Other machine…" holds a Solus address or a pair link. */
   get isAddressRow(): boolean {
     return this.isOtherRow && otherMachineWay(this.otherMachine) === 'address'
   }
 
-  /** The SSH target of the selected row, or empty when the row is not an SSH one. */
   get selectedSshTarget(): string {
     if (this.isSshTargetRow) return this.otherMachine.trim()
     return this.selected?.sshTarget ?? ''
   }
 
-  /** The selected row adds over SSH: an SSH row, or an SSH target typed on "Other machine…". */
   get isSshChoice(): boolean {
     if (this.useCode || this.useApproval) return false
     if (this.isSshDetailsOpen) return true
     return this.isOtherRow ? this.isSshTargetRow && !!this.otherMachine.trim() : this.selected?.way === 'ssh'
   }
 
-  /** Where SSH goes, without its user: what the user field adds to. */
   get sshDestination(): string {
     return withSshUser(this.selectedSshTarget, '')
   }
 
-  /** SSH failed and the machine has a Solus address: a code is the way back. */
   get canUseCode(): boolean {
     return this.isSshChoice && !!this.selected?.url
   }
 
-  /** The card is at the code on a row with an SSH target: "Use SSH instead" opens the SSH details. */
   get canUseSsh(): boolean {
     return this.useCode && !this.isSshDetailsOpen && !this.useApproval && !this.selected?.minted && !!this.selected?.sshTarget
   }
 
-  /** The name of the selected machine, as the card says it. */
   get machineName(): string {
     if (this.isSshTargetRow) return this.otherMachine.trim() || 'the other machine'
     return targetName(this.selected, this.otherMachine)
   }
 
-  /** The selected candidate; null on "Other machine…". */
   get selected(): AddMachineCandidate | null {
     return this.deps.candidates().find((candidate) => candidate.key === this.selectedKey) ?? null
   }
 
-  /**
-   * The sent attempt as a setup card, the card a run's setup draws: its steps
-   * while it runs, and once it is done. A failure shows on the card itself, as a
-   * callout at the field it belongs to.
-   */
   get statusCard(): StatusCardState | null {
     const sent = this.#sent
     if (!sent) return null
@@ -198,24 +152,17 @@ export class AddMachineCardState {
     })
   }
 
-  /** The code field shows for a machine that may need a code; left empty, the add tries a join with no code first. */
-  /**
-   * The code field shows once a code is the way: the person chose it, the join and
-   * SSH did not add the machine, or a typed address. A code is the last way
-   * (docs/host-map.md), so a row does not show the field before Add.
-   */
+
   get showsCodeField(): boolean {
     if (this.useApproval) return false
     return this.useCode || this.isAddressRow
   }
 
-  /** The machine has an address the session host can ask to approve. */
   get canAskApproval(): boolean {
     return !this.useApproval && (this.isAddressRow || (!!this.selected?.url && !this.selected.minted))
   }
 
   select(key: string): void {
-    // The SSH details show the one chosen machine; Back returns to the list.
     if (this.phase !== 'choose' || this.isSshDetailsOpen || key === this.selectedKey) return
     this.#pickedKey = key
     this.useCode = false
@@ -232,14 +179,12 @@ export class AddMachineCardState {
     this.select(keys[nextIndex(keys.indexOf(this.selectedKey), keys.length, key)])
   }
 
-  /** Add on an SSH row: the user starts as the target's, else the session host's. */
   openSshDetails(): void {
     this.sshUser = sshUserOf(this.selectedSshTarget) || this.deps.sessionHostUser()
     this.isSshDetailsOpen = true
     this.failure = null
   }
 
-  /** Back to the list. A typed password is not kept. */
   closeSshDetails(): void {
     this.isSshDetailsOpen = false
     this.isPasswordAsked = false
@@ -256,7 +201,6 @@ export class AddMachineCardState {
     this.failure = null
   }
 
-  /** From a code back to SSH, on a row that offers both. */
   useSsh(): void {
     this.useCode = false
     this.failure = null
@@ -264,7 +208,6 @@ export class AddMachineCardState {
     this.openSshDetails()
   }
 
-  /** The person asks the target's owner to approve, instead of a code. */
   askApproval(): void {
     this.useApproval = true
     this.useCode = false
@@ -281,7 +224,6 @@ export class AddMachineCardState {
     const build = this.#buildAttempt()
     this.keyPermissions = null
     if ('error' in build) {
-      // Nothing was sent, so no setup card shows: the message is at its field.
       this.#sent = null
       this.failure = { field: build.field, message: build.error }
       return
@@ -312,7 +254,6 @@ export class AddMachineCardState {
       await this.deps.answer(addMachineOutcomeAnswers({ status: 'added', installationId: added.installationId, way: outcomeWay(added.attempt) }))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      // SSH did not connect at all: the machine's Solus address is the way left, with a code if it asks.
       const unreachable = build.attempt.way === 'ssh' && selected?.url ? sshUnreachableReason(message) : null
       if (unreachable) {
         this.#sent = null
@@ -322,11 +263,9 @@ export class AddMachineCardState {
         return
       }
       const field = attemptField(build.attempt, this.isAddressRow, hasPassword, message)
-      // The host checks the key before SSH runs: nothing was sent, so the message is at the key's field.
       if (field === 'identity') this.#sent = null
       this.failure = { field, message }
     } finally {
-      // No typed secret is kept after a send, also after a failed send.
       this.code = ''
       this.password = ''
       this.approval = null
@@ -334,7 +273,6 @@ export class AddMachineCardState {
     }
   }
 
-  /** The attempt of the selected row. Over SSH, the target takes the user the person typed, and the key. */
   #buildAttempt(): AttemptBuild {
     const selected = this.selected
     const isSsh = this.isSshChoice
@@ -346,7 +284,6 @@ export class AddMachineCardState {
     return candidateAttempt(row, this.code, this.useCode, identityFile, this.useApproval)
   }
 
-  /** The same add again, with the host's fix of the key first: one request, nothing sent until the person chose it. */
   async fixKeyPermissions(): Promise<void> {
     if (!this.keyPermissions || this.phase !== 'choose') return
     this.keyPermissions = null
@@ -364,7 +301,6 @@ export class AddMachineCardState {
     this.phase = answered ? 'closed' : 'choose'
   }
 
-  /** Runs one way. Null when the card must ask the person again (an SSH password). */
   async #run(attempt: CardAttempt): Promise<Added | null> {
     switch (attempt.way) {
       case 'ssh':
@@ -374,7 +310,6 @@ export class AddMachineCardState {
         try {
           code = await this.deps.mint(attempt.serverId)
         } catch {
-          // This client may not make a code there after all: a join with no code, then the code field.
           return this.#joinWithoutCode({ way: 'network', url: attempt.url })
         }
         const listing = await this.deps.pair({ url: attempt.url, code })
@@ -387,11 +322,6 @@ export class AddMachineCardState {
     }
   }
 
-  /**
-   * A join with no code. When it is refused, a row with an SSH target tries SSH
-   * next, with the session host's own access, as a drop on the host map does
-   * (docs/host-map.md); else the code field shows, where the refusal says a code is needed.
-   */
   async #joinWithoutCode(attempt: Extract<CardAttempt, { way: 'network' }>): Promise<Added | null> {
     try {
       return await this.#pair(attempt)
@@ -403,10 +333,6 @@ export class AddMachineCardState {
     }
   }
 
-  /**
-   * SSH after a refused join, with no password and no key named. A refused key
-   * opens the SSH details; SSH that cannot connect leaves a code, the last way.
-   */
   async #sshAfterJoin(rowTarget: string): Promise<Added | null> {
     const sshTarget = withSshUser(rowTarget, sshUserOf(rowTarget) || this.deps.sessionHostUser())
     if (this.#sent) {
@@ -439,9 +365,7 @@ export class AddMachineCardState {
 
   async #pair(attempt: Extract<CardAttempt, { way: 'approve' | 'code' | 'network' }>): Promise<Added> {
     const checkCode = attempt.way === 'approve' ? newCheckCode() : ''
-    // A code this client could not make falls back to a join with no code.
     if (this.#sent) this.#sent.way = outcomeWay(attempt)
-    // The check code shows before the request goes, so the person can compare it on the target.
     if (checkCode) this.approval = { checkCode, expiresAt: Date.now() + PAIR_APPROVAL_TTL_MS }
     const listing = await this.deps.pair(pairRequest(attempt, checkCode))
     return { installationId: listing.installationId, label: listing.label, attempt }
@@ -465,7 +389,6 @@ export class AddMachineCardState {
         return null
       }
       if (outcome.kind === 'key-permissions') {
-        // Nothing was sent, so no setup card shows: the card offers Fix permissions.
         this.#sent = null
         this.keyPermissions = { identityFile: outcome.identityFile, message: outcome.message }
         return null

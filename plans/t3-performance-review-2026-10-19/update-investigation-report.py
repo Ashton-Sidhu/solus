@@ -80,8 +80,6 @@ The baseline is the current working tree at commit `14eec2300a7619ffa21a42b2bf12
 Run from `/Users/sidhu/solus`. The retained scripts use synthetic data and write evidence only inside this report folder; the existing test preload isolates test runtime data. The scripts describe current behavior and may need revision after implementation.
 
 ```sh
-bun test plans/t3-performance-review-2026-10-19/store-investigation.test.ts tests/unit/host-facts.test.ts tests/unit/native-mobile-prs-progressive.test.ts tests/unit/linked-pr-store.test.ts
-bun test plans/t3-performance-review-2026-10-19/investigation-platform-probes.test.ts plans/t3-performance-review-2026-10-19/investigation-claude-late-child.test.ts
 node plans/t3-performance-review-2026-10-19/probe-mobile-compiler.cjs --manifest plans/t3-performance-review-2026-10-19/compiler-probe-files.json
 node plans/t3-performance-review-2026-10-19/probe-expo-transformer.cjs
 python3 plans/t3-performance-review-2026-10-19/investigation-git-safety.py
@@ -108,7 +106,6 @@ report=report.replace('## What to take from this work',summary+'## What to take 
 report=report.replace('Across all 446 PRs, the result is **11 direct candidates, 32 targeted investigations, 23 covered, and 380 with no direct Solus change identified**.', 'The initial source review found **11 direct candidates, 32 targeted investigations, 23 covered, and 380 with no direct Solus change identified**. The follow-up above resolves all 32 investigation labels; use its decisions and the current totals below.')
 report=report.replace('The appendix gives every PR its own decision.', 'The appendix gives every PR its own current decision. “Ready after investigation,” “Deferred,” and “Decision” refer to the follow-up above; original assessments remain in the ledger.')
 report=report.replace('This was a source review. No Solus benchmark, native device run, browser session, or implementation was performed.', 'The initial pass was a source review. The follow-up above adds isolated tests, transform checks and a host microbenchmark. No native device run, real browser session or product implementation was performed.')
-# Preserve initial narrative as historical where exact wording differs.
 report=report.replace('### 4. Measure equal refreshes before adding more caching','### 4. Equal refreshes — confirmed by the follow-up')
 report=report.replace('**Priority:** targeted investigation. **Effort:** S to measure, M if a gap is confirmed. **Change risk:** medium. **Confidence:** medium.', '**Priority:** confirmed work; see the follow-up for the measured boundary. **Effort:** M. **Change risk:** medium. **Confidence:** high for extra identity changes; render savings remain unmeasured.')
 report=report.replace('Measure identical refreshes and reconnects at these boundaries.', 'The follow-up measured equal host, native project and native PR refreshes and confirmed extra identity changes. Svelte PullRequest.apply was not included in those probes.')
@@ -116,11 +113,9 @@ report=report.replace('### 5. Profile repeated PR-link parsing and clock-driven 
 report=report.replace('This is a useful measurement target for sessions with large PR stacks.', 'The follow-up host probe found about 0.112 ms per 100 links, so caching is deferred unless a renderer profile shows material cost.')
 report=report.replace('Only pursue the cache and clock items when measurements show a useful saving.', 'The follow-up confirms three store work areas. Keep their render measurements as acceptance checks; PR-link caching remains deferred. Clock work remains a separate candidate.')
 report=report.replace('These are suggested checks, not results from this review.', 'These were suggested checks in the first pass. The follow-up above records the tests actually run; unlisted checks remain unrun.')
-# Clarify the old source-only limitations without silently erasing them.
 for line in report.splitlines():
  if line.startswith('This was a source review.'):
   report=report.replace(line,'The initial pass was a source review. The follow-up above adds isolated tests, transform checks and a host microbenchmark. No native device run, real browser session, app build or product implementation was performed.')
-# Replace investigation table rows with the current finding.
 lines=report.splitlines()
 lookup={r['number']:r for r in ledger}
 for i,line in enumerate(lines):
@@ -132,7 +127,6 @@ for i,line in enumerate(lines):
  refs='<br>'.join(evlink(e) for e in r['evidence'][:4])
  lines[i]=f"| [{n}]({old['url']}) — {clean(old['title'])} | {label} · {state} | {clean(old['mechanism'])} Follow-up: {clean(r['finding'])} | {refs} |"
 report='\n'.join(lines)+'\n'
-# Retain original totals as an explicitly historical comparison and add current totals.
 current=collections.Counter(r['verdict'] for r in ledger)
 newtot='## Review totals after investigation\n\n| Current decision | PRs |\n| --- | ---: |\n'
 for k,label in [('relevant','Relevant, including 16 ready references'),('covered','Covered'),('not-applicable','No direct or separate change'),('deferred','Deferred'),('decision','Product or hardening decision')]:

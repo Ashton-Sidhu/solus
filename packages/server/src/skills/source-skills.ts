@@ -1,12 +1,3 @@
-/**
- * The skills of one source before any of them is installed (docs/skills.md):
- * a GitHub repository or a website, as `npx skills add <source>` reads them.
- * A repository is cloned as the person who asks, so a private repository they
- * can read works and one they cannot read does not; then each SKILL.md is read.
- * A website lists its skills at `/.well-known/agent-skills/index.json`.
- * Each skill comes back as a `RemoteSkill` with the id `<source>@<name>`,
- * which `skillAddArgs` turns into the CLI's install arguments.
- */
 
 import { chmod, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -25,18 +16,14 @@ const log = createLogger('skills', 'source-skills.ts')
 
 const CLONE_TIMEOUT_MS = 5 * 60_000
 const FETCH_TIMEOUT_MS = 15_000
-/** A skill folder deeper than this is not read. */
 const MAX_DEPTH = 6
 const MAX_SKILLS = 200
 const MAX_DESCRIPTION = 300
-/** The CLI's own name rule for a skill it can install (and the agent profile's). */
 const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
-/** Where the CLI reads a website's skills: the current path first, then the earlier one. */
 const WELL_KNOWN_INDEXES = ['/.well-known/agent-skills/index.json', '/.well-known/skills/index.json']
 
 export type SkillProgress = (event: Omit<SkillProgressEvent, 'operationId'>) => void
 
-/** What Git writes when GitHub refuses a clone: a private repository the host cannot read looks the same as one that does not exist. */
 const NO_ACCESS = /Authentication failed|could not read Username|terminal prompts disabled|Repository not found|returned error: 40[134]|Permission denied/i
 
 export async function listSourceSkills(input: string, onProgress: SkillProgress = () => {}, githubToken?: string): Promise<SourceSkillsResult> {
@@ -73,7 +60,6 @@ export async function listSourceSkills(input: string, onProgress: SkillProgress 
 
 async function repositorySkills(repo: string, onProgress: SkillProgress, tokenEnv: NodeJS.ProcessEnv | null): Promise<RemoteSkill[]> {
   const parent = await mkdtemp(join(tmpdir(), 'solus-source-skills-'))
-  // Where each member is their own user, Git runs as them and must write the clone here.
   const isolated = memberUsers() !== null
   if (isolated) await chmod(parent, 0o777)
   const clone = join(parent, 'repo')
@@ -82,19 +68,16 @@ async function repositorySkills(repo: string, onProgress: SkillProgress, tokenEn
     const mayPublish = progressThrottle(150)
     await runStreamed(['clone', '--depth', '1', '--no-tags', '--single-branch', '--progress', `https://github.com/${repo}.git`, clone], parent, {
       timeout: CLONE_TIMEOUT_MS,
-      // A repository that needs a sign-in fails at once instead of waiting for a prompt nobody sees.
       env: { GIT_TERMINAL_PROMPT: '0', ...tokenEnv },
       onStderrLine: (line) => {
         const percent = progressPercent(line)
         if (percent === null || !mayPublish()) return
-        // `remote: Counting objects: 40%` is the server's step; the step is the text before the colon either way.
         onProgress({ phase: 'cloning', percent, detail: line.replace(/^remote:\s*/, '').split(':')[0]?.trim() || undefined })
       },
     })
     onProgress({ phase: 'reading' })
     return await findSkills(clone, repo)
   } finally {
-    // A clone that Git made as a member is theirs: only they can delete what is inside it.
     if (isolated) await runAsync('rm', ['-rf', clone], parent).catch(() => {})
     await rm(parent, { recursive: true, force: true }).catch(() => {})
   }
@@ -110,7 +93,6 @@ async function websiteSkills(host: string, onProgress: SkillProgress): Promise<R
     const response = await fetch(`https://${host}${path}`, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), headers: { accept: 'application/json' } })
     if (response.status === 404) continue
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    // A redirect may change the host; it must stay HTTPS.
     if (!response.url.startsWith('https://')) throw new Error('The site redirected away from HTTPS.')
     const index = wellKnownIndexSchema.parse(await response.json())
     const skills = new Map<string, RemoteSkill>()
@@ -135,10 +117,6 @@ function descriptionOf(description: string | null): Pick<RemoteSkill, 'descripti
   return { description: text.length > MAX_DESCRIPTION ? `${text.slice(0, MAX_DESCRIPTION - 1)}…` : text }
 }
 
-/**
- * The skills the CLI installs from this clone: a SKILL.md at the root is the
- * repository's one skill; otherwise each folder that holds a SKILL.md is one.
- */
 export async function findSkills(root: string, repo: string): Promise<RemoteSkill[]> {
   const rootSkill = await skillAt(root, '', repo)
   if (rootSkill) return [rootSkill]
@@ -155,7 +133,6 @@ async function walk(root: string, relative: string, depth: number, repo: string,
     const path = relative ? `${relative}/${entry.name}` : entry.name
     const skill = await skillAt(root, path, repo)
     if (skill) {
-      // Two folders with one name: the CLI installs one of them, so list one.
       if (!skills.has(skill.name) && skills.size < MAX_SKILLS) skills.set(skill.name, skill)
       continue
     }
@@ -179,13 +156,11 @@ async function skillAt(root: string, relative: string, repo: string): Promise<Re
   }
 }
 
-/** The two fields of a SKILL.md's front matter that name and describe the skill. */
 export interface SkillFrontmatter {
   name: string | null
   description: string | null
 }
 
-/** `name` and `description` of a SKILL.md's front matter. A folded (`>`) or literal (`|`) value takes the indented lines below it. */
 export function frontmatterOf(text: string): SkillFrontmatter {
   const match = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text)
   if (!match) return { name: null, description: null }

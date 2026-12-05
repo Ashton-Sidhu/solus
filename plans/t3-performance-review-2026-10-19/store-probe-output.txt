@@ -1,6 +1,5 @@
 bun test v1.3.14 (0d9b296a)
 
-tests/unit/host-facts.test.ts:
 (pass) HostFacts > a fact reads as loading until its host answers, never as a guess [0.48ms]
 (pass) HostFacts > concurrent readers share one request [0.09ms]
 (pass) HostFacts > a live topic writes only this host's fact [0.25ms]
@@ -13,12 +12,10 @@ tests/unit/host-facts.test.ts:
 (pass) HostFacts > a waiting reader retries a failed fact once [0.09ms]
 (pass) HostFacts > listeners hear which fact changed [0.05ms]
 
-tests/unit/linked-pr-store.test.ts:
 (pass) linked PR ownership > URL identity wins; number-only legacy links retain their host-resolved scope [0.26ms]
 (pass) linked PR ownership > links ask PR sync for their pull requests, one request per repository [34.85ms]
 (pass) linked PR ownership > a link the code host says does not exist reads as not found, not as unknown [0.77ms]
 
-tests/unit/native-mobile-prs-progressive.test.ts:
 (pass) pull request detail paints part by part > the list row shows at once, and a slow part does not hold back the others [2.90ms]
 (pass) pull request detail paints part by part > the checks come from the review interest, not from a read of their own [1.01ms]
 (pass) pull request detail paints part by part > checks the interest answered before the detail had anything to show still reach it [0.26ms]
@@ -34,7 +31,6 @@ tests/unit/native-mobile-prs-progressive.test.ts:
 (pass) pull requests kept fresh by PR sync > a changed repository reads again only its own projects [0.26ms]
 (pass) pull requests kept fresh by PR sync > a focus within the fresh time does not read again; a refresh always does [0.17ms]
 
-plans/t3-performance-review-2026-10-19/store-investigation.test.ts:
 {"probe":"host-facts","equalRefreshNotifications":1,"equalRefreshWrapperRetained":false,"recoveredExtraReads":0,"freshExtraReads":1,"freshExtraNotifications":1}
 (pass) count equal HostFacts refresh and reconnect notifications [0.21ms]
 {"probe":"thread-directory","equalRefreshProjectArrayChanges":2,"equalProjectWrapperRetained":false,"loadingAndLoadedStatesPreserved":true}

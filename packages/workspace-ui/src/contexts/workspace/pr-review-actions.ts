@@ -21,7 +21,6 @@ import { repositoryContext } from '../prs/linked-pr'
 import type { PullRequestOpenTarget, WorkspaceContext } from './workspace.context.svelte'
 import { checkoutGit, checkoutPlace, folderLocation, runHost } from './run-location'
 
-/** The workspace members this controller reads or calls, and no others. */
 type PrReviewActionsWorkspace = Pick<WorkspaceContext,
   | 'activeSession'
   | 'apiForContext'
@@ -40,11 +39,6 @@ type PrReviewActionsWorkspace = Pick<WorkspaceContext,
   | 'showPage'
 >
 
-/**
- * Reviewing a pull request from the workspace: opening its review pane,
- * preparing a checkout, stepping between pull requests, its diff, and the
- * session that resolves its conflicts.
- */
 export class PrReviewActions {
   constructor(private readonly workspace: PrReviewActionsWorkspace) {}
 
@@ -57,13 +51,6 @@ export class PrReviewActions {
     this.workspace.showPage({ name: 'reviewMode', params: {} }, 'click', 'review')
   }
 
-  /**
-   * Resolve a PR's merge conflicts in a fresh agent session. Opens the session
-   * tab immediately — the click lands in a new window right away — then prepares
-   * the conflict worktree behind a live status card and, once it's ready, sends
-   * the resolution prompt. Agents bind their cwd at prompt time (see promptTab),
-   * so we can re-point this tab to the worktree before the first message.
-   */
   async startConflictResolverSession(
     pr: { number: number; title: string },
     opts: { ctx?: IpcContext } = {},
@@ -80,8 +67,6 @@ export class PrReviewActions {
     if (session) session.title = `Resolve #${pr.number}`
     session.statusCard = buildConflictResolverCard(pr.number, 'worktree')
 
-    // The host sends the prompt back to this client too, under this id, so the
-    // bubble shown now is the one it confirms (docs/plans/turn-request.md decision 5).
     const promptMsgId = uuid()
     session.messages.push({
       id: promptMsgId,
@@ -133,7 +118,6 @@ export class PrReviewActions {
     requestInputFocus()
   }
 
-  /** The route for one PR, scoped to the project it was opened from. */
   private prReviewRef(
     number: number,
     title: string | undefined,
@@ -153,13 +137,6 @@ export class PrReviewActions {
     }
   }
 
-  /**
-   * Where a pull request opens, decided only from what this client already
-   * holds: the route, the host it reads from, and the external page to fall
-   * back to. A target that names its repository opens wherever that
-   * repository is read (`scopeOfRepository`), never in the browser only
-   * because the focused tab is another project.
-   */
   private prReviewPlan(
     target: PullRequestOpenTarget,
     opts: { ctx?: IpcContext; serverId?: string },
@@ -175,9 +152,6 @@ export class PrReviewActions {
       : callerCtx
     const cachedPr = this.workspace.pullRequests.projects.at(serverId, projectScopeOf(ctx.session))?.prFor(target.number) ?? null
     const expectedRepo = namedRepo ?? cachedPr?.baseRepo
-    // The link the caller arrived with, or the pull request's own page. Nothing
-    // is derived from a repository and a number: an external fallback Solus
-    // guessed is worse than none, because the caller opens it on failure.
     const externalFallbackUrl = target.url?.trim() || cachedPr?.url
     return {
       ctx,
@@ -188,12 +162,6 @@ export class PrReviewActions {
     }
   }
 
-  /**
-   * The scope a pull request of `repository` opens in on this host. A project
-   * that reads the repository comes first, because its checkout gives the
-   * review its source actions. Otherwise the pull request opens by its
-   * repository alone, which the host reads with no checkout.
-   */
   private scopeOfRepository(repository: string, callerCtx: IpcContext, serverId: string, callerNamedProject: boolean): IpcContext {
     const projects = this.workspace.pullRequests.projects
     const callerRepository = projects.at(serverId, projectScopeOf(callerCtx.session))?.repositoryKey ?? null
@@ -201,19 +169,10 @@ export class PrReviewActions {
     const reading = projects.projectsReading(serverId, repository)
     const project = reading.find((candidate) => candidate.checkoutContext) ?? reading[0]
     if (project) return project.hostContext
-    // A project learns its repository from the first pull request it sees.
-    // Until then, a project the caller named is the caller's to vouch for:
-    // the host checks it, and a refusal falls back to the link's page.
     if (callerNamedProject && callerRepository === null) return callerCtx
     return repositoryContext(callerCtx, repository)
   }
 
-  /** Open a PR from any surface. The surface opens at once, before any host
-   * request, and fills in place when the review target lands; the router
-   * keeps that target, so reopening a PR skips the request. A PR the host
-   * refuses closes again and opens its external page whenever the caller or
-   * the cached PR record can provide one. Checkout is a later,
-   * action-specific operation. */
   async openPullRequest(
     target: PullRequestOpenTarget,
     opts: {
@@ -225,8 +184,6 @@ export class PrReviewActions {
   ): Promise<void> {
     const { ctx, serverId, api, ref, externalFallbackUrl } = this.prReviewPlan(target, opts)
     const number = target.number
-    // The row's verb picks the tab: an inbox row that says Review lands on the
-    // diff, everything else on Activity.
     const tab = opts.tab ?? 'activity'
     this.workspace.pullRequests.view.tab = tab
     this.workspace.router.navigate(ref, { via: opts.via })
@@ -241,12 +198,8 @@ export class PrReviewActions {
       })
     } catch (err) {
       if (prSurfaceError(err).kind === 'github-auth') return
-      // Tear down the pending surface so a failed open doesn't strand the user.
       this.workspace.router.dropResolved(ref)
       this.workspace.router.closeSurfacesWhere((surface) => surface.name === 'prReview' && surface.params.number === number)
-      // A web link can name a PR this host cannot read — an organization that
-      // never granted the OAuth app, for one. The code host still has it, so
-      // send the user there instead of reporting a dead end.
       if (externalFallbackUrl) {
         void localApi.openExternal(externalFallbackUrl)
         return
@@ -257,8 +210,6 @@ export class PrReviewActions {
     }
   }
 
-  /** Resolve the review target for a pointer at rest. Opening the Activity
-   * tab starts its own reads. Failures stay silent until the user opens it. */
   warmPullRequest(target: PullRequestOpenTarget, opts: { ctx?: IpcContext; serverId?: string } = {}): void {
     const { ctx, api, ref } = this.prReviewPlan(target, opts)
     void this.workspace.router.resolve(ref, {
@@ -267,8 +218,6 @@ export class PrReviewActions {
     }).catch(() => {})
   }
 
-  /** Prepare one review without changing pane placement. Review Mode uses this
-   * seam to warm the next item in its queue. */
   async preparePrReview(number: number, opts: { ctx?: IpcContext; serverId?: string } = {}): Promise<{ pr: PrReviewTarget }> {
     const ctx = opts.ctx ?? this.workspace.ctx
     const api = opts.serverId ? serverConnections.apiFor(opts.serverId) : this.workspace.apiForContext(ctx)
@@ -277,9 +226,6 @@ export class PrReviewActions {
     return { pr }
   }
 
-  /** Route prepared PR work to a real session composer. No tab or session exists
-   *  until Send; the checkout, PR context, prompt, and task choice stay on the
-   *  draft and cross that boundary together. */
   openPrReviewDraft(
     pr: PrReviewContext,
     opts: {
@@ -308,11 +254,6 @@ export class PrReviewActions {
     return draft
   }
 
-  /** Point a draft, or a session that has not sent yet, at the pull request's
-   *  prepared checkout. `freshTask` starts from clean defaults before the
-   *  checkout is applied, taskless drafts can inherit a source run, and a
-   *  session started from the PR page exists before its checkout does. Every
-   *  PR session starts from this same destination. */
   aimAtPrCheckout(target: { run: RunConfig; prReview: PrReviewContext | null }, pr: PrReviewContext, serverId: string): void {
     target.run.location = folderLocation(
       { serverId, path: worktreeProjectRoot(pr.worktreePath) },
@@ -322,13 +263,6 @@ export class PrReviewActions {
     target.prReview = pr
   }
 
-  /**
-   * Send a session's first prompt once the pull request's worktree exists. The
-   * conversation is already on screen, so the checkout runs behind a setup card
-   * in it, and the prompt goes the moment the session points at the checkout.
-   * Stop withdraws the send; a failure stays on the card. Either way the words
-   * go back into the session's composer, so nothing typed is lost.
-   */
   async sendAfterPrCheckout(
     tabId: string,
     prompt: string,
@@ -352,7 +286,6 @@ export class PrReviewActions {
       }
       this.aimAtPrCheckout(session, review, pr.serverId)
       session.statusCard = buildPrCheckoutCard(pr.number, 'ready')
-      // `sendMessage` refuses a connecting session; the wait is over.
       session.status = 'idle'
       if (!this.workspace.dispatch.sendMessage(prompt, undefined, tabId)) returnPrompt()
     } catch (error) {
@@ -369,8 +302,6 @@ export class PrReviewActions {
     }
   }
 
-  /** Pop the open review's diff out beside it, so the activity feed and the
-   *  change read together. Closing it returns the review to Activity. */
   openPrDiff(number: number, ctx: IpcContext = this.workspace.ctx): void {
     this.workspace.router.navigate({
       name: 'prDiff',
@@ -386,9 +317,6 @@ export class PrReviewActions {
     this.workspace.router.close('prDiff')
   }
 
-  /** Close the review and its diff. The destination it was opened beside —
-   *  the list or a conversation — is still there. Any session already started
-   *  from its composer remains an ordinary workspace tab. */
   exitPrReview(): void {
     this.workspace.router.close('prDiff')
     this.workspace.router.close('prReview')

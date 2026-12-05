@@ -28,7 +28,6 @@ import {
 type ListTarget = { readonly environmentId: EnvironmentId; readonly input: PullRequestListInput };
 type Read = <A>(atom: Atom.Atom<A>) => A;
 
-/** The head the list query holds now, cached or answered. */
 function currentHead(read: Read, target: ListTarget) {
   return AsyncResult.getOrElse(read(composerPullRequests.list(target)), () => null);
 }
@@ -85,21 +84,22 @@ async function loadNextPages(
       });
       if (signal.aborted) return;
       if (response._tag === "Failure") throw squashAtomCommandFailure(response);
-      if (response.value.errors.length)
-        throw new Error(response.value.errors.map((error) => error.message).join("\n"));
       const pagesAtom = pullRequestListPagesFamily(pullRequestListPagesKey(target));
       const next = appendPullRequestListPage(
         currentPages((atom) => registry.get(atom), target) ?? pages,
         response.value,
         input,
       );
+      const sameAsSent =
+        JSON.stringify(Object.entries(input.cursors ?? pages.nextCursors).sort()) ===
+        JSON.stringify(Object.entries(next.nextCursors).sort());
+      if (response.value.errors.length) {
+        if (response.value.entries.length || !sameAsSent || next.truncated !== pages.truncated)
+          registry.set(pagesAtom, next);
+        throw new Error(response.value.errors.map((error) => error.message).join("\n"));
+      }
       registry.set(pagesAtom, next);
-      if (
-        input.cursors &&
-        Object.keys(next.nextCursors).length &&
-        JSON.stringify(Object.entries(input.cursors).sort()) ===
-          JSON.stringify(Object.entries(next.nextCursors).sort())
-      )
+      if (input.cursors && Object.keys(next.nextCursors).length && sameAsSent)
         throw new Error(m(msg("Couldn't advance the list. Try again.")));
     }),
   );
@@ -130,8 +130,7 @@ async function refreshHeads(
   return requestErrors(responses);
 }
 
-// One load of each kind per list scope. The atoms are not kept alive, so leaving a scope (a
-// filter change, unmount) interrupts its load and aborts the requests.
+
 const pageLoadFamily = Atom.family((scopeKey: string) => {
   const targets: readonly ListTarget[] = JSON.parse(scopeKey);
   return Atom.fn((retry: boolean, get) =>
@@ -160,8 +159,6 @@ export function usePullRequestList(requests: readonly ListTarget[]) {
   const refresh = useAtomValue(refreshAtom);
   const loadError = settledError(page);
 
-  // Read from the registry, not the render: a second onEndReached before React re-renders must
-  // see the load the first one started.
   const loadMore = (retry = false) => {
     const pageResult = registry.get(pageAtom);
     const refreshResult = registry.get(refreshAtom);
@@ -187,7 +184,6 @@ export function usePullRequestList(requests: readonly ListTarget[]) {
       ),
     [sources],
   );
-  // Solus returns the addition and deletion counts with each list row.
   const entries = data.entries;
 
   const updateEntry = (

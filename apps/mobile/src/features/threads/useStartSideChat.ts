@@ -29,11 +29,6 @@ export type SideChatMessage = Pick<
   "text" | "attachments" | "context"
 > & { readonly titleSeed: string };
 
-/**
- * Forks `source` at its latest stable point into a side chat, sends `message` there, and opens
- * it like any linked thread. Resolves false when the side chat did not start. `settings` are
- * what the parent's composer would send, which its thread gets only on its next send.
- */
 export function useStartSideChat() {
   const gt = useGT();
   const forkSideChat = useAtomCommand(threadEnvironment.forkSideChat, { reportFailure: false });
@@ -70,7 +65,6 @@ export function useStartSideChat() {
       alertFailure(fork, gt("Could not start a side chat."));
       return false;
     }
-    // Drops the empty side chat a failed start leaves behind; one that got its message stays.
     const discard = () =>
       void deleteThread({
         environmentId: source.environmentId,

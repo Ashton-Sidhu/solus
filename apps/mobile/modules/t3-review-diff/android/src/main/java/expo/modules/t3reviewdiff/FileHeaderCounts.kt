@@ -11,13 +11,11 @@ internal class FileHeaderCounts(
   val width: Float
 )
 
-/** Header counts depend only on the row and header style, and draw every frame, so each row is measured once. */
 internal class FileHeaderCountCache(private val gapPx: Float) {
   private val countsByRowId = HashMap<String, FileHeaderCounts>()
 
   fun clear() = countsByRowId.clear()
 
-  /** [paint] must already be configured for the header counts. */
   fun get(row: DiffRow, paint: Paint): FileHeaderCounts = countsByRowId.getOrPut(row.id) {
     val additions = if (row.additions > 0) "+${formatDiffCount(row.additions)}" else null
     val deletions = if (row.deletions > 0) "−${formatDiffCount(row.deletions)}" else null
@@ -34,7 +32,6 @@ internal class FileHeaderCountCache(private val gapPx: Float) {
   }
 }
 
-// Matches the JS `formatDiffCount` (Intl.NumberFormat in the device locale). Used on the UI thread only.
 private val diffCountFormat = NumberFormat.getIntegerInstance()
 
 private fun formatDiffCount(count: Int): String = diffCountFormat.format(count.toLong())

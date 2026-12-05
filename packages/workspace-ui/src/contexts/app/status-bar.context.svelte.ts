@@ -30,14 +30,10 @@ export class StatusBarContext {
     return this.ctxForRun(this._session?.activeSession?.run)
   }
 
-  /** Status ctx for a specific tab's session — the split pane's status strip. */
   ctxFor(tabId: string): StatusBarCtx {
     return this.ctxForRun(this._session?.sessionFor(tabId)?.run)
   }
 
-  /** Status ctx for a run that has no tab to name it — a session draft's. The
-   *  ctx is a reading of the run alone, so a draft and a started session give
-   *  the same answer without the caller knowing which it holds. */
   ctxForRun(run: RunConfig | undefined): StatusBarCtx {
     const defaults = this._session?.config.globalDefaults
     const effectiveAgent = run?.provider ?? this.settings.activeAgent

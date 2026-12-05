@@ -45,10 +45,6 @@ function selectOpenProjectScopeMember(
   return open.find((project) => connectedEnvironmentIds.has(project.environmentId)) ?? open[0];
 }
 
-/**
- * Picker scopes have an open copy; prefer a connected one, then the selected environment, with a
- * repository root ahead of a sub-folder.
- */
 export function getProjectScopeSelectionTarget(
   scope: HomeProjectScope,
   preferredEnvironmentId: EnvironmentId | null,
@@ -80,7 +76,6 @@ export function filterProjectScopes(
   );
 }
 
-// Cached configuration reserves the row; connection readiness only gates activation.
 export function resolveNewTaskScratchOption(input: {
   readonly environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
@@ -114,9 +109,7 @@ export function resolveEnvironmentProjectMatch(
   const repositoryKey = selectedProject?.repositoryIdentity
     ? repositoryGroupingKeyOf(selectedProject.repositoryIdentity)
     : null;
-  // Use || null: placeholder workspaceRoot can be empty, which supplies no useful basename.
   const workspaceBasename = selectedProject?.workspaceRoot.split("/").at(-1) || null;
-  // Use weaker signals only when identity is unknown; different known repositories never match by basename or title.
   const isKnownMismatch = (project: EnvironmentProject) => {
     const projectKey = project.repositoryIdentity
       ? repositoryGroupingKeyOf(project.repositoryIdentity)
@@ -149,7 +142,6 @@ export function resolveEnvironmentProjectMatch(
   );
 }
 
-/** Both projects have a known repository identity, and it is the same one. */
 export function isSameRepository(
   left: EnvironmentProject | null,
   right: EnvironmentProject | null,
@@ -162,7 +154,6 @@ export function isSameRepository(
   );
 }
 
-/** A host change for a Solus draft requires a checkout of its existing project. */
 export function findDraftHostCheckout(
   projects: readonly { hostId: string; project: Pick<ProjectEntry, "path" | "repositoryKey"> }[],
   source: { hostId: string; path: string },
@@ -184,7 +175,6 @@ export function resolveDraftProjectSelection(
   projectScopes: ReadonlyArray<HomeProjectScope>,
   draft: {
     readonly incomingShareId: string | undefined;
-    /** The draft's first project picker closed and the draft is showing again. */
     readonly pickerClosed: boolean;
     readonly useLastProject?: boolean | undefined;
     readonly lastProject?: ProjectRef | undefined;
@@ -198,7 +188,6 @@ export function resolveDraftProjectSelection(
   if (hasExplicitProjectSelection) {
     return { kind: "preserve" };
   }
-  // A share draft holds content the user sent here, so cancelling the picker must not drop it.
   if (draft.pickerClosed && selectedProjectKey === null && draft.incomingShareId === undefined) {
     return { kind: "dismiss" };
   }
@@ -222,7 +211,6 @@ export function resolveDraftProjectSelection(
   return onlyScope ? { kind: "select", project: onlyScope.representative } : { kind: "pick" };
 }
 
-/** The live copy of the thread list's filtered project a new thread starts in: the remembered one if it is a copy. */
 export function newTaskFilteredProject(
   scope: HomeProjectScope,
   preferredEnvironmentId: EnvironmentId | null,
@@ -261,7 +249,6 @@ export function newTaskDestination(options: {
     options.projects.find(
       (project) => project.environmentId === ref.environmentId && project.id === ref.projectId,
     );
-  // A remembered project that was archived since opens the picker; the current one still wins.
   const last = find(options.lastProject);
   const project = find(options.filteredProject) ??
     (options.useLastProject === false

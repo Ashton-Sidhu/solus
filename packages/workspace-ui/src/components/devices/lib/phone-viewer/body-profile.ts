@@ -1,4 +1,3 @@
-// Adapted from T3 Code `packages/client-runtime/src/device/shapeProfile.ts` (MIT, pingdotgg/t3code@77823bd102).
 import type { DevicePlatform } from "@solus/contracts/device-types";
 
 export interface DeviceBodyProfile {
@@ -24,7 +23,6 @@ export interface DeviceBodyProfile {
   };
 }
 
-/** Original family silhouettes, rather than claims to reproduce individual hardware models. */
 export const IOS_PHONE_BODY: DeviceBodyProfile = {
   id: "ios-phone",
   bezel: 0.055,
@@ -105,7 +103,6 @@ const ANDROID_TABLET_BODY: DeviceBodyProfile = {
   backColor: 0x697b80,
 };
 
-/** Names identify a family when available; wide unknown screens get a generic tablet shell. */
 export function resolveDeviceBody(options: {
   platform: DevicePlatform;
   name?: string;

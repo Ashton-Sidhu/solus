@@ -2,7 +2,6 @@ import { createHash, createHmac } from 'node:crypto'
 import { SESSION_CODE_CHECKSUM_HEADER } from '@solus/contracts/session-repositories'
 import { encodeObjectKey, encodeUriPart, OBJECT_URL_TTL_SECONDS, type ObjectStore } from './object-store'
 
-/** The variables that name the R2 bucket of session code bundles. The account is the Artifacts account. */
 export interface R2Environment {
   SOLUS_ARTIFACTS_ACCOUNT_ID?: string
   SOLUS_SESSION_R2_BUCKET?: string
@@ -13,20 +12,17 @@ export interface R2Environment {
 export interface S3PresignRequest {
   method: 'GET' | 'PUT'
   host: string
-  /** The path, already encoded with `encodeUriPart` for each segment. */
   path: string
   region: string
   accessKeyId: string
   secretAccessKey: string
   now: Date
   expiresSeconds: number
-  /** Headers that the request must send with these values. `host` is always signed. */
   headers: readonly (readonly [name: string, value: string])[]
 }
 
 const hmac = (key: Buffer | string, text: string) => createHmac('sha256', key).update(text, 'utf8').digest()
 
-/** An S3 Signature Version 4 URL with the signature in the query (AWS "Authenticating Requests: Using Query Parameters"). */
 export function presignS3Url(request: S3PresignRequest): string {
   const amzDate = request.now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
   const day = amzDate.slice(0, 8)
@@ -51,11 +47,6 @@ export function presignS3Url(request: S3PresignRequest): string {
   return `https://${request.host}${request.path}?${query}&X-Amz-Signature=${hmac(signingKey, stringToSign).toString('hex')}`
 }
 
-/**
- * One R2 bucket. The keys stay in the Solus API; a host gets one signed URL for one object.
- * A write URL signs `content-length` and the SHA-256 checksum header, so the uploader
- * must send both with those values, and R2 refuses other bytes.
- */
 export class R2ObjectStore implements ObjectStore {
   readonly storageScope: string
   private readonly host: string
@@ -71,7 +62,6 @@ export class R2ObjectStore implements ObjectStore {
     this.storageScope = `r2://${accountId}/${bucket}`
   }
 
-  /** The bucket that the environment names. The error names each variable that is missing. */
   static fromEnvironment(env: R2Environment): R2ObjectStore {
     const required = ['SOLUS_ARTIFACTS_ACCOUNT_ID', 'SOLUS_SESSION_R2_BUCKET', 'SOLUS_R2_ACCESS_KEY_ID', 'SOLUS_R2_SECRET_ACCESS_KEY'] as const
     const missing = required.filter(name => !env[name])

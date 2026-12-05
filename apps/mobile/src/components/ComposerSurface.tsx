@@ -27,8 +27,7 @@ import { useUniwindTheme } from "../lib/useUniwindTheme";
 import { GlassSurface } from "./ui/GlassSurface";
 
 const COLLAPSED_EDITOR_DEFAULT_INSET = 6;
-// iOS puts line-height slack above glyphs. DM Sans's lowercase midline is
-// descender (0.31em) + half x-height (0.504em) above the line bottom.
+
 const LOWERCASE_MIDLINE_EM = 0.562;
 
 function lowercaseMidline(text: ScaledTextRole): number {
@@ -41,7 +40,6 @@ function collapsedEditorInset(text: ScaledTextRole): number {
 }
 
 const EXPANDED_EDITOR_INSET = 14;
-// Room under the expanded editor for the toolbar row.
 const EXPANDED_EDITOR_BOTTOM = 52;
 
 export function useCompactComposerEditor(text: ScaledTextRole, value: string, animate: boolean) {
@@ -58,8 +56,6 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
     minimum,
     Math.min(text.lineHeight * 4 + 2 * inset, contentHeight + 2 * inset),
   );
-  // A line that fits the expanded editor may still overflow its compact slot.
-  // Compare its measured width too so widening cannot trigger a collapse loop.
   const isExpanded =
     value.length > 0 &&
     (contentHeight > text.lineHeight * 1.5 ||
@@ -85,18 +81,13 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
       isRTL,
     });
     const progress = expansion.value;
-    // Hanging from the row top lets the text ride the growing edge and ignore the stale
-    // height measured while it still wrapped in the compact slot. Layout props only:
-    // Reanimated applies transforms frames ahead of layout, which tore the text from its frame.
     return {
       position: "absolute",
       overflow: "hidden",
-      // The compact slot is unknown until its first layout, so the editor would draw over the + button.
       opacity: isExpanded || editorWidth.value > 0 ? 1 : 0,
       height,
       top: compactBottom * (1 - progress),
       left: compactInsets.left + (EXPANDED_EDITOR_INSET - compactInsets.left) * progress,
-      // Snapping the far edge keeps the line from rewrapping while the near edge moves.
       right: isExpanded ? EXPANDED_EDITOR_INSET : compactInsets.right,
     };
   });
@@ -106,8 +97,6 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
   return {
     isExpanded,
     containerStyle,
-    // The expanded toolbar takes the row the text is leaving; reveal it once the text has lifted.
-    // An entering animation hides it from its first frame, which a shared-value opacity cannot.
     toolbarControlsEntering:
       animate && isExpanded
         ? FadeIn.delay(COMPOSER_TRANSITION_DURATION_MS / 2)
@@ -119,8 +108,6 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
       rowWidth.set(event.nativeEvent.layout.width);
     },
     onEditorLayout: (event: { nativeEvent: { layout: { x: number; width: number } } }) => {
-      // The expanded toolbar gives this slot to the model control. Keep the
-      // compact geometry for the return transition, rather than recording zero.
       if (!isExpanded) {
         editorX.set(event.nativeEvent.layout.x);
         editorWidth.set(event.nativeEvent.layout.width);
@@ -140,7 +127,6 @@ export function useCompactComposerEditor(text: ScaledTextRole, value: string, an
 }
 
 export const COMPOSER_TRANSITION_DURATION_MS = 220;
-// Side panes animate dock width; nested horizontal transitions would make the surface trail the toolbar.
 const composerHeightTransition: LayoutAnimationFunction = (values) => {
   "worklet";
   const timing = {
@@ -163,7 +149,6 @@ const composerHeightTransition: LayoutAnimationFunction = (values) => {
   };
 };
 const COMPOSER_LAYOUT_TRANSITION = Platform.OS === "android" ? undefined : composerHeightTransition;
-// Share of the one-row composer the draft keeps; a long model name truncates first.
 export const INLINE_EDITOR_MIN_WIDTH = "40%";
 const INLINE_EDITOR_HEIGHT = 36;
 
@@ -193,7 +178,6 @@ export function ComposerSurface(props: {
   }));
   const layoutTransition = shouldAnimate ? COMPOSER_LAYOUT_TRANSITION : undefined;
 
-  // Animate every native frame or glass and content jump to final height inside the clip.
   return (
     <Animated.View
       className={
@@ -230,10 +214,8 @@ export function ComposerSurface(props: {
   );
 }
 
-/** Space below the composer pill, inside the bottom inset it is given. */
 export const COMPOSER_BOTTOM_GUTTER = 6;
 
-/** Control size and pill shape: larger beside a sidebar tab picker and on iPad. */
 export function useComposerChrome() {
   const { layout } = useAdaptiveWorkspaceLayout();
   const floatingSidebarComposer = useAndroidFloatingTabs() && layout.usesSplitView;
@@ -248,27 +230,19 @@ export function useComposerChrome() {
   };
 }
 
-/**
- * The inset below a composer pinned to the bottom of a page. Fixed while the keyboard animates:
- * changing it at keyboardDidHide makes the composer land low, then jump back above the safe area.
- */
 export function useComposerBottomInset() {
   const insets = useSafeAreaInsets();
   const windowMetrics = useNativeLayoutMetrics();
   const { layout } = useAdaptiveWorkspaceLayout();
   const bottomBarInset = useDuoBottomBarInset();
   const hasSidebarTabBar = useSidebarWorkspaceTabs() === "picker";
-  // A pushed screen temporarily inherits the outgoing tab bar's safe area.
-  // Use the window edge so hiding that bar cannot move the composer mid-push.
   const bottomSafeArea =
     Platform.OS === "ios" ? (windowMetrics?.safeArea.bottom ?? insets.bottom) : insets.bottom;
-  // The pill already adds its own gutter; iPad and Duo align its edge with the native bar.
   const alignedBottomInset =
     bottomBarInset ??
     (Platform.OS === "ios" && Platform.isPad
       ? Math.max(bottomSafeArea, 12) - (layout.usesSplitView ? 5 : 0)
       : undefined);
-  // The Duo's floating sidebar pill ends three points below the composer's usual gutter.
   return Math.max(
     0,
     (alignedBottomInset !== undefined
@@ -277,7 +251,6 @@ export function useComposerBottomInset() {
   );
 }
 
-/** The editor's text style: the composer's scaled role in the theme's foreground color. */
 export function useComposerTextStyle(text: ScaledTextRole) {
   return { ...text, color: useUniwindTheme()["--color-foreground"] };
 }

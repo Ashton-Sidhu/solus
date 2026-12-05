@@ -3,7 +3,6 @@ import { hostPathSeparator, isAbsoluteHostPath } from '@solus/contracts/host-pat
 import { mediaTypeFor } from '@solus/contracts/media-types'
 import type { DiffScope } from '@solus/contracts/types'
 
-/** Git paths in these patches are relative to the root of the selected checkout. */
 export function workingTreeImagePath(
   scope: DiffScope['kind'],
   root: string,

@@ -10,19 +10,10 @@ import { sessionTranscripts } from './transcript-schema'
 import { agentIdSchema } from '@solus/contracts/types'
 import { HISTORY_FIND_WINDOW_ROWS, historyFindCursor, historyFindHits, historyFindWindow, type HistoryFindResult } from './history-find'
 
-/**
- * The workspace service's history reads (docs/plans/cloud-service-model.md §6):
- * a member opening a session on the service gets the rows a runner mirrored,
- * in position order. The rows are already what a client may see (the runner
- * projected them before mirroring), so they are served as stored. A page
- * cursor is the position of the oldest row on the page, as text, so the client
- * can hand it back without knowing what it is.
- */
 
 
 const conversationResultSchema = z.object({ sessionId: z.string().optional(), messageId: z.string().optional(), provider: agentIdSchema.optional(), serverId: z.string().optional(), item: z.number().int().optional() })
 
-/** A mirrored row as the runner projected it; every field the wire contract names, nothing else. */
 export const messageSchema: z.ZodType<WireSessionLoadMessage> = z.object({
   messageId: z.string().optional(),
   forkPointId: z.string().optional(),
@@ -30,7 +21,6 @@ export const messageSchema: z.ZodType<WireSessionLoadMessage> = z.object({
   sourceProvider: agentIdSchema.optional(),
   role: z.string(),
   content: z.string(),
-  /** Who asked for a user turn, and whose suggestion it is (docs/plans/turn-request.md decision 7). */
   author: userSchema.optional(),
   suggestedBy: userSchema.optional(),
   imageAttachments: z.array(z.object({ mimeType: z.string(), dataUrl: z.string() })).optional(),
@@ -75,7 +65,6 @@ export const messageSchema: z.ZodType<WireSessionLoadMessage> = z.object({
 
 const rowSchema = z.object({ position: z.number(), message: z.string() })
 
-/** Whether the mirror holds a row of the session in `scope`. */
 export async function hasTranscript(scope: RecordScope, sessionId: string): Promise<boolean> {
   const rows = await getDatabase().all(sql`SELECT position FROM ${sessionTranscripts} WHERE ${scopeClause(scope)} AND session_id = ${sessionId} LIMIT 1`)
   return rows.length > 0
@@ -89,7 +78,6 @@ function messagesOf(sessionId: string, rows: Array<z.infer<typeof rowSchema>>): 
   return rows.map((row) => messageOf(sessionId, row.message))
 }
 
-/** The whole transcript, or its last `limit` rows. */
 export async function readTranscript(scope: RecordScope, sessionId: string, limit?: number): Promise<WireSessionLoadMessage[]> {
   const db = getDatabase()
   if (limit && limit > 0) {
@@ -107,7 +95,6 @@ export async function readTranscript(scope: RecordScope, sessionId: string, limi
   `)))
 }
 
-/** Resolve a portable search target in the mirrored copy, even while its runner is offline. */
 export async function readTranscriptMessageWindow(scope: RecordScope, request: SessionMessageWindowRequest): Promise<SessionMessageWindow> {
   const db = getDatabase()
   const field = (name: 'role' | 'toolName' | 'parentToolUseId' | 'messageId' | 'sourceSessionId' | 'content' | 'timestamp') => db.engine === 'postgres'
@@ -147,7 +134,6 @@ function positionOf(cursor: string): number {
   return position
 }
 
-/** Search the mirror's prose and seek directly to the matched row position. */
 export async function findTranscriptHistory(
   scope: RecordScope, sessionId: string, request: HistoryFindRequest, before?: string,
 ): Promise<HistoryFindResult<WireSessionLoadMessage>> {
@@ -160,7 +146,6 @@ export async function findTranscriptHistory(
   const prose = sql`${scoped} AND position < ${end} AND ${field('role')} IN ('user', 'assistant')
     AND ${field('toolName')} IS NULL AND ${field('parentToolUseId')} IS NULL`
   if (request.kind === 'search') {
-    // Only fields Find uses are read. Tool results and attachments can be large.
     const rows = await db.all(sql`SELECT ${field('messageId')} AS "messageId", ${field('sourceSessionId')} AS "sourceSessionId",
       ${field('role')} AS role, ${field('content')} AS content, ${field('timestamp')} AS timestamp
       FROM ${sessionTranscripts} WHERE ${prose} ORDER BY position`)
@@ -194,7 +179,6 @@ export async function findTranscriptHistory(
   return historyFindWindow(sessionId, hit, end, cursor, index => byPosition.get(index), byPosition.get(end - 1))
 }
 
-/** When the row that a page cursor names was written; undefined when the mirror has no such row. */
 export async function transcriptRowTimestamp(scope: RecordScope, sessionId: string, cursor: string): Promise<number | undefined> {
   const [row] = rowSchema.array().parse(await getDatabase().all(sql`
     SELECT position, message FROM ${sessionTranscripts}
@@ -205,11 +189,6 @@ export async function transcriptRowTimestamp(scope: RecordScope, sessionId: stri
 
 const PAGE_SCAN_ROWS = 500
 
-/** The newest `turnLimit` user turns, or the `turnLimit` turns before the
- * cursor; `before` names the next older page, or null at the start. Rows are
- * read newest-first in bounded chunks until the page's first turn starts, or
- * the page is full at a turn start. Only a turn past the hard budget is cut
- * inside. */
 export async function readTranscriptPage(scope: RecordScope, sessionId: string, turnLimit: number, before?: string): Promise<SessionHistoryPage> {
   const db = getDatabase()
   const messages: WireSessionLoadMessage[] = []
@@ -217,8 +196,6 @@ export async function readTranscriptPage(scope: RecordScope, sessionId: string, 
   let turns = 0
   let bytes = 0
   for (;;) {
-    // The cursor clause is left out for the newest chunk: `position` is a
-    // 32-bit integer on Postgres, so no sentinel value stands in for "no bound".
     const olderThan = bound === undefined ? sql`` : sql`AND position < ${bound}`
     const rows = rowSchema.array().parse(await db.all(sql`
       SELECT position, message FROM ${sessionTranscripts}

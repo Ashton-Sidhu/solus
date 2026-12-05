@@ -2,12 +2,10 @@ import { z } from 'zod'
 import { Client } from '@modelcontextprotocol/client'
 import { StreamableHTTPClientTransport, SdkHttpError } from '@modelcontextprotocol/client'
 
-/** What `initialize` told Solus about the server: its title, else its name. */
 export interface ServerIdentity {
   label: string | null
 }
 
-/** The server refused the credential, or could not be used with it. The message is for the person. */
 export class ServerCredentialRefusedError extends Error {
   constructor(message: string) {
     super(message)
@@ -17,12 +15,6 @@ export class ServerCredentialRefusedError extends Error {
 
 const IDENTITY_TIMEOUT_MS = 15_000
 
-/**
- * One `server/discover` (or the SDK legacy fallback) and `tools/list` with a credential, then the
- * session is closed. Proves the server accepts the credential and reads the
- * identity it reports. The credential, an `Authorization` header or a
- * `headers` server's headers, goes to `url` only.
- */
 export async function readServerIdentity(url: string, credential: Record<string, string>, fetchImpl: typeof fetch = fetch): Promise<ServerIdentity> {
   const client = new Client({ name: 'solus', version: '1.0.0' }, { versionNegotiation: { mode: 'auto' } })
   const transport = new StreamableHTTPClientTransport(new URL(url), {

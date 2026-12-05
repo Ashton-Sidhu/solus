@@ -83,7 +83,5 @@
         <Button variant="outline" size="sm" class="pointer-coarse:min-h-11" disabled={!hasSavedOptions} onclick={resetOptions}>Reset options</Button>
       {/snippet}
     </SettingsRow>
-  {:else if modelId === "auto"}
-    <SettingsRow {...settingsDefinitions["providers.automatic-model-selection"]} />
   {/if}
 </SettingsSection>

@@ -8,9 +8,7 @@ import { resolveHomePath } from '../../../platform/paths'
 import { sessionSettings } from '../../sessions/session-settings'
 import type { AgentMoveResult, WorktreeMover, WorktreeStatus } from '../../sessions/worktree-move'
 
-/** Wired once the host boots (`boot-server.ts`). */
 let worktreeMover: WorktreeMover | null = null
-/** Whom a session's turn acts for, so the move names its branch as that person (plans/019). */
 let actorOfSession: (sessionId: string) => Actor | undefined = () => undefined
 export function setWorktreeMover(mover: WorktreeMover, sessionActor: (sessionId: string) => Actor | undefined): void {
   worktreeMover = mover
@@ -31,7 +29,6 @@ const moveCheckoutFields = {
   continue_with: z.string().max(120_000).optional().describe('The work that remains, which starts your next turn in the new checkout. Pass it unless you must stop for the user\'s input; omitted, the session waits.'),
 }
 
-// Strict: a field the tool does not know, such as a misspelled option, is refused, not dropped.
 const moveCheckoutInput = z.object(moveCheckoutFields).strict()
 
 export const moveCheckoutAgentTool: AgentTool = {
@@ -72,7 +69,7 @@ function moveResultText(result: AgentMoveResult, continues: boolean): string {
   const next = continues
     ? 'Your continue_with prompt then starts the next turn there, with the conversation kept.'
     : 'The conversation continues there when the session gets its next message. Pass continue_with to resume automatically.'
-  return `${first} End your turn now: your process stays in the old folder until it ends. ${next}`
+  return [first, ...result.notes ?? [], `End your turn now: your process stays in the old folder until it ends. ${next}`].join(' ')
 }
 
 const CHECKOUT_STATUS_DESC = [

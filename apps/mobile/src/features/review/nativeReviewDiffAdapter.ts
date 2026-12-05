@@ -20,15 +20,12 @@ import { m } from "../../i18n/messages";
 
 const NATIVE_REVIEW_MAX_WORD_DIFF_RANGE_COUNT = 4;
 const NATIVE_REVIEW_MAX_WORD_DIFF_COVERAGE = 0.45;
-// Keep eager word matching within the old 2,000-row budget while retaining more rendered rows.
 const NATIVE_REVIEW_MAX_WORD_DIFF_COMPARISONS = 1_000;
-// Bound the rows serialized to the native heap before mapping and word matching.
 const NATIVE_REVIEW_MAX_FILE_ROWS = 100_000;
 const TRUNCATED_FILE_NOTICE = msg("This diff is too large to show in full.");
 const NATIVE_HEX_COLOR = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})([\da-f]{2})?$/i;
 const NATIVE_RGBA_COLOR =
   /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)$/;
-// Git's a/, b/ (maybe quoted) or /dev/null paths, or a `diff -u` timestamp after a tab.
 const LONE_FILE_HEADER =
   /^(--- "?a\/|\+\+\+ "?b\/|(---|\+\+\+) (\/dev\/null(\t|$)|[^\t]+\t\d{4}-\d\d-\d\d \d\d:\d\d:\d\d))/;
 
@@ -39,8 +36,6 @@ export function buildNativeReviewSnippetRows(
 ): NativeReviewDiffRow[] {
   if ((comment.fenceLanguage ?? "diff") !== "diff" || !comment.diff.trim()) return [];
   const lines = comment.diff.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n");
-  // A file header is a `--- ` line followed by `+++ `, or one shaped like a header on its own.
-  // Any other `--- ` or `+++ ` line is a changed `-- ` or `++ ` line.
   const isFileHeader = (line: string, index: number) =>
     LONE_FILE_HEADER.test(line) ||
     (line.startsWith("--- ") && lines[index + 1]?.startsWith("+++ "));
@@ -215,7 +210,6 @@ export function createNativeReviewDiffTheme(
 ): NativeReviewDiffTheme {
   const terminalTheme = getMobileTerminalTheme(themeId, scheme);
   const [, terminalRed] = terminalTheme.palette;
-  // Swift and Android disagree on alpha-byte order; flatten to shared opaque #RRGGBB.
   const screen = opaqueNativeHexColor(
     appTheme["--color-screen"],
     scheme === "dark" ? "#000000" : "#ffffff",
@@ -374,7 +368,6 @@ function addNativeWordDiffRanges(
   const pairs: Array<{ deletionRowIndex: number; additionTokenIndex: number }> = [];
   let lineIndex = 0;
 
-  // Pierre can split adjacent change blocks to align similar lines. Keep those pairings.
   rows.forEach((row, rowIndex) => {
     if (row.kind !== "line") return;
     const source = lineRows[lineIndex++];
@@ -493,7 +486,6 @@ function prepareFileRows(file: ReviewRenderableFile): PreparedNativeReviewFileRo
     fileId: file.id,
     filePath: file.path,
     lineCount: lineRows.length,
-    // Pair source lines before inserting comments so comment rows cannot affect matching.
     rows: addNativeWordDiffRanges(rows, lineRows),
     commentTargetsByRowId,
     rowIdByCommentLineId,

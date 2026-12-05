@@ -28,23 +28,6 @@ import type { ConnectorObservation } from './connector'
 
 const log = createLogger('main', 'uplink-link')
 
-/**
- * The host's link (docs/adr/0001-standard-authentication.md §2.2 rule 9): it exposes a
- * registered host to the internet, and does nothing else. There are two ways
- * (plans/034-one-cloud-machine-kind.md §3), for a personal host and a cloud machine
- * alike. A host with its own HTTPS address is reached there: its link has no tunnel and
- * no connector. Any other host is reached through cloudflared: linking provisions the
- * tunnel and starts the connector; unlinking stops the connector and removes the tunnel. Nothing depends on the link: the host's identity, key,
- * delegations, account reads, organizations, and directory entry belong to its
- * registration (`host/host-registration.ts`), and the link calls the control plane
- * with the registration's control token.
- *
- * Durable state is the non-secret link record with the *desired* state in
- * `SOLUS_DATA_DIR/host-link.json`, and one secret: the tunnel's connector token.
- * Every transition writes desired state first and then acts, so a crash between the
- * two resumes correctly at boot: an unlink that did not reach the control plane is
- * retried, and a link that is desired starts its connector.
- */
 
 const LINK_FILE = 'host-link.json'
 const TOKENS_KEY = 'uplink-tokens'
@@ -52,19 +35,14 @@ const REQUEST_TIMEOUT_MS = 10_000
 
 const persistedLinkSchema = z.object({
   version: z.literal(2),
-  /** The registered host this tunnel is for; a different registration drops it. */
   hostId: z.string().min(1),
   desired: uplinkDesiredStateSchema,
   tunnel: hostTunnelSchema,
-  /** `direct`: the host is reached at its own address, with no connector. Absent is a tunnel. */
   reach: z.enum(['tunnel', 'direct']).optional(),
-  /** Whether the webhook forwarder holds requests while this host is offline (docs/plans/webhooks.md §2.3); Solus cloud stores it. */
   holdWebhooks: z.boolean().optional(),
 }).strict()
-/** The tunnel's connector token: infrastructure, not identity. Absent for a link that is reached directly. */
 const tokensSchema = z.object({
   connectorToken: z.string().min(1).optional(),
-  /** The webhook forwarder secret of this link (docs/plans/webhooks.md §2.5); absent from a control plane without the forwarder. */
   forwarderSecret: z.string().min(1).optional(),
 })
 
@@ -77,26 +55,19 @@ export interface UplinkConnectorHandle {
 }
 
 export interface UplinkLinkDeps {
-  /** The host's registration; a host links only once it is registered. */
   registration: () => HostRegistration | null
-  /** The host's control token, from its registration. */
   controlToken: () => Promise<string>
-  /** The loopback port the proxied listener is bound to; 0 when it failed to bind. */
   proxiedPort: () => number
   connector: UplinkConnectorHandle
-  /** What `status()` now answers, after every link, unlink, or connector observation. */
   onStatusChanged?: () => void
   fetchImpl?: FetchLike
-  /** The link came online: the tunnel registered a connection, or a directly reached link started. The host asks for a webhook drain then. */
   onOnline?: (reason: WebhookDrainReason) => void
 }
 
-/** What a drain request gave (docs/plans/webhooks.md §2.4). */
 export type WebhookDrainResult =
   | { kind: 'drained'; lost: LostWebhookRequests }
   | { kind: 'retry'; afterMs: number }
 
-/** Why the host asks for a drain; for its logs only. */
 export type WebhookDrainReason = 'server_start' | 'tunnel_registered'
 
 export class UplinkLinkError extends Error {
@@ -113,10 +84,11 @@ export class UplinkLinkManager {
   private hasBeenOnline = false
 
   constructor(private readonly deps: UplinkLinkDeps) {
-    this.persisted = readPersistedLink()
+    const registration = deps.registration()
+    const stored = registration?.organizationId ? readPersistedLink() : null
+    this.persisted = stored && stored.hostId === registration?.hostId ? stored : null
   }
 
-  /** The tunnel of the current link; null while the host is not linked. */
   currentTunnel(): HostTunnel | null {
     return this.persisted?.desired === 'linked' ? this.persisted.tunnel : null
   }
@@ -130,24 +102,16 @@ export class UplinkLinkManager {
     return this.persisted?.reach === 'direct' ? { linked: true, tunnel, reach: 'direct', state } : { linked: true, tunnel, state }
   }
 
-  /** Whether the current link is reached at the host's own address, with no tunnel. */
   isReachedDirectly(): boolean {
     return this.persisted?.desired === 'linked' && this.persisted.reach === 'direct'
   }
 
-  /**
-   * Turns the link on. Solus cloud answers the host's own address when it has one, and
-   * else provisions a tunnel, whose connector starts. `address` sets or changes the
-   * address of a host that is linked already or not. Nothing else changes.
-   */
-  async link(address?: string): Promise<HostLinkStatus> {
+  async link(): Promise<HostLinkStatus> {
     const registration = this.deps.registration()
-    if (!registration) throw new UplinkLinkError('not-registered', 'Sign in to your Solus account on this host first, so it is registered.')
-    // A new address replaces the link that stands, once Solus cloud took it: a refused address leaves that link as it was.
+    if (!registration?.organizationId) throw new UplinkLinkError('not-registered', 'Only an organization cloud machine can open a Solus Cloud route.')
     const replaced = this.persisted?.desired === 'linked'
-    if (replaced && !address) return this.status()
+    if (replaced) return this.status()
     if (this.persisted && !replaced) {
-      // An unlink the control plane has not confirmed yet: finish it first.
       await this.completeUnlink()
       if (this.persisted) throw new UplinkLinkError('control-plane-unreachable', 'The previous link is still being removed. Try again in a moment.')
     }
@@ -155,7 +119,6 @@ export class UplinkLinkManager {
       throw new UplinkLinkError('link-rejected', 'The tunnel listener is not running on this host; restart Solus and try again.')
     }
     const body: LinkHostRequest = { proxiedPort: this.deps.proxiedPort() }
-    if (address) body.address = address
     const response = await this.request(`${registration.directoryUrl}/v1/hosts/${registration.hostId}/link`, {
       method: 'POST',
       headers: { authorization: `Bearer ${await this.controlToken()}`, 'content-type': 'application/json', accept: 'application/json' },
@@ -166,28 +129,21 @@ export class UplinkLinkManager {
       throw new UplinkLinkError('link-rejected', linkRejectionMessage(response.status, detail.data?.error, detail.data?.message))
     }
     const linked = linkHostResponseSchema.parse(await response.json())
-    // The connector of the link that the new one replaces has nothing to serve now.
-    if (replaced) await this.deps.connector.stop()
     this.storeLink(registration.hostId, linked.tunnel, linked.connectorToken, linked.forwarderSecret)
     return this.status()
   }
 
-  // ── Webhook forwarder (docs/plans/webhooks.md §2.3–§2.5) ──
 
-  /** The forwarder secret of the current link: it proves a forwarded delivery. Null while not linked or without the forwarder. */
   forwarderSecret(): Buffer | null {
     if (!this.currentTunnel()) return null
-    // The HMAC key is the UTF-8 bytes of the whole secret, `hfs_` included.
     const secret = this.loadTokens()?.forwarderSecret
     return secret ? Buffer.from(secret, 'utf8') : null
   }
 
-  /** Whether the forwarder holds requests while this host is offline; null while not linked. On by default. */
   holdWebhooks(): boolean | null {
     return this.currentTunnel() ? this.persisted?.holdWebhooks ?? true : null
   }
 
-  /** Turns holding on or off in Solus cloud. Turning it off deletes the held requests there. */
   async setHoldWebhooks(hold: boolean): Promise<boolean> {
     const registration = this.deps.registration()
     if (!registration || !this.persisted || !this.currentTunnel()) throw new UplinkLinkError('not-linked', 'This host is not linked.')
@@ -204,12 +160,6 @@ export class UplinkLinkManager {
     return answer.holdWebhooks
   }
 
-  /**
-   * Asks Solus cloud to deliver the requests it held while this host was offline
-   * (plan §2.4). Answers the lost counts; `retry` when the inbox did not answer
-   * (`503 hook_inbox_unavailable`, ask again after `retry-after`); null when the host is
-   * not linked or the control plane has no forwarder (an older one answers 404).
-   */
   async drainWebhooks(): Promise<WebhookDrainResult | null> {
     const registration = this.deps.registration()
     if (!registration || !this.currentTunnel()) return null
@@ -228,7 +178,6 @@ export class UplinkLinkManager {
     return { kind: 'drained', lost: hookDrainResponseSchema.parse(await response.json()).lost }
   }
 
-  /** Turns the tunnel off: the connector stops and Solus cloud removes the tunnel. The registration stays. */
   async unlink(): Promise<HostLinkStatus> {
     if (!this.persisted) throw new UplinkLinkError('not-linked', 'This host is not linked.')
     this.setPersisted({ ...this.persisted, desired: 'unlinked' })
@@ -237,12 +186,6 @@ export class UplinkLinkManager {
     return this.status()
   }
 
-  /**
-   * Boot, after the registration's check (`HostRegistrar.resume`), with what Solus cloud
-   * said about the host: finish an interrupted unlink, link a cloud machine that has
-   * no link, or start the reach of a link Solus cloud still has. Runs again when a boot
-   * check Solus cloud did not answer is answered later (`isRetrying`).
-   */
   async resume(remote: HostLinkResponse | null, isRetrying = false): Promise<void> {
     try {
       await this.resumeLink(remote)
@@ -257,23 +200,20 @@ export class UplinkLinkManager {
 
   private async resumeLink(remote: HostLinkResponse | null): Promise<void> {
     const registration = this.deps.registration()
+    if (!registration?.organizationId) return
     if (!this.persisted) {
-      // A cloud machine has no person to turn its link on, so one that is not linked asks again.
-      if (registration?.organizationId) await this.link()
+      await this.link()
       return
     }
     if (this.persisted.desired === 'unlinked') {
       await this.completeUnlink()
       return
     }
-    if (!registration || registration.hostId !== this.persisted.hostId) {
-      // The registration this tunnel was for is gone: nothing can serve it.
+    if (registration.hostId !== this.persisted.hostId) {
       this.forgetLink('uplink_link_dropped_with_registration')
       return
     }
     if (remote && remote.desired !== 'linked') {
-      // Solus cloud no longer has this link (the host was unlinked or deleted elsewhere).
-      // A boot check answered late finds the connector started from the stored token.
       await this.deps.connector.stop()
       this.forgetLink('uplink_link_ended_elsewhere')
       return
@@ -282,25 +222,20 @@ export class UplinkLinkManager {
     this.startStoredLink(this.persisted.tunnel, this.persisted.reach === 'direct')
   }
 
-  /** Starts the reach of a link that Solus cloud still has, or says why this host cannot serve it. */
   private startStoredLink(tunnel: HostTunnel, isDirect: boolean): void {
     const connectorToken = isDirect ? undefined : this.loadTokens()?.connectorToken
-    // A host that is reached at its own address has no connector, so no token.
     if (!connectorToken && !isDirect) {
       this.setObservation({ observed: 'error', error: 'The tunnel credential is missing; turn the link off and on again.' })
       return
     }
     const { proxiedPort } = tunnel
     if (this.deps.proxiedPort() !== proxiedPort) {
-      // The tunnel's ingress points at a port this host could not bind. Running the
-      // connector would only make every request 502; say so instead.
       this.setObservation({ observed: 'error', error: `Port ${proxiedPort} is in use on this host, so the tunnel cannot reach it. Free the port and restart Solus, or turn the link off and on again.` })
       return
     }
     this.startReach(connectorToken)
   }
 
-  /** A link made before the forwarder existed gets its secret and hold switch from the boot check (docs/plans/webhooks.md §2.5). */
   private adoptWebhookFacts(remote: HostLinkResponse): void {
     const tokens = this.loadTokens()
     if (remote.forwarderSecret && remote.forwarderSecret !== tokens?.forwarderSecret) {
@@ -311,9 +246,8 @@ export class UplinkLinkManager {
     }
   }
 
-  /** The registration changed: a tunnel of another registration, or of none, is dropped here. */
   registrationChanged(registration: HostRegistration | null): void {
-    if (!this.persisted || this.persisted.hostId === registration?.hostId) return
+    if (!this.persisted || (registration?.organizationId && this.persisted.hostId === registration.hostId)) return
     void this.deps.connector.stop()
     this.forgetLink('uplink_link_dropped_with_registration')
   }
@@ -322,16 +256,10 @@ export class UplinkLinkManager {
     this.setObservation(observation)
   }
 
-  /** A link that could not be made: the status line says why until a link succeeds. */
   noteLinkFailure(error: string): void {
     this.setObservation({ observed: 'error', error })
   }
 
-  /**
-   * The tunnel's connector when the link has one. Without one the host is reached
-   * directly — its platform proxy forwards to the proxied listener — so there is
-   * nothing to run and nothing to observe: a current link is online.
-   */
   private startReach(connectorToken: string | undefined): void {
     if (connectorToken) this.deps.connector.start(connectorToken)
     else this.setObservation({ observed: 'online' })
@@ -358,11 +286,9 @@ export class UplinkLinkManager {
           method: 'DELETE',
           headers: { authorization: `Bearer ${await this.controlToken()}` },
         })
-        // 401: the registration is gone, and its link with it.
         done = response.status === 204 || response.status === 401 || response.status === 404
         if (!done) log.warn('uplink_unlink_rejected', { status: response.status })
       } catch (err) {
-        // A registration Solus cloud refused has no link there either.
         done = err instanceof UplinkLinkError && err.code === 'not-registered'
         if (!done) log.warn('uplink_unlink_deferred', { error: err instanceof Error ? err.message : String(err) })
       }
@@ -411,7 +337,6 @@ export class UplinkLinkManager {
     this.observed = observation.observed
     this.observedError = observation.observed === 'error' ? observation.error : undefined
     this.deps.onStatusChanged?.()
-    // The first online after boot is the server start; a later one is a tunnel that registered again.
     if (cameOnline) {
       this.deps.onOnline?.(this.hasBeenOnline ? 'tunnel_registered' : 'server_start')
       this.hasBeenOnline = true
@@ -419,19 +344,11 @@ export class UplinkLinkManager {
   }
 }
 
-/**
- * Registers the host and links it when this is its first registration (ADR 0001 §2.2
- * rule 9): a person who links a device to Solus cloud reaches it from every device they
- * sign in on, with no second step. The link is at the address the request gave, or a
- * tunnel when it gave none. A host registered already keeps the link its owner
- * chose, so an unlink stays an unlink. A link that fails leaves the registration, and
- * the link's status says why.
- */
-export async function registerAndLink(registrar: Pick<HostRegistrar, 'current' | 'register'>, link: UplinkLinkManager, request: HostRegistrationRequest): Promise<void> {
-  const wasRegistered = registrar.current() !== null
+export async function registerAndLink(registrar: Pick<HostRegistrar, 'current' | 'register'>, link: UplinkLinkManager, request: HostRegistrationRequest, prepareRoute?: () => Promise<void>): Promise<void> {
   await registrar.register(request)
-  if (wasRegistered || !registrar.current() || request.link === false) return
+  if (!registrar.current()?.organizationId) return
   try {
+    await prepareRoute?.()
     await link.link()
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)
@@ -449,12 +366,6 @@ function linkRejectionMessage(status: number, code: string | undefined, message:
     case 'machine_address_invalid': return 'The address of this machine is not valid. Give an `https://` address with no path, for example `--address https://machine.example.com`.'
     default: return `Solus cloud refused the link (${status}).`
   }
-}
-
-/** The tunnel stored on disk, read before the manager exists: the port the tunnel listener binds. */
-export function readStoredTunnel(): HostTunnel | null {
-  const persisted = readPersistedLink()
-  return persisted?.desired === 'linked' ? persisted.tunnel : null
 }
 
 function linkFile(): string {

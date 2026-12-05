@@ -6,18 +6,12 @@ import { materializeSessionTranscript } from './session-transcript'
 import type { WorkspaceContext } from './workspace.context.svelte'
 import type { SurfaceContext } from '../app/surface-context.svelte'
 
-/** The workspace members a cached paint reads. */
 type SeedWorkspace = Pick<WorkspaceContext, 'sessionFor' | 'ctxFor' | 'eventReducer'> & SurfaceContext
 
 export interface SeededHistoryBox {
   page: SessionHistoryPage | null
 }
 
-/**
- * Whether a resting page already painted from device cache matches the host's
- * authoritative response and needs no DOM splice (skipping pages whose tool
- * cards depend on async automation or `html_path` artifact hydration).
- */
 export function canReusePaintedPage(
   seeded: SessionHistoryPage | null,
   loaded: SessionHistoryPage | null,
@@ -44,11 +38,6 @@ export interface SeedCachedSessionOptions {
   onApplied?(session: Session, cached: SessionHistoryPage): void
 }
 
-/**
- * Paint a resting session immediately from L1 memory cache (synchronous) or L2
- * IndexedDB cache (async, before a remote host responds) while the host read
- * runs in parallel. Shared by sidebar opens and cold restored tab hydration.
- */
 export function seedCachedSessionTranscript(options: SeedCachedSessionOptions): SeededHistoryBox {
   const { workspace, tabId, serverId, request, displayCwd, targetSession, requireLoadingHistory, applyMessages, onApplied } = options
   const box: SeededHistoryBox = { page: null }

@@ -25,13 +25,6 @@ import { codebaseFolders, readProjectPageCodebases } from "./codebase-folders";
 import type { ProjectPageCodebases } from "./codebase-rows";
 import { solus } from "./runtime";
 
-/**
- * The codebases of one project on the project page (docs/plans/codebases.md
- * §10). A project is one folder on one host. Each codebase that holds a
- * checkout of the project gets one section: T3's repositories section, with
- * the folders on each host of the codebase. A checkout in no codebase gets
- * one action that makes a codebase with a second folder.
- */
 export function ProjectCodebases(props: {
   readonly projects: readonly Pick<EnvironmentProject, "environmentId" | "workspaceRoot">[];
 }) {
@@ -61,7 +54,6 @@ export function ProjectCodebases(props: {
               key={`${checkout.hostId}\n${checkout.path}`}
               environmentId={EnvironmentId.make(checkout.hostId)}
               path={checkout.path}
-              // More than one checkout: the row names its host.
               hostLabel={props.projects.length > 1 ? checkout.hostLabel : undefined}
             />
           ))}
@@ -95,7 +87,6 @@ function MakeCodebaseRow(props: {
   );
 }
 
-/** One codebase: its folders on each host, "Add folder", and its menu (Rename, Delete) in the heading. */
 function CodebaseSection(props: {
   readonly codebase: Codebase;
   readonly environmentId: EnvironmentId;
@@ -107,7 +98,6 @@ function CodebaseSection(props: {
   const canEdit = useAtomValue(codebaseFolders.update.permissionAtom(environmentId));
   const [isBusy, setIsBusy] = useState(false);
   const disabled = !canEdit || isBusy;
-  // A promise chain, not `try` with `finally`: the React Compiler does not compile that statement.
   const run = (failureTitle: string, change: () => Promise<Codebase | void>) => {
     setIsBusy(true);
     return change()
@@ -131,7 +121,6 @@ function CodebaseSection(props: {
           solus.codebases.rename(codebase.id, name),
         ),
     });
-  // The badge marks each session of the codebase in the session list (docs/plans/codebases.md §9, "Badge").
   const changeIcon = () =>
     Dialog.prompt({
       title: gt("Codebase icon"),
@@ -249,7 +238,6 @@ function CodebaseSection(props: {
       }
     >
       {hosts.length > 1 ? (
-        // More than one host can get the folder: the row opens the list of hosts.
         <Menu
           title={gt("Add folder")}
           actions={hosts.map((host) => ({

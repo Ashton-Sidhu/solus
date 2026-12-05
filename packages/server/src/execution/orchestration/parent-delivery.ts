@@ -4,42 +4,17 @@ import { createLogger } from '../../logger'
 
 const log = createLogger('orchestration', 'parent-delivery.ts')
 
-/**
- * Everything the orchestrator puts in front of a parent's model: reports when a
- * child's turn ends and notices when a child needs a person or is blocked.
- *
- * A report of a session whose batch still works is held: it wakes nobody, and
- * it goes with the next item given for the parent, so each turn of the parent
- * carries all the news that waits (docs/plans/meta-thread.md).
- *
- * An idle parent is woken at once. The runtime can steer child reports into a
- * busy Claude turn. Items that wait merge into one queued prompt, so it wakes
- * once for all of them. A notice that goes stale before the parent reads it — the
- * question was answered, the limit ended — is taken out of that prompt again,
- * so a parent never acts on something that is already over. Delivery to one
- * parent is serialized, so a merge never races the prompt it merges into.
- *
- * This class owns delivery retries while the host runs. A submission that
- * fails on a known transient error is tried again after a growing delay, a
- * bounded number of times. After the last try the report stays pending in the
- * run ledger, and restart recovery delivers it.
- */
 
-/** Waits before each retry of a failed submission; the count bounds the retries. */
 export const DELIVERY_RETRY_DELAYS_MS = [1_000, 5_000, 30_000, 120_000] as const
 
-/** Runs `retry` after `delayMs`. Tests inject their own clock. */
 export type RetrySchedule = (delayMs: number, retry: () => void) => void
 
 const scheduleRetry: RetrySchedule = (delayMs, retry) => {
-  // A pending retry does not keep the host process alive.
   setTimeout(retry, delayMs).unref()
 }
 
 const TRANSIENT_CODES = new Set(['SQLITE_BUSY', 'SQLITE_LOCKED', 'SQLITE_IOERR', 'EBUSY', 'EAGAIN', 'EMFILE', 'ENFILE', 'ENOSPC'])
 
-/** A failure a later attempt can get past: busy or full storage, or a locked
- *  database. */
 export function isTransientDeliveryError(error: Error): boolean {
   if ('code' in error && TRANSIENT_CODES.has(String(error.code))) return true
   return /database (table )?is locked|disk I\/O error/i.test(error.message)
@@ -62,39 +37,31 @@ export interface DeliveryEntry {
   item: OrchestrationItem
   exchangeId: string
   targetSessionId: string
-  /** Names a notice so it can be withdrawn while it still waits. Reports have none. */
   noticeKey?: string
   continuationExchangeIds?: string[]
 }
 
 interface Outbox {
-  /** The queued prompt later items merge into, while it still waits. */
   queueId: string
   entries: DeliveryEntry[]
 }
 
 export class ParentDelivery {
-  /** Parent session → the prompt waiting in its queue. */
   private readonly outboxes = new Map<string, Outbox>()
-  /** Parent session → the reports held until its next item. */
   private readonly held = new Map<string, DeliveryEntry[]>()
   private readonly chains = new Map<string, Promise<void>>()
 
   constructor(
     private readonly runtime: ParentDeliveryRuntime,
     private readonly recordDelivery: (exchangeIds: string[], state: 'queued' | 'accepted' | 'disposed', queueId?: string) => void,
-    /** How many sessions that report to the parent still work: each prompt tells the parent. */
     private readonly openSessions: (parentSessionId: string) => number,
     private readonly schedule: RetrySchedule = scheduleRetry,
   ) {}
 
-  /** Reattach reports to an existing held queue entry; never enqueue a copy. */
   restore(parentSessionId: string, queueId: string, entries: DeliveryEntry[]): void {
     this.outboxes.set(parentSessionId, { queueId, entries })
   }
 
-  /** Items can resolve their facts asynchronously. Delivery preserves their
-   *  order. The reports held for the parent go first, in the same prompt. */
   deliver(parentSessionId: string, entry: DeliveryEntry | Promise<DeliveryEntry>): void {
     this.serialize(parentSessionId, async () => {
       const item = await entry
@@ -104,7 +71,6 @@ export class ParentDelivery {
     })
   }
 
-  /** Keeps a report until the next item given for the parent. It wakes nobody. */
   hold(parentSessionId: string, entry: DeliveryEntry): void {
     this.serialize(parentSessionId, async () => {
       const waiting = this.held.get(parentSessionId)
@@ -114,7 +80,6 @@ export class ParentDelivery {
     })
   }
 
-  /** Sends the reports held for the parent now: their batch ended with no report to carry them. */
   release(parentSessionId: string): void {
     this.serialize(parentSessionId, async () => {
       const waiting = this.held.get(parentSessionId)
@@ -124,7 +89,6 @@ export class ParentDelivery {
     })
   }
 
-  /** The parent stopped waiting: the reports held for it are never delivered. */
   discardHeld(parentSessionId: string): void {
     this.serialize(parentSessionId, async () => {
       const waiting = this.held.get(parentSessionId)
@@ -134,13 +98,10 @@ export class ParentDelivery {
     })
   }
 
-  /** Runs `then` after every item already given for the parent has reached it. */
   afterDelivered(parentSessionId: string, then: () => void): void {
     this.serialize(parentSessionId, async () => then())
   }
 
-  /** Takes a notice back out of the parent's waiting prompt. A notice the parent
-   *  already read stays read; the report that follows says how it ended. */
   withdraw(parentSessionId: string, noticeKey: string): void {
     this.serialize(parentSessionId, async () => {
       const outbox = this.waitingOutbox(parentSessionId)
@@ -155,13 +116,11 @@ export class ParentDelivery {
     })
   }
 
-  /** Reports that wait in the parent's queue, by the exchange they settle. */
   waitingReports(parentSessionId: string): Array<{ exchangeId: string; targetSessionId: string }> {
     const entries = this.waitingOutbox(parentSessionId)?.entries ?? []
     return entries.filter((entry) => entry.item.type === 'report').map(({ exchangeId, targetSessionId }) => ({ exchangeId, targetSessionId }))
   }
 
-  /** Puts `entries`, and schedules the next try when a transient error stops it. */
   private async putOrRetry(parentSessionId: string, entries: DeliveryEntry[], attempt: number): Promise<void> {
     try {
       await this.put(parentSessionId, entries)
@@ -173,7 +132,6 @@ export class ParentDelivery {
     }
   }
 
-  /** Merges `entries` into the parent's waiting prompt, or wakes it with them. */
   private async put(parentSessionId: string, entries: DeliveryEntry[]): Promise<void> {
     const last = entries.at(-1)!
     const outbox = this.waitingOutbox(parentSessionId)
@@ -200,7 +158,6 @@ export class ParentDelivery {
     }
   }
 
-  /** The parent's queued prompt, while it still waits to run. */
   private waitingOutbox(parentSessionId: string): Outbox | undefined {
     const outbox = this.outboxes.get(parentSessionId)
     if (!outbox || !this.runtime.hasQueuedPrompt(parentSessionId, outbox.queueId)) return undefined

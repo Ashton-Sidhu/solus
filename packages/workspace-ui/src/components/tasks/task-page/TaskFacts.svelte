@@ -15,27 +15,14 @@
   import type { TaskFieldLocks } from "./lib/task-page";
   import { taskEpicRow } from "./lib/task-epic";
 
-  /**
-   * The task's facts under its title, where the pane is too narrow for the
-   * rail's column — the pull request page's facts list (`PrChangeFacts`) for a
-   * task. Captioned rows in one two-column list, each caption led by its
-   * glyph, so the eye reads down one edge of captions and across to the
-   * facts. Every fact the rail edits is edited here in place.
-   *
-   * Status and priority are not here: the line above the title holds them.
-   * Metadata, so it reads at the meta rung (`text-xs`).
-   */
   interface Props {
     task: Issue;
-    /** Why each field editor is disabled (`taskFieldLocks`). */
     locks: TaskFieldLocks;
-    /** The task's column in each source that lists it. */
     placements: TaskPlacementLabel[];
     labelCandidates: string[];
     assigneeCandidates: IssueAssigneeCandidate[];
     assigneeCandidatesLoading: boolean;
     assigneeCandidatesError: string | null;
-    /** Answers false when the provider refused the change. */
     onSave: (patch: IssueUpdatePatch) => Promise<boolean>;
     onOpenExternal: (url: string) => void;
     onOpenAssigneeMenu: () => void;
@@ -54,20 +41,16 @@
     onOpenAssigneeMenu,
   }: Props = $props();
 
-  // Issue labels are names alone; the picker draws them in the accent.
   const taskLabels = $derived(task.labels.map((name) => ({ name })));
   const labelCandidateOptions = $derived(labelCandidates.map((name) => ({ name })));
   const epic = $derived(taskEpicRow(task));
 
-  /** The date input holds what the person chose. When the provider refuses
-   *  the change, the input takes the task's date back. */
   async function saveDueDate(input: HTMLInputElement): Promise<void> {
     const saved = await onSave({ dueDate: input.value || null });
     if (!saved) input.value = task.dueDate ?? "";
   }
 </script>
 
-<!-- Captions take a fixed column so the facts share one left edge. -->
 <dl
   class="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-7 gap-y-1.5 text-xs text-muted-foreground"
 >
@@ -130,8 +113,6 @@
     {/if}
   </dd>
 
-  <!-- The task's column in each source that lists it. The status menu on the
-       line above moves the task; these rows only say where it is. -->
   {#each placements as placement (placement.sourceKey)}
     <dt class="flex items-center gap-2">
       <ColumnIcon size={12} class="shrink-0 opacity-80" aria-hidden="true" />
@@ -151,7 +132,6 @@
 
   {#if epic}
     {@const epicUrl = epic.url}
-    <!-- Read-only: the epic comes with the task from its provider. -->
     <dt class="flex items-center gap-2">
       <EpicIcon size={12} class="shrink-0 opacity-80" aria-hidden="true" />
       Epic
@@ -189,7 +169,6 @@
         <span class="shrink-0 font-mono text-muted-foreground">{taskRef(task)}</span>
       </button>
     {:else}
-      <!-- A draft is on a board only: it has no page on the provider. -->
       <span class="flex min-w-0 items-center gap-1.5 text-foreground">
         <SourceLogo source={task.providerId} />
         <span class="truncate">{PROVIDER_NAMES[task.providerId]}</span>

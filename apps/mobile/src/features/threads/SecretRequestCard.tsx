@@ -86,16 +86,13 @@ function PendingSecretRequestForm(props: {
   const { item } = props;
   const answer = useAtomCommand(serverEnvironment.answerSecretRequest, {
     label: "answer secret request",
-    // The failure cause holds the request; keep it out of the console.
     reportFailure: false,
     reportDefect: false,
   });
   const inputs = secretRequestInputs(item, m);
   const multiple = item.fields !== undefined;
   const config = useAtomValue(serverEnvironment.configValueAtom(props.environmentId));
-  // The server accepts a reference answer only with this scope; without it the card is typed.
   const canUseReferences = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
-  // A reference answers one value, so a card with fields is always typed.
   const sources =
     multiple || !canUseReferences
       ? NO_SOURCES
@@ -106,7 +103,6 @@ function PendingSecretRequestForm(props: {
   const [reference, setReference] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Submit then a tap can both run before a re-render; this guard is synchronous.
   const inFlight = useRef(false);
   const inputRefs = useRef<Array<SecretTextInputHandle | null>>([]);
 
@@ -116,8 +112,6 @@ function PendingSecretRequestForm(props: {
     inFlight.current = true;
     setSubmitting(true);
     setError(null);
-    // iOS offers to save a masked field that leaves the screen with text in it as a login
-    // password, so the card is emptied before it closes; a failed answer puts the values back.
     const typed = reply.type === "save" ? reply.values : values;
     setValues({});
     const result = await answer({ environmentId: props.environmentId, input }).finally(() => {
@@ -166,7 +160,7 @@ function PendingSecretRequestForm(props: {
             fullWidth
             onPress={() => void tryOpenExternalUrl(link.href, "secret-request")}
           />
-          {/* A link found in the reason is already shown there. */}
+          { }
           {item.url !== undefined ? (
             <Text selectable className="font-mono text-xs text-foreground-muted">
               {item.url}
@@ -207,7 +201,6 @@ function PendingSecretRequestForm(props: {
           const field = (
             <SecretTextInput
               key={input.key}
-              // A single input is labelled by the card title.
               accessibilityLabel={multiple ? input.label : item.label}
               secret={input.secret}
               onMount={(handle) => {

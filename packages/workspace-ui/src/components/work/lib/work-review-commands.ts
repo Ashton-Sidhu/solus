@@ -5,23 +5,12 @@ import type { Command } from '../../command-palette/lib/commands'
 import type { WorksStore } from '../../../contexts/works/works.store.svelte'
 import { toasts } from '../../../lib/toasts'
 
-/**
- * The review commands a work offers outside its own header: the gallery's
- * card menu and the command palette. Each lands where the header's control
- * would, so every entry point behaves the same.
- */
 
-/** Open the work with its Review popover showing. */
 export function openWorkReview(surface: { worksStore: WorksStore; openWork(workId: string): void }, workId: string): void {
   surface.worksStore.reviews.showReview(workId)
   surface.openWork(workId)
 }
 
-/**
- * Copy the link a person outside the organization reviews through. A work
- * this host cannot make a link for (a Local work on a machine) opens the
- * Share dialog, where it is published into the organization first.
- */
 export async function copyWorkReviewLink(serverId: string | null, workId: string, title: string): Promise<void> {
   if (!serverId) return
   const resource = { kind: 'work', id: workId } as const
@@ -39,14 +28,12 @@ export async function copyWorkReviewLink(serverId: string | null, workId: string
   }
 }
 
-/** What the palette needs from the workspace: the open work, and the commands. */
 interface ReviewPaletteSurface {
   worksStore: WorksStore
   openWork(workId: string): void
   router: { panes: readonly PaneEntry[]; focused: PaneEntry }
 }
 
-/** The work shown in the focused pane, else in any pane. */
 function visibleWorkId(router: ReviewPaletteSurface['router']): string | null {
   for (const pane of [router.focused, ...router.panes]) {
     const ref = activeSurface(pane)
@@ -55,10 +42,6 @@ function visibleWorkId(router: ReviewPaletteSurface['router']): string | null {
   return null
 }
 
-/**
- * The palette's review commands, the same on every client: review the work on
- * screen, copy its review link, and the works that wait for the reader.
- */
 export function workReviewPaletteCommands(surface: ReviewPaletteSurface): Command[] {
   const commands: Command[] = []
   const workId = visibleWorkId(surface.router)

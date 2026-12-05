@@ -14,10 +14,6 @@ import {
   toLocalInputValue,
 } from './automation-format'
 
-/** The next `count` fire instants of a draft trigger, for the builder's schedule
- *  preview. Returns null for an invalid cron expression (doubling as instant
- *  client-side validation), and [] for triggers with nothing to preview
- *  (manual, or a one-time instant that already passed). */
 export function nextOccurrences(trigger: AutomationTrigger, count: number, from = new Date()): Date[] | null {
   switch (trigger.type) {
     case 'manual':
@@ -40,25 +36,16 @@ export function nextOccurrences(trigger: AutomationTrigger, count: number, from 
   }
 }
 
-/** The editable schedule behind the detail view's Schedule block.
- *
- *  One field per preset, all live at once: flipping Daily → Weekly → Daily keeps
- *  the time you set instead of resetting it. `kind` decides which fields the
- *  rail shows and which ones `build()` reads. */
 export class ScheduleDraft {
   kind = $state<BuilderTriggerKind>('manual')
-  /** "HH:MM", 24h — shared by the daily / weekly / monthly presets. */
   time = $state('09:00')
   weekday = $state(1)
   monthDay = $state(1)
   intervalValue = $state(1)
   intervalUnit = $state<'minutes' | 'hours' | 'days'>('hours')
   cronExpr = $state('0 9 * * *')
-  /** datetime-local value for the one-off "Once" preset. */
   onceLocal = $state(toLocalInputValue(undefined))
-  /** Whether a recurring schedule stops on a date. */
   hasEnd = $state(false)
-  /** datetime-local value for the schedule's end; a month out until one is picked. */
   endsLocal = $state(toLocalInputValue(new Date(Date.now() + 30 * 86_400_000).toISOString()))
 
   constructor(trigger?: AutomationTrigger) {
@@ -82,22 +69,16 @@ export class ScheduleDraft {
     }
   }
 
-  /** Only a schedule that repeats has an end. */
   readonly repeats = $derived(this.kind !== 'manual' && this.kind !== 'once')
 
-  /** The end is already behind us, so the schedule will not fire again. */
   readonly endPassed = $derived(this.repeats && this.hasEnd && Date.parse(this.endsLocal) <= Date.now())
 
-  /** The raw-expression escape hatch holds something that will never fire.
-   *  Flagged as you type, so a typo never reaches the scheduler silently. */
   readonly cronInvalid = $derived(
     this.kind === 'cron' &&
       this.cronExpr.trim() !== '' &&
       nextOccurrences({ type: 'cron', expr: this.cronExpr.trim() }, 1) === null,
   )
 
-  /** Compile the live fields into a storable trigger, or the reason they don't
-   *  make one yet. */
   build(): AutomationTrigger | { error: string } {
     const trigger = this.buildRepeat()
     if ('error' in trigger || !this.hasEnd || (trigger.type !== 'interval' && trigger.type !== 'cron')) return trigger

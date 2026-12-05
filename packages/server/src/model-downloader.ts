@@ -22,7 +22,6 @@ const partialPrefix = `.${MODEL_NAME}-${MODEL_VERSION}-${model.sha256}-`
 const partialPath = join(modelsDir, `${partialPrefix}${process.pid}.part`)
 const fallbackPath = join(modelsDir, `${partialPrefix}${process.pid}-full.part`)
 
-// Intentionally global: this large, content-addressed, checksum-verified cache is shared across isolated runs.
 export const PARAKEET_MODEL_DIR = join(modelsDir, MODEL_NAME)
 export const PARAKEET_MODEL_FILE = join(PARAKEET_MODEL_DIR, model.file)
 
@@ -98,8 +97,6 @@ async function takeOrphanedPartial(): Promise<PartialFile> {
     candidates.push(await inspectPartial(join(modelsDir, entry.name)))
   }
 
-  // Only take a partial after its writer exits. Rename lets one process take
-  // ownership if two hosts try to resume from the same file.
   candidates.sort((left, right) => right.size - left.size)
   for (const candidate of candidates) {
     try {
@@ -173,14 +170,11 @@ async function writeResponse(
     },
   })
 
-  // SAFETY: Node and the DOM describe the same WHATWG response stream with distinct type identities.
   const source = Readable.fromWeb(response.body as import('stream/web').ReadableStream<Uint8Array>)
   reportDownload(offset, totalBytes, true)
   try {
     await pipeline(source, meter, createWriteStream(path, { flags: offset ? 'a' : 'w' }), { signal })
   } catch (error) {
-    // A broken transfer can leave a valid prefix. Undo bytes from a response
-    // that sent more data than its headers declared.
     if (exceededLength) await truncate(path, offset)
     throw error
   }
@@ -209,7 +203,6 @@ async function downloadFile(signal: AbortSignal): Promise<PartialFile> {
     await response.body?.cancel()
     if (response.status === 416 && range === `bytes */${offset}`) return partial
 
-    // Retain the old prefix until a full response is available.
     headers.delete('Range')
     response = await fetch(url, { headers, signal })
   }
@@ -218,7 +211,6 @@ async function downloadFile(signal: AbortSignal): Promise<PartialFile> {
     await response.body?.cancel()
     throw new Error(`Download failed for ${url}: unexpected HTTP response (${response.status})`)
   }
-  // Leave the saved prefix in place if this full transfer also fails.
   const path = offset && partial.path === partialPath ? fallbackPath : partialPath
   return writeResponse(response, { path, size: 0 }, contentLength(response), signal)
 }
@@ -230,8 +222,6 @@ async function matchesChecksum(path: string, signal: AbortSignal): Promise<boole
 }
 
 async function installModel(signal: AbortSignal): Promise<void> {
-  // A process may exit after moving the verified model but before publishing
-  // the marker. Recheck that file before opening a new connection.
   const installed = await readFileInfo(PARAKEET_MODEL_FILE)
   const hasVerifiedModel = installed?.isFile() && await matchesChecksum(PARAKEET_MODEL_FILE, signal)
   const downloaded = hasVerifiedModel ? null : await downloadFile(signal)
@@ -253,7 +243,6 @@ async function installModel(signal: AbortSignal): Promise<void> {
   } finally {
     await rm(temporaryMarker, { force: true })
   }
-  // The marker is committed. Leftover partials do not make the model unusable.
   await Promise.allSettled([rm(partialPath, { force: true }), rm(fallbackPath, { force: true })])
 }
 

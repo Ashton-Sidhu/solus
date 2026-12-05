@@ -9,26 +9,17 @@ import type { SolusAPI } from '@solus/contracts/host-api'
 import type { SetupAgent } from '@solus/contracts/types'
 import { isProviderUpdateActive } from '@solus/contracts/host-update-types'
 
-/** One release the client can install on one host: Solus itself, or a provider's CLI. */
 export interface HostUpdateItem { serverId: string; target: 'solus' | SetupAgent; version: string; installation?: 'native' }
 type ManualOutcome = 'up-to-date' | 'error'
 
 type UpdateConnections = Pick<typeof serverConnections, 'resolveId' | 'readinessFor' | 'capabilitiesFor' | 'serverIds' | 'onConnectionCreated' | 'onReadinessChange'> & {
   apiFor(serverId: string): Pick<SolusAPI, 'hostUpdateStatus' | 'hostCheckForUpdates' | 'hostInstallUpdate' | 'hostCancelUpdate'>
-  /** The dialed target's directory record; its `uplink.hasManagedCompute` says whether Solus cloud operates the host, and so updates it. */
   connectionFor(serverId: string): { target: { uplink?: { hasManagedCompute?: boolean } } } | undefined
 }
 
 const CLOUD_CHECK: HostUpdateStatus['check'] = { kind: 'idle', reason: 'Kept up to date by Solus cloud.' }
 const UPDATE_POLL_MS = 5_000
 
-/**
- * What a cloud host that Solus cloud operates reports once it runs a build that
- * knows it is one. An image built before `install: 'cloud'` still checks and still
- * announces a Codex or Solus release, and nothing on that host is the user's to
- * update; the client answers for it the way a current image does, so no surface
- * shows a notice. A cloud host that its operator runs reports its own updates.
- */
 export function asCloudStatus(status: HostUpdateStatus): HostUpdateStatus {
   if (status.install === 'cloud') return status
   return {
@@ -105,9 +96,7 @@ export class HostUpdatesStore {
     this.polls.delete(serverId)
   }
 
-  /** Asks the host to start its Solus update; `hostUpdater` is the one caller. Answers why it did not start, or null. */
   install(serverId: string): Promise<string | null> { return this.update(serverId, 'hostInstallUpdate') }
-  /** Answers why the update was not cancelled, or null. */
   cancelUpdate(serverId: string): Promise<string | null> { return this.update(serverId, 'hostCancelUpdate') }
 
   private async update(serverId: string, method: 'hostInstallUpdate' | 'hostCancelUpdate'): Promise<string | null> {
@@ -153,7 +142,6 @@ export class HostUpdatesStore {
     const generation = this.invalidate(serverId)
     const promise = (async () => {
       try {
-        // An active update already proves support. Its result must not depend on a separate read after restart.
         if (!isServerUpdateActive(this.operations.get(serverId)) && !(await this.connections.capabilitiesFor(serverId)).hostUpdates) return
         if (this.generations.get(serverId) !== generation) return
         const status = await this.connections.apiFor(serverId).hostUpdateStatus()
@@ -192,11 +180,6 @@ export class HostUpdatesStore {
     return status ? Number(status.check.kind === 'available') + status.providers.filter((p) => p.check.kind === 'available').length : 0
   }
 
-  /**
-   * Every release this client can install on the host now, Solus first. A Solus
-   * release the host cannot install from here is a fact for the host page, not
-   * an item: nothing would happen when the user pressed Update.
-   */
   installableUpdatesFor(serverId: string): HostUpdateItem[] {
     serverId = this.connections.resolveId(serverId)
     const status = this.statuses.get(serverId)
@@ -209,7 +192,6 @@ export class HostUpdatesStore {
     return items
   }
 
-  /** Every installable release on every connected host. */
   get installableUpdates(): HostUpdateItem[] { return [...this.statuses.keys()].flatMap((serverId) => this.installableUpdatesFor(serverId)) }
 
   isNoticeShown(item: HostUpdateItem): boolean { return this.notices.get(`${item.serverId}:${item.target}`) === item.version }
@@ -221,7 +203,6 @@ export class HostUpdatesStore {
     serverId = this.connections.resolveId(serverId)
     if (this.connections.readinessFor(serverId).readiness !== 'ready') return
     this.outcomes.delete(serverId)
-    // A reconnect invalidates this request; intermediate status events do not.
     const epoch = this.epochs.get(serverId) ?? 0
     try {
       if (!(await this.connections.capabilitiesFor(serverId)).hostUpdates) return

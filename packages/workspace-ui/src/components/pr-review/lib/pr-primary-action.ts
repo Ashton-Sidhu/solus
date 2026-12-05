@@ -9,42 +9,27 @@ import {
   type MergeReadiness,
 } from './merge-readiness'
 
-/**
- * The pull request's one action, as the header and the status card draw it:
- * the number, then the move the readiness model chose, coloured by the state
- * it changes. With no move for this viewer it reports the state instead, so
- * the number always says where the pull request stands.
- */
 export type PrPrimaryTone = 'primary' | 'negative' | 'positive' | 'review' | 'neutral'
 
-/** The mark the action capsule carries beside the label, naming the move. */
 export type PrPrimaryGlyph = 'merge' | 'auto-merge' | 'ready' | 'update' | 'conflict' | 'checks' | 'workflows' | 'closed' | 'blocked' | 'waiting'
 
 export interface PrPrimaryAction {
-  /** What one click runs. Null when the button only reports a state. */
   move: MergeAction | null
   label: string
-  /** The label the action capsule carries on a narrow pane: the verb
-   *  without its object. */
   short: string
   glyph: PrPrimaryGlyph
   tone: PrPrimaryTone
-  /** The full sentence for the tooltip and screen readers. */
   title: string
 }
 
-/** The methods the caret offers, and the move each one changes. */
 export interface PrPrimaryMenu {
-  /** Pick the method for the merge or auto-merge the button runs. */
   methods: MergeMethod[]
   mergeNow: boolean
   enableAutoMerge: boolean
   disableAutoMerge: boolean
-  /** The method "Merge now" and "Enable auto-merge" use. */
   method: MergeMethod
 }
 
-/** The move with the reader's method in place of the model's default. */
 export function withMethod(move: MergeAction, method: MergeMethod): MergeAction {
   if (move.kind === 'merge') {
     const label = MERGE_METHOD_OPTIONS.find((option) => option.value === method)?.action ?? move.label
@@ -54,7 +39,6 @@ export function withMethod(move: MergeAction, method: MergeMethod): MergeAction 
   return move
 }
 
-/** The method the reader picked, if the host still allows it, else the host's. */
 export function pickedMethod(detail: PullRequest, picked: MergeMethod | null): MergeMethod {
   const methods = detail.capabilities.mergeMethods
   return picked && methods.includes(picked) ? picked : defaultMergeMethod(detail.capabilities)
@@ -108,8 +92,6 @@ export function prPrimaryAction(
       label: move.label,
       short: MOVE_SHORT[move.kind],
       glyph: MOVE_GLYPH[move.kind],
-      // Merge lands the pull request, so it is green as on the host; the
-      // accent is for the moves that only bring the merge closer.
       tone: move.kind === 'resolve-conflicts' ? 'negative' : move.kind === 'merge' ? 'positive' : 'primary',
       title: MOVE_TITLES[move.kind],
     }

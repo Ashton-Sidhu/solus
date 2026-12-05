@@ -6,73 +6,42 @@ import { sidebarStatusFor, type SidebarSession } from './sidebar-rows'
 
 const PROJECT_FOLDER_PREVIEW_COUNT = 6
 
-/**
- * The sidebar's project view (docs/plans/sidebar-project-view.md): the
- * person's open sessions and drafts in one folder per project. A draft leads
- * its folder, because it is the prompt the person is about to send there. The
- * Pinned section comes first. Shared with you, Snoozed, and Completed stay
- * below, as in the status view. There is no Working section: a busy session stays in its
- * project's folder, and its row shows that it works.
- */
 export interface SidebarFolder {
-  /** The project's group key (`SidebarSession.groupKey`). */
   key: string
-  /** The project's row, when the workspace knows it: the path of one checkout
-   *  and its host. Null for a project the workspace cannot name. */
   project: ListProjectOption | null
   label: string
-  /** The folder's sessions and drafts together. */
   count: number
   isOpen: boolean
-  /** A session outside the visible rows needs the person. */
   hasHiddenAttention: boolean
 }
 
-/** A row that wants the person: unread output, a question, a permission
- *  request, a plan, or an error. */
 export function needsAttention(row: Pick<SidebarSession, 'unread' | 'status'>): boolean {
   return row.unread || row.status === 'question' || row.status === 'approval' || row.status === 'plan' || row.status === 'error'
 }
 
-/**
- * A folder's sessions, the one the person last sent a prompt to first. A
- * session they have not sent to here goes by when it started. A reply, a wake,
- * or an automation's prompt does not move a row, so the list does not move
- * under the pointer while agents work.
- */
 export function sortBySent(rows: readonly SidebarSession[], sentAt: (row: SidebarSession) => number): SidebarSession[] {
   const at = new Map(rows.map((row) => [row, Math.max(row.createdAt, sentAt(row))]))
   return rows.toSorted((a, b) => at.get(b)! - at.get(a)! || a.id.localeCompare(b.id))
 }
 
 export interface ProjectFolderInput {
-  /** The person's own open sessions, working or not, already scoped by the
-   *  project filter and the search. */
   sessions: readonly SidebarSession[]
-  /** Unsent prompts, scoped by the project filter (`draftRows`). */
   drafts: readonly DraftRow[]
-  /** Every project in the column's order (`SessionSidebarStore.projectFilterChoices`). */
   projects: readonly ListProjectOption[]
   folderView: (folderKey: string) => 'closed' | 'preview' | 'all' | 'search'
   nestedSessionsFor: (row: SidebarSession) => readonly Pick<SidebarSessionChild, 'attention' | 'unread'>[]
   sentAt: (row: SidebarSession) => number
-  /** The row holding the conversation on screen, even if it falls outside the preview. */
   shelfRevealRowId: string | null
 }
 
 export interface ProjectFolderRows {
   folder: SidebarFolder
-  /** The folder's drafts, in the order they were opened. A closed folder shows none. */
   drafts: DraftRow[]
   rows: SidebarSession[]
-  /** How many sessions the preview hides, even when all are shown. */
   hiddenCount: number
   showsAllSessions: boolean
 }
 
-/** One folder per project that has an open session or a draft, in project
- *  order. One pass over the rows; a project the workspace cannot name comes
- *  last, under the name its rows carry. */
 export function buildProjectFolders(input: ProjectFolderInput): ProjectFolderRows[] {
   const rowsByKey = new Map<string, SidebarSession[]>()
   for (const row of input.sessions) {
@@ -139,8 +108,6 @@ export interface ProjectListInput extends ProjectFolderInput {
   isCompletedOpen: boolean
 }
 
-/** The project view as one list, so a row that changes place animates as the
- *  status view's rows do (docs/plans/sidebar-motion.md). */
 export function buildProjectListItems(input: ProjectListInput): SidebarListItem[] {
   const items: SidebarListItem[] = pinnedItems(input.pinned)
   for (const { folder, drafts, rows, hiddenCount, showsAllSessions } of buildProjectFolders(input)) {

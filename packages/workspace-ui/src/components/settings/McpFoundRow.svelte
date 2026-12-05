@@ -1,14 +1,4 @@
 <script lang="ts">
-  /**
-   * One server on this host that Solus does not have (docs/plans/mcp-first-class.md
-   * §8.6, §8.8), drawn as a catalog row: the icon, the name with the logo of
-   * each tool whose config file has it, the command or URL on one line, and
-   * Add or Review change. Its menu tests it (starts it once and lists its
-   * tools below the row), turns it off or on for a tool, opens a file, and
-   * deletes it from a file after a question. A server Solus cannot add says why
-   * in place of its command. The add dialog shows the full command, the files,
-   * and every warning before anything runs.
-   */
   import { Ellipsis, FlaskConical, LoaderCircle, X } from "@lucide/svelte";
   import type { FoundPlace, FoundServer, IntegrationFoundChange } from "@solus/contracts/integration-types";
   import { FoundServerLabels, foundDeleteQuestion, type FoundFileAction } from "@solus/contracts/integrations/found-server-labels";
@@ -23,12 +13,10 @@
 
   interface Props {
     server: FoundServer;
-    /** The host whose loopback a running server is on. */
     hostLabel: string;
     isOffline: boolean;
     isAdding: boolean;
     isChanging: boolean;
-    /** A host administrator: a test runs a command, and a change edits a file of the host's user. */
     mayChange: boolean;
     canOpenFiles: boolean;
     test: FoundTest | undefined;
@@ -36,7 +24,6 @@
     onTest: (server: FoundServer) => void;
     onCloseTest: (server: FoundServer) => void;
     onOpen: (place: FoundPlace) => void;
-    /** The error's words, or null when the file changed. */
     onChange: (server: FoundServer, place: FoundPlace, change: IntegrationFoundChange) => Promise<string | null>;
   }
   let { server, hostLabel, isOffline, isAdding, isChanging, mayChange, canOpenFiles, test, onReview, onTest, onCloseTest, onOpen, onChange }: Props = $props();
@@ -50,7 +37,6 @@
   let isConfirming = $state(false);
   let changeError = $state("");
 
-  /** A delete asks first, once the menu has closed and handed focus back; a turn off or on runs at once. */
   async function act(action: FoundFileAction) {
     changeError = "";
     if (action.change === "delete") {
@@ -71,7 +57,6 @@
 
 <li class="flex min-w-0 flex-col py-3" data-testid="mcp-found-row" data-found-id={server.foundId}>
   <div class="flex min-w-0 items-center gap-3.5">
-    <!-- A server Solus cannot add steps back, so the rows the person can act on lead. -->
     <div class="flex min-w-0 flex-1 items-center gap-3.5 {server.state === 'unsupported' ? 'opacity-55' : ''}">
       <McpServerIcon name={server.name} {url} />
       <div class="min-w-0 flex-1">
@@ -82,12 +67,10 @@
         {#if labels.unsupported}
           <p class="truncate text-chrome-dense leading-5 text-muted-foreground" title={detail}>{detail}</p>
         {:else}
-          <!-- A command keeps its end in view: the program and its arguments say more than the folders before them. -->
           <MiddleTruncate value={detail} class="flex text-chrome-dense leading-5 font-mono text-muted-foreground" />
         {/if}
       </div>
     </div>
-    <!-- The row's actions sit together, apart from its text. -->
     <div class="flex shrink-0 items-center gap-1">
       {#if server.state === "new" || server.state === "changed"}
         <Button variant="outline" size="sm" class="shrink-0 pointer-coarse:min-h-11" disabled={isOffline || isAdding}
@@ -121,7 +104,6 @@
     <p role="alert" class="pt-2 pl-[46px] text-chrome-dense text-(--solus-status-error)">{changeError}</p>
   {/if}
   {#if test}
-    <!-- What a test found: the tools an agent would get, under the row's text column. -->
     <div class="mt-2 ml-[46px] flex min-w-0 flex-col gap-1.5 rounded-lg bg-muted/60 px-3 py-2.5" aria-live="polite">
       <div class="flex items-center justify-between gap-3">
         <p class="text-chrome-dense font-medium text-(--solus-text-secondary)">

@@ -76,7 +76,6 @@ type QueuedRunMessage = NonNullable<
   NonNullable<ReturnType<typeof useThreadQueueWorkflow>>["queuedRuns"][number]["message"]
 >;
 
-/** Who sent a queued message, as its sent form shows it in the thread. */
 function QueuedRunSender(props: {
   readonly environmentId: EnvironmentId;
   readonly message: QueuedRunMessage;
@@ -84,7 +83,6 @@ function QueuedRunSender(props: {
   const gt = useGT();
   const { attribution, scheduledTaskId } = resolveUserMessagePresentation(props.message);
   const senderThreadId = attribution === "agent" ? props.message.senderThreadId : undefined;
-  // A linked environment's agent sent it from a thread there.
   const linkedSender = attribution === "agent" ? props.message.linkedSender : undefined;
   const senderShell = useQuietThreadShell(
     linkedSender ?? (senderThreadId ? scopeThreadRef(props.environmentId, senderThreadId) : null),
@@ -295,7 +293,6 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
     <ScrollView
       nestedScrollEnabled
       className="flex-1"
-      // UIKit must inset content beneath the floating translucent iOS header.
       contentInsetAdjustmentBehavior="automatic"
       contentContainerClassName="px-5 pb-6"
       contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 8 }}
@@ -329,7 +326,6 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
               });
               busyRef.current = false;
               setResuming(false);
-              // A usage limit holds the queue until the composer's Resume thread continues the run.
               if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
                 const error = squashAtomCommandFailure(result);
                 Dialog.alert(
@@ -352,7 +348,6 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
       {queuedRuns.map(({ run, text, attachments, context, message }, index) => {
         const controls = resolveThreadQueueRowControls({
           busy: busyRunId !== null || !mayChangeQueue,
-          // A fresh message starts its own turn: it may skip compaction, but not steer into a turn.
           canPromoteToSteer:
             (workflow?.canPromoteToSteer ?? false) &&
             (run.freshContext !== true || workflow?.promoteSkipsCompaction === true),
@@ -454,7 +449,6 @@ export function ThreadQueueSheet({ route }: StaticScreenProps<QueueTarget>) {
                   </Pressable>
                 </Menu>
                 {workflow?.canPromoteToSteer || workflow?.canSendNow ? (
-                  // Outside the edit row and full row height, so a near miss never opens the editor.
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={gt("Send now, queued message {number}", {
@@ -514,7 +508,6 @@ function QueueRowSwipeable(props: {
       friction={2}
       rightThreshold={40}
       overshootRight={false}
-      // Require a clearly sideways swipe to avoid competing with sheet scroll.
       failOffsetY={[-12, 12]}
       containerStyle={{ backgroundColor: props.background, flex: 1 }}
       childrenContainerStyle={{ backgroundColor: props.background }}
@@ -648,7 +641,6 @@ function QueueAttachmentThumbnail(props: {
     : url && assetImageSource(props.environmentId, resource, url);
   const gt = useGT();
   return (
-    // Its own press target, so tapping an image previews it instead of editing the message.
     <Pressable
       accessibilityRole="imagebutton"
       accessibilityLabel={gt("Open {name}", { name: props.attachment.name })}

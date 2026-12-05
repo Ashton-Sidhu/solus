@@ -220,9 +220,7 @@ export function deriveThreadFromProviderThread(input: {
   );
 }
 
-// Agents quote subagent thread ids back to thread tools, and the native id often
-// nests the parent's encoded ids, so hash it to a short stable id instead. Adapters
-// re-derive child ids on resume, so a child stored under its legacy id keeps it.
+
 const makeDeriveSubagentThread =
   (legacyThreadIds: ReadonlySet<string>): IdAllocatorV2Derive["subagentThread"] =>
   (input) => {
@@ -457,7 +455,6 @@ export const layer: Layer.Layer<IdAllocatorV2> = Layer.succeed(
   }),
 );
 
-/** For adapters: subagent threads already stored under a legacy derived id keep that id. */
 export const layerWithLegacySubagentThreads = (
   legacyThreadIds: ReadonlySet<string>,
 ): Layer.Layer<IdAllocatorV2> =>

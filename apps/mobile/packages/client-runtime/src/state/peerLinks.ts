@@ -23,7 +23,6 @@ import {
   followStreamInEnvironment,
 } from "./runtime.ts";
 
-/** The environment a client reads through, and the linked environment's thread it reads. */
 export interface LinkedThreadViewTarget {
   readonly environmentId: EnvironmentId;
   readonly input: PeerLinkThreadInput;
@@ -41,10 +40,8 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
   const list = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:peer-links:list",
     tag: WS_METHODS.peerLinksList,
-    // Listing probes every linked environment, so a list stays fresh briefly.
     staleTimeMs: 10_000,
   });
-  // Names only, for opening linked threads with thread read access; it probes nothing.
   const names = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:peer-links:names",
     tag: WS_METHODS.peerLinksNames,
@@ -55,20 +52,12 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
       registry.refresh(list({ environmentId, input: {} }));
       registry.refresh(names({ environmentId, input: {} }));
     });
-  /**
-   * What a view of the thread last showed. It outlives the subscription for a while, so coming
-   * back to the view shows the thread at once while the stream starts again.
-   */
   const lastThreadView = Atom.family((key: string) =>
     Atom.make<LinkedThreadView | null>(null).pipe(
       Atom.setIdleTTL(5 * 60_000),
       Atom.withLabel(`environment-data:peer-links:last-thread-view:${key}`),
     ),
   );
-  /**
-   * A linked environment's thread, streamed while a view reads it. The subscription ends with its
-   * last reader, which closes the stream at the linked environment too.
-   */
   const threadView = Atom.family((key: string) => {
     const { environmentId, input } = JSON.parse(key) as LinkedThreadViewTarget;
     const kept = lastThreadView(key);
@@ -101,11 +90,6 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
   return {
     list,
     names,
-    /**
-     * Rereads `environmentId`'s link names when they lack one of `wanted`, however fresh they
-     * are. Links made elsewhere (the CLI, another client, a batch) are not pushed, so a reader
-     * that meets a machine the names lack asks once more; a read under way already answers it.
-     */
     refreshNamesLacking: (
       registry: AtomRegistry.AtomRegistry,
       environmentId: EnvironmentId,
@@ -123,7 +107,6 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
       tag: WS_METHODS.peerLinksLink,
       onSuccess: ({ environmentId }, registry) => refreshLinks(registry, environmentId),
     }),
-    // Leaves the list alone: a batch refreshes it once, when it ends (`runLinkBatch`).
     linkInBatch: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:peer-links:link-in-batch",
       tag: WS_METHODS.peerLinksLink,
@@ -135,13 +118,11 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
     }),
     threadView: (target: LinkedThreadViewTarget) => threadView(threadViewKey(target)),
     lastThreadView: (target: LinkedThreadViewTarget) => lastThreadView(threadViewKey(target)),
-    /** One item of a linked environment's thread in full, for a row the reader opened. */
     threadItem: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:peer-links:thread-item",
       tag: WS_METHODS.peerLinksThreadItem,
       idleTtlMs: 0,
     }),
-    /** Asks for a one-time pairing with a linked environment. Its answer is a credential: never cached. */
     pairClient: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:peer-links:pair-client",
       tag: WS_METHODS.peerLinksPairClient,
@@ -150,12 +131,10 @@ export function createPeerLinkEnvironmentAtoms<R, E>(
         key: ({ environmentId, input }) => JSON.stringify([environmentId, input.environmentId]),
       },
     }),
-    /** Asks for a pairing code from a linked environment, to link another one there. Never cached. */
     pairLink: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:peer-links:pair-link",
       tag: WS_METHODS.peerLinksPairLink,
     }),
-    // An agent's link card. One answer per card at a time.
     answerRequest: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:peer-links:answer-request",
       tag: WS_METHODS.peerLinksAnswerRequest,
@@ -177,11 +156,6 @@ export type PeerLinkHealth =
   | { readonly kind: "failing"; readonly detail: string }
   | { readonly kind: "expired" };
 
-/**
- * Listing only checks that the peer answers, so a link whose last call failed
- * (the peer revoked it, say) is `failing` with the recorded reason; the next
- * successful call clears it.
- */
 export function peerLinkHealth(link: PeerLinkSummary, now: DateTime.Utc): PeerLinkHealth {
   if (link.status === "expired" || DateTime.isLessThanOrEqualTo(link.expiresAt, now)) {
     return { kind: "expired" };
@@ -192,7 +166,6 @@ export function peerLinkHealth(link: PeerLinkSummary, now: DateTime.Utc): PeerLi
   return { kind: "reachable", expiresInDays: days <= EXPIRY_WARNING_DAYS ? days : null };
 }
 
-/** A linked machine, and the environment that can get a pairing code from it. */
 export interface LinkThroughRoute {
   readonly viaEnvironmentId: EnvironmentId;
   readonly environmentId: EnvironmentId;
@@ -200,11 +173,6 @@ export interface LinkThroughRoute {
   readonly urls: ReadonlyArray<string>;
 }
 
-/**
- * The machines `sourceEnvironmentId` can link to without a pasted code: those another of the
- * client's environments reaches over a full-access link that answers. `hosts` are environments
- * the client is connected to and manages access on, the only ones it may ask.
- */
 export function linkThroughRoutes(input: {
   readonly sourceEnvironmentId: EnvironmentId;
   readonly hosts: ReadonlyArray<{

@@ -7,16 +7,6 @@ import { AppOperationError } from './app-runners'
 import { startAppCallTelemetry } from './app-telemetry'
 import type { StoredValue } from './app-storage'
 
-/**
- * What the host keeps of a call (docs/plans/apps.md decision 21): its input,
- * its log lines, its trace, its time, and how it ended. Never a result and
- * never a secret. One row of the call log is one call of an operation, or one
- * execution of a workflow's function (its caller is `workflow` with no step).
- *
- * The same facts go to the host's tracer as one OpenTelemetry span for the
- * call, an event for each log line, and a child span for each thing the call
- * waited for (`app-telemetry.ts`). The row keeps the span's trace id.
- */
 
 const MAX_INPUT_CHARACTERS = 16 * 1024
 const MAX_LOG_LINES = 300
@@ -28,17 +18,14 @@ const HOUR_MS = 60 * 60_000
 
 const callCounts = new Map<string, number>()
 
-/** One call in progress: what its runner says of it, kept until it ends. */
 export interface AppCallRecording {
   id: string
   log(line: AppLogLine): void
   span(span: AppSpan): void
-  /** Writes how the call ended. `result` is what it answered; only its size is kept. */
   succeeded(result: StoredValue): Promise<void>
   failed(error: Error): Promise<void>
 }
 
-/** Writes the row of a call that starts, starts its span, and answers what keeps its log lines and spans. */
 export async function beginCall(call: { app: Pick<AppRecord, 'id' | 'slug' | 'organizationId'>; version: number; operation: string; operationKind: 'query' | 'mutation' | 'workflow'; caller: AppCaller; input: StoredValue; runId: string | null }): Promise<AppCallRecording> {
   const id = randomUUID()
   const appId = call.app.id
@@ -88,13 +75,6 @@ export async function beginCall(call: { app: Pick<AppRecord, 'id' | 'slug' | 'or
   }
 }
 
-/**
- * The row of a model call in the call log (docs/plans/app-models.md): one log
- * holds both kinds of call, so search, filters, and counts see them all. The
- * row has the id of the model call record, which keeps the prompt, the text,
- * and the result. The row keeps the prompt as its input and what the model
- * wrote as one log line, for the search; never the result.
- */
 export const modelCallLog = {
   async begin(record: AppModelCallRecord, version: number): Promise<void> {
     const input = JSON.stringify({ setting: record.setting, prompt: record.prompt })
@@ -122,7 +102,6 @@ export const modelCallLog = {
 }
 export type ModelCallLog = typeof modelCallLog
 
-/** Forgets what this module counted for an app that is gone. */
 export function forgetCallCounts(appId: string): void {
   callCounts.delete(appId)
 }
@@ -142,16 +121,13 @@ export function callDetail(call: AppCallRecord): AppCallDetail {
   }
 }
 
-/** The value below which `fraction` of the sorted values are; null with no value. */
 export function percentile(sorted: readonly number[], fraction: number): number | null {
   if (sorted.length === 0) return null
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(sorted.length * fraction) - 1))] ?? null
 }
 
-/** The calls since `now - 24 h`, in numbers (§9.2). Pure, so the math is tested without a host. */
 export function metricsFrom(calls: readonly AppCallTiming[], now: number): AppMetrics {
   const since = now - DAY_MS
-  // The last hour ends at `now`; each hour before it is one step back.
   const firstHour = now - 24 * HOUR_MS
   const hours = Array.from({ length: 24 }, (_unused, index) => ({ start: firstHour + index * HOUR_MS, calls: 0, failed: 0 }))
   const byOperation = new Map<string, { durations: number[]; calls: number; failed: number; lastAt: number | null }>()
@@ -187,18 +163,9 @@ export async function appMetrics(appId: string, now = Date.now()): Promise<AppMe
   return metricsFrom(await callTimingsSince(appId, now - DAY_MS), now)
 }
 
-/** The bucket sizes of the Activity chart, the smallest first. */
 const BUCKET_SIZES_MS = [1, 5, 15, 30, 60, 180, 360, 720, 1440, 10_080].map((minutes) => minutes * 60_000)
-/** The chart never cuts its time into more buckets than this. */
 const MAX_BUCKETS = 36
 
-/**
- * The calls that pass the filters of a read, in numbers (§9.2). The time from
- * `since` to `now` (the end of the range) is cut into the smallest bucket that gives no more than
- * `MAX_BUCKETS`; the last one ends at `now`. Without `since`, the time starts
- * at the oldest call, or 24 hours back when no call passes. Pure, so the math
- * is tested without a host.
- */
 export function callStatsFrom(calls: readonly AppCallTiming[], since: number | undefined, now: number): AppCallStats {
   const start = Math.min(since ?? calls[0]?.startedAt ?? now - DAY_MS, now - 60_000)
   const range = now - start
@@ -221,7 +188,6 @@ export function callStatsFrom(calls: readonly AppCallTiming[], since: number | u
   return { since: start, until: now, bucketMs, calls: calls.length, failed, p50Ms: percentile(durations, 0.5), p95Ms: percentile(durations, 0.95), buckets }
 }
 
-/** With `until`, the time ends there, as the Activity chart zoomed to a range; it never ends after `now`. */
 export async function appCallStats(appId: string, filter: AppCallFilter, now = Date.now()): Promise<AppCallStats> {
   return callStatsFrom(await callTimings(appId, filter), filter.since, Math.min(filter.until ?? now, now))
 }

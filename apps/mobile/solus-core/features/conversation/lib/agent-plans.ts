@@ -1,16 +1,6 @@
 import type { AgentConversationUpdate } from '@solus/contracts/types'
 import type { ExchangeRequest } from '@solus/contracts/session-exchange'
 
-/**
- * Plans written by sessions this conversation sent work to, and whether one
- * waits on this session's decision. The rule is the desktop card's
- * (`agent-conversation-cards.ts`, `lib/agent-conversation.ts`): a plan waits
- * while the target's turn is held open on it. The host is the judge: a
- * decision on a plan already acted on elsewhere is refused, not applied.
- *
- * Live events only. A reloaded conversation does not rebuild these cards
- * from history yet (see apps/mobile/README.md).
- */
 
 type ExchangeStatus = 'dispatched' | 'queued' | 'running' | 'awaiting_input' | 'rate_limited' | 'waiting_for_children' | 'answered' | 'done' | 'failed' | 'interrupted'
 
@@ -26,11 +16,8 @@ interface Card {
   exchanges: Exchange[]
 }
 
-/** A plan from another session that waits on this one. */
 export interface AgentPlanAwaiting {
-  /** The session that wrote the plan: the decision's target. */
   targetSessionId: string
-  /** The exchange the plan answers; a decision is remembered against it. */
   messageId: string
   sessionTitle: string
   planTitle: string
@@ -39,7 +26,6 @@ export interface AgentPlanAwaiting {
 
 export class AgentPlans {
   private readonly cards = new Map<string, Card>()
-  /** Decided here; hidden until the host's next update for that exchange. */
   private readonly decided = new Set<string>()
 
   apply(update: AgentConversationUpdate): void {
@@ -51,7 +37,6 @@ export class AgentPlans {
         this.cards.set(update.sessionId, card)
         return
       }
-      // The session's id is known from dispatch; nothing on the card changes.
       case 'attached':
         return
       case 'accepted':
@@ -82,7 +67,6 @@ export class AgentPlans {
     }
   }
 
-  /** The plans waiting on this session now. */
   awaiting(): AgentPlanAwaiting[] {
     const plans: AgentPlanAwaiting[] = []
     for (const card of this.cards.values()) {
@@ -95,7 +79,6 @@ export class AgentPlans {
     return plans
   }
 
-  /** The host accepted a decision; the card leaves until the target answers. */
   markDecided(targetSessionId: string, messageId: string): void {
     this.decided.add(decisionKey(targetSessionId, messageId))
   }
@@ -105,7 +88,6 @@ export class AgentPlans {
     const exchange = card?.exchanges.find((candidate) => candidate.messageId === messageId) ?? card?.exchanges[card.exchanges.length - 1]
     if (!exchange) return
     Object.assign(exchange, change)
-    // A new answer from the target replaces a decision made here.
     this.decided.delete(decisionKey(sessionId, exchange.messageId))
   }
 }

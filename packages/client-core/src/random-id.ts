@@ -1,8 +1,3 @@
-/**
- * A random id on every page. `crypto.randomUUID` exists only in a secure context,
- * and a guest page served by a host on its LAN address is plain `http:`
- * (docs/plans/host-sharing.md §9.7); `getRandomValues` is everywhere.
- */
 export function randomId(): string {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID()
   const bytes = new Uint8Array(16)

@@ -6,16 +6,10 @@ import { loadPersistedTabs } from './tab-persistence'
 import { afterPaint } from '../../lib/after-paint'
 import { checkoutPlace, runDirectoryName, runHost, workingPlace } from './run-location'
 
-/**
- * Coordinates boot-time prefetching and first-paint signaling for the restored
- * active conversation without importing the workspace or component graph.
- */
 export class StartupTranscriptCoordinator {
   private startupTabId: string | undefined
   private readonly paintWaiters = new Set<() => void>()
 
-  /** Background stores wait for the restored transcript, with recovery for an
-   * empty/failed restore or a hidden client that cannot report a paint. */
   async afterPaint(): Promise<void> {
     await afterPaint()
     if (!this.startupTabId || performance.getEntriesByName('solus.boot.transcript.painted').length) return
@@ -39,8 +33,6 @@ export class StartupTranscriptCoordinator {
       const serverId = tab.serverInstallationId
         ? hostCatalog.hosts().find((server) => server.installationId === tab.serverInstallationId)?.id ?? runHost(tab)
         : runHost(tab)
-      // A tab on a gone host, or on a host that is not its session's machine,
-      // restores read-only, from its copy in Solus Cloud (`hydrateTab`).
       if (tab.runnerNotHere || serverConnections.presenceOf(serverId) === 'gone') return
       const api = serverConnections.apiFor(serverId)
       this.startupTabId = tab.tabId
@@ -59,8 +51,6 @@ export class StartupTranscriptCoordinator {
         .then(() => { performance.mark('solus.boot.transcript.received') })
         .catch(() => {})
     } catch {
-      // A stale snapshot must never stop boot. Normal restoration owns errors and
-      // reconnect retries.
     }
   }
 
@@ -69,8 +59,6 @@ export class StartupTranscriptCoordinator {
     performance.mark('solus.boot.transcript.applied')
   }
 
-  /** Called by the visible conversation only after its rows are in the DOM.
-   * Two frames include a paint opportunity; this is not a GPU presentation timestamp. */
   observePaint(tabId: string): (() => void) | undefined {
     if (tabId !== this.startupTabId || !performance.getEntriesByName('solus.boot.transcript.applied').length
       || performance.getEntriesByName('solus.boot.transcript.painted').length) return

@@ -3,7 +3,6 @@ import type { HostApi } from './host-api'
 import type { HostEventSubscriber } from './host-event-subscriber'
 
 export interface SessionTreeView {
-  /** The last answer. It stays when a read fails, and `stale` says so. Null before the first answer. */
   tree: SessionTree | null
   loading: boolean
   stale: boolean
@@ -18,14 +17,6 @@ export interface SessionTreeWatchOptions {
   onChange: (view: SessionTreeView) => void
 }
 
-/**
- * One session's tree as an open surface shows it (docs/plans/session-digests.md):
- * read from the host that holds the session, and read again when the host says
- * the session or a session below it changed, or a work the tree lists changed.
- * Plain TypeScript for desktop, web, and mobile. It runs only while a surface
- * holds it. Reads never overlap: a change heard during a read makes one more
- * read after it, so the last answer is never older than the last change.
- */
 export class SessionTreeWatch {
   private view: SessionTreeView = EMPTY_SESSION_TREE_VIEW
   private stopEvents: (() => void)[] = []
@@ -46,7 +37,6 @@ export class SessionTreeWatch {
       events.subscribe('session.titleChanged', ({ sessionId: renamed }) => {
         if (this.listsSession(renamed)) void this.refresh()
       }),
-      // A work's pin, preview, and time show in the tree's artifacts.
       events.subscribe('works.changed', ({ workId }) => {
         if (this.listsWork(workId)) void this.refresh()
       }),
@@ -59,7 +49,6 @@ export class SessionTreeWatch {
     this.stopEvents = []
   }
 
-  /** Read the tree again: on a reconnect, which events cannot tell about. */
   async refresh(): Promise<void> {
     if (!this.running) return
     if (this.reading) {

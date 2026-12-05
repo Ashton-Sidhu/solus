@@ -22,15 +22,6 @@
     togglePageRecording,
   } from "./lib/recording-actions";
 
-  /**
-   * Record the page, then stop and keep the video.
-   *
-   * The recording runs on the host, so this control only states the page's
-   * `recording` and asks the host to change it. A recording an agent started
-   * shows here too, and the user can stop it. Stop saves the video.
-   * The menu beside Stop also files it on a task or pull request,
-   * as the capture menu does for a still.
-   */
 
   interface Props {
     entry: BrowserPageEntry;
@@ -39,7 +30,6 @@
     options: BrowserEvidenceOptions | null;
     tasks: Issue[];
     cwd: string | undefined;
-    /** Ask the host where this page could be filed. */
     onOpenDestinations: () => void;
   }
 
@@ -74,8 +64,6 @@
   let menuOpen = $state(false);
   let menuTrigger = $state<HTMLButtonElement | null>(null);
 
-  // The running time. It ticks once a second, and only while a recording
-  // runs and the pane is on screen.
   let now = $state(Date.now());
   const isRecording = $derived(control.kind === "recording");
   const elapsed = $derived(
@@ -90,7 +78,6 @@
     return () => clearInterval(timer);
   });
 
-  // `⌥R` belongs to the browser pane that has focus, not to every mounted one.
   const hasFocus = () =>
     surfaceVisible && session.router.focusedPaneId === paneId;
   useScope("browser-pane", { active: hasFocus });
@@ -204,8 +191,6 @@
   <TooltipUI.Root>
     <TooltipUI.Trigger>
       {#snippet child({ props })}
-        <!-- The span keeps the tooltip reachable while the button is disabled,
-             so the reason is always one hover away. -->
         <span {...props} class="inline-flex shrink-0">
           <button
             type="button"

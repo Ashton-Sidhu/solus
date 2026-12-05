@@ -5,7 +5,6 @@ import type { SessionRecord } from '@solus/contracts/types'
 import type { CallerCtx, SolusServer } from '../server'
 import type { HistoryPrewarm } from '../../execution/sessions/history-prewarm'
 
-/** The Solus API as this caller reads it: their records, their view, their scope. */
 export function sessionApiClient(server: SolusServer, caller: CallerCtx): SolusApiClient {
   return new SolusApiClient({
     contextKey: () => caller.clientId,
@@ -13,7 +12,6 @@ export function sessionApiClient(server: SolusServer, caller: CallerCtx): SolusA
   })
 }
 
-/** The facts beside a record that the caller's list shows: their pins, what waits for them, and the automation names. */
 export async function readSessionRowFacts(server: SolusServer, caller: CallerCtx) {
   const [pins, attention, automations] = await Promise.all([
     server.handle('pinnedSessionsList', [], caller),
@@ -23,7 +21,6 @@ export async function readSessionRowFacts(server: SolusServer, caller: CallerCtx
   return { pins, attention, automations }
 }
 
-/** An older session home may reject the optional query before it can answer. */
 export async function listSessionRows(client: SolusApiClient, query: Omit<Partial<WorkspaceSessionQuery>, 'includeProviderHistory'>, onEntityTag?: (tag: string) => void) {
   try {
     return await client.request('listSessions', { query: { ...query, includeProviderHistory: 'true' }, onEntityTag })
@@ -33,7 +30,6 @@ export async function listSessionRows(client: SolusApiClient, query: Omit<Partia
   }
 }
 
-/** The caller's pinned sessions that are not in `listed`, in the order of the pinned scope. */
 export async function readPinnedOutOfList(client: SolusApiClient, pinnedIds: readonly string[], listed: ReadonlySet<string>): Promise<SessionRecord[]> {
   const missing = new Set(pinnedIds.filter(id => !listed.has(id)))
   const pinnedRecords: SessionRecord[] = []
@@ -61,7 +57,6 @@ export function registerSessionDirectoryHandler(server: SolusServer, prewarm: Pi
         readSessionRowFacts(server, caller),
       ])
       const records = page.items.map(sessionRecord)
-      // The person is about to open one of these: parse their newest pages now, after this answer.
       void prewarm.warm(records.map(row => row.sessionId))
       const pinnedRecords = await readPinnedOutOfList(client, pins.map(pin => pin.sessionId), new Set(records.map(row => row.sessionId)))
       return {

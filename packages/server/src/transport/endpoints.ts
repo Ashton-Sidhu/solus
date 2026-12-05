@@ -14,7 +14,6 @@ import { advertisedServeRoute } from '../host/tailscale-serve'
 
 const log = createLogger('main', 'endpoints')
 
-// `tailscale status` on Windows can take seconds: the CLI is slow to start there, and a kill on timeout goes through `taskkill` (as in T3 Code).
 const TAILSCALE_STATUS_TIMEOUT_MS = process.platform === 'win32' ? 5_000 : 1_500
 const DISCOVERY_PORTS = [DEFAULT_SERVER_PORT, DEFAULT_DESKTOP_SERVER_PORT, Number.parseInt(process.env.SOLUS_PORT ?? '', 10)].filter(
   (port) => Number.isInteger(port) && port > 0 && port <= 65535,
@@ -30,7 +29,6 @@ let lastReadTailscaleStatus: TailscaleStatus | null = null
 
 export interface ReachableEndpoint {
   kind: 'loopback' | 'lan' | 'tailnet'
-  /** Human-readable label, e.g. "Localhost", "Wi-Fi (192.168.1.42)", "Tailnet (100.x.y.z)". */
   label: string
   host: string
   port: number
@@ -85,21 +83,9 @@ interface DiscoveryProbeTarget {
   name: string
 }
 
-/**
- * Bridges, tunnels, VPNs, and VM or container networks. Other devices on the
- * LAN usually cannot reach their addresses: macOS keeps a manual address on the
- * Thunderbolt Bridge (`bridge0`) when nothing is connected, and `utun`, `awdl`,
- * `llw`, and `anpi` are tunnels and Apple peer links. Host bridges such as
- * `br0` or `vmbr0` often hold the real LAN address, so they are not here
- * (as in T3 Code #18085).
- */
 const HOST_ONLY_INTERFACE =
   /^(bridge\d|utun|ipsec|ppp|tun|tap|wg|docker|br-|veth|virbr|vmnet|vboxnet|VirtualBox|VMware|awdl|llw|anpi)/
 
-/**
- * The external IPv4 addresses of this machine, real LAN interfaces first and
- * host-only interfaces last. Each group keeps the operating system's order.
- */
 export function lanAddressesInReachOrder(
   interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>,
 ): { name: string; address: string }[] {
@@ -116,14 +102,7 @@ export function lanAddressesInReachOrder(
 
 const ENDPOINT_REACH = { tailnet: 0, lan: 1, loopback: 2 } satisfies Record<ReachableEndpoint['kind'], number>
 
-/**
- * The routes another machine can reach this host at, the widest reach first
- * (docs/plans/host-routes.md D2). Loopback is never one. A listener bound to
- * loopback serves no other machine, so it advertises none.
- */
 export async function advertisedRoutes(bindHost: string, port: number): Promise<HostRoute[]> {
-  // A managed host's internal cloud network is not reachable from its clients.
-  // The account directory supplies its tunnel route.
   if (machineKind() === 'cloud') return []
   const serveRoute = await advertisedServeRoute(port)
   const routes = (await listReachableEndpoints(bindHost, port))
@@ -134,24 +113,16 @@ export async function advertisedRoutes(bindHost: string, port: number): Promise<
   return cloudRoutes(routes, await isCloudMachine())
 }
 
-/** Keep current routes when a cloud machine has no tailnet path yet. */
 export function cloudRoutes(routes: HostRoute[], isCloud: boolean): HostRoute[] {
   if (!isCloud || !routes.some((route) => route.kind === 'tailnet')) return routes
   return routes.filter((route) => route.kind === 'tailnet')
 }
 
-/**
- * Enumerates network interfaces the server is reachable on, given the bind
- * address and port. Loopback always shown first; LAN interfaces follow if the
- * server isn't bound to 127.0.0.1; Tailnet endpoints appear when `tailscaled`
- * is running.
- */
 export async function listReachableEndpoints(bindHost: string, port: number): Promise<ReachableEndpoint[]> {
   const out: ReachableEndpoint[] = [
     { kind: 'loopback', label: 'Localhost', host: '127.0.0.1', port },
   ]
 
-  // If bound to loopback only, LAN/Tailnet are unreachable from outside.
   if (bindHost === '127.0.0.1') return out
 
   for (const { name, address } of lanAddressesInReachOrder(networkInterfaces())) {
@@ -160,7 +131,6 @@ export async function listReachableEndpoints(bindHost: string, port: number): Pr
 
   const tailnet = await detectTailscaleEndpoint(port)
   if (tailnet) {
-    // Pairing reads this endpoint list too. Cloud-private interfaces cannot be reached by clients.
     if (await isCloudMachine()) return [out[0], tailnet]
     out.push(tailnet)
   }
@@ -192,10 +162,6 @@ export async function discoverTailnetServers(opts: {
   return [...byInstallation.values()]
 }
 
-/**
- * The Solus hosts that this host's networks show: its tailnet and its LAN. The
- * first answer for an installation wins, so a tailnet route beats a LAN route.
- */
 export async function discoverNearbyServers(opts: {
   discoverLan: () => Promise<DiscoveredServer[]>
   boundPort: number
@@ -230,7 +196,6 @@ export function parseTailscalePeerCandidates<T>(status: T): TailnetPeerCandidate
   return out
 }
 
-/** The fixed places Tailscale installs its CLI on each platform. */
 export function tailscaleInstallPaths(platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[] {
   if (platform === 'win32') return [win32.join(env.ProgramFiles ?? 'C:\\Program Files', 'Tailscale', 'tailscale.exe')]
   return ['/usr/local/bin/tailscale', '/usr/bin/tailscale', '/opt/homebrew/bin/tailscale']
@@ -243,12 +208,10 @@ export function findTailscaleBin(): string | null {
   return findOnPath('tailscale', getCliPath())
 }
 
-/** The exit node this machine sends its traffic through; null when none is on or Tailscale is absent. */
 export async function readTailscaleExitNode(): Promise<{ name: string | null } | null> {
   const status = await readTailscaleStatus()
   if (!status?.ExitNodeStatus) return null
   const peer = Object.values(status.Peer ?? {}).find((candidate) => candidate.ExitNode === true)
-  // The DNS label is the tailnet machine name; HostName is the OS name and ignores renames.
   return { name: peer?.DNSName?.split('.')[0] || peer?.HostName?.trim() || null }
 }
 
@@ -293,13 +256,6 @@ export async function readTailscaleStatus(): Promise<TailscaleStatus | null> {
   return tailscaleStatusPending
 }
 
-/**
- * The last status read, while a network interface on this machine still holds its
- * Tailscale address; otherwise null. A failed `tailscale status` does not mean
- * Tailscale stopped: the CLI also fails when no local port is free. Without this,
- * one failed read drops the tailnet from the pairing link and the routes, and
- * stops trusting the host's own tailnet.
- */
 export function statusWhileAddressHeld<T extends { Self?: { TailscaleIPs?: string[] } }>(
   lastRead: T | null,
   interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>,
@@ -314,7 +270,6 @@ async function detectTailscaleEndpoint(port: number): Promise<ReachableEndpoint 
     ?? tailnetEndpointFromInterfaces(networkInterfaces(), port)
 }
 
-/** A paired CGNAT IPv4 and Tailscale ULA on one interface identifies this machine's address. */
 export function tailnetEndpointFromInterfaces(interfaces: NodeJS.Dict<NetworkInterfaceInfo[]>, port: number): ReachableEndpoint | null {
   for (const addrs of Object.values(interfaces)) {
     if (!addrs?.some((addr) => addr.family === 'IPv6' && /^fd7a:115c:a1e0:/i.test(addr.address))) continue
@@ -330,10 +285,6 @@ function isTailscaleIpv4(address: string): boolean {
     && octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127
 }
 
-/**
- * Trust this machine and the owner's own devices. Shared-in and foreign peers
- * still need to pair, even when they can reach this machine on the tailnet.
- */
 export async function tailnetAddresses(): Promise<Set<string>> {
   return tailnetAddressesFromStatus(await readTailscaleStatus())
 }

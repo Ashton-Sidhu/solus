@@ -15,10 +15,6 @@ import {
 } from "../../state/use-composer-drafts";
 import { runtimeModeChoicesForSupportedModes } from "./thread-settings-options";
 
-/**
- * Shown while a thread's mode is above its environment's managed ceiling, where the server
- * refuses every turn. Switching sets the draft's mode, which the next send applies first.
- */
 export function ManagedRuntimeModeNotice(props: {
   readonly threadKey: string;
   readonly threadRuntimeMode: RuntimeMode;

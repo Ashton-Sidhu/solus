@@ -6,9 +6,7 @@ import type { ProviderHistoryPage, SessionLoadMessage } from '@solus/contracts/s
 import { MODEL_PROFILES, type AgentId, type SessionStatus } from '@solus/contracts/types'
 
 export interface BuildHandoffDeps {
-  /** One page of the source history: the `turnLimit` user turns before `before`, or the newest ones. */
   loadPage(sessionId: string, projectPath: string, turnLimit: number, before?: string): Promise<ProviderHistoryPage>
-  /** The rows from the start of the source history through its first turn. Read only when the pages stop before the start. */
   loadFirstTurn?(sessionId: string, projectPath: string): Promise<SessionLoadMessage[]>
   handoffRoot?: string
   now?: () => number
@@ -24,7 +22,6 @@ export interface BuildHandoffDeps {
 
 export interface BuiltHandoff {
   transcriptFilePath: string | null
-  /** Retained for callers reading older handoff receipts. Private reasoning is never transferred. */
   reasoningFilePath: null
 }
 export interface ComposeHandoffSeedInput extends Omit<BuiltHandoff, 'reasoningFilePath'> {
@@ -39,22 +36,16 @@ interface HistoryItem {
   message: SessionLoadMessage
 }
 
-/** A conservative estimate, not a provider tokenizer. The budget also reserves
- * space for the complete new prompt, system context, and the agent's work. */
 export function estimatedHandoffTokens(text: string): number {
   return Math.ceil(Buffer.byteLength(text, 'utf8') / 3)
 }
 
-/** User turns asked for per history page. */
 const HANDOFF_PAGE_TURNS = 10
 
 function isHistoryItem(message: SessionLoadMessage): boolean {
   return !message.parentToolUseId && !!message.content.trim() && (message.role === 'user' || message.role === 'assistant')
 }
 
-/** Read pages from the end until the visible items read exceed the budget, so
- * the cost follows the budget and not the session length. `complete` is true
- * when the walk reached the start of the history. */
 async function readRecentHistory(oldSessionId: string, projectPath: string, deps: BuildHandoffDeps, budget: number): Promise<{ messages: SessionLoadMessage[]; complete: boolean }> {
   let messages: SessionLoadMessage[] = []
   let tokens = 0
@@ -92,8 +83,6 @@ function renderItem(item: HistoryItem, sourceStatus?: SessionStatus): string {
   return `### Turn ${item.turn} — ${author}${source}${sourceSession}; time ${message.timestamp}${state}\n\n${message.content}`
 }
 
-/** The rows of the first turn through its first request, when the request is
- * not already among the recent rows. */
 async function firstRequestRows(oldSessionId: string, projectPath: string, deps: BuildHandoffDeps, recent: SessionLoadMessage[]): Promise<SessionLoadMessage[]> {
   const rows = await deps.loadFirstTurn?.(oldSessionId, projectPath) ?? []
   const at = rows.findIndex((message) => message.role === 'user' && isHistoryItem(message))
@@ -105,9 +94,6 @@ async function firstRequestRows(oldSessionId: string, projectPath: string, deps:
   return recent.some(isRequest) ? [] : rows.slice(0, at + 1)
 }
 
-/** Keep required requests and the latest response intact. Add recent history
- * only while complete items fit, then restore their original order. The first
- * request is required when `items` start at the start of the history. */
 function selectHistory(items: HistoryItem[], budget: number, startsAtStart: boolean, status?: SessionStatus, nextPrompt = ''): HistoryItem[] {
   if (!items.length) return []
   const latestTurn = items.at(-1)!.turn

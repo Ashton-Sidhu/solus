@@ -5,9 +5,7 @@
   import { sessionSplitDropZone, type Span } from "./lib/session-split-drop";
 
   interface Props {
-    /** The destination and the companion pane together. */
     split: HTMLElement | null;
-    /** The companion pane, when it is open. */
     companion: HTMLElement | null;
     enabled: boolean;
   }
@@ -16,7 +14,6 @@
 
   const session = getWorkspaceContext();
 
-  /** Where a session drag would open, relative to the split. */
   let zone = $state<{ left: number; width: number } | null>(null);
   const companionOpen = $derived(!!companion);
 
@@ -25,9 +22,6 @@
     return sessionSplitDropZone(event.clientX, bounds, companion?.getBoundingClientRect() ?? null);
   }
 
-  // A session dragged from the sidebar past the middle of the workspace opens
-  // beside the destination, or as one more surface when the companion pane is
-  // open. A composer under the pointer takes the drag first, as a chip.
   $effect(() => {
     const element = split;
     if (!element || !enabled) return;
@@ -82,9 +76,6 @@
 </script>
 
 {#if zone}
-  <!-- The companion card's own frame: its pane slot spends the gutter on the
-       top, right, and bottom, and the leading column's gutter is the gap on
-       its left. See `.secondary-pane-wrap` in WorkspaceBody. -->
   <div
     class="pointer-events-none absolute top-(--solus-pane-gutter) bottom-(--solus-pane-gutter) z-30 flex items-center justify-center rounded-2xl border border-[color-mix(in_srgb,var(--solus-container-border)_85%,transparent)] bg-[color-mix(in_oklch,#fffffe_55%,transparent)] shadow-[0_1px_2px_rgba(42,38,24,0.03),0_8px_24px_-12px_rgba(42,38,24,0.08)] dark:border-[color-mix(in_srgb,var(--solus-text-primary)_11%,transparent)] dark:bg-[color-mix(in_oklch,color-mix(in_oklch,white_4%,#262522)_55%,transparent)] dark:shadow-none"
     style="left:{zone.left}px; width:calc({zone.width}px - var(--solus-pane-gutter))"

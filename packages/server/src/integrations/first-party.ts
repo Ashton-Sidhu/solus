@@ -5,11 +5,6 @@ import { GOOGLE_CLIENT_SECRET } from '../google/client-secret'
 import { GOOGLE_WORKSPACE_CLIENT_ID, GOOGLE_WORKSPACE_CLIENT_SECRET } from '../google/workspace-client'
 import { GITHUB_CLIENT_ID } from '../providers/github/client-id'
 
-/**
- * This build's first-party clients (docs/plans/mcp-integrations.md §13.1). A
- * build without a client's ID (a development build) has none, and the person
- * enters their own client as before.
- */
 export function hasFirstPartyClient(id: FirstPartyClientId): boolean {
   switch (id) {
     case 'github': return GITHUB_CLIENT_ID !== ''
@@ -18,18 +13,11 @@ export function hasFirstPartyClient(id: FirstPartyClientId): boolean {
   }
 }
 
-/** The first-party client an authorization server's endpoints name for the server at `url`, when this build has it and may serve that server. */
 export function firstPartyFor(server: AuthorizationServerEndpoints, url: string): FirstPartyClientId | undefined {
   const client = firstPartyClientFor(server)
   return client && hasFirstPartyClient(client.id) && client.serves(url) ? client.id : undefined
 }
 
-/**
- * The OAuth client a first-party sign-in on this host runs with. Google's two
- * go through the integration's OAuth flow: a Google desktop app's secret is
- * not confidential and ships with the build (`google/client-secret.ts`). GitHub's credential is the person's Solus
- * GitHub connection, so it has no client here.
- */
 export function firstPartyOAuthClient(id: FirstPartyClientId): OAuthClient | null {
   if (!hasFirstPartyClient(id)) return null
   switch (id) {

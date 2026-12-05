@@ -7,6 +7,7 @@ export function providerUpdateManagementText(status: ProviderUpdateStatus, isClo
   if (isCloud) return status.installedVersion ? 'Updated by Solus Cloud' : null
   const installation = status.installation
   if (!installation || installation.method === 'absent') return null
+  if (installation.method === 'npm' && installation.canUpdate) return 'Updates through Solus with npm'
   if (!installation.managed) return 'Updates outside Solus'
   return installation.automatic ? 'Automatic updates on' : 'Automatic updates off'
 }
@@ -19,10 +20,6 @@ export function providerInstallAction(status: ProviderUpdateStatus, isCloud: boo
   return { kind: 'update', label: `${verb} ${status.check.latestVersion}` }
 }
 
-/**
- * Update progress, failures, and instructions for a manual update.
- * A finished update is reflected by the new version.
- */
 export function providerUpdateDetail(status: ProviderUpdateStatus): string {
   const operation = providerOperationText(status.update)
   if (operation) return operation

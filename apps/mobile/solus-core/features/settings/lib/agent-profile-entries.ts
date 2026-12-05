@@ -15,12 +15,6 @@ import { MODEL_PROFILES, type RemoteSkill } from '@solus/contracts/types'
 import type { DocumentSyncUnavailable } from '@solus/client-core/document-sync'
 import { InstalledIntegration, urlHost, type ConnectionListState, type InstalledStatus, type IntegrationListState } from '../integrations'
 
-/**
- * The agent profile as the phone shows and edits it (plans/020-agent-profile.md
- * §1, §3): the entries by part, and the one entry each add makes. A phone has
- * no provider home, so a file entry travels as the host made it; nothing is
- * encoded here.
- */
 
 export const PROVIDER_LABELS = {
   'claude-code': 'Claude Code',
@@ -29,7 +23,6 @@ export const PROVIDER_LABELS = {
 } as const satisfies Record<SeatProvider, string>
 
 
-// ─── Bytes ───
 
 const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
@@ -46,36 +39,29 @@ export function decodeBase64(text: string): Uint8Array {
   return bytes.subarray(0, written)
 }
 
-// ─── Entries ───
 
-/** A registry skill as the host installs it: `skills add <source>@<skillId>`. */
 export function skillEntryFromRemote(skill: RemoteSkill): AgentProfileSkillEntry {
   return { kind: 'skill', name: skill.name, source: skill.repo, skillId: skill.name }
 }
 
-/** The record a probed server becomes: named after its host, with the auth the probe found. Null when the probe could not place it. */
 export function integrationEntryFromProbe(url: string, probe: IntegrationProbeResult): AgentProfileIntegrationEntry | null {
   if (probe.outcome === 'undetermined') return null
   const name = urlHost(url.trim())
   return { kind: 'integration', slug: integrationSlug(name), name, url: url.trim(), auth: probe.auth, disabledTools: [] }
 }
 
-/** A long list shows this many rows before "Show more". */
 export const PROFILE_PAGE_SIZE = 8
 
-/** One page of a long list: the rows shown, and how many wait behind "Show more". */
 export interface ListPage<T> {
   rows: readonly T[]
   hiddenCount: number
 }
 
-/** The rows a list shows, and how many it hides: all of them, or the first page. */
 export function pageOf<T>(items: readonly T[], expanded: boolean): ListPage<T> {
   if (expanded || items.length <= PROFILE_PAGE_SIZE) return { rows: items, hiddenCount: 0 }
   return { rows: items.slice(0, PROFILE_PAGE_SIZE), hiddenCount: items.length - PROFILE_PAGE_SIZE }
 }
 
-/** A hand-written skill: the files under `skills/<name>/` of one provider. */
 export interface HandWrittenSkill {
   name: string
   provider: SeatProvider
@@ -83,7 +69,6 @@ export interface HandWrittenSkill {
 }
 
 export interface AgentProfileParts {
-  /** Files that are not a skill's, by provider then path. */
   files: AgentProfileFileEntry[]
   handWrittenSkills: HandWrittenSkill[]
   registrySkills: AgentProfileSkillEntry[]
@@ -120,9 +105,7 @@ export function agentProfileParts(entries: AgentProfile): AgentProfileParts {
   }
 }
 
-// ─── Words ───
 
-/** `file:claude-code/agents/reviewer.md` → "agents/reviewer.md (Claude Code)"; a skill or server by its name. */
 export function entryKeyLabel(key: AgentProfileKey): string {
   const file = /^file:(claude-code|codex)\/(.+)$/.exec(key)
   if (file) return `${file[2]} (${PROVIDER_LABELS[file[1] === 'codex' ? 'codex' : 'claude-code']})`
@@ -130,7 +113,6 @@ export function entryKeyLabel(key: AgentProfileKey): string {
   return `MCP server ${key.slice('integration:'.length)}`
 }
 
-/** One side of a conflict, short enough for a note. */
 export function entryValueText(document: AgentProfile, key: AgentProfileKey): string {
   const entry: AgentProfileEntry | undefined = document[key]
   if (!entry) return 'Removed'
@@ -152,7 +134,6 @@ export const AUTH_LABELS = {
   oauth: 'OAuth sign-in',
 } as const satisfies Record<AgentProfileIntegrationEntry['auth']['kind'], string>
 
-/** `3 files, 2 skills, 1 MCP server`; the parts that are zero are left out. */
 export function agentProfileCounts(counts: AgentProfileStatus['counts']): string {
   const parts = [
     counts.files > 0 ? `${counts.files} ${counts.files === 1 ? 'file' : 'files'}` : null,
@@ -162,7 +143,6 @@ export function agentProfileCounts(counts: AgentProfileStatus['counts']): string
   return parts.length ? parts.join(', ') : 'nothing'
 }
 
-/** The line under a host: where its copy came from and what it holds, or why the last call failed. */
 export function hostProfileText(status: AgentProfileStatus | null, error: string | null, formatTime: (epochMs: number) => string): string {
   if (error) return error
   if (!status) return 'Not read yet.'
@@ -177,7 +157,6 @@ export function hostProfileText(status: AgentProfileStatus | null, error: string
   return `Copied ${from} ${formatTime(status.syncedAt)}: ${agentProfileCounts(status.counts)}.${kept}${installs}${skipped}`
 }
 
-/** Why turning sync on or clearing it did not reach Solus Cloud. */
 export function syncUnavailableText(outcome: DocumentSyncUnavailable): string {
   if (outcome.kind === 'signed-out') return 'Sign in to Solus Cloud again to sync.'
   if (outcome.kind === 'offline') return 'Solus Cloud did not answer. Check your connection.'
@@ -188,21 +167,13 @@ export function skillFileCountText(count: number): string {
   return count === 1 ? '1 file' : `${count} files`
 }
 
-// ─── Per-model instructions ───
 
-/** A model the person can give its own instructions. */
 export interface ModelInstructionChoice {
   model: string
   label: string
   providerLabel: string
 }
 
-/**
- * The models the per-model instructions list offers: each agent's models from
- * the shared model profiles, in agent order. Instructions are keyed by model id
- * alone, so an id an earlier agent lists is not listed again. A legacy model
- * stays listed while it has instructions, so they can still be seen and cleared.
- */
 export function modelInstructionChoices(saved: Readonly<Record<string, string>>): ModelInstructionChoice[] {
   const seen = new Set<string>()
   const choices: ModelInstructionChoice[] = []
@@ -216,12 +187,6 @@ export function modelInstructionChoices(saved: Readonly<Record<string, string>>)
   return choices
 }
 
-/**
- * A profile server on one host: the status of the host's record of it, found
- * by address, or "Not added yet" until the profile reaches the host. Connect
- * opens that host's MCP screen, which adds the server on the way, so only a
- * server that asks for a sign-in offers it. Null when the host cannot say.
- */
 export function profileServerStatus(
   entry: AgentProfileIntegrationEntry,
   list: IntegrationListState,

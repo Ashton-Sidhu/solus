@@ -35,7 +35,6 @@ import { NativeNotificationHub } from '../features/notifications/notification-hu
 import { DiffFilterPreference } from '../features/review/diff-filter-preference'
 import { AppearancePreference, type AppearanceMode } from '../features/settings/appearance'
 import { HostSettings } from '../features/settings/host-settings'
-import { HostCloudLink } from '../features/settings/host-cloud-link'
 import { ForwardedHosts } from '../features/hosts/forwarded-hosts'
 import { HostReach } from '../features/hosts/host-reach'
 import { canReadPairings } from '@solus/client-core/paired-hosts'
@@ -64,11 +63,6 @@ import { ProjectFiles } from '../features/files/project-files'
 import { MobilePersonHistory } from '../features/history/person-history'
 import { removeKeysWithPrefix, type KeyValueStore, type SecretStore } from '../platform/ports'
 
-/**
- * The native client's composition root: one registry, one connection owner,
- * one account, and the conversations open on this device. The Expo adapters
- * are passed in, so the same object runs under test.
- */
 
 export interface PlatformAdapters {
   isIOS?: boolean
@@ -77,37 +71,24 @@ export interface PlatformAdapters {
   fetch: typeof fetch
   readAddress?: AddressReader
   preferSavedRouteOrder?: boolean
-  /** A GET that keeps the system's error text, for the add-host check; `fetch` when absent. */
   nativeGet?: typeof fetch
   createTransport(options: WsTransportOptions): HostTransport
   openBrowser(url: string): Promise<void>
-  /** What this device calls itself to a host and to the account, e.g. "Ada's iPhone". */
   deviceLabel: string
   uuid(): string
-  /** Reads and uploads picked files for attachments. */
   attachmentIo?: AttachmentIo
-  /** The Solus Cloud address of this build; the hosted one when absent. The person's own choice on this device comes first. */
   cloudOrigin?: string
-  /** The system browser step of the account sign-in (ADR 0001 §2.2 rule 1). */
   accountAuthorizer?: BrowserAuthorizer
-  /** Random bytes and SHA-256 for the sign-in where the runtime has no Web Crypto (Hermes). */
   accountCrypto?: Pick<OAuthSessionDeps, 'randomBytes' | 'sha256'>
-  /** Puts this device's light or dark choice into effect for the whole app. */
   applyAppearance?(mode: AppearanceMode): void
-  /** Network and app activity for settings sync; absent means always online and in front. */
   settingsSyncEnvironment?: DocumentSyncEnvironment
-  /** This build's version, as About shows it. */
   appVersion?: string
-  /** Finds Solus hosts on this device's local network; absent where the build cannot scan. */
   scanLocalNetwork?(): Promise<DiscoveredServer[]>
-  /** Where the offline cache is kept; absent keeps it in memory for this app run. */
   offlineCache?: OfflineCacheDatabase
-  /** Where each host's session shell is kept (T3's `client_cache`, kind `shell`); absent keeps none. */
   sessionShellStore?: SessionShellStore
   waitForSessionShellWrite?(): Promise<void> | undefined
 }
 
-/** Where the person was, restored on a returning launch once access is known. */
 export interface LastRoute {
   hostId: string
   projectPath: string
@@ -115,15 +96,12 @@ export interface LastRoute {
 }
 
 const LAST_ROUTE_KEY = 'solus.mobile.lastRoute'
-/** The account scope and the hosts of the last start: the next start shows their saved lists before the account and the hosts are read. */
 const LAST_SESSION_LIST_KEY = 'solus.mobile.lastSessionList'
-/** How long a host's prefetch waits after its list loads (`warmHistory`). */
 export const WARM_DELAY_MS = 2_000
 const lastSessionListSchema = z.object({
   scope: z.string(),
   hosts: z.array(z.object({ id: z.string().min(1), installationId: z.string().min(1), identityKey: z.string().optional() })),
 })
-/** How long a start waits for the host list and the directory before it chooses the first screen. */
 const HOST_READ_WAIT_MS = 4_000
 const draftKey = (hostId: string, conversationKey: string) => `solus.mobile.draft.${hostId}/${conversationKey}`
 
@@ -139,7 +117,6 @@ const lastRouteSchema = z.object({
     reasoningEffort: z.enum(['none', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'ultracode']).nullable(),
     title: z.string().nullable(),
     customTitle: z.string().nullable(),
-    // A session in a task folder names its project and its codebase only here (docs/plans/codebases.md §7).
     projectRoot: z.string().nullable().optional(),
     codebaseId: z.string().nullable().optional(),
     size: z.number().nonnegative().optional(),
@@ -154,7 +131,6 @@ export class SolusApp {
     page: Promise<SessionDirectoryPage | null>
   }>()
 
-  /** The directory and codebase subscriptions share the opening read of this connection. */
   openingDirectory(hostId: string, reader: 'sessions' | 'codebases'): Promise<SessionDirectoryPage | null> | undefined {
     const connection = this.connections.connection(hostId)
     if (!connection || !this.connections.may(hostId, 'host.use')) return
@@ -166,6 +142,7 @@ export class SolusApp {
       return held.page
     }
     const capabilities = connection.facts.value('capabilities')
+    if (capabilities?.sessionShell || this.shells.follows(hostId) || this.shells.snapshotOf(hostId) !== null) return
     if (capabilities && !capabilities.sessionDirectoryOpen) return
     const page = connection.api.sessionDirectoryOpen().then(result => {
       if ('error' in result) {
@@ -174,7 +151,6 @@ export class SolusApp {
       }
       return result
     }, error => {
-      // Hosts older than this RPC still support the individual directory reads.
       if (error instanceof Error && /unknown method|no handler for/i.test(error.message)) return null
       throw error
     })
@@ -185,68 +161,40 @@ export class SolusApp {
   readonly registry: HostRegistry
   readonly connections: HostConnections
   readonly account: AccountSession
-  /** Every session on every host, as T3 Code's home list reads it. */
   readonly sessionCache: MobileSessionCache
   private sessionCacheScope: string | undefined
-  /** The scope of the last start, used until the account is read; null when there is none or the account is read. */
   private presumedScope: string | null = null
   private lastSessionList: string | null = null
-  /** True once `load` read the account: only then is its scope kept for the next start. */
   private accountRead = false
   readonly threads: ThreadDirectory
-  /** The session list of each host that has the `sessionShell` capability: T3's shell model (docs/plans/mobile-session-shell.md §6). */
   readonly shells: SessionShells
-  /** The hosts whose live shell warmed their top rows on the current connection, by server session. */
   private readonly warmedShells = new Map<string, number>()
-  /** Each host's prefetch waits until the list it follows has painted. */
   private readonly warmTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  /** The first history pages read before a session opens: on a press on its row, and for the top rows when a host's list loads. */
+  private readonly hydrateTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly hydratedHosts = new Set<string>()
   readonly historyPrefetch: HistoryPrefetch
-  /** What each host holds of each session, and where the next turn syncs from (docs/plans/portable-sessions.md §10). */
   readonly runHosts: SessionRunHosts
-  /** What the cloud knows of this person's sessions, from the Solus API (docs/plans/portable-sessions-cloud.md §5.5). */
   readonly cloudSessions: CloudSessions
-  /** A session's read-only copy from Solus Cloud, and its turn diffs, while no host that holds it is online (Phase 5B). */
   readonly cloudHistory: CloudHistory
-  /** Each host's shelf (settled, snoozed), live status, and PR links, as T3 Code's list shows them. */
   readonly threadList: ThreadListState
-  /** Whether this device shows agent work in a system activity card. */
   readonly liveActivity: LiveActivityPreference
   readonly outbox: SendOutbox
-  /** Notifications addressed to the person, from every host this device knows (plan 015). */
   readonly notifications: NativeNotificationHub
-  /** Hardware keyboard commands the mounted screens handle. */
   readonly keyboard = new KeyboardCommands()
-  /** The person's own settings: one local profile per account (plans/018). */
   readonly personal: PersonalSettingsStore
-  /** The person's agent profile on this device: one local copy per account (plans/020). */
   readonly agentProfile: AgentProfileLocalStore
-  /** The account's sync of both, signed in, and the profile's copy on each host (plans/018 decision 9). */
   readonly accountSync: AccountSync
-  /** The personal light or dark choice, as this device applies it. */
   readonly appearance: AppearancePreference
-  /** Each host's own, host-owned settings. */
   readonly hostSettings: HostSettings
-  /** Signed out: the Sync settings switch of each host, and the copy and spread of the server settings. */
   readonly settingsSync: SettingsSync
-  /** Each host's link to the person's Solus Cloud account. */
-  readonly hostCloudLink: HostCloudLink
-  /** The SSH forwards each connected host holds (docs/plans/host-routes.md D7). */
   readonly forwardedHosts: ForwardedHosts
-  /** How each host is reached and who reaches it. */
   readonly hostAccess: HostAccess
-  /** The machines each host this phone owns reaches (docs/plans/host-reach.md). */
   readonly hostReach: HostReach
-  /** The open approval requests of the hosts this phone may decide them on (docs/plans/add-machine-card.md). */
   readonly pairApprovals: PairApprovals
-  /** The outside app sign-in that the person approves on the phone (plans/035 §0.5). */
   readonly appSignIns: AppSignIns
-  /** The codebases of the hosts of this phone (docs/plans/codebases.md §10). */
   readonly codebases: Codebases
   readonly devices: NativeDevices
-  /** Each host's browser pages and their streamed frames. */
   readonly browser: NativeBrowser
-  /** The device copy of pull request data, for offline reading, and the review drafts. */
   readonly offlineCache: OfflineCache
   readonly pullRequests: PullRequestDirectory
   readonly diffFilter: DiffFilterPreference
@@ -255,19 +203,15 @@ export class SolusApp {
   readonly reviewDrafts: PullRequestReviewDrafts
   readonly pullRequestActions: PullRequestActions
   readonly files: ProjectFiles
-  /** When the person last opened each work, app, file, and image, from their home (docs/plans/person-state.md). */
   readonly history: MobilePersonHistory
   private readonly readers = new Map<ConversationStore, number>()
   private readonly recent = new Map<ConversationStore, () => void>()
   private readonly conversations = new Map<string, ConversationStore>()
-  /** Finished continuations a conversation already followed (`continuedKey`). */
   private readonly followedContinuations = new Set<string>()
-  /** Each host's model list, read once per host per app run. */
   private readonly modelProfiles = new Map<string, Promise<void>>()
 
   constructor(readonly platform: PlatformAdapters) {
     const { storage, secrets } = platform
-    // The account reads the directory for the catalog; it is made next, and read only later.
     this.registry = new HostRegistry(storage, secrets, () => this.account)
     this.account = new AccountSession({
       cloudOrigin: platform.cloudOrigin ?? DEFAULT_CLOUD_ORIGIN,
@@ -285,7 +229,6 @@ export class SolusApp {
       preferSavedRouteOrder: platform.preferSavedRouteOrder,
       createTransport: (options) => {
         const transport = platform.createTransport(options)
-        // An agent on this host reads and changes the person's settings and agent profile through this phone (docs/settings.md).
         answerAgentPersonalRequests(transport, {
           settings: () => this.personal.current(),
           applySettings: (patch) => this.personal.set(patch) === 'saved',
@@ -311,16 +254,13 @@ export class SolusApp {
       healthNonce: platform.accountCrypto?.randomBytes ? () => toBase64Url(platform.accountCrypto!.randomBytes!(16)) : undefined,
     })
     this.cloudSessions = new CloudSessions({
-      // The cloud names a host by its account host id (`uplink.hostId`), not by the id this phone keeps it under.
       savedHostFor: (accountHostId) => this.registry.hosts().find((host) => host.uplink?.hostId === accountHostId)?.id ?? null,
       isReady: (hostId) => this.connections.state(hostId)?.readiness === 'ready',
       hostIds: () => this.registry.hosts().map((host) => host.id),
       savesSessionsToCloud: (organizationId) => this.account.savesSessionsToCloud(organizationId),
     })
-    // The directory says whether an organization saves its sessions to Solus Cloud: a new answer changes what the cloud lists.
     this.registry.changes.subscribe(() => this.cloudSessions.followSessionSource())
     this.cloudHistory = new CloudHistory(this.cloudSessions)
-    // A host that connects or drops changes which cloud rows show and who runs a turn.
     this.connections.changes.subscribe(() => { if (this.cloudSessions.recordCount > 0) this.cloudSessions.changes.notify() })
     this.runHosts = new SessionRunHosts({
       readyConnection: (hostId) => this.connections.readyConnections().find((connection) => connection.hostId === hostId) ?? null,
@@ -335,11 +275,18 @@ export class SolusApp {
       connectionFor: (hostId) => this.connections.connection(hostId),
     })
     this.threads = new ThreadDirectory(this.registry, (hostId) => this.connections.connection(hostId), this.runHosts, this.cloudSessions, (hostId) => this.threadList.loadPins(hostId), this.sessionCache, (hostId, path) => this.codebases.isContainerRoot(hostId, path), (hostId, pins) => this.threadList.restorePins(hostId, pins), {
+      restoreSync: (hostId) => {
+        const snapshot = this.shells.restoreSync(hostId, this.registry.host(hostId)?.label)
+        if (!snapshot) return null
+        this.threadList.receiveShell(hostId, snapshot.rows, false)
+        this.scheduleHydrateHistory(hostId, snapshot.rows.map(row => row.record.sessionId))
+        return shellHostThreads(hostId, this.shellLabel(hostId), snapshot, null)
+      },
       restore: async (hostId) => {
         const snapshot = await this.shells.restore(hostId, this.registry.host(hostId)?.label)
         if (!snapshot) return null
-        // The saved facts (pins, attention) paint with the saved rows, not after the host answers.
         this.threadList.receiveShell(hostId, snapshot.rows, false)
+        this.scheduleHydrateHistory(hostId, snapshot.rows.map(row => row.record.sessionId))
         return shellHostThreads(hostId, this.shellLabel(hostId), snapshot, null)
       },
       follows: this.shells.follows,
@@ -352,7 +299,11 @@ export class SolusApp {
       (runnerHostId) => this.hostIdForInstallation(runnerHostId)
         ?? this.registry.hosts().find((host) => host.uplink?.hostId === runnerHostId)?.id
         ?? runnerHostId,
+      (hostId) => this.connections.state(hostId)?.readiness === 'ready',
     )
+    this.connections.changes.subscribe(() => {
+      for (const connection of this.connections.readyConnections()) void this.threadList.sendQueued(connection.hostId)
+    })
     this.historyPrefetch = new HistoryPrefetch({
       cache: this.sessionCache,
       connection: (hostId) => this.connections.connection(hostId),
@@ -371,9 +322,6 @@ export class SolusApp {
       clock: timerClock,
     }, () => this.reachableHosts())
     this.account.changes.subscribe(() => this.followAccount())
-    // A person's settings and agent profile on their hosts (docs/plans/personal-settings-source.md):
-    // signed out, the phone's first host is their source; signed in, the account is.
-    // Signed out, the person's server settings are the same on each host whose Sync settings is on (docs/plans/settings-sync-hosts.md).
     this.settingsSync = new SettingsSync({
       hostIds: () => this.registry.hosts().map((host) => host.id),
       readyConnections: () => this.connections.readyConnections(),
@@ -415,7 +363,6 @@ export class SolusApp {
     })
     this.appSignIns = new AppSignIns({
       hosts: () => this.registry.hosts().map((host) => {
-        // Only a ready host is asked for its answer: reading the list dials no host.
         const connection = this.connections.state(host.id)?.readiness === 'ready' ? this.connections.connection(host.id) : null
         return { hostId: host.id, installationId: connection?.facts.value('serverInfo')?.installationId ?? host.installationId }
       }),
@@ -423,18 +370,15 @@ export class SolusApp {
       onHostsChange: (listener) => this.registry.changes.subscribe(listener),
       connectionFor: (hostId) => this.connections.connection(hostId),
     })
-    this.hostCloudLink = new HostCloudLink((hostId) => this.connections.connection(hostId), () => this.account.issueEnrollmentTicket(), () => this.account.isSignedIn)
-    this.forwardedHosts = new ForwardedHosts((hostId) => this.connections.connection(hostId), () => this.account.issueEnrollmentTicket(), () => void this.account.refreshDirectory())
+    this.forwardedHosts = new ForwardedHosts((hostId) => this.connections.connection(hostId))
     this.codebases = new Codebases({
       opening: hostId => this.openingDirectory(hostId, 'codebases')?.then(page => page?.codebases ?? null, () => null),
       scope: () => this.sessionCache.scope(),
       machines: () => this.registry.hosts().map((host) => {
         const state = this.connections.state(host.id)
-        // A host that is not ready is not dialed here, and a person who may not use the host does not read its codebases.
         const connection = state?.readiness === 'ready' && this.connections.may(host.id, 'host.use') ? this.connections.connection(host.id) : null
         return {
           hostId: host.id,
-          // The host's own answer first; the saved host entry until it answers.
           installationId: connection?.facts.value('serverInfo')?.installationId ?? host.installationId,
           label: host.label,
           connection,
@@ -447,7 +391,6 @@ export class SolusApp {
       },
       uuid: platform.uuid,
     })
-    // A container root of a codebase is not a project: the project list follows the codebases.
     this.codebases.changes.subscribe(() => this.threads.followContainerRoots())
     const connectionFor = (hostId: string) => this.connections.connection(hostId)
     const organizationId = () => this.account.organizationId
@@ -468,9 +411,7 @@ export class SolusApp {
         const organizationId = this.account.isSignedIn ? this.account.organizationId : null
         return { signedIn: this.account.isSignedIn, solusApiId: organizationId ? this.connections.solusApi(organizationId)?.hostId ?? null : null }
       },
-      // A phone has no default host of its own: the first host it keeps is the one its history stays on, signed out.
       defaultHostId: () => this.registry.hosts()[0]?.id ?? null,
-      // The history never dials: a host is read once it is connected, and the Solus API once `followCloudSessions` dials it.
       connection: (serverId) => this.connections.readyConnections().find((connection) => connection.hostId === serverId) ?? null,
       onChange: (listener) => {
         const stops = [this.registry.changes.subscribe(listener), this.connections.changes.subscribe(listener), this.account.changes.subscribe(listener)]
@@ -485,19 +426,11 @@ export class SolusApp {
         const account = this.account.view
         return account.kind === 'signed-in' ? `account:${account.identity.sub}` : 'device'
       },
-      // A new notice can be a session shared with the reader: the host's list reads
-      // again, and its new share brings the row and the toast (docs/plans/shared-with-you.md §6).
       onUnreadRose: (hostId) => { void this.threads.load(hostId, 0, 'sessions') },
     })
     this.registry.onHostRemoved((hostId) => this.cleanUpHost(hostId))
   }
 
-  /**
-   * The load barrier: credentials are read before any route is restored or any
-   * host is dialed. The phone keeps no copy of its hosts (plans/033 §3 Q2), so the
-   * start also waits a short time for the host list and the directory: the first
-   * screen depends on whether there are hosts.
-   */
   async load(onLocalReady?: () => void): Promise<void> {
     this.appearance.applySaved()
     await Promise.all([this.registry.load(), this.account.load()]).finally(() => {
@@ -509,19 +442,12 @@ export class SolusApp {
     onLocalReady?.()
     const reads: Promise<void>[] = [this.account.hostListRead]
     if (this.account.isSignedIn) {
-      // The kept identity can be old: the name or picture may have changed on the website.
       void this.account.refreshIdentity()
       reads.push(this.account.refreshDirectory())
     }
     await settledWithin(Promise.all(reads), HOST_READ_WAIT_MS)
   }
 
-  /**
-   * The hosts of the last start, whose saved lists can show before `load`
-   * reads the account and the hosts. Until the account is read, the session
-   * cache uses the scope of the last start. When the account names another
-   * scope, `followAccount` forgets every list read in that scope.
-   */
   presumeLastSessionList(): readonly PresumedHost[] {
     const raw = this.platform.storage.getItem(LAST_SESSION_LIST_KEY)
     if (!raw || this.sessionCacheScope !== undefined) return []
@@ -539,7 +465,6 @@ export class SolusApp {
     return saved.hosts
   }
 
-  /** Drops the saved list and pins of each host of the last start that the registry does not confirm. */
   confirmLastSessionList(): void {
     for (const hostId of this.threads.confirmPresumedHosts()) {
       this.threadList.forgetHost(hostId)
@@ -551,7 +476,6 @@ export class SolusApp {
     return this.registry.host(hostId)?.label ?? this.shells.savedLabelOf(hostId) ?? ''
   }
 
-  /** A followed host's shell changed: the list and its facts take it, and a live shell warms its top rows once each connection. */
   private showShell(hostId: string): void {
     if (!this.shells.follows(hostId)) return
     const snapshot = this.shells.snapshotOf(hostId)
@@ -565,11 +489,11 @@ export class SolusApp {
     const generation = this.connections.state(hostId)?.sessionGeneration
     if (live && generation !== undefined && this.warmedShells.get(hostId) !== generation) {
       this.warmedShells.set(hostId, generation)
+      if (snapshot) this.scheduleHydrateHistory(hostId, snapshot.rows.map(row => row.record.sessionId))
       this.warmHistory(hostId)
     }
   }
 
-  /** Keeps the scope and the hosts for the next start; written only when they change. */
   private rememberSessionList(): void {
     if (!this.accountRead) return
     const value = JSON.stringify({
@@ -581,12 +505,9 @@ export class SolusApp {
     this.platform.storage.setItem(LAST_SESSION_LIST_KEY, value)
   }
 
-  /** The route to restore, when its host is still known. A host that left
-   *  (forgotten, or no longer listed) is not reopened. */
   lastRoute(): LastRoute | null {
     const route = this.storedRoute()
     if (!route || this.registry.host(route.hostId)) return route
-    // Before the list answers, its hosts are not known yet: the route stays for the next start.
     if (this.registry.listState() === 'ready') this.platform.storage.removeItem(LAST_ROUTE_KEY)
     return null
   }
@@ -609,17 +530,10 @@ export class SolusApp {
     this.platform.storage.setItem(LAST_ROUTE_KEY, JSON.stringify(route))
   }
 
-  /** Whether this build can look for hosts on the local network. */
   get canScanNearby(): boolean {
     return !!this.platform.scanLocalNetwork
   }
 
-  /**
-   * Hosts on the local network or the tailnet that this device has not paired yet.
-   * The phone cannot read the tailnet, so each connected host is asked for the
-   * tailnet hosts it sees (docs/plans/tailscale-support.md D3). A cloud machine
-   * advertises no tailnet routes, so it is not asked.
-   */
   async scanNearby(): Promise<DiscoveredServer[]> {
     const hosts = this.connections.readyConnections().filter((connection) => this.registry.host(connection.hostId)?.uplink?.kind !== 'cloud')
     const [own, fromHosts] = await Promise.all([
@@ -627,22 +541,14 @@ export class SolusApp {
       askHostsToDiscover(hosts.map((connection) => () => connection.api.discoverServers())),
     ])
     const found = mergeDiscovered(own, fromHosts)
-    // A directory host found here is dialed here (ADR 0001 §2.2 rule 9).
     this.registry.applyNearby(found)
     return found.filter((server) => !this.registry.host(server.installationId)?.sessionToken)
   }
 
-  /** The host at an address, shown to the person before pairing. */
   preview(url: string): Promise<PreviewResult> {
     return previewHost(this.platform.nativeGet ?? this.platform.fetch, url)
   }
 
-  /**
-   * Pairs a host: its credential stays on this phone, its listing goes to the person's list (`listError` when it did not).
-   * Signed out, the person's Sync settings checkbox (`syncSettings`) says whether the host takes their server
-   * settings (docs/plans/settings-sync-hosts.md). Null: a pairing the person did not ask for now (a trusted host
-   * nearby, a dev auto-connect), which copies nothing and leaves the host's switch as it is.
-   */
   async pair(preview: Pick<HostPreview, 'url'> & Partial<HostPreview>, pairToken: string | undefined, serverLabel?: string, syncSettings: boolean | null = null): Promise<PairOutcome> {
     const paired = await pairServer({
       url: preview.url,
@@ -656,12 +562,6 @@ export class SolusApp {
     return this.savePairing(preview, paired, syncSettings)
   }
 
-  /**
-   * Pairs a host by an approval request with no code (docs/host-pairing.md, "The
-   * approval request"): the host's owner sees `checkCode` with the request and
-   * approves or denies it. Waits until an answer, or until `signal` aborts, which
-   * throws. Saves the host as `pair` does; `syncSettings` is as there.
-   */
   async pairByApproval(preview: Pick<HostPreview, 'url'> & Partial<HostPreview>, checkCode: string, signal?: AbortSignal, syncSettings: boolean | null = null): Promise<PairOutcome> {
     const answer = await requestPairApproval({
       url: preview.url,
@@ -698,23 +598,33 @@ export class SolusApp {
     return outcome
   }
 
-  /**
-   * A press on the row of a session, before its open: its first history page
-   * is read now, and the open takes that read. A session that is open already
-   * reads nothing.
-   */
   pressSession(hostId: string, sessionId: string): void {
     noteSessionPress(hostId, sessionId)
     if (this.conversations.has(conversationKey(hostId, sessionId))) return
     const thread = this.threads.thread(hostId, sessionId)
-    if (thread && !thread.cloudOnly) void this.historyPrefetch.prefetch(hostId, thread.record)
+    if (!thread || thread.cloudOnly) return
+    const cache = this.sessionCache.forHost(hostId)
+    if (!cache.historySync(sessionId) && cache.hasHistoryKey(sessionId) !== false) {
+      void cache.warmMemory(sessionId).catch(() => {})
+    }
+    const savedAt = cache.historySavedAt(sessionId)
+    const isFresh = savedAt !== undefined && savedAt >= thread.record.lastActivityAt
+    if (isFresh || thread.record.status === 'running') return
+    void this.historyPrefetch.prefetch(hostId, thread.record)
   }
 
-  /**
-   * The list of a host loaded: the first pages of its rows are read, top down,
-   * after `WARM_DELAY_MS`. Each read parses and saves a page on the JavaScript
-   * thread, so it must not compete with the list's first paint.
-   */
+  private scheduleHydrateHistory(hostId: string, sessionIds: readonly string[]): void {
+    if (!sessionIds.length || this.hydratedHosts.has(hostId) || this.hydrateTimers.has(hostId)) return
+    const scope = this.sessionCache.scope()
+    const timer = setTimeout(() => {
+      this.hydrateTimers.delete(hostId)
+      if (this.sessionCache.scope() !== scope) return
+      this.hydratedHosts.add(hostId)
+      void this.sessionCache.forHost(hostId).hydrateMemory(sessionIds)
+    }, 150)
+    this.hydrateTimers.set(hostId, timer)
+  }
+
   warmHistory(hostId: string): void {
     clearTimeout(this.warmTimers.get(hostId))
     this.warmTimers.set(hostId, setTimeout(() => {
@@ -725,8 +635,6 @@ export class SolusApp {
     }, WARM_DELAY_MS))
   }
 
-  /** The open conversation for a saved session or a new one. One store per
-   *  conversation, so a remount keeps the transcript, scroll, and watch. */
   conversation(hostId: string, target: Omit<ConversationTarget, 'hostId'>): ConversationStore | null {
     const key = conversationKey(hostId, target.record?.sessionId ?? target.newSession?.sessionId ?? '')
     const existing = this.conversations.get(key)
@@ -758,18 +666,10 @@ export class SolusApp {
     return store
   }
 
-  /**
-   * The session's next turn runs on another host: it continued there
-   * (`followContinuation`). The conversation opens on that host
-   * at once, with the transcript it shows and its draft, and the one on the
-   * host it leaves closes. That host syncs in the background when it is
-   * behind; nothing waits for it. Null when the host cannot be reached.
-   */
   moveConversation(store: ConversationStore, hostId: string): ConversationStore | null {
     const { controller } = store
     const record = controller.target.record
     if (!record || hostId === controller.hostId || !this.connections.connection(hostId)) return null
-    // A conversation left open there earlier shows an old transcript.
     const earlier = this.conversations.get(conversationKey(hostId, record.sessionId))
     if (earlier) this.closeConversation(earlier)
     const moved = this.conversation(hostId, { record, movedFrom: controller.hostId, carriedTranscript: controller.model })
@@ -780,21 +680,13 @@ export class SolusApp {
     return moved
   }
 
-  /** The id this phone keeps a host under, for the installation id that hosts name it by. */
   hostIdForInstallation(installationId: string): string | null {
     return hostForInstallation(this.registry.hosts().map((host) => {
-      // Only a ready host is asked for its answer: this dials no host.
       const connection = this.connections.state(host.id)?.readiness === 'ready' ? this.connections.connection(host.id) : null
       return { hostId: host.id, installationId: connection?.facts.value('serverInfo')?.installationId ?? host.installationId }
     }), installationId)
   }
 
-  /**
-   * The session continued on another host (docs/plans/continue-on-another-host.md
-   * §7): its conversation follows it there, once for each continuation. Null
-   * when it does not move: none finished, it already followed, or this phone
-   * cannot reach the target.
-   */
   followContinuation(store: ConversationStore): ConversationStore | null {
     const { continuation, run } = store.controller
     const key = continuedKey(run.sessionId, continuation)
@@ -805,13 +697,10 @@ export class SolusApp {
     return moved
   }
 
-  /** The conversation already open under this id, for a sheet presented over its thread. */
   openConversation(hostId: string, conversationId: string): ConversationStore | null {
     return this.conversations.get(conversationKey(hostId, conversationId)) ?? null
   }
 
-  /** Keep the last three visited threads on their existing WebSocket watches.
-   * The transport replays missed events. A reset discards a hidden watch. */
   observeConversation(store: ConversationStore): () => void {
     const { controller } = store
     const wasRecent = this.recent.get(store)
@@ -848,7 +737,7 @@ export class SolusApp {
         }),
       ]
       this.recent.set(store, () => stops.forEach(stop => stop()))
-      if (this.recent.size > 3) this.closeConversation(this.recent.keys().next().value!)
+      if (this.recent.size > 12) this.closeConversation(this.recent.keys().next().value!)
     }
   }
 
@@ -871,16 +760,17 @@ export class SolusApp {
     return this.platform.storage.getItem(draftKey(hostId, conversationId)) ?? ''
   }
 
-  /** A draft lives until the host accepts the prompt; empty removes it. */
   saveDraft(hostId: string, conversationId: string, text: string): void {
     if (text) this.platform.storage.setItem(draftKey(hostId, conversationId), text)
     else this.platform.storage.removeItem(draftKey(hostId, conversationId))
   }
 
-  /** Ends this app object: its watches, sync, and host sockets. Saved state stays. */
   dispose(): void {
     for (const timer of this.warmTimers.values()) clearTimeout(timer)
     this.warmTimers.clear()
+    for (const timer of this.hydrateTimers.values()) clearTimeout(timer)
+    this.hydrateTimers.clear()
+    this.hydratedHosts.clear()
     for (const store of this.conversations.values()) this.closeConversation(store)
     this.conversations.clear()
     this.accountSync.dispose()
@@ -892,21 +782,15 @@ export class SolusApp {
     return this.platform.uuid()
   }
 
-  /** A new session that sends its first prompt now, as the new-task sheet
-   *  starts one. The thread route opens it by its id. */
   private startSession(hostId: string, workingDirectory: string, prompt: string): string {
     const sessionId = this.newSessionId()
     const store = this.conversation(hostId, { newSession: { sessionId, provider: 'claude-code', workingDirectory } })
     if (!store) throw new Error('This host cannot be reached now.')
     rememberNewThreadTarget(hostId, { sessionId, provider: store.controller.run.provider, workingDirectory: store.controller.run.workingDirectory })
-    // A send that fails shows in the session's own transcript.
     void store.controller.send(prompt).catch(() => undefined)
     return sessionId
   }
 
-  /** The person's run settings, after the host's model list is in: it
-   *  replaces the bundled one, as on desktop, because a host may know a model
-   *  this build does not. A host too old to serve it keeps the bundle. */
   private async settingsFor(hostId: string): Promise<RunSettings> {
     let profiles = this.modelProfiles.get(hostId)
     if (!profiles) {
@@ -918,7 +802,6 @@ export class SolusApp {
     return this.personal.runSettings()
   }
 
-  /** Personal settings, sync, and the cloud's sessions follow who is signed in. */
   private followAccount(): void {
     const scope = this.sessionCache.scope()
     if (this.sessionCacheScope !== undefined && this.sessionCacheScope !== scope) {
@@ -927,9 +810,15 @@ export class SolusApp {
       this.conversations.clear()
       this.shells.reset()
       this.warmedShells.clear()
+      for (const timer of this.warmTimers.values()) clearTimeout(timer)
+      this.warmTimers.clear()
+      for (const timer of this.hydrateTimers.values()) clearTimeout(timer)
+      this.hydrateTimers.clear()
+      this.hydratedHosts.clear()
       for (const hostId of new Set([...this.registry.hosts().map((host) => host.id), ...this.threads.hostIds()])) {
         this.threads.forgetHost(hostId)
         this.threadList.forgetHost(hostId)
+        this.threadList.forgetQueued(hostId)
       }
     }
     this.sessionCacheScope = scope
@@ -941,12 +830,6 @@ export class SolusApp {
     this.history.chooseHome()
   }
 
-  /**
-   * The cloud's sessions come from the Solus API of the organization this
-   * device works in: `listMySessions` answers the person's own sessions on
-   * any of them. Signed out, or with no organization, there is none, and the
-   * cloud rows go. A sign-out also ends that connection: it belongs to the account.
-   */
   private followCloudSessions(): void {
     const organizationId = this.account.isSignedIn ? this.account.organizationId : null
     const previousId = this.cloudSessions.connectionId
@@ -954,7 +837,6 @@ export class SolusApp {
     if (previousId && !this.account.isSignedIn) this.connections.dispose(previousId)
   }
 
-  /** The hosts this device is connected to now, each with its API: the ones a profile nudge can reach. */
   private reachableHosts(): ReachableHost[] {
     const hosts: ReachableHost[] = []
     for (const host of this.registry.hosts()) {
@@ -965,7 +847,6 @@ export class SolusApp {
     return hosts
   }
 
-  /** Everything this device kept for a host leaves with it. */
   private cleanUpHost(hostId: string): void {
     for (const store of this.conversations.values()) {
       if (store.controller.hostId !== hostId) continue
@@ -973,13 +854,18 @@ export class SolusApp {
     }
     this.shells.forgetHost(hostId)
     this.warmedShells.delete(hostId)
+    clearTimeout(this.warmTimers.get(hostId))
+    this.warmTimers.delete(hostId)
+    clearTimeout(this.hydrateTimers.get(hostId))
+    this.hydrateTimers.delete(hostId)
+    this.hydratedHosts.delete(hostId)
     this.threads.forgetHost(hostId)
     this.historyPrefetch.warmer.cancel(hostId)
     this.runHosts.forgetHost(hostId)
     this.threadList.forgetHost(hostId)
+    this.threadList.forgetQueued(hostId)
     this.hostSettings.forgetHost(hostId)
     this.settingsSync.forgetHost(hostId)
-    this.hostCloudLink.forgetHost(hostId)
     this.forwardedHosts.forgetHost(hostId)
     this.codebases.forgetHost(hostId)
     this.hostAccess.forgetHost(hostId)
@@ -1005,7 +891,6 @@ async function readModelProfiles(api: HostApi): Promise<void> {
   if (profiles) replaceModelProfiles(profiles)
 }
 
-/** Resolves when `work` settles or after `ms`, whichever is first. */
 function settledWithin(work: Promise<unknown>, ms: number): Promise<void> {
   return new Promise((resolve) => {
     const timer = setTimeout(resolve, ms)

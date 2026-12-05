@@ -28,12 +28,7 @@ function turnTokens(usage: UsageData): number {
     + (usage.cacheCreationTokens ?? 0)
 }
 
-/** Solus-owned persistence for the subset of goals Claude supports. Claude can
- * create and read a goal; mutation controls remain backed by Codex only. */
 export class ClaudeGoalStore {
-  /** Thread id → its goal, or null for a thread with none. Every status change
-   *  asks, and this store is the only writer of these keys, so each thread is
-   *  read from the database once. */
   private readonly loaded = new Map<string, ThreadGoal | null>()
 
   constructor(

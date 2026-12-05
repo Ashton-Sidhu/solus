@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { Codebase, CodebaseRoot } from '@solus/contracts/codebases'
 import { hostPathKey } from '@solus/contracts/host-path'
-import { isSameRoot, nextUpdatedAt, rootFor, rootRefusal, rootRefusalText, rootRemovalRefusal } from '@solus/client-core/codebases'
+import { heldElsewhereText, isSameRoot, nextUpdatedAt, rootFor, rootHeldElsewhere, rootRefusal, rootRefusalText, rootRemovalRefusal } from '@solus/client-core/codebases'
 import { getInstallationId } from '../../../admission/auth'
 import { recordScopeOf } from '../../../admission/principal'
 import { workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
@@ -10,16 +10,7 @@ import { resolveHomePath } from '../../../platform/paths'
 import type { AgentTool } from './agent-tool'
 import { asPerson, type PersonCall } from './person-rpc'
 
-/**
- * `list_codebases`, `read_codebase`, `update_codebase`, and `delete_codebase`:
- * the codebases of this host as the person of the turn reads and changes them
- * in Settings → Codebases (docs/plans/codebases.md §9). Each tool sends the
- * RPC that a client sends. A change is a save of a newer copy on this host;
- * each client then gives that copy to the other hosts. A delete is a
- * tombstone. No tool deletes a folder.
- */
 
-/** One folder of a codebase as the tools answer it. */
 interface FolderRow {
   path: string
   onThisHost: boolean
@@ -27,7 +18,6 @@ interface FolderRow {
   container: boolean
 }
 
-/** One codebase as the tools answer it. */
 interface CodebaseRow {
   id: string
   name: string
@@ -50,13 +40,12 @@ async function codebaseNamed(call: PersonCall, codebaseId: string): Promise<Code
 const notFound = (codebaseId: string) => `No codebase ${codebaseId} on this host. Use list_codebases.`
 const codebaseIdField = z.string().trim().min(1).describe('The codebase id, from list_codebases.')
 
-// ─── list_codebases ───
 
 const listFields = {}
 
 export const listCodebasesAgentTool: AgentTool<typeof listFields> = {
   name: 'list_codebases',
-  description: 'List the codebases the user sees: id, name, and folders by host. A codebase is two or more projects, or one folder that holds repositories.',
+  description: 'List the codebases the user sees: id, name, and folders by host. A codebase is one or more folders: a repository, a folder, or a folder that holds repositories.',
   inputFields: listFields,
   strictInput: true,
   requiresApproval: false,
@@ -67,13 +56,11 @@ export const listCodebasesAgentTool: AgentTool<typeof listFields> = {
   }),
 }
 
-// ─── read_codebase ───
 
 const readFields = {
   codebase_id: z.string().trim().min(1).optional().describe('The codebase id. Defaults to the codebase of this session.'),
 }
 
-/** The codebase of the calling session, as its record holds it. */
 export async function codebaseOfSession(sessionId: string | undefined): Promise<string | null> {
   const principal = workspaceToolAuthority()
   if (!sessionId || !principal) return null
@@ -101,7 +88,6 @@ export const readCodebaseAgentTool: AgentTool<typeof readFields> = {
   }),
 }
 
-// ─── update_codebase ───
 
 const updateFields = {
   codebase_id: codebaseIdField,
@@ -110,7 +96,6 @@ const updateFields = {
   remove_folders: z.array(z.string().trim().min(1)).max(32).optional().describe('Folder paths to remove from the codebase. The folders stay on disk.'),
 }
 
-/** The root that a path names: one on this host first, else the one root on any host with that path. */
 function rootNamed(roots: readonly CodebaseRoot[], path: string, installationId: string): CodebaseRoot | 'none' | 'several' {
   const matches = roots.filter((root) => hostPathKey(root.path) === hostPathKey(path))
   const here = matches.find((root) => root.installationId === installationId)
@@ -121,28 +106,30 @@ function rootNamed(roots: readonly CodebaseRoot[], path: string, installationId:
 
 export const updateCodebaseAgentTool: AgentTool<typeof updateFields> = {
   name: 'update_codebase',
-  description: 'Rename a codebase, add folders on this host, or remove folders. It must keep two folders, or one folder that holds repositories. No folder is deleted on disk.',
+  description: 'Rename a codebase, add folders on this host, or remove folders. It must keep at least one folder. No folder is deleted on disk.',
   inputFields: updateFields,
   strictInput: true,
   requiresApproval: true,
   execute: (input, context) => asPerson('update_codebase', context, async (call) => {
-    const current = await codebaseNamed(call, input.codebase_id)
+    const codebases = await call('codebaseList')
+    const current = codebases.find((codebase) => codebase.id === input.codebase_id)
     if (!current) return { ok: false, text: notFound(input.codebase_id) }
     const installationId = getInstallationId()
     const roots = [...current.roots]
     for (const path of input.add_folders ?? []) {
-      // The host scans the folder: the root keeps the resolved path and the container mark.
       const scan = await call('codebaseScanFolder', resolveHomePath(path))
       const root = rootFor(installationId, scan)
       const refusal = scan.state === 'missing' ? 'missing' : rootRefusal(roots, root)
       if (refusal) return { ok: false, text: `${path}: ${rootRefusalText(refusal)}` }
+      const holder = rootHeldElsewhere(codebases, current.id, root)
+      if (holder) return { ok: false, text: heldElsewhereText(root, holder) }
       roots.push(root)
     }
     for (const path of input.remove_folders ?? []) {
       const root = rootNamed(roots, resolveHomePath(path), installationId)
       if (root === 'none') return { ok: false, text: `${path} is not a folder of this codebase.` }
-      if (root === 'several') return { ok: false, text: `${path} is a folder of this codebase on more than one host. Remove it in Settings → Codebases.` }
-      const refusal = rootRemovalRefusal(roots, root)
+      if (root === 'several') return { ok: false, text: `${path} is a folder of this codebase on more than one host. Remove it on the page of the project, in Projects.` }
+      const refusal = rootRemovalRefusal({ roots, project: current.project }, root)
       if (refusal) return { ok: false, text: `${path}: ${rootRefusalText(refusal)}` }
       roots.splice(roots.findIndex((existing) => isSameRoot(existing, root)), 1)
     }
@@ -156,7 +143,6 @@ export const updateCodebaseAgentTool: AgentTool<typeof updateFields> = {
   }),
 }
 
-// ─── delete_codebase ───
 
 const deleteFields = { codebase_id: codebaseIdField }
 

@@ -1,16 +1,3 @@
-/**
- * What a comment is allowed to say.
- *
- * Comment prose is Inter, never the document's serif — a thread is chrome that
- * happens to hold sentences. It gets mentions, links, inline code, one-line
- * code quotes, bold, italic, and locally stored pasted images. A mention of an
- * organization member is its `[@Name](person://ref?userId=…)` token. A comment that
- * needs headings or tables wants to be a document.
- *
- * So this is an allowlist tokenizer rather than a markdown renderer. Anything
- * outside the set stays literal text, which means a pasted `# heading` reads
- * as the characters the author typed instead of silently becoming structure.
- */
 
 import { parsePersonMentionHref } from '@solus/contracts/mentions'
 
@@ -20,24 +7,14 @@ export type Segment =
   | { kind: 'italic'; text: string }
   | { kind: 'code'; text: string }
   | { kind: 'mention'; text: string }
-  /** `text` is `@` and the saved name, so a plain-text preview still reads. */
   | { kind: 'person'; text: string; userId: string; name: string }
   | { kind: 'link'; text: string; href: string }
   | { kind: 'image'; text: string; href: string }
 
 export type Block =
   | { kind: 'text'; segments: Segment[] }
-  /** A one-line code quote — a hairline and mono type, never a fill. */
   | { kind: 'quote'; text: string }
 
-/**
- * Ordered by precedence: inline code first, so a URL or an asterisk inside
- * backticks stays literal.
- *
- * `assetImage` is the one accepted image shape. The following `image` rule
- * keeps every other `![alt](url)` literal instead of quietly rendering half of
- * it as a link.
- */
 const INLINE = [
   { kind: 'code', re: /`([^`\n]+)`/ },
   { kind: 'assetImage', re: /!\[([^\]\n]*)\]\((asset:\/\/[a-f0-9]{64}\.(?:png|jpg|gif|webp))\)/i },
@@ -61,8 +38,6 @@ function nextMatch(text: string): { index: number; length: number; segment: Segm
   for (const { kind, re } of INLINE) {
     const match = re.exec(text)
     if (!match) continue
-    // A later rule only wins if it starts strictly earlier — precedence is the
-    // tie-break, which is what keeps `**bold**` out of the italic rule.
     if (best && match.index >= best.index) continue
     const [raw, first, second] = match
     const segment: Segment =
@@ -104,10 +79,6 @@ export function parseInline(text: string): Segment[] {
   return segments
 }
 
-/**
- * A leading `>` makes a one-line code quote. A second level of `>` is not a
- * nested quote — it is literal text, because a thread has no room for one.
- */
 export function parseCommentText(text: string): Block[] {
   const blocks: Block[] = []
   for (const line of text.split('\n')) {
@@ -126,7 +97,6 @@ export function parseCommentText(text: string): Block[] {
   return blocks
 }
 
-/** Body preview for the 4-line clamp's "more" affordance and for hover cards. */
 export function plainText(text: string): string {
   return parseCommentText(text)
     .map((block) => (block.kind === 'quote' ? block.text : block.segments.map((segment) => segment.text).join('')))

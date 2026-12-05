@@ -25,7 +25,6 @@ function diffNewAttentionEntries(
     const key = attentionEntryKey(entry)
     nextKeys.add(key)
 
-    // Finished entries are useful in the attention inbox but too noisy for a notification.
     if (!isNotifiableAttentionEntry(entry)) continue
     if (!previousKeys.has(key)) created.push(entry)
   }

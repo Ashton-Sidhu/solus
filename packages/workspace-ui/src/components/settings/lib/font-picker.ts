@@ -5,7 +5,6 @@ export interface FontPreset {
   label: string
 }
 
-/** The picker's trigger text: a preset's label, or the installed name itself. */
 export function fontPreferenceLabel(value: string, presets: readonly FontPreset[]): string {
   return presets.find((preset) => preset.id === value)?.label ?? value
 }
@@ -21,7 +20,6 @@ export function filterPresets(presets: readonly FontPreset[], query: string): Fo
 
 const monospaceCache = new Map<string, boolean>()
 
-/** Memoized: the probe draws 32 glyphs per family and a picker lists hundreds. */
 function isMonospaceCached(family: string): boolean {
   let known = monospaceCache.get(family)
   if (known === undefined) {
@@ -42,17 +40,11 @@ export function filterInstalledFamilies(
 }
 
 export type TypedFamilyVerdict =
-  /** Nothing typed, or the text already names a listed preset or family. */
   | { kind: 'none' }
   | { kind: 'ok'; family: string }
   | { kind: 'not-installed'; family: string }
   | { kind: 'not-monospace'; family: string }
 
-/**
- * Whether the typed text can be committed as a family the list does not show:
- * the whole choice on engines without font enumeration, and a way past a
- * face the enumeration missed on engines with it.
- */
 export function typedFamilyVerdict(
   query: string,
   presets: readonly FontPreset[],

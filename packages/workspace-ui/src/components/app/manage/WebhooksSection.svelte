@@ -33,16 +33,8 @@
     webhookSummaryText,
   } from "./lib/app-webhook-deliveries";
 
-  /**
-   * The webhooks the active version declares (docs/plans/apps.md §9.2). The
-   * head gives the URL and the signing secret to copy into the other service.
-   * Under it, the deliveries the receiver kept, and the request, the answer,
-   * and the mutation call of the one chosen. Send test signs a request with
-   * the stored secret; Replay sends a stored one through the same path again.
-   */
   let { serverId, app }: { serverId: string; app: AppSummary } = $props();
 
-  /** The page the webhooks store reads: the week's count says "200+" when it is full. */
   const DELIVERY_PAGE = 200;
 
   $effect(() => {
@@ -50,7 +42,6 @@
     const appId = app.id;
     return untrack(() => {
       const releaseWebhooks = appsStore.webhooks.watch(hostId, appId);
-      // The webhook owner's events keep the deliveries fresh.
       const releaseOwner = webhooksStore.watch();
       return () => {
         releaseWebhooks();
@@ -80,7 +71,6 @@
   let chosenDeliveryId = $state<string | null>(null);
   const selected = $derived(deliveries?.find((delivery) => delivery.id === chosenDeliveryId) ?? deliveries?.[0]);
 
-  // One delivery with its request: read when it is chosen, and again when its actions end.
   let detail = $state<WebhookDelivery | null>(null);
   let detailError = $state<string | null>(null);
   $effect(() => {
@@ -140,7 +130,6 @@
     void act(() => appsStore.rotateWebhookSecret(serverId, app.id, name), "The signing secret was not changed");
   }
 
-  /** Up and Down move through the deliveries, as in a list of rows. */
   function moveSelection(event: KeyboardEvent) {
     if (!deliveries?.length || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
     event.preventDefault();
@@ -198,7 +187,6 @@
           {/if}
           <span class="flex-1"></span>
           {#if webhook.secret !== null}
-            <!-- A credential: the screen shows its end only; the value goes to the clipboard. -->
             <span class="shrink-0 text-[13px] text-muted-foreground">Signing secret</span>
             <span class="shrink-0 font-mono text-xs text-(--solus-text-secondary)">{maskedSecret(webhook.secret)}</span>
             <CopyButton text={webhook.secret} title="Copy the signing secret" iconOnly />

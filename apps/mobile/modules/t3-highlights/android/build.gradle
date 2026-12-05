@@ -56,7 +56,6 @@ dependencies {
   implementation project(':react-native-nitro-modules')
 }
 
-// CMake reads Nitro's prefab headers, which its prepareHeaders task writes.
 tasks.configureEach { task ->
   if (task.name.contains('configureCMake') || task.name.contains('buildCMake')) {
     task.dependsOn(':react-native-nitro-modules:prepareHeaders')

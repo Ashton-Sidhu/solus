@@ -27,4 +27,3 @@ Preconditions:
 - PASS (2026-10-15). Real uids, folder owners and modes, and the host object's reconcile are proved in the host worker's Linux container proof (`bun run proof` in solus-cloud `host-worker`), not here: macOS cannot make users.
 - The scenario's managed host has its own host id (`labhostmemberusr`). With the Lab's default id it shared the Lab host's delegations with the issuer, and the managed `seats` scenario that runs after it failed (`ORGANIZATION_AUTHORITY_MISSING` for cara).
 - The Lab plays the member switch with a shell script (`SOLUS_MEMBER_SWITCH`) that records each start; the real switch's refusals and capabilities are proved in Linux, not here.
-- The client screens are not driven; unit tests: `tests/unit/draft-host-gate.test.ts`, `tests/unit/native-mobile-host-terms.test.ts`.

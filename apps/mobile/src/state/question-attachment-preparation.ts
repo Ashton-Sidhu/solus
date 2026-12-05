@@ -13,7 +13,6 @@ import {
 
 const imagePreparations = new Map<string, Set<(threadKey: string | null) => void>>();
 
-/** A paste or accepted picker selection can finish in the thread draft. */
 export function startQuestionImagePreparation(key: string, waitingForSelection = false) {
   let destination: string | null = key;
   let threadOperation: ReturnType<typeof startComposerDraftOperation> | undefined;
@@ -68,7 +67,6 @@ export function appendUnsentQuestionAttachments(
   attachments: Parameters<typeof appendComposerDraftAttachments>[1],
 ): number {
   const { text } = getComposerDraftSnapshot(threadKey);
-  // Chips go after the draft's text, never over a selection the user left in it.
   return appendComposerDraftAttachments(threadKey, attachments, {
     appendReference: true,
     insertion: { text, start: text.length, end: text.length },

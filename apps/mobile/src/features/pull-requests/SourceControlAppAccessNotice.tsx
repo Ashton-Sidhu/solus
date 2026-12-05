@@ -12,15 +12,10 @@ import { useEnvironmentPresentation } from "../../state/presentation";
 import { useEnvironmentQuery } from "../../state/query";
 import { sourceControlEnvironment } from "../../state/sourceControl";
 
-/**
- * Says when the server's forge app sign-in cannot reach `repository`, so requests there fall back
- * to the user's own login. Renders nothing for servers that do not use the app.
- */
 export function SourceControlAppAccessNotice(props: {
   readonly environmentId: string;
   readonly provider: string | undefined;
   readonly host: string | undefined;
-  /** `owner/name`. */
   readonly repository: string;
 }) {
   const environmentId = EnvironmentId.make(props.environmentId);

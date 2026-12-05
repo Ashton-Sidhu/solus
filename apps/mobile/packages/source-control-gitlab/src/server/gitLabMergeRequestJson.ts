@@ -27,7 +27,6 @@ import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 import type { ProviderChangeRequestWatchFingerprint } from "@t3tools/source-control-core/server/PullRequestProvider";
 
-/** Unknown pipeline or merge status values must not fail the whole payload. */
 const RawUserSchema = Schema.Struct({
   id: Schema.optional(Schema.Int),
   username: Schema.String,
@@ -61,7 +60,6 @@ const RawMergeRequestDiffRefs = Schema.Struct({
   start_sha: Schema.NullOr(Schema.String),
 });
 
-/** `with_labels_details=true` returns label objects; hosts that ignore it still send names. */
 const RawLabelRefSchema = Schema.Union([
   Schema.String,
   Schema.Struct({
@@ -92,7 +90,6 @@ const RawMergeRequestSchema = Schema.Struct({
   closed_at: Schema.optional(Schema.NullOr(Schema.String)),
   reviewers: Schema.optional(Schema.NullOr(Schema.Array(RawUserSchema))),
   labels: Schema.optional(Schema.NullOr(Schema.Array(RawLabelRefSchema))),
-  // GitLab reports "1000+" past its counting limit.
   changes_count: Schema.optional(Schema.NullOr(Schema.String)),
   head_pipeline: Schema.optional(Schema.NullOr(RawPipelineSchema)),
   user: Schema.optional(
@@ -102,11 +99,9 @@ const RawMergeRequestSchema = Schema.Struct({
   auto_merge_enabled: Schema.optional(Schema.NullOr(Schema.Boolean)),
   squash_on_merge: Schema.optional(Schema.NullOr(Schema.Boolean)),
   squash: Schema.optional(Schema.NullOr(Schema.Boolean)),
-  /** Only detail reads with include_diverged_commits_count return this expensive count. */
   diverged_commits_count: Schema.optional(Schema.NullOr(Schema.Int)),
   source_project_id: Schema.optional(Schema.NullOr(Schema.Int)),
   target_project_id: Schema.optional(Schema.NullOr(Schema.Int)),
-  /** Null on merge requests from the same project, where it means nothing. */
   allow_collaboration: Schema.optional(Schema.NullOr(Schema.Boolean)),
   diff_refs: Schema.optional(Schema.NullOr(RawMergeRequestDiffRefs)),
 });
@@ -236,23 +231,16 @@ export interface GitLabMergeRequestDetail extends GitLabMergeRequestListItem {
   readonly reviewers: ReadonlyArray<PullRequestActor>;
   readonly checks: ReadonlyArray<PullRequestCheck>;
   readonly viewerCanMerge: boolean;
-  /** Read only for a closed or merged merge request; absent on an open one. */
   readonly viewerCanDeleteBranch?: boolean;
-  /** Set by the detail read, which asks GraphQL; REST carries no label permission. */
   readonly viewerCanEditLabels?: boolean;
-  /** Every reviewer id, even one without a username to show, since writes replace the set. */
   readonly reviewerIds: ReadonlyArray<number>;
-  /** The candidate list leads with these, since one page of project users need not reach them. */
   readonly reviewerUsers: ReadonlyArray<PullRequestActor & { readonly id: number }>;
   readonly autoMergeEnabled?: boolean;
   readonly autoMergeMethod?: PullRequestMergeMethod;
-  /** Absent means not counted, not up to date. */
   readonly divergedCommits?: number;
   readonly headSha?: string;
   readonly diffRefs?: GitLabDiffRefs;
-  /** On a fork the pipeline often belongs to the source project, not the target. */
   readonly headPipeline?: { readonly id: number; readonly projectId: number };
-  /** Whether target maintainers may push to the source branch. Only set on merge requests from forks. */
   readonly maintainerCanModify?: boolean;
   readonly viewerCanEditMaintainerEdits?: boolean;
 }
@@ -443,11 +431,6 @@ const RawPipelineStagesSchema = Schema.Struct({
 
 const decodePipelineStages = decodeJsonResult(RawPipelineStagesSchema);
 
-/**
- * The head pipeline as one check per job, named after its stage. A stage whose jobs GitLab did
- * not list whole stays one check with GitLab's stage status. Null where there are no stages to
- * show, or GitLab returned only some of them, so the caller keeps the single pipeline check.
- */
 export function decodePipelineStageChecksJson(
   raw: string,
   origin: string,
@@ -457,7 +440,6 @@ export function decodePipelineStageChecksJson(
     return Result.fail(decoded.failure);
   }
   const pipeline = decoded.success.data?.project?.mergeRequest?.headPipeline;
-  // Any stage left out could be the failed one, so a partial list is no list.
   if (
     (decoded.success.errors?.length ?? 0) > 0 ||
     pipeline?.stages?.pageInfo?.hasNextPage === true ||
@@ -486,12 +468,10 @@ export function decodePipelineStageChecksJson(
     }
     for (const job of jobs) {
       if (job === null || job.retried === true) continue;
-      // A trigger job reads as its downstream pipeline, as `decodeTriggerJobChecksJson` explains.
       const downstream = job.downstreamPipeline;
       const status = toPipelineStatus(downstream ? downstream.status : job.status);
       checks.push({
         name: `${name} / ${trimmed(job.name)}`,
-        // The same reading as `manual`: GitLab was told this failure does not fail the pipeline.
         status: status === "failure" && job.allowFailure === true ? "neutral" : status,
         description: downstream ? "Downstream pipeline" : trimmed(job.detailedStatus?.label),
         url: link(trimmed(downstream ? downstream.path : job.webPath)),
@@ -608,7 +588,6 @@ type DecodeFailure = Cause.Cause<Schema.SchemaError>;
 
 export interface GitLabProjectUsers {
   readonly candidates: ReadonlyArray<PullRequestReviewerCandidate>;
-  /** Count before decoding to avoid ending pagination on skipped rows. */
   readonly rawCount: number;
 }
 
@@ -651,11 +630,6 @@ export interface GitLabTriggerJobChecks {
   readonly rawCount: number;
 }
 
-/**
- * Without `strategy: depend` a trigger job succeeds as soon as it starts its downstream
- * pipeline, so the head pipeline stays green when that pipeline fails. Each row carries the
- * downstream pipeline's own status instead of the trigger job's.
- */
 export function decodeTriggerJobChecksJson(
   raw: string,
 ): Result.Result<GitLabTriggerJobChecks, DecodeFailure> {
@@ -673,7 +647,6 @@ export function decodeTriggerJobChecksJson(
     const status = toPipelineStatus(downstream.status);
     checks.push({
       name,
-      // The same reading as `manual`: GitLab was told this failure does not fail the pipeline.
       status: status === "failure" && job.value.allow_failure === true ? "neutral" : status,
       description: "Downstream pipeline",
       url: trimmed(downstream.web_url),
@@ -719,7 +692,6 @@ const RawReferenceSchema = Schema.Struct({
 });
 const decodeReferenceEntry = Schema.decodeUnknownExit(RawReferenceSchema);
 
-/** A list of issues (`#`) or merge requests (`!`), as composers reference them. */
 export function decodeReferenceCandidatesJson(
   raw: string,
   kind: PullRequestReferenceCandidate["kind"],
@@ -818,9 +790,7 @@ export interface GitLabDiffRefs {
 
 export interface GitLabDiscussions {
   readonly threads: ReadonlyArray<PullRequestConversationThread>;
-  /** GitLab moves a thread onto each new diff that still has its line; this is the last one. */
   readonly diffRefsByThreadId: ReadonlyMap<string, GitLabDiffRefs>;
-  /** First notes of unresolved discussions on the MR itself rather than a diff line. */
   readonly overviewFindingIds: ReadonlyArray<string>;
   readonly rawCount: number;
 }
@@ -854,7 +824,6 @@ export function decodeDiscussionsJson(
     }));
     const position = root.position;
     if (!position) {
-      // A thread started on the overview: resolvable, unlike a single comment.
       if (root.resolvable !== true) continue;
       if (root.resolved !== true) overviewFindingIds.push(String(root.id));
       threads.push({
@@ -921,7 +890,6 @@ export interface GitLabRevertTarget {
   readonly merged: boolean;
   readonly title: string;
   readonly targetBranch: string;
-  /** Null for a fast-forward merge without squash, which records neither SHA. */
   readonly commitSha: string | null;
 }
 
@@ -1032,7 +1000,6 @@ export interface GitLabMergeRequestPatch {
   readonly patch: string;
   readonly truncated: boolean;
   readonly rawCount: number;
-  /** Files GitLab sent without their diff because they are too large or collapsed. */
   readonly withheldPaths: ReadonlyArray<string>;
 }
 
@@ -1046,7 +1013,6 @@ export function decodeMergeRequestDiffsJson(
   return Result.succeed(mergeRequestPatch(decoded.success));
 }
 
-/** Older GitLab instances return all files in a non-paginated merge request wrapper. */
 export function decodeMergeRequestChangesJson(
   raw: string,
 ): Result.Result<GitLabMergeRequestPatch, DecodeFailure> {
@@ -1085,7 +1051,6 @@ function mergeRequestPatch(entries: ReadonlyArray<unknown>): GitLabMergeRequestP
       ...(value.deleted_file === true ? [`deleted file mode ${value.a_mode ?? "100644"}`] : []),
       ...(value.renamed_file === true
         ? [
-            // GitLab has no similarity score; Pierre needs this header to keep the rename.
             `similarity index ${hunks.length > 0 || value.too_large === true || value.collapsed === true ? 0 : 100}%`,
             `rename from ${quoteGitPatchPath(value.old_path)}`,
             `rename to ${quoteGitPatchPath(value.new_path)}`,
@@ -1192,7 +1157,6 @@ const RawAwardEmojiPageSchema = Schema.Struct({
                           ),
                         ),
                         resolved: Schema.optional(Schema.NullOr(Schema.Boolean)),
-                        // REST note authors carry no bot flag; GraphQL's does.
                         author: Schema.optional(
                           Schema.NullOr(
                             Schema.Struct({
@@ -1247,10 +1211,6 @@ function toReactions(
   );
 }
 
-/**
- * Resolving a thread moves lastEditedAt on every note in it; only lastEditedBy marks a text
- * edit, and a resolved note's stamp may be the resolve rather than that edit.
- */
 function textEditedAt(
   note: {
     readonly lastEditedAt?: string | null | undefined;
@@ -1324,7 +1284,6 @@ const decodeAward = Schema.decodeUnknownExit(RawAwardSchema);
 
 type GitLabAward = typeof RawAwardSchema.Type;
 
-/** A page of REST `award_emoji`; a row that cannot be read is skipped. */
 export function decodeAwardListJson(
   raw: string,
 ): Result.Result<ReadonlyArray<GitLabAward>, DecodeFailure> {
@@ -1408,7 +1367,6 @@ const RawRepositoryBlobsSchema = Schema.Struct({
 
 const decodeRepositoryBlobs = decodeJsonResult(RawRepositoryBlobsSchema);
 
-/** Null means unknown, not deleted; preserve viewed marks. */
 export function decodeRepositoryBlobsJson(
   raw: string,
 ): Result.Result<ReadonlyMap<string, string> | null, DecodeFailure> {
@@ -1420,7 +1378,6 @@ export function decodeRepositoryBlobsJson(
   if (nodes === undefined || nodes === null) return Result.succeed(null);
   const blobs = new Map<string, string>();
   for (const node of nodes) {
-    // Preserve path whitespace so blob-map keys match the caller's exact filenames.
     const path = node?.path;
     const oid = trimmed(node?.oid);
     if (path === undefined || path === null || path.length === 0 || oid === null) continue;
@@ -1471,9 +1428,7 @@ export interface GitLabSourceBranch {
   readonly open: boolean;
   readonly branch: string;
   readonly headSha: string | null;
-  /** Null when the source project is gone or hidden from the viewer, as a deleted fork is. */
   readonly sourceProject: string | null;
-  /** GitLab's own answer: false once the branch is gone, protected, or out of the viewer's reach. */
   readonly canDelete: boolean;
 }
 
@@ -1484,7 +1439,6 @@ export function decodeSourceBranchJson(
     const mergeRequest = decoded.data.project?.mergeRequest;
     if (mergeRequest == null) return null;
     return {
-      // `locked` is GitLab's transient state while a merge runs, so only these two are settled.
       open: mergeRequest.state !== "merged" && mergeRequest.state !== "closed",
       branch: mergeRequest.sourceBranch,
       headSha: trimmed(mergeRequest.diffHeadSha),
@@ -1530,7 +1484,6 @@ export const MERGE_MESSAGES_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!
 }`;
 
 const RawMergeMessagesSchema = Schema.Struct({
-  // A field that errored reads as null, which must not pass for an absent template.
   errors: Schema.optionalKey(Schema.Never),
   data: Schema.Struct({
     project: Schema.NullOr(
@@ -1554,11 +1507,9 @@ export interface GitLabMergeMessages {
   readonly title: string | null;
   readonly merge: string | null;
   readonly squash: string | null;
-  /** GitLab squashes when the project always does or the merge request asks to. */
   readonly squashOnMerge: boolean;
 }
 
-/** The messages GitLab would write from the project's merge and squash templates. */
 export function decodeMergeMessagesJson(
   raw: string,
 ): Result.Result<GitLabMergeMessages, DecodeFailure> {
@@ -1573,7 +1524,6 @@ export function decodeMergeMessagesJson(
   });
 }
 
-/** What a listed merge request needs beyond REST: its approval, reviewer and pipeline state. */
 const LIST_STATE_GRAPHQL_FIELDS = `iid approved approvedBy(first: 1) { nodes { username } }
   reviewers(first: 20) { nodes { username mergeRequestInteraction { reviewState } } }
   headPipeline { status }`;
@@ -1648,7 +1598,6 @@ const RawListStatesSchema = Schema.Struct({
 const decodeListStates = decodeJsonResult(RawListStatesSchema);
 
 export interface GitLabMergeRequestListState {
-  /** Absent when the approval state can't be judged. */
   readonly reviewDecision?: PullRequestReviewDecision | null;
   readonly checksState: PullRequestChecksState | null;
 }
@@ -1668,12 +1617,6 @@ function toChecksState(pipelineStatus: string | null | undefined): PullRequestCh
   }
 }
 
-/**
- * Only Enterprise Edition holds `approved` to the project's approval rules, so an unapproved
- * merge request there still needs review even when someone, such as a bot, approved it.
- * Community Edition reports `approved` once anyone approves and requires no review.
- * A reviewer asking for changes outranks both, as it does on GitHub.
- */
 function toListState(
   node: typeof RawListStateNodeSchema.Type,
   enterprise: boolean | null | undefined,
@@ -1722,7 +1665,6 @@ export function decodeListStatesJson(
   return Result.succeed(states);
 }
 
-/** The fields a listed merge request needs, so one GraphQL read stands in for REST and states. */
 export const LIST_ITEM_GRAPHQL_FIELDS = `${LIST_STATE_GRAPHQL_FIELDS}
   title webUrl state draft createdAt updatedAt mergedAt sourceBranch targetBranch
   conflicts mergeStatusEnum author { username name avatarUrl } labels(first: 100) { nodes { title color description } }`;
@@ -1770,7 +1712,6 @@ const RawGraphqlListNodeSchema = Schema.Struct({
   ),
 });
 
-// GitLab answers `project: null` for a project the reader cannot see, which REST reports as an error.
 const RawGraphqlListSchema = Schema.Struct({
   data: Schema.Struct({
     metadata: RawMetadataSchema,
@@ -1792,7 +1733,6 @@ const decodeGraphqlListNode = Schema.decodeUnknownExit(RawGraphqlListNodeSchema)
 export interface GitLabMergeRequestGraphqlPage {
   readonly items: ReadonlyArray<GitLabMergeRequestListItem>;
   readonly states: ReadonlyMap<number, GitLabMergeRequestListState>;
-  /** Count before decoding, so a page of rows that fail to decode still moves on. */
   readonly rawCount: number;
   readonly hasNextPage: boolean;
   readonly endCursor: string | null;
@@ -1826,7 +1766,6 @@ export function decodeMergeRequestGraphqlListJson(
           : {
               username: node.author.username ?? "",
               name: node.author.name,
-              // GraphQL gives an uploaded avatar as a path on the instance; REST gives a full URL.
               avatar_url:
                 avatarUrl == null ? null : (URL.parse(avatarUrl, node.webUrl)?.toString() ?? null),
             },
@@ -1876,10 +1815,6 @@ const decodeServerVersion = decodeJsonResult(
   }),
 );
 
-/**
- * Whether the GraphQL merge request list takes every filter the REST list does: `search` came
- * last, in 17.9. An instance that hides its version keeps REST.
- */
 export function decodeGraphqlListSupportJson(raw: string): Result.Result<boolean, DecodeFailure> {
   const decoded = decodeServerVersion(raw);
   if (!Result.isSuccess(decoded)) {
@@ -1903,7 +1838,6 @@ const decodeMutationPayloads = decodeJsonResult(
   }),
 );
 
-/** GitLab answers a refused mutation with HTTP 200 and the reasons in each payload's `errors`. */
 export function decodeMutationErrorsJson(
   raw: string,
 ): Result.Result<ReadonlyArray<string>, DecodeFailure> {
@@ -1914,11 +1848,6 @@ export function decodeMutationErrorsJson(
   );
 }
 
-/**
- * Line counts for merge requests of one project. The REST listing carries no line counts, and
- * reading each diff to count them would cost a request per row, so GraphQL's per-merge-request
- * summary is asked for in one read instead.
- */
 export const MERGE_REQUEST_STATS_GRAPHQL_QUERY = `query($fullPath: ID!, $iids: [String!]) {
   project(fullPath: $fullPath) {
     mergeRequests(iids: $iids, first: 100) {
@@ -1952,10 +1881,6 @@ const RawMergeRequestStatsSchema = Schema.Struct({
 
 const decodeMergeRequestStats = decodeJsonResult(RawMergeRequestStatsSchema);
 
-/**
- * The counts by merge request number. A merge request GitLab returned no summary for is left
- * out rather than counted as zero, so its row keeps whatever it already showed.
- */
 export function decodeMergeRequestStatsJson(
   raw: string,
 ): Result.Result<
@@ -1975,10 +1900,6 @@ export function decodeMergeRequestStatsJson(
   return Result.succeed(stats);
 }
 
-/**
- * GitLab lets whoever may change a merge request's metadata set its labels. The labels ride along
- * because GET /merge_requests/:iid ignores `with_labels_details` and so carries no colours.
- */
 export const LABEL_PERMISSION_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!) {
   project(fullPath: $fullPath) {
     mergeRequest(iid: $iid) {
@@ -2051,12 +1972,6 @@ export function decodeLabelPermissionJson(
   });
 }
 
-/**
- * GitLab lets whoever can push to a fork's branch allow maintainer pushes, but once allowed the
- * target's maintainers can push too, so only the author may change it, as on GitHub. GitLab
- * drops the setting unless the source branch is unprotected and neither project is private
- * (`MergeRequest#collaborative_push_possible?`).
- */
 export const MAINTAINER_EDITS_PERMISSION_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!) {
   currentUser { username }
   project(fullPath: $fullPath) {
@@ -2112,7 +2027,6 @@ export function decodeMaintainerEditsPermissionJson(
   );
 }
 
-/** Per-file line counts for one merge request, which the code/tests/generated breakdown sorts. */
 export const MERGE_REQUEST_FILE_STATS_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!) {
   project(fullPath: $fullPath) {
     mergeRequest(iid: $iid) {
@@ -2141,10 +2055,6 @@ const decodeMergeRequestFileStats = decodeJsonResult(
   }),
 );
 
-/**
- * GitLab stops listing files past its diff limits while the summary still counts them all, so a
- * shorter list is reported as truncated rather than as a breakdown that misses lines.
- */
 export function decodeMergeRequestFileStatsJson(raw: string): Result.Result<
   {
     readonly files: ReadonlyArray<{
@@ -2166,12 +2076,6 @@ export function decodeMergeRequestFileStatsJson(raw: string): Result.Result<
   return Result.succeed({ files, truncated: fileCount === undefined || files.length < fileCount });
 }
 
-/**
- * One cheap read that tells a watch whether anything it reports on changed. Edits to comments
- * older than the newest 100 are missed here and left to the watch's periodic full reread.
- * Finished job counts move whenever one job settles while its pipeline still runs, and bridge
- * jobs are read because their downstream pipelines are checks of their own.
- */
 export const MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!) {
   project(fullPath: $fullPath) {
     mergeRequest(iid: $iid) {
@@ -2197,7 +2101,6 @@ export const MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY = `query($fullPath: I
 
 const PipelineIdentitySchema = Schema.Struct({ id: Schema.String, status: Schema.String });
 const JobCountSchema = Schema.NullOr(Schema.Struct({ count: Schema.Int }));
-// GitLab's connection `count` stops at its default limit and answers `limit + 1` above it.
 const JOB_COUNT_LIMIT = 1000;
 
 const decodeMergeRequestWatchFingerprint = decodeJsonResult(
@@ -2257,7 +2160,6 @@ const decodeMergeRequestWatchFingerprint = decodeJsonResult(
   }),
 );
 
-/** Null when GitLab returned no merge request, so the watch falls back to full reads. */
 export function decodeMergeRequestWatchFingerprintJson(
   raw: string,
 ): Result.Result<ProviderChangeRequestWatchFingerprint | null, DecodeFailure> {
@@ -2275,7 +2177,6 @@ export function decodeMergeRequestWatchFingerprintJson(
   const jobCounts = [pipeline?.succeeded, pipeline?.failed, pipeline?.stopped].map(
     (jobs) => jobs?.count ?? null,
   );
-  // Past a capped count or the first bridge page, a job can settle without moving the status.
   const seesEveryJob =
     pipeline?.jobs?.pageInfo.hasNextPage !== true &&
     jobCounts.every((count) => count === null || count <= JOB_COUNT_LIMIT);
@@ -2304,8 +2205,6 @@ export function decodeMergeRequestWatchFingerprintJson(
       bridges,
     ].join(" "),
     remarks: [mr.userNotesCount ?? "", newestEdit].join(" "),
-    // GraphQL never asks GitLab to recheck mergeability. The REST detail read does, but only for
-    // viewers who can update the merge request, so only they keep detail reads going until it settles.
     coversDetail:
       seesEveryJob &&
       (mr.conflicts ||

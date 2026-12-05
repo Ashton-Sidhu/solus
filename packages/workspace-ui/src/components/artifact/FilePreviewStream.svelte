@@ -83,9 +83,6 @@
     }
   `;
 
-  // Pierre owns file-editor search behavior inside its shadow root. Restyle that
-  // widget to the same geometry and visual language as Solus's shared FindBar;
-  // the editor's extra whole-word and regex controls remain available.
   const FILE_EDITOR_FIND_CSS = `
     :host {
       --diffs-editor-match-bg: var(--solus-diff-find-active-bg);
@@ -280,19 +277,11 @@
     isDark: boolean;
     isReadOnly?: boolean;
     line?: number;
-    /**
-     * Bumped by the caller each time a reveal is *requested*, so asking for the
-     * same file and line twice (walking search results in one file, clicking
-     * the same hit after dismissing it) scrolls and highlights again. Comparing
-     * `line` alone cannot see a repeated request.
-     */
     revealEpoch?: number;
     onSaveStateChange?: (state: FileSaveState) => void;
     onContentsChange?: (contents: string) => void;
     onContentsSaved?: (contents: string) => void;
-    /** Cmd/Ctrl-click or long press landed on an identifier. */
     onSymbolHit?: (hit: CodeSymbolHit) => void;
-    /** What SCIP can say about the identifier: it decides the hover affordance and whether a gesture opens the card. */
     symbolAvailability?: (hit: CodeSymbolHit) => Promise<CodeSymbolAvailability>;
   }
 
@@ -322,8 +311,6 @@
   const workspace = getWorkspaceContext();
   const sessions = getSessionRecords();
   const targetSessionId = $derived(ctx.session.sessionId);
-  // Review feedback belongs to the conversation; the tab is only how the
-  // tab-scoped comment helpers below address it.
   const targetTabId = $derived(workspace.tabIdForSession(targetSessionId) ?? "");
   const targetTab = $derived(workspace.tabs[targetTabId]);
   const targetSession = $derived(sessions.byId[targetSessionId]);
@@ -734,11 +721,6 @@
       if (disposed || !rootEl || fileInstance) return;
       void setDiffWorkerPoolTheme(isDark).then(() => {
         if (disposed || !rootEl || fileInstance) return;
-        // No worker pool: the shared diff pool's render options win over a
-        // File's per-instance options and it intentionally omits
-        // `useTokenTransformer`, which the @pierre/diffs editor requires for an
-        // editable AST. Rendering on the main thread honors our
-        // `useTokenTransformer: true` so the editor can attach and accept input.
         const persistedDraft = targetSession?.diffCommentDraft;
         if (persistedDraft?.filePath === commentPath) {
           draft.filePath = persistedDraft.filePath;

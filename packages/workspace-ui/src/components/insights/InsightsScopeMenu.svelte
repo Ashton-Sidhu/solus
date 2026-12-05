@@ -4,14 +4,8 @@
   import InsightsPill from "./InsightsPill.svelte";
   import type { InsightsOrganization } from "./lib/organization-insights";
 
-  /**
-   * Which turns the page reads, in the crumb after "Insights" (docs/user/insights.md):
-   * this machine, by its name, and, signed in, each organization the person belongs
-   * to. With no organization there is nothing to switch to, so the name is text.
-   */
   interface Props {
     organizations: InsightsOrganization[];
-    /** Null for this machine. */
     currentOrganizationId: string | null;
     machineName: string;
     onMachine: () => void;

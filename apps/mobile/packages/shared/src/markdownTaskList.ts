@@ -7,7 +7,6 @@ import { taskListMarkerOffset } from "./markdownTaskEdits.ts";
 
 const parser = unified().use(remarkParse).use(remarkGfm);
 
-/** Hard breaks as U+2028, as iOS draws them; soft breaks stay "\n". */
 function plainText(node: Nodes): string {
   if (node.type === "text" || node.type === "inlineCode") return node.value;
   if (node.type === "break" || (node.type === "html" && /^<br\b/i.test(node.value))) {
@@ -18,7 +17,6 @@ function plainText(node: Nodes): string {
 
 const lettersAndDigits = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, "");
 
-/** iOS sends the first paragraph whole. Android cuts it at a hard break, or any break with hard breaks on. */
 function renderedTexts(item: ListItem): string[] {
   const first = item.children[0];
   const text = first?.type === "paragraph" ? plainText(first) : "";
@@ -27,21 +25,15 @@ function renderedTexts(item: ListItem): string[] {
   );
 }
 
-// Native renderers give other top-level blocks (code, tables, quotes, media) their own views, and
-// each view numbers its tasks from 0. Lists, headings and rules share the text view around them.
+
 const sharedViewBlocks = new Set(["list", "heading", "thematicBreak"]);
 
-/**
- * Marker offset of the task a native checkbox tap names. Null unless exactly one task has that
- * text and state and could have that index under some split of the document into native views.
- */
 export function markdownTaskMarkerOffset(
   markdown: string,
   index: number,
   renderedText: string,
   checked: boolean,
 ): number | null {
-  // Native attachments replace their labels, so the remaining text could name another task.
   if (renderedText.includes("\uFFFC")) return null;
   const tasks: ListItem[] = [];
   const collect = (node: Nodes) => {

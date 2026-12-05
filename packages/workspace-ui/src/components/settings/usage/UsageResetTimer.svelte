@@ -22,8 +22,6 @@
 
   let now = $state(Date.now());
 
-  // Tick only this leaf text node on the shared 1s clock (which auto-pauses
-  // while the page is hidden) so parent charts and models do not recompute.
   $effect(() => {
     if (resetsAt === null || !Number.isFinite(resetsAt)) return;
     return liveActivityClock.subscribe((value) => {

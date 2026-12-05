@@ -2,10 +2,6 @@
   import MarkdownAlert from "../../ui/MarkdownAlert.svelte";
   import type { CallSheetFact } from "./lib/call-sheet";
 
-  /**
-   * The top of a call in the call sheet: its key facts in one row, then its
-   * error as a callout band with the stack under it.
-   */
   interface Props {
     facts: CallSheetFact[];
     error: string | null;
@@ -27,7 +23,6 @@
     {/each}
   </dl>
   {#if error}
-    <!-- An error is a callout band, not a tinted card. The integrator names this kind Error later. -->
     <div class="min-w-0 select-text" role="alert">
       <MarkdownAlert alertType="error">
         {#snippet content()}

@@ -1,6 +1,5 @@
 import type { Page } from '@playwright/test'
 
-/** Interactions with the tab strip and session sidebar. */
 export class SidebarPage {
   constructor(readonly page: Page) {}
 

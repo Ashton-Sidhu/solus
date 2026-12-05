@@ -24,7 +24,6 @@ import { MenuPopup } from "./MenuPopup";
 const SCREEN_MARGIN = 12;
 const ANCHOR_GAP = 6;
 
-// Freeze both snapshots at opening so keyboard and screen reflows cannot flip menu direction.
 type AnchorSnapshot = {
   readonly x: number;
   readonly y: number;
@@ -158,8 +157,6 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
   const [path, setPath] = useState<readonly MenuAction[]>([]);
   const [overlay, setOverlay] = useState<OverlayFrame | null>(null);
   const windowHinge = use(WindowHingeContext);
-  // State, not a ref: `open` reaches render-prop children, and the compiler
-  // bails out of the whole component when a ref might be read during render.
   const [anchorNode, setAnchorNode] = useState<ViewInstance | null>(null);
   const overlayRef = useRef<ViewInstance>(null);
 
@@ -170,7 +167,6 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
     setPath([]);
     setOverlay(null);
   };
-  // The in-window menu is pinned to the trigger's spot above the keyboard, which is stale once it hides.
   if (anchor?.keyboardWasVisible === true && !keyboardVisible) {
     close();
   }
@@ -187,8 +183,6 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
     });
   };
 
-  // Only the in-window (keyboard) presentation needs this; the native popup
-  // handles back itself.
   useHardwareBack(anchor?.keyboardWasVisible === true, () => {
     if (path.length > 0) {
       setPath((current) => current.slice(0, -1));
@@ -230,7 +224,6 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
           anchorY: local.y,
           anchorHeight: local.height,
           overlayHeight: overlay.height,
-          // This in-window menu preserves keyboard focus; subtract the IME area so its items remain tappable.
           keyboardInset: keyboardVisible ? keyboardHeight : 0,
           gap: ANCHOR_GAP,
           margin: SCREEN_MARGIN,
@@ -303,7 +296,6 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
             <Pressable accessible={false} className="absolute inset-0" onPress={close} />
             {local === null ? null : !anchor.keyboardWasVisible ? (
               <MenuPopup
-                // Compose aligns to the trigger's start if it fits; hinge-safe triggers keep menus on their side.
                 anchor={windowHinge ? { ...local, x: left, width: menuWidth } : local}
                 menuWidth={menuWidth}
                 actions={levelActions}
@@ -315,7 +307,6 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
               />
             ) : (
               <View
-                // No entering animation: it freezes this frame before the Compose host reports its size.
                 className="absolute overflow-hidden bg-card-alt shadow-md"
                 style={{
                   left,
@@ -324,9 +315,9 @@ export function AndroidAnchoredMenu(props: AndroidAnchoredMenuProps) {
                   ...verticalPlacement,
                 }}
               >
-                {/* Compose DropdownMenu takes focus; in-window editor menus preserve the keyboard. */}
+                { }
 
-                {/* The first item tap must act while the keyboard is open. */}
+                { }
                 <ScrollView
                   contentContainerStyle={{ paddingVertical: 7 * scale }}
                   bounces={false}

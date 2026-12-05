@@ -44,7 +44,6 @@ function AppSettingsSection() {
   const gt = useGT();
   const [checkState, setCheckState] = useState<{
     readonly state: AppUpdateCheckState;
-    // "Up to date" is a confirmation that fades back to idle.
     readonly settledUntil: number | null;
   }>({ state: "idle", settledUntil: null });
   const confirmationExpired = useDeadlinePassed(checkState.settledUntil);
@@ -54,10 +53,8 @@ function AppSettingsSection() {
   const hiddenUpdateTapCount = useRef(0);
 
   const version = Constants.expoConfig?.version ?? "0.0.0";
-  // Match app.config.ts's production fallback to avoid mislabeling builds as development.
   const variant = (Constants.expoConfig?.extra?.appVariant as string | undefined) ?? "production";
   const variantLabel = variant === "production" ? "" : capitalize(variant);
-  // EAS assigns build numbers remotely; only the installed binary knows its own.
   const build = Application.nativeBuildVersion;
   const versionWithBuild = build ? `${version} (${build})` : version;
   const versionLabel = variantLabel ? `${versionWithBuild} · ${variantLabel}` : versionWithBuild;
@@ -66,10 +63,8 @@ function AppSettingsSection() {
     updateState === "checking" || updateState === "downloading" || updateState === "restarting";
 
   async function checkForUpdate() {
-    // disabled updates next render; the ref blocks same-frame double taps.
     if (updateInFlight.current) return;
     updateInFlight.current = true;
-    // Failures arrive through onFailure; the settled result only matters for unlocking.
     await settlePromise(() =>
       runAppUpdateCheck({
         applyMode: "immediate",

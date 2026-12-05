@@ -3,7 +3,6 @@ import { Pressable } from "react-native";
 
 import { SymbolView } from "./AppSymbol";
 
-/** Eye toggle that shows or hides a secret field's typed text. */
 export function SecretRevealButton(props: {
   readonly revealed: boolean;
   readonly onPress: () => void;

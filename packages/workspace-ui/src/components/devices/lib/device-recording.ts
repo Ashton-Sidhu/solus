@@ -1,4 +1,3 @@
-// Capture the upright device pixels from the preview that already owns the stream.
 const RECORDING_TYPES = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp8', 'video/webm', 'video/mp4']
 const MAX_RECORDING_BYTES = 128 * 1024 * 1024
 
@@ -28,7 +27,6 @@ export function recordDeviceScreen(canvas: HTMLCanvasElement, mimeType: string, 
       complete(failed || !bytes ? new Error('The device recording could not be saved.') : new Blob(chunks, { type: recorder.mimeType }))
     }
     recorder.start(1000)
-    // An idle simulator may not send another frame before Stop.
     canvas.getContext('2d')?.drawImage(canvas, 0, 0)
     return stop
   } catch (error) {

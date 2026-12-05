@@ -26,26 +26,16 @@ SOFTWARE.
 
 import { paintOps, type Box, type DrawOp } from "./table-png-paint";
 
-/*
- * Paints a rendered table onto a canvas from the layout the browser has already computed: one
- * read pass over the table (computed styles and client rects, no DOM writes), then plain canvas
- * draws and an asynchronous PNG encode. Nothing is cloned, no styles are inlined, and nothing is
- * laid out a second time, as an SVG <foreignObject> snapshot would.
- */
 
-/** Space around the table, in CSS pixels, so the outer columns are not cut at the image edge. */
 const MARGIN = 16;
 const MAX_SCALE = 3;
-/** iOS Safari's canvas area limit. A larger table is drawn at a lower scale to fit. */
 const MAX_CANVAS_AREA = 16_777_216;
 const MAX_CANVAS_SIDE = 16_384;
 const ELLIPSIS = "…";
-/** Stands in for "no clip" on the axis an `overflow-x`/`overflow-y` box leaves visible. */
 const UNBOUNDED = 1e6;
 const XLINK_NAMESPACE = "http://www.w3.org/1999/xlink";
 
 interface Ellipsis {
-  /** The content edge that text must not cross. */
   readonly right: number;
   done: boolean;
 }
@@ -53,9 +43,7 @@ interface Ellipsis {
 interface Scope {
   readonly style: CSSStyleDeclaration;
   readonly alpha: number;
-  /** Inside an inline-level box: painted with the text, after every block background. */
   readonly inline: boolean;
-  /** Decorations propagate to descendant text without being inherited in computed style. */
   readonly decorations: readonly CSSStyleDeclaration[];
   readonly ellipsis: Ellipsis | null;
 }
@@ -71,7 +59,6 @@ function isOpaque(color: string): boolean {
 }
 
 function canvasFont(style: CSSStyleDeclaration): string {
-  // Canvas fonts take a keyword for oblique, not an angle.
   const fontStyle = style.fontStyle.startsWith("oblique") ? "oblique" : style.fontStyle;
   return `${fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
 }
@@ -93,7 +80,6 @@ function cornerRadius(value: string, box: Box): number {
 }
 
 function isHidden(style: CSSStyleDeclaration): boolean {
-  // This also excludes visually hidden labels inside inline controls.
   return style.display === "none" || style.clipPath !== "none" ||
     (style.clip !== "" && style.clip !== "auto");
 }
@@ -107,14 +93,11 @@ function textDecorations(style: CSSStyleDeclaration, parent: Scope | null) {
   return style.textDecorationLine === "none" ? inherited : [...inherited, style];
 }
 
-/** Copies a rendered `<table>` (and the backdrop behind it) into a PNG. */
 export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
-  // A detached table measures 0 x 0 and would copy an empty image over the clipboard.
   if (!table.isConnected) throw new Error("The table left the page before it was drawn.");
   const document = table.ownerDocument;
   const view = document.defaultView;
   if (!view) throw new Error("The table has no window.");
-  // Measure the table itself. The scroll wrapper clips it on screen only.
   const bounds = table.getBoundingClientRect();
   if (bounds.width <= 0 || bounds.height <= 0) throw new Error("The table has no layout.");
   const width = bounds.width + MARGIN * 2;
@@ -126,7 +109,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
     MAX_CANVAS_SIDE / height,
     Math.sqrt(MAX_CANVAS_AREA / (width * height)),
   );
-  // Rounding down keeps the canvas inside both caps; at most a pixel of margin is lost.
   const pixelWidth = Math.max(1, Math.floor(width * scale));
   const pixelHeight = Math.max(1, Math.floor(height * scale));
   const canvas = globalThis.OffscreenCanvas
@@ -146,7 +128,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
     height: rect.height,
   });
 
-  // CSS paints block backgrounds and borders before inline content, whatever the tree order.
   const blockOps: DrawOp[] = [];
   const contentOps: DrawOp[] = [];
   const objectUrls: string[] = [];
@@ -168,7 +149,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
     return metrics;
   };
 
-  /** A text rect is its line box or its content area; the baseline sits the same in both. */
   const baselineIn = (rect: DOMRect, font: string) => {
     const { ascent, descent } = metricsFor(font);
     return rect.top - originY + (rect.height - ascent - descent) / 2 + ascent;
@@ -230,7 +210,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
     });
   };
 
-  /** A word broken across lines is drawn one line at a time. */
   const pushBrokenWord = (node: Text, offset: number, word: string, scope: Scope) => {
     graphemes ??= new Intl.Segmenter(undefined, { granularity: "grapheme" });
     let run = "";
@@ -250,7 +229,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
     if (runRect && run) pushText(run, runRect, scope);
   };
 
-  /** Draws the longest prefix that fits before the ellipsis, as `text-overflow` does. */
   const pushTruncated = (node: Text, start: number, end: number, scope: Scope, right: number) => {
     context.font = canvasFont(scope.style);
     const limit = right - context.measureText(ELLIPSIS).width;
@@ -269,7 +247,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
         high = middle - 1;
       }
     }
-    // Never end on half of a surrogate pair.
     if (low > start && /[\uD800-\uDBFF]/.test(node.data[low - 1] ?? "")) low -= 1;
     range.setEnd(node, Math.max(low, start + 1));
     const lineRect = range.getBoundingClientRect();
@@ -339,7 +316,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
     const text = PRESERVED_SPACES.test(style.whiteSpace)
       ? slice
       : slice.replace(/[ \t\n\r\f]+/g, " ");
-    // Chromium adds a rect for the part an ellipsis leaves visible, so a cut line has two.
     if (
       ellipsis &&
       style.direction !== "rtl" &&
@@ -351,7 +327,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
     } else if (rects.length === 1 && !/[\t\n\r\f]/.test(text)) {
       pushText(text, firstRect, scope);
     } else {
-      // Wrapped lines, bidi runs, and tabs: place each word where layout put it.
       for (const match of slice.matchAll(/\S+/g)) {
         const wordStart = start + match.index;
         range.setStart(node, wordStart);
@@ -371,7 +346,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
     if (rect.width <= 0 || rect.height <= 0) return;
     const clone = svg.cloneNode(true);
     if (!(clone instanceof view.SVGSVGElement)) return;
-    // Sprite icons point at a shared <symbol> elsewhere in the document; carry it along.
     const defs = document.createElementNS(svg.namespaceURI, "defs");
     const copied = new Set<string>();
     const pending = [...clone.querySelectorAll("use")];
@@ -391,7 +365,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
     if (!clone.hasAttribute("viewBox")) {
       clone.setAttribute("viewBox", `0 0 ${rect.width} ${rect.height}`);
     }
-    // Rasterize at the output scale so icons stay sharp.
     clone.setAttribute("width", String(rect.width * scale));
     clone.setAttribute("height", String(rect.height * scale));
     clone.style.color = style.color;
@@ -421,7 +394,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
     const width = box.width - inset("Left") - inset("Right");
     const height = box.height - inset("Top") - inset("Bottom");
     if (width <= 0 || height <= 0) return;
-    // Capture the current source. If it would taint the PNG, omit that image.
     const captured = createImageBitmap(image, {
       resizeWidth: Math.max(1, Math.ceil(width * scale)),
       resizeHeight: Math.max(1, Math.ceil(height * scale)),
@@ -501,7 +473,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
 
     const clip = overflowClip(element, style);
     if (clip) {
-      // Both passes: a clipped block's descendants can be block boxes too.
       blockOps.push({ kind: "clip", box: clip.box });
       contentOps.push({ kind: "clip", box: clip.box });
     }
@@ -518,7 +489,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
     }
   };
 
-  // The backdrop: the nearest opaque background behind the table and every layer above it.
   const backdrops: string[] = [];
   for (let element = table.parentElement; element; element = element.parentElement) {
     const color = view.getComputedStyle(element).backgroundColor;
@@ -533,7 +503,6 @@ export async function renderTablePng(table: HTMLTableElement): Promise<Blob> {
       contentOps.map((op) => (op.kind === "image" ? op.image : null)),
     );
 
-    // In device pixels: the canvas rounds its size, and a scaled fill could leave its last row half covered.
     context.fillStyle = "#fff";
     context.fillRect(0, 0, canvas.width, canvas.height);
     for (const color of backdrops.toReversed()) {

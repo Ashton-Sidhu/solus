@@ -4,16 +4,11 @@
   import { PAGE_GHOST_BTN } from "../../lib/page-chrome";
   import { cn } from "@solus/workspace-ui/lib/utils.js";
 
-  /** Borderless sort trigger + listbox dropdown for command bars. */
   interface Props {
-    /** A `count` is listed beside the option in the menu, never on the trigger —
-     *  the trigger names the choice, the menu says how much each one holds. */
     options: { value: T; label: string; count?: number }[];
     value: T;
     ariaLabel?: string;
-    /** Overrides on the trigger — e.g. the PR bar's filled 32px form. */
     class?: string;
-    /** Overrides on the menu — widen it when the labels are long. */
     contentClass?: string;
   }
   let {

@@ -12,7 +12,6 @@ function validatedPullRequestUrl(value: string, number: number): string {
   return parsed.url
 }
 
-/** Resolve and validate one canonical PR URL without changing local git state. */
 export async function resolvePullRequestUrl(cwd: string, number: number): Promise<string> {
   const log = createLogger('main', 'pull-request-url').child({ cwd, prNumber: number })
   const repo = await resolveRepoRef(cwd)

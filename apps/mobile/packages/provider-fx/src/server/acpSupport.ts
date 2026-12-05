@@ -25,7 +25,6 @@ import {
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 export const FX_DRIVER_KIND = ProviderDriverKind.make("fx");
-/** T3's slug for "Default": the model `fx status` reports, never an fx model id. */
 export const FX_DEFAULT_MODEL_SLUG = "default";
 const FX_PROVIDER_CONFIG_ID = "provider";
 const FX_MODEL_CONFIG_ID = "model";
@@ -53,16 +52,12 @@ export const FX_EFFORT_OPTION_DESCRIPTOR: ProviderOptionDescriptor = {
   })),
 };
 
-/** Every fx offers these; the provider snapshot adds Full access where `fx status` lists `full-access`. */
 export const FX_SUPPORTED_RUNTIME_MODES = [
   "approval-required",
   "auto",
 ] as const satisfies ReadonlyArray<RuntimeMode>;
-/** fx 0.0.14+; fx 0.0.13 has no such mode. */
 export const FX_FULL_ACCESS_MODE_ID = "full-access";
-/** fx 0.0.13 answers a cancelled prompt with `stopReason: cancelled`. */
 export const FX_ACP_CANCEL_BEHAVIOR = "wait-for-prompt" as const;
-/** fx inherits the user's `~/.fx/mcp.json` servers only when session setup asks for them. */
 export const FX_SESSION_META = { fx: { profileMcpServers: true } };
 
 const isCancelledFxCommand = Schema.is(
@@ -110,18 +105,12 @@ export function fxToolCallWasCancelled(payload: unknown): boolean {
   ) {
     return true;
   }
-  // fx also uses indeterminate status for real failures, whose error JSON can be clipped.
   return (
     isCancelledFxCommand(payload) &&
     texts.every((text) => text === undefined || !/^\s*\{\s*"error"\s*:/.test(text))
   );
 }
 
-/**
- * Supervised runs fx's `ask` mode, Auto its automatic review and Full access
- * its `full-access`. An explicit approval or sandbox policy runs `ask`, so it
- * never launches a mode that performs writes the policy meant to confine.
- */
 export function fxSessionModeForPolicy(
   policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
 ): "ask" | "auto" | typeof FX_FULL_ACCESS_MODE_ID {
@@ -136,10 +125,6 @@ export function fxSessionModeForPolicy(
   }
 }
 
-/**
- * In automatic review fx asks only about what it refused itself, so every
- * prompt reaches the user. Full access answers by the shared ACP policy.
- */
 export function fxPermissionDisposition(
   policy: ProviderAdapter.ProviderAdapterV2RuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,
@@ -154,12 +139,6 @@ export function fxPermissionDisposition(
   }
 }
 
-/**
- * fx's id for a requested mode, first advertised match wins. fx 0.0.13 calls
- * automatic review `code`; fx after vercel-labs/fx#1189 calls it `auto`.
- * `code` is also accepted as a request because the shared plan restore
- * passes a session's saved mode id back.
- */
 function fxModeId(requested: string, advertised: ReadonlyArray<string>): string | undefined {
   const candidates =
     requested === "ask" || requested === FX_FULL_ACCESS_MODE_ID
@@ -170,12 +149,6 @@ function fxModeId(requested: string, advertised: ReadonlyArray<string>): string 
   return candidates.find((id) => advertised.includes(id));
 }
 
-/**
- * fx 0.0.13 reports `ask` on a new or loaded session but enforces its saved
- * default until a client writes the mode, and the runtime skips writes that
- * match the reported mode. So the first write after start or load always goes
- * out. A mode fx does not advertise fails before anything is sent.
- */
 export function withFxSessionMode(
   runtime: AcpSessionRuntime.AcpSessionRuntime["Service"],
 ): AcpSessionRuntime.AcpSessionRuntime["Service"] {
@@ -222,23 +195,19 @@ export function withFxSessionMode(
         configId: FX_MODE_CONFIG_ID,
         value: target,
       });
-      // Only a write fx took counts, so a retried setup sends it again.
       pendingSessionId = undefined;
       return {};
     }),
   };
 }
 
-/** A model on one fx backend (`gateway`, `codex`, `grok`, or a configured endpoint's id). */
 export interface FxModelChoice {
   readonly backend: string | undefined;
   readonly model: string;
 }
 
-/** fx backend ids never contain `:`, so the first one ends the backend. */
 export const fxModelSlug = (backend: string, model: string) => `${backend}:${model}`;
 
-/** A slug without a known backend is a model id for the session's current backend. */
 function parseFxModelSlug(slug: string, backends: ReadonlyArray<string>): FxModelChoice {
   const separator = slug.indexOf(":");
   const backend = separator > 0 ? slug.slice(0, separator) : undefined;
@@ -255,7 +224,6 @@ const selectOption = (
   return option?.type === "select" ? option : undefined;
 };
 
-/** fx's model catalog changes with its backend, so it must be read after the provider write. */
 export const applyFxModelSelection = Effect.fn("applyFxModelSelection")(function* (
   runtime: Pick<
     AcpSessionRuntime.AcpSessionRuntime["Service"],
@@ -323,7 +291,6 @@ export const applyFxModelSelection = Effect.fn("applyFxModelSelection")(function
   );
 });
 
-/** The shared option loop writes a stored effort; a thread without one starts at medium. */
 export const applyFxEffortDefault = Effect.fn("applyFxEffortDefault")(function* (
   runtime: AcpSessionRuntime.AcpSessionRuntime["Service"],
   modelSelection: ModelSelection,

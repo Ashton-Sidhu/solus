@@ -1,7 +1,4 @@
 <script lang="ts">
-  /** The pairing act, as rows inside a `SettingsSection`: an invitation to
-   *  generate a code, and then the live code with its QR and direct links.
-   *  Shown on Settings › Sharing & access to the host's local owner. */
   import {
     RefreshCw as ArrowsClockwiseIcon,
     Check as CheckIcon,
@@ -29,7 +26,6 @@
   const connections = connectionsStore;
   let copiedField = $state<string | null>(null);
 
-  // A link from elsewhere ("Show the code on <name>", "Show pairing code") asks for a code here once.
   $effect(() => {
     if (pairCodeRequest.serverId !== serverId) return;
     untrack(() => { if (pairCodeRequest.take(serverId)) void connections.generatePairToken(serverId); });

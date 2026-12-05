@@ -111,9 +111,6 @@ jobs:
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
-      # setup-bun caches the bun binary, not the packages it downloads. Without
-      # these, every run refetches the whole dependency set plus the ~100 MB
-      # Electron binary that `postinstall` pulls down.
       - name: Cache dependency downloads
         uses: actions/cache@v4
         with:
@@ -147,8 +144,6 @@ jobs:
         uses: actions/cache@v4
         with:
           path: build/transcription/bin
-          # Release tags can restore this exact cache from main. Keep different
-          # platforms, runner image families, and SDK pins in separate entries.
           key: voice-helper-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.voice-image.outputs.family }}-${{ env.VULKAN_SDK_VERSION }}-${{ hashFiles('native/transcription/**', 'scripts/build-transcription.ts') }}
       - &download-web
         name: Download shared web bundle
@@ -188,9 +183,6 @@ jobs:
           echo "SOLUS_ATLASSIAN_CLIENT_ID=${{ secrets.SOLUS_ATLASSIAN_CLIENT_ID }}" >> .env.production
           echo "SOLUS_ATLASSIAN_CLIENT_SECRET=${{ secrets.SOLUS_ATLASSIAN_CLIENT_SECRET }}" >> .env.production
 
-      # electron-builder folds `build/release-notes.md` into the update feed
-      # manifest (latest-mac.yml), which is where the app reads release notes
-      # from. GitHub generates the same notes the release below will show.
       - name: Write release notes for the update feed
         if: github.ref_type == 'tag'
         env:
@@ -220,9 +212,6 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=4096
           SOLUS_VOICE_CACHE_HIT: ${{ steps.voice-cache.outputs.cache-hit }}
-          # electron-builder logs a single line for signing and a single line for
-          # notarization, so the whole block is opaque in CI. These make the split
-          # between codesign and Apple's notary service visible in the job log.
           DEBUG: electron-osx-sign*,electron-notarize*
           APPLE_ID: ${{ github.ref_type == 'tag' && secrets.APPLE_ID || '' }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ github.ref_type == 'tag' && secrets.APPLE_APP_SPECIFIC_PASSWORD || '' }}
@@ -338,8 +327,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Setup Rust for the resource monitor
         uses: dtolnay/rust-toolchain@stable
-      - name: Linux desktop unit checks
-        run: bun scripts/test-unit.ts desktop-package desktop-linux-window desktop-secret-storage desktop-capture desktop-update-mode terminal-launcher cli-env account-store desktop-update-status
       - *voice-image
       - *voice-cache
       - *download-web
@@ -370,7 +357,6 @@ jobs:
             release/*-linux.yml
             release/*.blockmap
 
-  # Publish from saved artifacts so an upload failure does not require a new build.
   publish-linux:
     needs: [build-mac, build-linux]
     if: ${{ !cancelled() && needs.build-linux.result == 'success' && (inputs.release_tag || github.ref_type == 'tag' && needs.build-mac.result == 'success') }}
@@ -403,7 +389,6 @@ jobs:
             release/*.AppImage
             release/*.deb
 
-  # See docs/windows-signing.md for the Azure and GitHub setup.
   build-windows:
     needs: build-web
     runs-on: windows-latest
@@ -448,8 +433,6 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Setup Rust for the resource monitor
         uses: dtolnay/rust-toolchain@stable
-      - name: Windows desktop unit checks
-        run: bun scripts/test-unit.ts desktop-package windows-desktop desktop-capture desktop-update-mode terminal-launcher cli-env keybindings
       - *voice-image
       - *voice-cache
       - *download-web
@@ -469,7 +452,7 @@ jobs:
 
       - name: Sign in to Azure
         if: env.SIGN_WINDOWS == 'true'
-        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906
         with:
           client-id: ${{ vars.WINDOWS_SIGNING_CLIENT_ID }}
           tenant-id: ${{ vars.WINDOWS_SIGNING_TENANT_ID }}

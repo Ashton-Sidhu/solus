@@ -7,14 +7,6 @@ import { issues } from './schema'
 import { taskSessions } from './task-sessions'
 import { database, type TaskCategoryChange } from './task-store'
 
-/**
- * A finished task ends the work of its sessions, so each working session is
- * settled unless another task that is not finished still holds it. A task that
- * is not finished any more makes the sessions it settled active again. The
- * rule runs wherever a category can change: a write, a detail read, a source
- * read. A session of any organization follows the task, because the task has
- * none.
- */
 export async function settleTaskSessions(changes: readonly TaskCategoryChange[]): Promise<void> {
   for (const change of changes) {
     const wasFinished = change.from === 'done'
@@ -30,8 +22,6 @@ export async function settleTaskSessions(changes: readonly TaskCategoryChange[])
   }
 }
 
-/** Another task works on the session and is not finished. A task with no copy
- *  on this host is not known to be finished, so it holds the session. */
 async function heldByUnfinishedTask(sessionId: string, finishedTaskId: string): Promise<boolean> {
   const row = z.object({ issue_id: z.string() }).nullish().parse(await database().get(sql`
     SELECT resource_links.source_id AS issue_id FROM ${resourceLinks}

@@ -32,19 +32,14 @@
     const levels: number[] = []
     const scrolls = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-    // Resolve the color once per mount. `getComputedStyle` forces a style
-    // resolution, and the color doesn't change mid-loop.
     const resolvedColor = color.startsWith('var(')
       ? getComputedStyle(canvas).getPropertyValue(color.slice(4, -1).trim()).trim()
       : color
 
-    // Real levels scroll in from the right, one bar per sample. Silence stays a
-    // row of dots, so the meter never moves unless the mic hears something.
     const draw = (now: number) => {
       const w = canvas.width / dpr
       const h = canvas.height / dpr
       const target = rmsRef.current
-      // Snap up fast on attack, ease down a touch slower so peaks stay legible.
       smoothRms += (target - smoothRms) * (target > smoothRms ? 0.5 : 0.18)
       if (now - lastSampleAt >= SAMPLE_MS) {
         lastSampleAt = now

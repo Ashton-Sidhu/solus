@@ -1,6 +1,5 @@
 "use strict";
 
-// Precede expo-widgets so its reverse-ordered mods create and wipe the target before assets are added.
 
 const path = require("path");
 const fs = require("fs");

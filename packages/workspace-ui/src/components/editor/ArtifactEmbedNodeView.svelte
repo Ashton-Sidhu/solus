@@ -8,20 +8,12 @@
   import SandboxFrame from "../artifact/SandboxFrame.svelte";
   import type { WorkEmbedSource } from "./lib/work-embed";
 
-  /**
-   * A live `artifact` work inside a document or a plan, loaded when it nears
-   * the viewport. The body is the sandbox frame.
-   */
   interface Props {
     workId: string;
     fallbackTitle: string;
     worksStore: WorkEmbedSource;
     onOpen: (workId: string) => void;
     onOpenSecondary: (workId: string) => void;
-    /** A node view is mounted outside the component tree, so the app's settings
-     *  context is unreachable from here. The shell that built the extension
-     *  hands the theme down as a getter; reading it in a `$derived` still
-     *  tracks the underlying signal, so a theme flip reaches the frame. */
     isDark: () => boolean;
   }
 
@@ -70,8 +62,6 @@
   });
 </script>
 
-<!-- The card is a frame, not a button: the render inside it is used in place,
-     so opening is what the two header actions are for. -->
 <div
   bind:this={root}
   class="artifact-embed group my-5 block w-full overflow-hidden rounded-xl border border-(--solus-tool-border) bg-(--solus-container-bg) text-left shadow-[shadow:var(--solus-tx-card-shadow)] transition-[border-color,box-shadow] duration-(--duration-base) ease-(--ease-premium) hover:border-(--solus-accent-border) hover:shadow-[shadow:var(--solus-tx-card-shadow-hover)]"
@@ -118,8 +108,6 @@
       <span class="text-sm font-medium text-(--solus-text-secondary)">Referenced work is not an artifact</span>
     </div>
   {:else if saved?.content}
-    <!-- Mounted only once the card is near the viewport, so a document full of
-         embeds costs one frame per artifact the reader actually reaches. -->
     <div class="artifact-embed__body max-h-[70cqh] overflow-auto p-3">
       <SandboxFrame html={saved.content} isDark={dark} tooltips={false} />
     </div>

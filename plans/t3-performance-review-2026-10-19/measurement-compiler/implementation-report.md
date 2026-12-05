@@ -33,12 +33,6 @@ React Native 0.88.0-rc.3 · Bun 1.3.14 · Apple M4, 10 cores. HEAD
 
 ## 3. Guard
 
-`scripts/check-mobile-compiler-coverage.ts` (+ `scripts/lib/mobile-compiler-transform.ts`,
-`scripts/lib/mobile-compiler-worker.ts`, baseline
-`scripts/mobile-compiler-coverage-baseline.json`), test
-`tests/unit/native-mobile-compiler-coverage.test.ts`, plan
-`docs/plans/mobile-compiler-coverage.md`.
-
 - Every module in `apps/mobile/src` and `index.ts` (501 now), not a sample, so
   a new file cannot hide a skip. `.ios`/`.android` modules run for their
   platform.
@@ -104,16 +98,13 @@ the 21 skips outside the investigated sample stay queued (`--list`).
 
 ## 5. Tests and checks run
 
-- `bun test tests/unit/native-mobile-compiler-coverage.test.ts tests/unit/native-mobile-workloads.test.ts`: **13 pass, 0 fail** (7.2 s); `bun scripts/test-unit.ts native-mobile-compiler-coverage`: 1 file passed (7.1 s).
 - 17 related mobile test files (t3-parity, composer-and-sheets, thread-feed, layout, feed-size-estimate, artifacts, compaction-divider, provider-handoff, agents, conversation-cards, message-attachments, worktree-offer, thread-list, prs-actions, integrations, agent-profile, visible-clock): **223 pass, 1 fail**. The failure, `home project filter > a name two projects share is told apart…`, also fails on the before snapshot and `homeThreadList.ts` is unchanged since 8 October: it predates this work.
 - One narrow typecheck, `measurement-compiler/tsconfig.compiler-stage2.json` (305 mobile source files, all changed ones included): 0 errors.
 - `oxlint` on the new scripts: clean. On the 21 changed mobile files: the same 12 findings as on the snapshot, 0 new.
 
 ## 6. Measurement fixtures
 
-`tests/fixtures/mobile-workloads.ts`, `tests/unit/native-mobile-workloads.test.ts`,
-`scripts/measure-mobile-workloads.ts`; result `after-stage2/workloads-current.json`
-(load average 2.0). The measured modules are identical in the snapshot, so these
+The measured modules are identical in the snapshot, so these
 are also the before numbers.
 
 | Turns (rows) | Build from history | Derive feed rows | One streamed chunk | Feed rebuilds in 500 chunks |
@@ -202,10 +193,7 @@ changed (`@expo/cli` 58.1.13, `@expo/metro-config` 58.0.15,
 check then exits 0. `bun run lint:mobile-compiler` (alias added by the
 dependency lane): exit 0.
 
-**Focused suites.** `bun scripts/test-unit.ts native-mobile-compiler-coverage native-mobile-workloads native-mobile-t3-parity native-mobile-composer-and-sheets native-mobile-thread-feed native-mobile-layout native-mobile-feed-size-estimate native-mobile-artifacts native-mobile-compaction-divider native-mobile-provider-handoff native-mobile-agents native-mobile-conversation-cards native-mobile-message-attachments native-mobile-worktree-offer native-mobile-thread-list native-mobile-prs-actions native-mobile-integrations native-mobile-agent-profile native-mobile-visible-clock native-mobile-enriched-markdown native-mobile-boundaries native-mobile-fingerprint-guard native-mobile-review-diff native-mobile-settings-selection`:
-26 of 27 files passed. The failure is `native-mobile-thread-list.test.ts`,
-case `home project filter > a name two projects share is told apart only
-among the projects the host filter keeps` (27 pass, 1 fail in that file). It
+It
 fails on the before snapshot too, and `homeThreadList.ts` is unchanged since
 8 October: it predates this work.
 
@@ -243,8 +231,7 @@ the parent accepted it.
 - `--update` with no `--accept`: the baseline adds `useAgentRoster` and nothing
   else. **Final: 542 compiled, 28 known skips, 502 modules.**
   `bun run lint:mobile-compiler`: exit 0.
-- `bun scripts/test-unit.ts native-mobile-compiler-coverage native-mobile-workloads native-mobile-agent-roster native-mobile-agents native-mobile-composer-and-sheets native-mobile-t3-parity`:
-  6 of 6 files passed. The wider suite from §9 ran on code that has not
+- The wider suite from §9 ran on code that has not
   changed since, except these files; its one failure predates this work.
 - The one integrated typecheck, `node_modules/.bin/tsc --noEmit -p apps/mobile/tsconfig.json`
   (`index.ts`, `uniwind-types.d.ts`, all of `src`): exit 0, **0 errors**, 4.3 s,

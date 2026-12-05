@@ -4,24 +4,15 @@ import { effectiveCombo, type BindingOverrides } from './editing'
 import { comboIsTextInput } from './match'
 import type { BindingDef, KeyCombo, Scope } from './types'
 
-/** The scopes that still apply while a browser page has focus. */
 const GUEST_SCOPES: ReadonlySet<Scope> = new Set(['global', 'browser-pane'])
 
-/**
- * The Solus shortcuts a focused browser page gives up.
- *
- * Forward the active Solus combos with ⌥ and the active New chat shortcut.
- * Leave ordinary typing and other page shortcuts with the page.
- */
 export function guestShortcuts(overrides: BindingOverrides, mac: boolean): GuestShortcut[] {
   const shortcuts: GuestShortcut[] = []
   const seen = new Set<string>()
-  // SAFETY: KEYBINDINGS is a closed const object, so its keys are BindingIds.
   for (const id of Object.keys(KEYBINDINGS) as BindingId[]) {
     const def: BindingDef = KEYBINDINGS[id]
     if (!GUEST_SCOPES.has(def.scope)) continue
     const combo = effectiveCombo(id, overrides)
-    // A removed shortcut drops its aliases too, as in the dispatcher.
     const combos = overrides[id] === null ? [] : [combo, ...(def.aliases ?? [])]
     for (const candidate of combos) {
       if (!candidate) continue
@@ -46,8 +37,6 @@ function resolve(combo: KeyCombo, mac: boolean): GuestShortcut {
   }
 }
 
-/** The keystroke the guest gave up, as the dispatcher reads one. It has no
- *  target, so the dispatcher never treats it as typing in a field. */
 export function guestShortcutEvent(shortcut: GuestShortcut): KeyboardEvent {
   return new KeyboardEvent('keydown', {
     code: shortcut.code,

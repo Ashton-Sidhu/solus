@@ -9,40 +9,23 @@ import { SPAN_KINDS, type SpanKind } from './registries'
 import type { SpanTextName } from './span-table'
 import { effectiveDurationSql, effectiveStartedAtSql } from './trace-timing'
 
-// ─── Field registry ───
-//
-// The registered catalog of queryable fields per kind, and the generator of the
-// two-table query model (docs/plans/observability.md, WP4.7): `turns` — one row
-// per turn with its per-kind child time pre-summed — and `events` — one row per
-// non-internal child span, where a kind is a filter, not a table. `internal.*`
-// kinds get the same treatment as `internal_events`. Single source of truth
-// for the generated views, the NL agent's schema
-// prompt, and editor completion/hover docs. An attr can be promoted to a real
-// column later without breaking a saved query, because the view column name is
-// the stable contract.
+
+
+
+
+
 
 export type FieldStorage =
-  /** A promoted `spans` column, selected as-is (aliased when name differs). */
   | { source: 'column'; column: string }
-  /** A JSON path inside the `attrs` object. */
   | { source: 'attr'; path: string }
-  /** A JSON path inside the JSON-string `attrs.input` (tool input is stored as
-   *  one size-capped string, which truncation can leave malformed — the
-   *  generated SQL guards with json_valid so queries never abort). */
   | { source: 'inputAttr'; path: string }
-  /** One of the span's long texts, a `span_texts` row read by primary key
-   *  (`span-table.ts`). Selected only when a query names the column, so a
-   *  list or aggregate over the view never reads a body. */
   | { source: 'text'; name: SpanTextName }
-  /** A raw SQL expression over `spans` columns; `spans` names the outer row. */
   | { source: 'expression'; sql: string }
 
 export interface RegisteredField {
-  /** The SQL column name in the view (snake_case). */
   name: string
   type: MetricsFieldType
   description: string
-  /** The query role the schema panel groups the column under. */
   group: MetricsFieldGroup
   storage: FieldStorage
 }
@@ -56,14 +39,9 @@ const inputAttr = (name: string, path: string, type: MetricsFieldType, descripti
 const text = (name: string, textName: SpanTextName, description: string): RegisteredField =>
   ({ name, type: 'string', description, group: 'detail', storage: { source: 'text', name: textName } })
 
-/** Assigns one query role to a block of fields, so the declaration reads as the
- *  grouping the schema panel renders. */
 const withGroup = (group: MetricsFieldGroup, fields: RegisteredField[]): RegisteredField[] =>
   fields.map((field) => ({ ...field, group }))
 
-/** A fact recorded on the trace's root turn, surfaced on every event in the
- *  trace — the turns⇄events join pre-done in the other direction, so slicing
- *  events by their turn's automation, issue, or branch needs no join either. */
 const rootAttr = (name: string, path: string, type: MetricsFieldType, description: string): RegisteredField => ({
   name,
   type,
@@ -76,13 +54,6 @@ const rootAttr = (name: string, path: string, type: MetricsFieldType, descriptio
   },
 })
 
-/** A measure stored on the turn's root when it ended (`turn-measures.ts`): the
- *  summed duration of one child kind across the trace — the pre-computed
- *  correlation that lets "tool time by model" run as a plain GROUP BY on
- *  `turns` — or the provider wait and Thinking time of `trace-timing.ts`. A
- *  per-kind sum is a duration total: overlapping children (parallel tools) sum
- *  past wall-clock by design; the waterfall's interval union stays the
- *  wall-clock truth. The view column and the `spans` column share a name. */
 const storedMeasure = (name: string, group: MetricsFieldGroup, description: string): RegisteredField => ({
   name,
   type: 'duration',
@@ -91,7 +62,6 @@ const storedMeasure = (name: string, group: MetricsFieldGroup, description: stri
   storage: { source: 'column', column: name },
 })
 
-/** Dimensions and timing shared by every kind's view. */
 export const BASE_FIELDS: RegisteredField[] = [
   ...withGroup('identity', [
     column('span_id', 'span_id', 'string', 'Unique span id; a turn root shares it with trace_id'),
@@ -118,10 +88,6 @@ export const BASE_FIELDS: RegisteredField[] = [
   ]),
 ]
 
-/** The `spans` fact table's own columns. Every generated view is a `kind`
- *  slice of it. It is deliberately absent from `registeredViewNames()`: a
- *  query reading it declares no result grain, and the client falls back to a
- *  plain grid. */
 const BASE_TABLE_DESCRIPTION = 'The fact table every view reads from; one row per span, of any kind'
 
 const BASE_TABLE_FIELDS: RegisteredField[] = [
@@ -133,9 +99,6 @@ const BASE_TABLE_FIELDS: RegisteredField[] = [
   column('attrs', 'attrs', 'string', 'JSON object of the kind-specific fields except the long texts; read with json_extract'),
 ]
 
-/** The facts a query author needs before any column list makes sense. Served
- *  with the schema so the console's schema panel, the editor's hover docs, and
- *  the NL agent's prompt all state one relationship model. */
 export const SCHEMA_RELATIONSHIPS: string[] = [
   'Two tables answer nearly every question: turns is one row per user-to-agent turn, and '
   + 'events is one row per operation observed inside or beside one — filter events by kind '
@@ -155,14 +118,12 @@ export const SCHEMA_RELATIONSHIPS: string[] = [
 ]
 
 interface KindRegistration {
-  /** One clause, glossing the kind value where `kind` columns are documented. */
   description: string
   fields: RegisteredField[]
 }
 
 const TOOL_NAME_FIELD = column('tool', 'name', 'string', 'Tool name, e.g. Bash, Read, Edit')
 
-/** What a span of an app's call or run says of itself (docs/plans/apps.md §9.2). The span's name is the operation or the workflow. */
 const APP_SPAN_FIELDS: RegisteredField[] = [
   ...withGroup('dimension', [
     attr('app', 'appSlug', 'string', 'Slug of the app'),
@@ -179,10 +140,6 @@ const APP_SPAN_FIELDS: RegisteredField[] = [
   ]),
 ]
 
-/** Per-kind field catalog. The QuerySpec compiler resolves registry field names
- *  through it when a spec pins a kind; the turn entry is also the `turns` view.
- *  Kinds no longer get a view each — `viewNameForKind` maps them onto the
- *  two-table model. */
 export const KIND_REGISTRY = {
   [SPAN_KINDS.turn]: {
     description: 'one user-to-agent turn: the trace root, from dispatch to settlement',
@@ -222,7 +179,7 @@ export const KIND_REGISTRY = {
         attr('hostname', 'hostname', 'string', 'Hostname of the machine that executed the turn'),
         attr('host_os', 'hostOs', 'string', "Operating system of the execution host: 'macos', 'windows', or 'linux'"),
         attr('prompt_source', 'promptSource', 'string', "How the turn was dispatched: 'typed', 'queued', 'automation', 'agent', or 'dispatch'"),
-        attr('requested_model', 'requestedModel', 'string', "Model Solus asked the provider for: 'auto' when Solus routed the prompt, else the model id; null for the provider default. `model` is what ran, so the two differ when the provider ran something else"),
+        attr('requested_model', 'requestedModel', 'string', "The model Solus requested, or null for the provider default. `model` identifies the model that ran."),
         attr('context_window', 'contextWindow', 'number', "Context window in tokens the turn ran with, e.g. 1000000 for Claude's long-context variant"),
         attr('reasoning_effort', 'reasoningEffort', 'string', 'Requested reasoning effort for the turn'),
         attr('is_resume', 'isResume', 'boolean', 'True when the provider continued an existing session'),
@@ -467,8 +424,6 @@ function semanticEventField(field: RegisteredField): RegisteredField {
   return field
 }
 
-/** Facts promoted onto `events` for every kind at once; null where a kind does
- *  not record them. Reading a tool fact must not require finding a tool table. */
 const EVENT_FIELDS = (): RegisteredField[] => [
   ...withGroup('dimension', [
     column('kind', 'kind', 'string', kindColumnDescription(sessionEventKinds())),
@@ -512,23 +467,17 @@ const INTERNAL_EVENT_FIELDS = (): RegisteredField[] => [
 export interface ViewRegistration {
   view: string
   kinds: SpanKind[]
-  /** True for the separate Solus-health slice. */
   internal: boolean
   description: string
   fields: RegisteredField[]
 }
 
-/** The two-table query model, plus the internal slice. Every generated view,
- *  in the order authoring surfaces list them. */
 export function viewRegistrations(): ViewRegistration[] {
   return [
     {
       view: 'turns',
       kinds: [SPAN_KINDS.turn],
       internal: false,
-      // One clause, because it is read as a label above a column list. The
-      // per-kind child-time sums and the "no join needed" consequence are
-      // stated once, in SCHEMA_RELATIONSHIPS, which every surface also gets.
       description: 'One row per user-to-agent turn, from dispatch to settlement.',
       fields: fieldsForKind(SPAN_KINDS.turn),
     },
@@ -549,8 +498,6 @@ export function viewRegistrations(): ViewRegistration[] {
   ]
 }
 
-/** The view a kind's rows surface in — the declared grain of a query that pins
- *  that kind. */
 export function viewNameForKind(kind: SpanKind): string {
   if (kind === SPAN_KINDS.turn) return 'turns'
   return isInternalKind(kind) ? 'internal_events' : 'events'
@@ -560,21 +507,14 @@ const VIEW_NAMES: ReadonlySet<string> = new Set(
   viewRegistrations().map((registration) => registration.view),
 )
 
-/** Every generated view name — what a declared result grain must be one of. */
 export function registeredViewNames(): ReadonlySet<string> {
   return VIEW_NAMES
 }
 
-/** Declared column types, by view name then column name. Built once: a result
- *  is typed on every query, and the registry cannot change while the process
- *  runs. `spans` is included so a raw fact-table query still types the columns
- *  it selected, even though it declares no grain. */
 const COLUMN_TYPES: ReadonlyMap<string, ReadonlyMap<string, MetricsFieldType>> = new Map(
   [
     ...viewRegistrations().map((registration): [string, RegisteredField[]] =>
       [registration.view, registration.fields]),
-    // The fact table is not a registered view, but a query reading it directly
-    // still selects columns the registry declares.
     ...[{ view: 'spans', fields: BASE_TABLE_FIELDS }].map(
       (entry): [string, RegisteredField[]] => [entry.view, entry.fields]),
   ].map(([view, fields]) => [
@@ -583,19 +523,14 @@ const COLUMN_TYPES: ReadonlyMap<string, ReadonlyMap<string, MetricsFieldType>> =
   ]),
 )
 
-/** The type the registry declares for a column of `view`, or undefined where
- *  the view is unknown or the column is one the query invented. */
 export function declaredColumnType(view: string | undefined, column: string): MetricsFieldType | undefined {
   return view === undefined ? undefined : COLUMN_TYPES.get(view)?.get(column)
 }
 
-/** All fields of one kind, base columns included — what a QuerySpec pinning the
- *  kind may reference by registry name. */
 export function fieldsForKind(kind: SpanKind): RegisteredField[] {
   return [...BASE_FIELDS, ...KIND_REGISTRY[kind].fields]
 }
 
-/** The SELECT expression a field's storage maps to. */
 export function fieldExpression(field: RegisteredField): string {
   switch (field.storage.source) {
     case 'column':
@@ -625,17 +560,12 @@ export function createViewSql(view: ViewRegistration): string {
   return `CREATE VIEW ${view.view} AS\nSELECT ${selects}\nFROM spans WHERE ${slice}`
 }
 
-/** View names earlier registry generations created, one per kind. Dropped at
- *  boot so collapsing the schema never leaves a stale table for a user to
- *  find beside the documented ones. */
 const LEGACY_VIEW_NAMES = [
   'setups', 'thinking_spans', 'response_streams', 'tool_calls', 'permission_waits',
   'queue_waits', 'rate_limit_waits', 'background_tasks', 'agent_runs',
   'internal_rpc', 'internal_indexer_sweeps', 'internal_worktree_ops',
 ]
 
-/** Recreates every generated view from the registry. Runs at boot after
- *  migrations; DROP + CREATE keeps the views current when the registry changes. */
 export function createMetricsViews(db: { exec(sql: string): void }): void {
   for (const name of LEGACY_VIEW_NAMES) db.exec(`DROP VIEW IF EXISTS ${name}`)
   for (const view of viewRegistrations()) {
@@ -658,7 +588,6 @@ function viewDescriptor(view: ViewRegistration): MetricsViewDescriptor {
   }
 }
 
-/** The registry as served over `metricsSchema`. */
 export function metricsSchema(): MetricsSchema {
   return {
     views: viewRegistrations().map(viewDescriptor),
@@ -678,9 +607,6 @@ function ddl(object: 'TABLE' | 'VIEW', name: string, description: string, fields
   return `-- ${description}\nCREATE ${object} ${name} (\n${columns}\n);`
 }
 
-/** Table and view DDL, per-column docs, and how they relate, formatted for the
- *  NL agent's prompt. The agent must be told the relationship model, not just
- *  the columns. */
 export function schemaForPrompt(): string {
   const relationships = SCHEMA_RELATIONSHIPS.map((fact) => `-- ${fact}`).join('\n')
   const base = ddl('TABLE', 'spans', BASE_TABLE_DESCRIPTION, BASE_TABLE_FIELDS)

@@ -1,12 +1,5 @@
 import type { WorkspaceOperations } from '../../data/workspace/operations'
 
-/**
- * The Solus API operations, where a read of the session list or a session
- * search also asks the providers to refresh their session indexes, so a
- * session started outside Solus (in the Codex CLI) comes into the list. Only
- * the first page asks: the next pages are the same read. The first main page
- * also warms the host's provider history cache for the newest sessions.
- */
 export function refreshingSessionIndexOnList(
   operations: WorkspaceOperations,
   requestRefresh: () => void,

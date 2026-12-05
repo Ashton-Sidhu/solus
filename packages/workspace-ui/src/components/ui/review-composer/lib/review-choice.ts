@@ -6,7 +6,6 @@ export interface ReviewChoice<Value extends string> {
   disabledReason?: string;
 }
 
-/** One line under each verdict in the submit menu. */
 export const verdictHelp: Record<ReviewChoice<string>["kind"], string> = {
   comment: "Feedback without a verdict",
   approve: "Ready as it is",

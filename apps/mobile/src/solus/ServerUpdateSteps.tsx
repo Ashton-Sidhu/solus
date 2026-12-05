@@ -4,8 +4,6 @@ import { AppText } from "../components/ui/AppText";
 import { SymbolView } from "../components/ui/AppSymbol";
 import { Progress } from "../components/ui/Progress";
 
-/** A Solus update that runs on a host, as the same steps desktop and web show:
- *  download, wait for active work, restart. The bar fills with the whole update. */
 export function ServerUpdateSteps({ progress }: { progress: ServerUpdateProgress }) {
   return (
     <View className="gap-2 px-4 py-3">

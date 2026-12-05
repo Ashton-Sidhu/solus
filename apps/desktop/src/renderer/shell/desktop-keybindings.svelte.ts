@@ -64,8 +64,6 @@ export function installDesktopKeybindings(
   const visibleTabOrder = $derived(
     session.tabOrder.filter((id) => session.tabs[id]),
   );
-  // A focused browser page is its own process, so its keys never reach the
-  // dispatcher's listener. Main takes these out of the page and sends them back.
   $effect(() => {
     window.solusNative?.setGuestShortcuts(guestShortcuts(settings.keybindings, isMac));
   });
@@ -117,8 +115,6 @@ export function installDesktopKeybindings(
   useKeybinding("global.new-session-in-task", () => {
     session.drafts.openSessionDraft({ via: "keybinding" });
   }, { enabled: () => !!session.rootTaskIdFor(session.focusedSourceId ?? session.activeTabId) });
-  // Starts a new task. The tasks page binds this id too, so this handler
-  // stands down while that page is up.
   useKeybinding(
     "global.new-task",
     () => session.composeNewTask("keybinding"),
@@ -161,11 +157,6 @@ export function installDesktopKeybindings(
   }
 
   function navigateTab(delta: 1 | -1) {
-    // The tab strip reorders tabs into grouping sections (status / unread), so
-    // next/prev-tab must follow that visual order — not the raw backend tabOrder —
-    // or the shortcut jumps to a tab that isn't visually adjacent. Computed lazily
-    // here (only on keypress) rather than as a $derived that recomputes on every
-    // backend tick.
     const order = visualBranchTabOrder();
     const activeKey = branchKeyFor(session.sessionFor(activeTabId));
     const idx = order.findIndex(
@@ -181,10 +172,8 @@ export function installDesktopKeybindings(
     requestInputFocus();
   }
 
-  // In the companion pane the tab keys move between its surfaces.
   useKeybinding("global.next-tab", () => session.moveBetweenSurfaces(1) || navigateTab(1));
   useKeybinding("global.prev-tab", () => session.moveBetweenSurfaces(-1) || navigateTab(-1));
-  // Next/previous session walks the sidebar rows in the order they are listed.
   useKeybinding("global.next-session", () => {
     void sessionSidebarStore.selectAdjacentRow(1).then(() => requestInputFocus());
   });
@@ -204,9 +193,6 @@ export function installDesktopKeybindings(
     () =>
       void window.dispatchEvent(new CustomEvent("solus:toggle-session-picker")),
   );
-  // Tasks and sessions are one list now, so the task shortcut and the session
-  // shortcut open the same surface. Both are kept: the muscle memory for either
-  // one lands somewhere correct.
   useKeybinding("global.task-picker", () => {
     session.ui.unifiedPickerOpen = !session.ui.unifiedPickerOpen;
   });
@@ -246,6 +232,7 @@ export function installDesktopKeybindings(
   useKeybinding("global.toggle-workspace", () =>
     session.toggleFolio("keybinding"),
   );
+  useKeybinding("global.toggle-projects", () => session.toggleProjects("keybinding"));
   useKeybinding("global.toggle-automations", () =>
     session.toggleAutomations("keybinding"),
   );
@@ -295,8 +282,6 @@ export function installDesktopKeybindings(
       },
     },
   );
-  // Desktop-only: on web the browser owns these combos (and its own zoom), so
-  // the disabled registration lets the events fall through untouched.
   const zoomAvailable = localApi.setZoomFactor !== undefined;
   const showZoomToast = () => {
     toasts.info(`Zoom ${Math.round(settings.zoomFactor * 100)}%`, {
@@ -334,7 +319,6 @@ export function installDesktopKeybindings(
       enabled: () => true,
     },
   );
-  // Both need a project to search.
   const canSearchProject = $derived(
     !!sessionEnvironmentStore.environmentFor(
         session.sessionFor(keyboardTabId)?.run,
@@ -359,14 +343,8 @@ export function installDesktopKeybindings(
     },
   );
 
-  // ── Actions that ship without a shortcut ───────────────────────────────────
-  // Each is otherwise pointer- or palette-only. They register the same way as
-  // everything above; the manifest simply gives them no default combo, so the
-  // handler waits until a user assigns one in Settings → Keybindings.
 
   const paletteAvailable = true;
-  // The git sub-pages only exist while a session sits in a repository, matching
-  // the condition that builds those commands.
   const hasGitContext = $derived(
     !!sessionEnvironmentStore.environmentFor(session.activeSession?.run).checkout,
   );
@@ -448,7 +426,6 @@ export function installDesktopKeybindings(
       }),
     );
   });
-  // The same commands the palette runs.
   const [addMachine, findHosts] = fleetPaletteCommands(() => session.showSettings("api-access", "keybinding"), (serverId) => session.router.navigate(sharingAccessRoute(serverId), { replace: false }));
   useKeybinding("global.add-server", () => addMachine?.run?.());
   useKeybinding(

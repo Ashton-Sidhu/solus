@@ -11,32 +11,16 @@ import { issues } from '../tasks/schema'
 import { works } from '../works/schema'
 import { commentThreads } from './schema'
 
-/**
- * The comment threads of a task, a work, or a plan (`comment_threads`,
- * plans/029-fresh-database-baseline.md §5.2). Every write names one subject
- * and one thread, or is a batch checked against the state it was read at; the
- * table is never rewritten whole, so one person's edit is one row and a stale
- * copy cannot delete a thread it never saw.
- *
- * A work's and a plan's threads are `PlanComment`s on the wire; the reducer in
- * `@solus/contracts/comment-commands` decides what a command does to one, and
- * `applyThreadCommand` runs it against the one row with a compare-and-set on
- * the thread's version. A task's comments are `IssueComment`s; `task-store.ts`
- * projects them from the same rows.
- */
 
 export type ThreadSubjectKind = 'issue' | 'work' | 'plan'
 
 export interface ThreadSubject {
   organizationId: string
   kind: ThreadSubjectKind
-  /** The task id, the work id, or the plan's session id. */
   id: string
-  /** The plan's tool use id; absent on a task or a work. */
   part?: string
 }
 
-/** The upstream author of an external comment: a name, never a local user. */
 export interface ExternalAuthor {
   kind: 'external'
   name: string | null
@@ -45,7 +29,6 @@ export interface ExternalAuthor {
 export type ThreadAuthor = Attribution | ExternalAuthor
 export type ThreadDeliveryState = 'private' | 'pending' | 'sent'
 
-/** The upstream identity of a comment: the target it is unique under, and its id there. */
 export interface ExternalThreadIdentity {
   scope: string
   id: string
@@ -61,7 +44,6 @@ const replySchema: z.ZodType<PlanCommentReply> = z.object({
 const readMarkSchema: z.ZodType<CommentReadMark> = z.object({ userId: z.string(), readAt: z.number() })
 const pinSchema: z.ZodType<CommentPin> = z.object({ x: z.number(), y: z.number() })
 
-/** The review payload of a thread: everything of a `PlanComment` that is not a column. */
 const threadReviewSchema = z.object({
   selectedText: z.string().optional(),
   textOffset: z.number().optional(),
@@ -71,7 +53,6 @@ const threadReviewSchema = z.object({
   replies: z.array(replySchema).optional(),
   readAt: z.number().optional(),
   readBy: z.array(readMarkSchema).optional(),
-  /** A task comment the provider did not take: why the last send failed. */
   sendError: z.string().optional(),
   issueCommentAudience: z.enum(ISSUE_COMMENT_AUDIENCES).optional(),
 })
@@ -120,7 +101,6 @@ export interface NewThread {
   threadId: string
   body: string
   author: ThreadAuthor
-  /** Who made the row; `creatorKeyOf(author)` when the author is who acted. */
   createdBy: string
   source?: 'local' | 'external'
   originSessionId?: string | null
@@ -132,11 +112,6 @@ export interface NewThread {
 
 const THREAD_COLUMNS = sql.raw('thread_id, body, created_by, author, source, origin_session_id, created_at, updated_at, position, version, delivery_state, external_scope, external_id, review')
 
-/**
- * The user id a thread is created by (plans/029 decision 2): the acting person,
- * the person an agent or an automation acted for, else the host's user, as a
- * task or a work that no person made is the host's user's.
- */
 export function creatorKeyOf(by: Attribution): string {
   if (by.kind === 'user') return userKey(by.user.id)
   if ((by.kind === 'agent' || by.kind === 'automation') && by.for) return userKey(by.for.id)
@@ -147,7 +122,6 @@ function subjectClause(subject: ThreadSubject): SQL {
   return sql`organization_id = ${subject.organizationId} AND subject_kind = ${subject.kind} AND subject_id = ${subject.id} AND subject_part = ${subject.part ?? ''}`
 }
 
-/** The author as stored: a link or unlink of the host's account rewrites the rows (`host-user-rows.ts`), so nothing is followed on read. */
 function readAuthor(json: string): ThreadAuthor {
   return threadAuthorSchema.parse(JSON.parse(json))
 }
@@ -170,7 +144,6 @@ function recordFromRow(row: ThreadRow): ThreadRecord {
   }
 }
 
-/** A subject's threads in their reading order: a task's by time, a work's or a plan's by position. */
 export async function readThreads(db: Db, subject: ThreadSubject): Promise<ThreadRecord[]> {
   const order = subject.kind === 'issue' ? sql`created_at, thread_id` : sql`position, thread_id`
   const rows = threadRowSchema.array().parse(await db.all(sql`
@@ -186,7 +159,6 @@ export async function readThread(db: Db, subject: ThreadSubject, threadId: strin
   return row ? recordFromRow(row) : undefined
 }
 
-/** The thread that is an upstream comment, by its identity there. */
 export async function readExternalThread(db: Db, subject: ThreadSubject, external: ExternalThreadIdentity): Promise<ThreadRecord | undefined> {
   const row = threadRowSchema.nullish().parse(await db.get(sql`
     SELECT ${THREAD_COLUMNS} FROM ${commentThreads}
@@ -195,16 +167,9 @@ export async function readExternalThread(db: Db, subject: ThreadSubject, externa
   return row ? recordFromRow(row) : undefined
 }
 
-/**
- * The next position on the subject, by advancing its parent row's counter in
- * this transaction: the parent's row lock serializes two inserts on Postgres,
- * and the write transaction does on SQLite. A subject with no parent row cannot
- * be commented on.
- */
 async function allocatePosition(db: Db, subject: ThreadSubject): Promise<number> {
   const counter = sql`comment_position = comment_position + 1`
   const statement = subject.kind === 'issue'
-    // A task has no organization: its comments are in `local`, on the host's copy of the task.
     ? sql`UPDATE ${issues} SET ${counter} WHERE id = ${subject.id} RETURNING comment_position`
     : subject.kind === 'work'
       ? sql`UPDATE ${works} SET ${counter} WHERE id = ${subject.id} AND organization_id = ${subject.organizationId} RETURNING comment_position`
@@ -214,12 +179,6 @@ async function allocatePosition(db: Db, subject: ThreadSubject): Promise<number>
   return row.comment_position
 }
 
-/**
- * Insert one thread. A thread already there under the id is left as it is and
- * the position counter is not advanced, so a redelivered write is a no-op;
- * the `ON CONFLICT` guards the race the pre-check cannot see, on the identity
- * and on the external index both. Returns whether the row was written.
- */
 export async function insertThread(db: Db, subject: ThreadSubject, input: NewThread): Promise<boolean> {
   if (await db.get(sql`SELECT 1 AS present FROM ${commentThreads} WHERE ${subjectClause(subject)} AND thread_id = ${input.threadId}`)) return false
   const position = await allocatePosition(db, subject)
@@ -248,11 +207,6 @@ export interface ThreadPatch {
   updatedAt?: number
 }
 
-/**
- * Change one thread, if it is still at `expectedVersion`. The version advances
- * with the row, so the next writer must have read this write. Returns whether
- * the row changed; false means the caller's copy is stale.
- */
 export async function updateThread(db: Db, subject: ThreadSubject, threadId: string, expectedVersion: number, patch: ThreadPatch): Promise<boolean> {
   const assignments: SQL[] = [sql`version = version + 1`, sql`updated_at = ${patch.updatedAt ?? Date.now()}`]
   if (patch.body !== undefined) assignments.push(sql`body = ${patch.body}`)
@@ -267,7 +221,6 @@ export async function updateThread(db: Db, subject: ThreadSubject, threadId: str
   return result.changes > 0
 }
 
-/** Delete one thread; `guard` narrows it further (a version, a delivery state). */
 export async function deleteThread(db: Db, subject: ThreadSubject, threadId: string, guard: SQL = sql`1 = 1`): Promise<boolean> {
   const result = await db.run(sql`
     DELETE FROM ${commentThreads} WHERE ${subjectClause(subject)} AND thread_id = ${threadId} AND ${guard}
@@ -275,17 +228,11 @@ export async function deleteThread(db: Db, subject: ThreadSubject, threadId: str
   return result.changes > 0
 }
 
-/**
- * Every thread of a subject: the subject's delete or move calls this in its
- * own transaction, since a polymorphic subject has no foreign key to cascade.
- */
 export async function deleteThreadsOf(db: Db, subject: ThreadSubject): Promise<number> {
   return (await db.run(sql`DELETE FROM ${commentThreads} WHERE ${subjectClause(subject)}`)).changes
 }
 
-// ─── Work and plan threads as `PlanComment`s ───
 
-/** The review payload of a comment: what is not a column. */
 export function reviewOf(comment: PlanComment): ThreadReview {
   const review: ThreadReview = { selectedText: comment.selectedText }
   if (comment.textOffset !== undefined) review.textOffset = comment.textOffset
@@ -298,7 +245,6 @@ export function reviewOf(comment: PlanComment): ThreadReview {
   return review
 }
 
-/** A thread as the wire carries it. The keys come in one order, so two hosts hash it the same. */
 export function commentOfThread(thread: ThreadRecord): PlanComment {
   const { review } = thread
   const comment: PlanComment = { id: thread.threadId, selectedText: review.selectedText ?? '', comment: thread.body }
@@ -314,12 +260,10 @@ export function commentOfThread(thread: ThreadRecord): PlanComment {
   return comment
 }
 
-/** A subject's threads as `PlanComment`s, in reading order. */
 export async function readComments(db: Db, subject: ThreadSubject): Promise<PlanComment[]> {
   return (await readThreads(db, subject)).map(commentOfThread)
 }
 
-/** The newest change among a subject's threads; 0 when it has none. */
 export async function threadsUpdatedAt(db: Db, subject: ThreadSubject): Promise<number> {
   const row = z.object({ updated_at: z.number().nullable() }).parse(await db.get(sql`
     SELECT MAX(updated_at) AS updated_at FROM ${commentThreads} WHERE ${subjectClause(subject)}
@@ -327,11 +271,6 @@ export async function threadsUpdatedAt(db: Db, subject: ThreadSubject): Promise<
   return row.updated_at ?? 0
 }
 
-/**
- * The time of the subject's newest thread; 0 when it has none. A task comment is
- * stamped after it, even within one millisecond, so the `(created_at, thread_id)`
- * order is the order the comments were written in.
- */
 export async function newestThreadCreatedAt(db: Db, subject: ThreadSubject): Promise<number> {
   const row = z.object({ created_at: z.number().nullable() }).parse(await db.get(sql`
     SELECT MAX(created_at) AS created_at FROM ${commentThreads} WHERE ${subjectClause(subject)}
@@ -339,23 +278,13 @@ export async function newestThreadCreatedAt(db: Db, subject: ThreadSubject): Pro
   return row.created_at ?? 0
 }
 
-/** The threads a command changed: the text before and after, for the mentions a change first saves. */
 export interface ThreadChange {
   before: PlanComment[]
   after: PlanComment[]
 }
 
-/** How many times a command is reapplied to a thread another writer changed under it. */
 const COMMAND_ATTEMPTS = 5
 
-/**
- * Apply one command to a subject's threads (docs/plans/multiplayer-comments.md):
- * the reducer decides what it does and who may do it; this reads the one thread
- * it names, applies it, and writes the row back if nobody wrote it in between.
- * A thread that moved is read again and the command reapplied to it, so a
- * reply lands beside the one that beat it instead of over it. A new thread is
- * one insert; `resolve-open` is one update per open thread.
- */
 export async function applyThreadCommand(db: Db, subject: ThreadSubject, command: WorkCommentCommand, actor: CommentActor): Promise<ThreadChange> {
   if (command.kind === 'add') {
     const created = applyCommentCommand([], command, actor)[0]!
@@ -403,9 +332,7 @@ async function applyToThread(
 }
 
 export interface ThreadBatch {
-  /** The `updatedAt` the caller's copy of the threads was read at (the host's clock). */
   snapshotAt: number
-  /** Who sends the batch: the author of what it has not stamped, and whose own threads it may delete. */
   by: Attribution
   now: number
 }
@@ -414,21 +341,12 @@ function sameComment(a: PlanComment, b: PlanComment): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-/** `stored` with the replies of `incoming` it does not have: the one change a stale copy may still make. */
 function withNewReplies(stored: PlanComment, incoming: PlanComment): PlanComment {
   const known = new Set((stored.replies ?? []).map((reply) => reply.id))
   const added = (incoming.replies ?? []).filter((reply) => !known.has(reply.id))
   return added.length ? { ...stored, replies: [...(stored.replies ?? []), ...added] } : stored
 }
 
-/**
- * A client's whole copy of a subject's threads, reconciled thread by thread
- * (plans/029 §5.2: a whole-array save is a version-checked batch). A thread
- * the copy adds is inserted; one it changed is written if the stored thread is
- * no newer than the copy, else only its new replies are added, since the
- * stored thread holds a change the copy never saw; one it left out is deleted
- * only when the copy saw its latest change, or when the sender wrote it.
- */
 export async function reconcileThreads(db: Db, subject: ThreadSubject, comments: readonly PlanComment[], batch: ThreadBatch): Promise<void> {
   const stored = new Map((await readThreads(db, subject)).map((thread) => [thread.threadId, thread]))
   const sent = new Set<string>()

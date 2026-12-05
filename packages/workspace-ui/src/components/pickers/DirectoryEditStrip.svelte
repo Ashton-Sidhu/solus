@@ -6,7 +6,6 @@
 
   interface Props {
     edits: DirectoryEdits;
-    /** Focus goes back to the picker's filter once the edit ends. */
     onSettled: () => void;
   }
 
@@ -16,8 +15,6 @@
   let nameInputEl: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
   let confirmEl: HTMLButtonElement | null = $state(null);
 
-  // A new strip takes the keyboard at once: the name is selected for typing
-  // over, and a confirmation is answered with ↵.
   $effect(() => {
     if (!edit) return;
     if (edit.kind === "create" || edit.kind === "rename") {
@@ -38,8 +35,6 @@
   }
 
   function handleKeyDown(e: KeyboardEvent) {
-    // The dialog's own handler reads ↑↓←/Backspace as folder navigation,
-    // which would eat ordinary text editing here.
     if (e.key === "Tab") return;
     e.stopPropagation();
     if (e.key === "Escape") {

@@ -13,18 +13,10 @@
     type FontPreset,
   } from "./lib/font-picker";
 
-  /**
-   * One control for every font row: the bundled presets, then every family
-   * installed on this client, the way a native editor lists system fonts.
-   * Where the engine cannot list fonts (Safari, Firefox, mobile) or the user
-   * declined, the search field doubles as a name entry — type a family and
-   * commit it — so no client is limited to the presets.
-   */
   interface Props {
     value: string;
     presets: readonly FontPreset[];
     ariaLabel: string;
-    /** Code surfaces sit on a column grid; a proportional face is refused. */
     requireMonospace?: boolean;
     onSelect: (value: string) => void;
   }
@@ -54,12 +46,10 @@
     visiblePresets.length === 0 && installed.length === 0 && typed.kind === "none",
   );
 
-  // A granted permission needs no gesture, so the list is ready on first open.
   fontCatalog.probeGrantedPermission();
 
   function handleOpenChange(next: boolean): void {
     open = next;
-    // The click that opened the menu is the gesture the permission prompt needs.
     if (next) fontCatalog.discover();
     else query = "";
   }
@@ -136,7 +126,6 @@
                 onSelect={() => choose(family)}
                 data-menu-current={value === family ? "" : undefined}
               >
-                <!-- Each row previews itself; the name is the specimen. -->
                 <span
                   class="min-w-0 flex-1 truncate"
                   style:font-family={`"${family}"`}>{family}</span

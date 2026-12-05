@@ -13,13 +13,6 @@ import type { SeatStore } from '../../execution/seats/seat-manager'
 import { seatFor } from '../../admission/actor'
 import type { SolusServer } from '../server'
 
-/**
- * The caller's own provider seats on this host (docs/plans/provider-seats.md
- * §3.6). The seat user comes from the principal, never from the request: the host
- * owner's seat is the host login, a member's is their own, and a guest is refused
- * by the access policy. Removal is the administrator's. The workspace service
- * refuses these execution-plane methods.
- */
 export function registerSeatHandlers(server: SolusServer, deps: { seats: SeatStore; connector: SeatConnector; profiles: AgentProfileManager; agentAuth: AgentAuthFlows; providerInstancesChanged: () => void }): void {
   const instances = new ProviderInstanceAuth({ seats: deps.seats, connector: deps.connector, changed: deps.providerInstancesChanged })
   server.register('providerInstanceStatus', ([request], ctx) => instances.status(seatFor(ctx.actor), providerInstanceTargetSchema.parse(request).instanceId))
@@ -71,7 +64,6 @@ export function registerSeatHandlers(server: SolusServer, deps: { seats: SeatSto
     return { removed: await deps.seats.remove(userId, provider) }
   })
 
-  // Claude Design and MCP server sign-ins run in the caller's seat, like the connect above.
   server.register('agentAuthStart', (args, ctx) => deps.agentAuth.start(seatFor(ctx.actor), agentAuthTargetSchema.parse(args[0])))
 
   server.register('agentAuthSubmit', async (args, ctx) => {
@@ -87,10 +79,6 @@ export function registerSeatHandlers(server: SolusServer, deps: { seats: SeatSto
 
   server.register('agentAuthSignOut', (args, ctx) => deps.agentAuth.signOut(seatFor(ctx.actor), agentAuthMcpTargetSchema.parse(args[0])))
 
-  // An agent profile (docs/agent-profile.md) is read on the machine a person
-  // works on, which the access policy leaves to its administrator, and written
-  // into a member's own seats, or into the owner's own homes on a host they own.
-  // A guest has no homes of their own here, so a guest may not write one.
   server.register('agentProfileRead', () => deps.profiles.read())
 
   server.register('agentProfileApply', (args, ctx) => deps.profiles.apply(profileTargetOf(ctx.principal), agentProfileCopySchema.parse(args[0]), { kind: 'computer' }))
@@ -98,12 +86,10 @@ export function registerSeatHandlers(server: SolusServer, deps: { seats: SeatSto
   server.register('agentProfilePull', (_args, ctx) => deps.profiles.pull(profileTargetOf(ctx.principal)))
 
   server.register('agentProfileStatus', (_args, ctx) => deps.profiles.status(profileTargetOf(ctx.principal)))
-  // A signed-out person's profile list, which this host keeps for them (docs/plans/personal-settings-source.md).
   server.register('agentProfileDocumentGet', () => actingAgentProfileDocument())
   server.register('agentProfileDocumentPatch', ([change]) => patchActingAgentProfileDocument(change))
 }
 
-/** Whose agent profile a principal edits here; null for a guest, a runner, or the host itself. */
 export function profileTargetFor(principal: Principal): AgentProfileTarget | null {
   if (principal.kind === 'org-member') return { kind: 'member', userId: principal.userId, organizationId: principal.organizationId, name: principal.displayName }
   return isHostOwner(principal) ? { kind: 'owner' } : null

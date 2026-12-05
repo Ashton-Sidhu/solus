@@ -7,12 +7,6 @@
   import { getSignalFlowView } from "./lib/flow-views";
   import { actionCountText, type SignalFlowNode } from "./lib/signal-flow";
 
-  /**
-   * One node of a signal's flow: what emitted it, the signal, one of its
-   * actions (a press opens its editor; its switch turns it on or off), or
-   * the dashed node that adds an action. The controls take no drag and no
-   * pan, so a press on them is only a press.
-   */
   let { data }: NodeProps<SignalFlowNode> = $props();
 
   const view = getSignalFlowView();
@@ -71,7 +65,6 @@
         <span class="truncate">{count.text}</span>
       </span>
     </button>
-    <!-- The switch shows what the host holds: a change that the host refused does not stay on screen. -->
     <Switch class="nodrag nopan" bind:checked={() => action.enabled, (enabled) => view.setEnabled(action, enabled)} disabled={view.isBusy} aria-label="{summary}, on" />
   </div>
 {:else}

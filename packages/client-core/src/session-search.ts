@@ -1,7 +1,6 @@
 import type { HostApi } from './host-api'
 import type { SessionRecordSearchQuery, SessionRecordSearchResult } from '@solus/contracts/types'
 
-/** One request to one home: a project, the chats, or, with no scope, every session. */
 export interface SessionSearchHome { serverId: string; scope?: { projectRoot: string } | { repositoryKey: string } | { chats: true } }
 export interface HostSessionSearchHit { serverId: string; result: SessionRecordSearchResult }
 export interface SessionSearchState {
@@ -18,13 +17,10 @@ interface HostPage extends SessionSearchHome { next: number; total: number }
 const empty = (): SessionSearchState => ({ query: '', hits: [], total: 0, remaining: 0, indexing: false, loading: false, loadingMore: false, errors: [] })
 export const SESSION_SEARCH_PAGE_SIZE = 30
 
-/** One line for every host a search could not read: "Studio did not answer",
- *  or "3 hosts did not answer: Studio, Laptop, Workspace". */
 export function searchFailureSummary(hostLabels: readonly string[]): string {
   return hostLabels.length === 1 ? `${hostLabels[0]} did not answer` : `${hostLabels.length} hosts did not answer: ${hostLabels.join(', ')}`
 }
 
-/** Paged search across homes. A slow or failed home never hides another home's reply. */
 export class SessionSearch {
   state = empty()
   private timer: ReturnType<typeof setTimeout> | null = null
@@ -85,7 +81,6 @@ export class SessionSearch {
       page.total = answer.total
       page.next = answer.results.length ? page.next + answer.results.length : page.total
       const seen = new Set(this.state.hits.map(hit => `${hit.serverId}\0${hit.result.record.sessionId}`))
-      // Appending preserves every row already displayed, including keyboard selection.
       for (const result of answer.results) {
         const key = `${page.serverId}\0${result.record.sessionId}`
         if (!seen.has(key)) { seen.add(key); this.state.hits.push({ serverId: page.serverId, result }) }
@@ -94,7 +89,6 @@ export class SessionSearch {
     } catch (error) {
       if (generation !== this.generation) return
       page.next = page.total
-      // A host asked for two homes (a project and its chats) did not answer once, not twice.
       if (!this.state.errors.some(failure => failure.serverId === page.serverId)) {
         this.state.errors.push({ serverId: page.serverId, message: error instanceof Error ? error.message : String(error) })
       }

@@ -60,28 +60,19 @@ export interface ComposerThreadItem {
   readonly description: string;
 }
 
-/**
- * Threads to reference from the composer, matched and ranked like the command
- * palette, without subagent threads or other threads' side chats. The agent reads threads
- * on its own server and on the machines it links to, so candidates stay within those, and a
- * linked machine's threads say which machine they are on.
- */
 export function matchComposerThreadItems(
   input: {
     shells: ReadonlyArray<ComposerThreadCandidate>;
     environmentId: EnvironmentId;
-    /** The machines the composer's environment links to, by name. */
     linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
     excludeThreadId: ThreadId | null;
     query: string;
-    /** Recency is measured against this time. */
     now: number;
   },
   resolve: MFunctionType = mFallback,
 ): ComposerThreadItem[] {
   const query = foldSearchQuery(input.query);
   if (query.length === 0) return [];
-  // Closing an unused side chat deletes it, so only one with a message is offered.
   const isOwnSideChat = (shell: ComposerThreadCandidate) =>
     shell.lineage.sideChat === true &&
     shell.environmentId === input.environmentId &&
@@ -136,15 +127,9 @@ export interface ComposerEnvironmentItem {
   readonly description: string;
 }
 
-/**
- * The machines the `@` picker offers, so the agent can link or work there: the client's paired
- * machines and those the composer's environment links to. The composer's own environment is
- * left out. Like threads, they need a query: bare `@` stays a file picker.
- */
 export function matchComposerEnvironmentItems(
   input: {
     environments: ReadonlyArray<ComposerEnvironmentCandidate>;
-    /** The machines the composer's environment links to, by name. */
     linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
     environmentId: EnvironmentId;
     query: string;

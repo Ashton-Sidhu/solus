@@ -10,18 +10,10 @@
     api: HostApi;
     serverId: string;
     ctx: IpcContext;
-    /** Where browsing starts — the work's project when it has one. */
     initialPath: string;
-    /** Seeds the picker's name field; the user can change it before saving. */
     fileName: string;
-    /** UTF-8 text, or base64 bytes when `encoding` says so. Unused with `onPick`. */
     content?: string;
     encoding?: "utf8" | "base64";
-    /**
-     * Hands the chosen path back instead of writing `content`: the caller does
-     * the write itself (a host-side export). The picker closes once it resolves
-     * and stays open, with the error shown, when it throws.
-     */
     onPick?: (path: string) => Promise<void>;
     title?: string;
   }
@@ -51,8 +43,6 @@
         onClose();
         return;
       }
-      // The destination is one the user just chose by hand, so it is not
-      // confined to a project the way an in-tree editor save is.
       const result = await api.writeFile(ctx, { path, contents: content, encoding, destination: "host" });
       if (!result.ok) {
         toasts.error("Couldn't save the file", { description: result.error });

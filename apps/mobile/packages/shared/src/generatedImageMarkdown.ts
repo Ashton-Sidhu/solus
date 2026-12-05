@@ -8,21 +8,16 @@ import { isUncPath, isWindowsDrivePath, normalizeProjectPathForComparison } from
 const parser = unified().use(remarkParse);
 
 function imageEmbed(path: string): string {
-  // Forward slashes read the same in every client parser; UNC paths also need file: to
-  // distinguish them from protocol-relative web URLs.
   const destination = isWindowsDrivePath(path)
     ? path.replaceAll("\\", "/")
     : isUncPath(path)
       ? `file:${path.replaceAll("\\", "/")}`
       : path;
-  // Clients split `?`/`#`, decode `%` and `&` entities, and read POSIX backslashes as escapes;
-  // line breaks end an angle destination.
   const escaped = destination.replace(/[%?#&\\\r\n]/g, encodeURIComponent).replace(/[<>]/g, "\\$&");
   return `![](<${escaped}>)`;
 }
 
-// An unclosed fence or raw HTML block swallows the rest of the reply. Only a root-level block
-// can swallow appended embeds; nested ones end with their container.
+
 function unclosedBlockEnd(text: string): string | undefined {
   const last = parser.parse(text).children.at(-1);
   const source = text.slice(last?.position?.start.offset, last?.position?.end.offset);
@@ -46,7 +41,6 @@ function unclosedBlockEnd(text: string): string | undefined {
   return closed ? undefined : fence;
 }
 
-/** Appends an embed for each saved image the reply does not already show. */
 export function appendGeneratedImageEmbeds(text: string, savedPaths: Iterable<string>): string {
   const shown = new Set(
     chatMarkdownImageSources(text).flatMap((source) => {

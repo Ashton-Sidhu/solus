@@ -9,9 +9,6 @@
   import { paneActions } from "../ui/lib/pane-actions.svelte";
   import ReviewSurface from "./ReviewSurface.svelte";
 
-  // The review pane as a route: the location owns which change is being read
-  // and which view is showing, so a review is linkable and comes back on the
-  // view its reader left it on. Everything else is the surface's.
   let { params, paneId }: RouteSurfaceProps<"review"> = $props();
 
   const session = getWorkspaceContext();
@@ -27,7 +24,6 @@
     );
   }
 
-  // A new scope is a new change to read, so a file jump into the old one ends.
   function selectScope(next: DiffScope | undefined) {
     const { filePath: _filePath, scope: _scope, ...rest } = params;
     const nextParams: RouteParams["review"] = next ? { ...rest, scope: next } : rest;
@@ -38,8 +34,6 @@
     );
   }
 
-  // Jumping to a file is a request, not a state: asking for the same file twice
-  // has to move the panel again. The router's navigation epoch is that request.
   const navigationRequestId = $derived(
     params.filePath ? session.router.navigationEpoch : undefined,
   );

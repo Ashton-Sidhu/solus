@@ -1,15 +1,8 @@
 <script lang="ts">
-  /**
-   * "How to connect", the first step of the one Atlassian entry
-   * (docs/plans/atlassian-cli-server.md decision 1): through the Rovo MCP
-   * server, or through the Atlassian CLI for a person whose organization does
-   * not permit the callback of that server's sign-in.
-   */
   import type { AtlassianConnectionMethod } from "./lib/cli-setup-steps";
   import AtlassianCliOptions from "./AtlassianCliOptions.svelte";
 
   interface Props {
-    /** The id of the form, so a button outside it can submit it. */
     formId: string;
     hostLabel: string;
     disabled?: boolean;

@@ -65,14 +65,6 @@
   import BrowserTargetPicker from "./BrowserTargetPicker.svelte";
   import { checkoutGit } from "../../contexts/workspace/run-location";
 
-  /**
-   * The browser pane: one page at a time, at whatever viewport the user picked.
-   *
-   * It renders no page itself. The native surface lives in the app-root webview
-   * layer and is positioned over the stage's placeholder, because a `<webview>`
-   * cannot survive being moved or hidden with `display: none` — which is what a
-   * pane does constantly.
-   */
 
   let { params, paneId, surfaceVisible = true }: RouteSurfaceProps<"browser"> =
     $props();
@@ -82,19 +74,12 @@
   const isUnderStrip = underStrip();
   const serverId = $derived(params.serverId ?? session.fallbackServerId);
 
-  // The route names a page when the user deep-linked one; otherwise the pane
-  // follows whichever page the store last made active — including the one an
-  // agent just asked for a surface for.
   const activeKey = $derived(
     params.browserPageId
       ? browserStore.keyOf(serverId, params.browserPageId)
       : browserStore.activeKey,
   );
   const entry = $derived(activeKey ? browserStore.pages.get(activeKey) : null);
-  // While a drag or a typed number is in flight, the size the user is steering
-  // is the one to state. The frame and the guest below still follow the
-  // viewport the host confirmed, so the picture never claims a size it is not
-  // actually rendering at.
   const statedViewport = $derived(
     browserStore.requestedViewport(activeKey) ?? entry?.page.viewport,
   );
@@ -102,10 +87,6 @@
   const pageGroups = $derived(groupPagesByBranch(pages));
   const targets = $derived(browserStore.targetsFor(serverId));
 
-  /**
-   * The project whose identities the pane offers: the open page's, or — before
-   * any page exists — the session's own, which is where a typed address lands.
-   */
   const projectRoot = $derived(
     entry ? projectRootOf(entry.page) : checkoutGit(session.activeRun)?.repoRoot,
   );
@@ -113,16 +94,12 @@
   const profileSet = $derived(
     browserStore.profilesFor(profileHostId, projectRoot),
   );
-  /** The identity the next page from the picker opens as; `null` is the
-   *  project's default. Ephemeral and only this pane's business. */
   let nextProfileId = $state<string | null>(null);
   const nextPageProfileId = $derived(
     nextProfileId ?? profileSet?.defaultProfileId ?? BROWSER_DEFAULT_PROFILE_ID,
   );
 
   let paneElement = $state<HTMLDivElement | null>(null);
-  /** The "Stay signed in" prompt is offered once per client run, and never
-   *  again after "Don't show again" or an import on this device. */
   const offersCookiePrompt = $derived(
     !session.settings.browserCookiePromptDismissed &&
       !browserStore.cookiePromptDeferred,
@@ -131,7 +108,6 @@
   function closeCookiePrompt(remember: boolean) {
     browserStore.cookiePromptDeferred = true;
     if (remember) session.settings.setLayout("browserCookiePromptDismissed", true);
-    // The address field is where the user goes next.
     paneElement
       ?.querySelector<HTMLInputElement>('input[aria-label="Browser address"]')
       ?.focus();
@@ -143,21 +119,9 @@
       .catch(failed("Couldn't load the browser profiles"));
   });
 
-  /**
-   * How much the stage had to shrink the device to fit, 0–1.
-   *
-   * Only the stage can measure it, and the toolbar's size chip has to state it:
-   * a picture at 62% is a picture nothing may be measured against by eye. The
-   * stage reports it rather than the chip recomputing it, so the number beside
-   * the dimensions and the picture they describe cannot disagree.
-   */
   let stageScale = $state(0);
   let stageSize = $state<StageSize | null>(null);
 
-  // Every control here is one RPC to the host that owns the page, and the host
-  // refuses what it cannot do — a surface it could not emulate, a preset it
-  // could not apply. That answer belongs to the user who pressed the button, so
-  // it is said here rather than reaching the console as an unhandled rejection.
   function failed(action: string): (error: Error) => void {
     return (error) => void toasts.error(action, { description: error.message });
   }
@@ -170,15 +134,6 @@
       .catch(failed("Couldn't scan for dev servers"));
   });
 
-  /**
-   * Warm every local native page while the Browser pane is in use.
-   *
-   * A page first driven by an agent lives in a headless guest. Waiting for its
-   * chip to be selected before mounting the corresponding `<webview>` makes that
-   * selection pay for guest creation, emulation, and a full navigation. Parked
-   * guests paint offscreen, so preparing them here turns later page selection
-   * into a rectangle swap without keeping a hidden pane active.
-   */
   $effect(() => {
     if (!surfaceVisible) return;
     const canHostNatively = supportsNativeBrowser();
@@ -203,24 +158,13 @@
     }
   });
 
-  /** True while the picker is showing over an open page — ephemeral, and only
-   *  this pane's business. */
   let choosingTarget = $state(false);
-  /** Keep the picker stable until the host has created the selected page. The
-   *  page-changed event can arrive before the open RPC returns; reacting to that
-   *  half-finished state briefly draws the page strip or the previous page before
-   *  the selected page is ready to take over. */
   let isOpeningTarget = $state(false);
   let hadPageBeforeOpen = $state(false);
-  // The page strip shows once there is a page to switch between. Under the
-  // companion strip an empty row has nothing to hold, so it is not drawn; a
-  // leading browser keeps it, because its maximize and close sit in it.
   const showsPageStrip = $derived(
     pages.length > 0 && (!isOpeningTarget || hadPageBeforeOpen),
   );
   let openingPageKey = $state<string | null>(null);
-  /** The address the picker is waiting on, so the offer that was chosen can say
-   *  it is loading rather than sitting inert for the whole offscreen load. */
   let openingUrl = $state<string | null>(null);
 
   function finishOpeningTarget(dismissPicker = true) {
@@ -230,12 +174,6 @@
     if (dismissPicker) choosingTarget = false;
   }
 
-  /**
-   * A desktop guest can load while parked offscreen. Keep the picker visible
-   * during that load, then move the already-painted guest into the stage in the
-   * same update that removes the picker. This avoids the short blank/Loading
-   * frame between the two surfaces.
-   */
   $effect(() => {
     const key = openingPageKey;
     if (!isOpeningTarget || !key) return;
@@ -250,8 +188,6 @@
       browserStore.devicePersonKey,
     );
     if (!usesNativeSurface) {
-      // A streamed surface starts its host when the stage subscribes, so it
-      // cannot preload without mounting that stage. Keep its existing handoff.
       finishOpeningTarget();
       return;
     }
@@ -270,14 +206,6 @@
     }
   });
 
-  /**
-   * Whether an inspector opened from here would appear on this user's screen.
-   *
-   * DevTools are a window on the machine rendering the guest. On the desktop app
-   * that is this machine; from a browser or a phone the page may be rendered by
-   * a headless browser on a server somewhere else, where a DevTools window would
-   * help nobody. Offering the button only where it lands is the honest form.
-   */
   const canInspect = $derived(
     !!entry &&
       shouldUseNativeBrowser(
@@ -289,14 +217,6 @@
       ),
   );
 
-  /**
-   * Hand the page's address to the user's own browser.
-   *
-   * Gated on the same fact as DevTools, for the same reason: it is only where
-   * this client renders the guest itself that `localhost:<port>` means the same
-   * server here as it does in the pane. From a phone it would open the phone's
-   * own idea of that port, which is nothing.
-   */
   function openExternally() {
     if (!entry) return;
     void localApi.openExternal(entry.page.url);
@@ -310,8 +230,6 @@
     void browserStore
       .open(serverId, openRequestFor(target, projectRoot, nextProfileId))
       .then((key) => {
-        // The page and active key now exist, but the native guest has not painted
-        // yet. The effect above mounts it offscreen and owns the final handoff.
         openingPageKey = key;
       })
       .catch((error: Error) => {
@@ -322,16 +240,12 @@
 
   function openTarget(discovered: BrowserDiscoveredTarget) {
     const target: BrowserTarget = { kind: "url", url: discovered.url };
-    // The scan is what knows which worktree serves this port; carrying it here
-    // is what labels the page by branch and picks the project's profile.
     if (discovered.worktreePath) target.worktreePath = discovered.worktreePath;
     if (discovered.branch) target.branch = discovered.branch;
     if (discovered.projectRoot) target.projectRoot = discovered.projectRoot;
     openBrowser(target);
   }
 
-  /** A typed address belongs to the session's project: that is the jar the
-   *  picker's profile chip described, so it is the jar the page must land in. */
   function refuseAddress(problem: string) {
     void toasts.error("Couldn't open that address", { description: problem });
   }
@@ -342,12 +256,8 @@
     openBrowser(target);
   }
 
-  /** One route for every size: the picker, the numbers, a dragged edge, and a
-   *  pane resizing under a filling page all ask for the same thing. */
   function setViewport(request: BrowserViewportRequest) {
     if (!activeKey) return;
-    // Selecting Fill pane must use this pane, even when another client last
-    // set the shared size and the page is already in fill mode.
     if (request.mode === "fill" && stageSize && stageSize.width > 0 && stageSize.height > 0) {
       request = { mode: "fill", ...fillSize(stageSize.width, stageSize.height) };
     }
@@ -365,21 +275,12 @@
       .catch(failed("Couldn't change the browser appearance"));
   }
 
-  /**
-   * What the active page's capture can be filed against.
-   *
-   * Only the host can answer it — the pull request belongs to the branch the
-   * page's worktree is on — and the answer goes stale, so it is re-asked when
-   * the capture menu opens rather than cached for the life of the pane.
-   */
   let evidenceOptions = $state<BrowserEvidenceOptions | null>(null);
   const pageWorktree = $derived(
     entry?.page.target.kind === "url" ? entry.page.target.worktreePath : undefined,
   );
   const evidenceTasks = $derived(attachableTasks(session.issuesStore.tasks));
   let capturing = $state(false);
-  /** Bumped once per completed capture, so the stage can flash the shutter. A
-   *  count rather than a flag: two captures in a row must play twice. */
   let captureCount = $state(0);
 
   function loadEvidenceOptions() {
@@ -390,9 +291,6 @@
       .catch(failed("Couldn't work out where this capture could go"));
   }
 
-  // Where a filed capture goes when the user follows the toast back to it. The
-  // capture is proof for a task or a pull request, so "look at it there" is the
-  // natural next step the toast should offer.
   function openEvidenceTarget(target: BrowserEvidenceTarget) {
     if (target.kind === "task") {
       session.goToTask(target.issueId, "click");
@@ -432,26 +330,10 @@
       .finally(() => (capturing = false));
   }
 
-  /**
-   * Annotation.
-   *
-   * The bar showing is this pane's own state; which tool is armed is the page's,
-   * because the overlay that answers it lives in the guest and any surface
-   * looking at that page sees the marks. Closing the bar disarms, so the page
-   * cannot be left silently eating clicks after the user moved on.
-   */
   let annotating = $state(false);
   const annotationState = $derived(browserStore.annotationsFor(activeKey));
   const markCount = $derived(annotationState?.annotations.length ?? 0);
 
-  /**
-   * The comment composer that pops up after a mark is placed.
-   *
-   * A newly-placed mark opens the popup, focused; what the user types becomes the
-   * mark's note and the annotation is synced onto the composer chip. The ids
-   * already seen are tracked so only a *new* mark pops the composer — a poll that
-   * returns the same marks must not reopen it under the user's hands.
-   */
   let commentingMarkId = $state<string | null>(null);
   const seenMarkIds = new Set<string>();
   let commentsSeeded = false;
@@ -467,8 +349,6 @@
     if (at === -1) return 0;
     return marks[at]?.number ?? at + 1;
   });
-  /** The element the commenting mark points at, for the composer's footer chip —
-   *  the same short form the notes used. */
   const commentingContext = $derived.by(() => {
     const element = commentingMark?.element;
     const selected = commentingMark?.elements;
@@ -491,12 +371,8 @@
     }
     const marks = annotationState?.annotations ?? [];
     const ids = new Set(marks.map((mark) => mark.id));
-    // A mark that is gone (cleared or removed) is no longer seen, and its open
-    // composer closes with it.
     for (const id of seenMarkIds) if (!ids.has(id)) seenMarkIds.delete(id);
     if (commentingMarkId && !ids.has(commentingMarkId)) commentingMarkId = null;
-    // The first read only learns the marks already there — reopening a page with
-    // marks must not pop the composer for one the user placed long ago.
     if (!commentsSeeded) {
       commentsSeeded = true;
       for (const mark of marks) seenMarkIds.add(mark.id);
@@ -504,7 +380,6 @@
     }
     const fresh = marks.filter((mark) => !seenMarkIds.has(mark.id));
     for (const mark of marks) seenMarkIds.add(mark.id);
-    // The newest placed mark is the one to comment on.
     if (fresh.length) {
       const nextMarkId = fresh[fresh.length - 1]!.id;
       if (commentingMarkId && commentingMarkId !== nextMarkId) {
@@ -514,10 +389,6 @@
     }
   });
 
-  // An armed tool is the page's state, not this pane's: it survives the pane
-  // closing, and while it is armed the guest's overlay swallows every click in
-  // the page. A pane that showed no bar over a page in that state would look
-  // like a browser that had stopped responding to the pointer.
   $effect(() => {
     if (entry?.page.annotationTool) annotating = true;
   });
@@ -541,9 +412,6 @@
     );
   }
 
-  // Hiding the pane is leaving annotation mode too. Each completed or skipped
-  // comment already removes its own mark, so only the active tool needs to be
-  // disarmed here.
   $effect(() => {
     if (surfaceVisible || !annotating || !activeKey) return;
     const key = activeKey;
@@ -551,11 +419,6 @@
     void leaveAnnotationMode(key).catch(() => {});
   });
 
-  // While a tool is armed the marks are made in the guest, which has no way to
-  // tell the pane. Polling is what a client-side overlay would not need — and
-  // the price of the overlay living where both surfaces can use it. It runs only
-  // while the bar is open and a tool is armed, so a page nobody is annotating
-  // costs nothing.
   $effect(() => {
     const key = activeKey;
     if (!annotating || !key || !entry?.page.annotationTool) return;
@@ -565,13 +428,6 @@
     return () => clearInterval(timer);
   });
 
-  /**
-   * Build the attachment from the marks as they are now and drop it on the active
-   * composer, replacing an earlier draft for this page rather than adding a
-   * second. Each completed comment calls this automatically, so the pill needs
-   * no separate Attach action: one structured attachment, no prompt rewrite,
-   * and no second comment surface.
-   */
   async function syncAnnotationAttachment(): Promise<void> {
     const key = activeKey;
     const current = entry;
@@ -599,11 +455,6 @@
     }
   }
 
-  /**
-   * The comment the popup collected. The note lands on the mark, then the whole
-   * set is synced onto the chip. The visual mark is then removed from the page;
-   * its structured context stays in the stable composer attachment.
-   */
   async function commitComment(comment: string) {
     const markId = commentingMarkId;
     commentingMarkId = null;
@@ -628,7 +479,6 @@
     }
   }
 
-  /** A mark is transient page markup. Its durable copy lives in the composer. */
   async function removePageMark(markId: string): Promise<void> {
     if (!activeKey) return;
     await browserStore.annotate(activeKey, {
@@ -664,25 +514,18 @@
       .catch(failed("Couldn't clear the browser profile"));
   }
 
-  /** The same address, signed in as another identity. A page's jar is fixed for
-   *  its life (ADR 0023), so a second page is the switch — and the only way to
-   *  have the admin and the customer signed in at once. */
   function openAsProfile(profileId: string) {
     const current = entry;
     if (!current) return;
     void browserStore
       .open(current.serverId, { target: current.page.target, profileId })
       .then((key) => {
-        // A deep-linked pane is pinned to its route param, so setting the
-        // store's active page alone would leave this pane on the old identity
-        // while the new page loaded out of sight.
         const opened = browserStore.pages.get(key);
         if (opened) activatePage(opened);
       })
       .catch(failed("Couldn't open that browser page"));
   }
 
-  /** The host's refusal to close a page, held until the user answers it. */
   let closeRequest = $state<{
     key: string;
     label: string;
@@ -698,25 +541,17 @@
       .catch(failed("Couldn't close that browser page"));
   }
 
-  /** The strip's scroll box. Held so the page the user is looking at can be
-   *  brought back into view: pages arrive from an agent as well as from the
-   *  picker, and an active chip parked off the end reads as no page at all. */
   let stripElement = $state<HTMLDivElement | null>(null);
 
   $effect(() => {
     const key = activeKey;
     const strip = stripElement;
-    // A chip can arrive after the key does — the page list loads, or an agent
-    // opens a page — so the count is part of what this waits on.
     void pages.length;
     if (!key || !strip) return;
     const chip = strip.querySelector(`[data-page-key="${CSS.escape(key)}"]`);
     chip?.scrollIntoView({ block: "nearest", inline: "nearest" });
   });
 
-  /** Select a page in both places that can name it. A deep link pins this pane
-   *  to its route param, so changing only the store leaves the old page active
-   *  and makes the strip look inert. */
   function activatePage(candidate: (typeof pages)[number]) {
     if (annotating && activeKey) {
       const previousKey = activeKey;
@@ -749,33 +584,15 @@
     : 'border-l border-(--solus-container-border)'}"
   onfocusin={() => session.router.focusPane(paneId)}
 >
-  <!-- The pane's chrome row. It is always drawn, empty or not: it is the row
-       the pane's own controls sit in, and it is what puts the page strip on the
-       same line as the leading pane's header. Its height is the shared chrome
-       row rather than a flat 2.5rem, which on the macOS editor is taller so the
-       header clears the traffic lights.
-
-       The trailing inset names the cluster's own size as its fallback rather
-       than 0: the phone shell draws this pane outside the pane columns, so the
-       published variable is absent there and the strip had nothing telling it
-       where the close and maximize buttons start. -->
   {#if showsPageStrip || !isUnderStrip()}
   <div
     class="workspace-titlebar flex h-(--solus-chrome-row-h,2.5rem) shrink-0 items-center gap-1.5 pr-[max(0.625rem,var(--solus-pane-chrome-inset,6.25rem))] pl-[max(0.625rem,var(--solus-chrome-lead-inset,0px))] pointer-coarse:pr-[max(0.625rem,var(--solus-pane-chrome-inset,9.625rem))]"
   >
     {#if showsPageStrip}
-      <!-- The strip scrolls inside its own box, which ends where the pane's
-           floating chrome cluster begins. Scrolling the row itself only bought
-           extra scroll extent at the end: a padding box is still part of the
-           scrollport, so every chip slid under the close and maximize buttons
-           on the way past. -->
       <div
         bind:this={stripElement}
         class="no-scrollbar no-drag flex min-w-0 flex-1 items-center gap-2 overflow-x-auto"
       >
-        <!-- Pages group under the worktree serving them. The branch distinguishes
-             two copies of one app; each page then reads like a browser tab, by its
-             document title. A duplicate title gains its route as a qualifier. -->
         {#each pageGroups as group (group.key)}
           {@const holdsActive = group.entries.some(
             (candidate) =>
@@ -799,16 +616,12 @@
             >
               {group.label}
             </span>
-            <!-- Keyed by host and page: one host can be reachable under two
-                 server ids, and a duplicate key stops the pane updating. -->
             {#each group.entries as candidate (browserStore.keyOf(candidate.serverId, candidate.page.browserPageId))}
               {@const key = browserStore.keyOf(
                 candidate.serverId,
                 candidate.page.browserPageId,
               )}
               {@const status = pageStatus(candidate.page)}
-              <!-- The close affordance holds its slot at zero opacity, so hovering
-                   a page never shifts the label under the pointer. -->
               <div
                 data-page-key={key}
                 class="group/page flex min-w-0 shrink-0 items-center gap-1.5 overflow-hidden rounded-full py-1 pr-1 pl-2.5 transition-colors {key ===
@@ -816,10 +629,6 @@
                   ? 'bg-[var(--card)] shadow-[shadow:0_0_0_0.5px_var(--hairline-strong)]'
                   : 'hover:bg-[var(--wash-2)]'}"
               >
-                <!-- A page that is loading or has fallen over says so here, not
-                     only in the frame: the strip is where the user chooses which
-                     page to look at, and a dead dev server is exactly the reason
-                     to switch. -->
                 {#if status}
                   {@const label =
                     status === "loading"
@@ -853,8 +662,6 @@
                     <TooltipUI.Content side="bottom" value={label} />
                   </TooltipUI.Root>
                 {/if}
-                <!-- An agent working in this page, as the host judges it: the
-                     field is present exactly while the close would be refused. -->
                 {#if candidate.page.agentUse}
                   <TooltipUI.Root>
                     <TooltipUI.Trigger>
@@ -905,11 +712,6 @@
           </div>
         {/each}
       </div>
-      <!-- The way to a second page, pinned outside the scroller. Inside it the
-           control walked off the end as soon as a third page was open, and the
-           only way back to the picker was to scroll the strip. Without it the
-           picker is reachable only while no page is open, which makes comparing
-           two worktrees a matter of closing the one you are looking at. -->
       <button
         type="button"
         class="no-drag flex size-6 shrink-0 items-center justify-center rounded-full text-(--solus-text-tertiary) transition-colors hover:bg-[var(--wash-2)] hover:text-(--solus-text-primary)"
@@ -1002,10 +804,6 @@
       annotationBlocksSurface={Boolean(commentingMarkId)}
     />
     {#snippet annotationTools(scale: number)}
-      <!-- The stage/layer hand this the frame's scale and render it full-frame,
-           so the pill sits at the bottom and the comment composer lands on its
-           own mark — both painting over the native guest and the streamed canvas
-           alike. -->
       {@const vp = statedViewport ?? entry.page.viewport}
       {#if commentingMarkId && commentingMark}
         {@const pos = commentAnchorPosition(
@@ -1071,7 +869,6 @@
         />
       {/snippet}
     </BrowserTargetPicker>
-    <!-- Only before a page exists: no native guest is on screen to cover it. -->
     {#if !entry && offersCookiePrompt}
       <BrowserCookiePrompt
         serverId={profileHostId}
@@ -1083,8 +880,6 @@
     {/if}
   {/if}
 
-  <!-- Over the whole pane rather than anchored to the chip that raised it: the
-       close can come from the page strip or from a keyboard. -->
   {#if closeRequest}
     <BrowserCloseConfirm
       pageLabel={closeRequest.label}
@@ -1098,8 +893,6 @@
     />
   {/if}
 
-  <!-- After the content: pane drag rects are collected in DOM order, and a
-       chrome row rendered before this cluster would re-cover its no-drag holes. -->
   <PaneChrome
     onClose={actions.close}
     onToggleMaximize={actions.inPane ? actions.toggleMaximize : null}

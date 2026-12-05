@@ -11,34 +11,19 @@ import { appNode } from './app-node'
 
 const log = createLogger('apps', 'app-builder.ts')
 
-/**
- * The host's build (docs/plans/apps.md decision 4). A deploy checks out one
- * revision into the app's build folder, installs its dependencies when they
- * changed, and runs the host's own bundler. So the build of a version is the
- * build of its revision, and no agent decides what a version runs. A preview
- * runs the same bundler in the project folder, in place.
- *
- * The bundler loads the built backend once, to read what it declares. With
- * `SOLUS_APP_BUILD=host` that step runs under Node's permission model with no
- * network. Installing dependencies runs their own scripts, as it does in the
- * session that wrote the app: an app has no more rights than that session.
- */
 
 const INSTALL_TIMEOUT_MS = 10 * 60_000
 const BUNDLE_TIMEOUT_MS = 5 * 60_000
 const MAX_LOG_CHARACTERS = 64_000
 const DEPENDENCY_FILES = ['package.json', 'package-lock.json']
-/** What a build folder keeps between builds: the installed dependencies and the mark of what they were installed from. */
 const KEPT_ENTRIES = new Set(['node_modules', '.solus-build'])
 
 export interface AppBuildResult {
   build: AppBuild
-  /** The end of what the install and the bundler printed. */
   log: string
   ms: number
 }
 
-/** A build that did not make a version. `log` is what the build printed up to its failure. */
 export class AppBuildError extends Error {
   constructor(message: string, readonly log: string, readonly ms: number) {
     super(message)
@@ -47,23 +32,17 @@ export class AppBuildError extends Error {
 }
 
 export interface AppBuilder {
-  /** Builds one revision in the app's build folder. `checkout` writes the revision's files into the folder it is given. */
   buildRevision(appId: string, checkout: (folder: string) => Promise<void>): Promise<AppBuildResult>
-  /** Builds a project folder in place, for a preview. The project's own `node_modules` must be there. */
   buildProject(folder: string): Promise<AppBuildResult>
-  /** Removes the app's build folder. */
   remove(appId: string): Promise<void>
 }
 
 export interface HostAppBuilderOptions {
-  /** The host's bundler: the `bundle-artifact.mjs` of the installed Solus plugin. */
   bundler: () => string
-  /** The Node that runs the bundler. Electron and Bun hosts use Node from the host's PATH. */
   node?: string
   root?: () => string
 }
 
-/** One program of a build that failed or took too long, with what it printed. */
 class BuildStepError extends Error {
   constructor(message: string, readonly output: string) {
     super(message)
@@ -75,9 +54,7 @@ function tail(text: string): string {
   return text.length > MAX_LOG_CHARACTERS ? `…\n${text.slice(-MAX_LOG_CHARACTERS)}` : text
 }
 
-/** Runs one program of a build and answers what it printed. A program that fails, or takes too long, throws with what it printed. */
 function runStep(file: string, args: readonly string[], cwd: string, timeoutMs: number, extraEnv: NodeJS.ProcessEnv = {}): Promise<string> {
-  // A build is the host's own work, not a person's process.
   return withUserScope(null, () => new Promise<string>((resolve, reject) => {
     const env = hostCliEnv({ NODE_NO_WARNINGS: '1', npm_config_update_notifier: 'false', ...extraEnv })
     const command = startableCommand(file, env)
@@ -104,13 +81,11 @@ function runStep(file: string, args: readonly string[], cwd: string, timeoutMs: 
   }))
 }
 
-/** The last line of a build's text that says something: what a receipt gives as the reason. */
 function lastLine(text: string): string {
   return text.trim().split('\n').map((line) => line.trim()).filter(Boolean).pop() ?? ''
 }
 
 export class HostAppBuilder implements AppBuilder {
-  /** One build at a time for each app: two would write the same folder. */
   private readonly builds = new Map<string, Promise<void>>()
 
   constructor(private readonly options: HostAppBuilderOptions) {}
@@ -150,7 +125,6 @@ export class HostAppBuilder implements AppBuilder {
   private async buildIn(folder: string, checkout: (folder: string) => Promise<void>): Promise<AppBuildResult> {
     const startedAt = Date.now()
     await mkdir(folder, { recursive: true })
-    // The folder holds one revision at a time: what the revision before it left must not be built.
     for (const entry of await readdir(folder)) if (!KEPT_ENTRIES.has(entry)) await rm(join(folder, entry), { recursive: true, force: true })
     await checkout(folder)
     let text = ''
@@ -187,7 +161,6 @@ export class HostAppBuilder implements AppBuilder {
     }
   }
 
-  /** What the dependencies of a revision are installed from: when it changes, the build installs again. */
   private async dependencyHash(folder: string): Promise<string> {
     const hash = createHash('sha256')
     for (const name of DEPENDENCY_FILES) hash.update(await readFile(join(folder, name)).catch(() => Buffer.alloc(0))).update('\0')

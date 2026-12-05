@@ -1,16 +1,5 @@
-/* Revision dropdown */
-  /* Rail width scales with the shell (container), not the viewport, so a narrow
-     split pane gets a proportionally narrow rail instead of one sized off the
-     full screen. The lower floor lets it shrink before crowding the editor. */
-  /* Action-bar composer lines up under the text column: same reading measure,
-     centered in the same box. It lives in the shell's editor column, which the
-     shell now caps at the measure and centers together with the threads — so
-     the composer only has to drop its own inset and center, with no gutter to
-     mirror. It tracks the shell container, never the viewport: a split pane is
-     narrow while the window is wide. */
+
   .plan-shell .plan-action-bar {
-    /* Never wider than the text column, and never flush against the pane edges
-       on panes narrow enough that the measure bottoms out on its floor. */
     max-width: min(var(--solus-doc-measure), calc(100% - 2.5rem));
     margin-inline: auto;
   }
@@ -20,9 +9,6 @@
     }
   }
 
-  /* Header verbs. The header's own actions are unfilled type at the same
-     metrics as the shell's (Markdown/Editor) buttons — the only filled surface
-     in a document header is the surface's primary action. */
   .plan-soft-pill {
     display: inline-flex;
     align-items: center;
@@ -54,14 +40,11 @@
     outline: 0.125rem solid var(--solus-accent-border);
     outline-offset: 0.0625rem;
   }
-  /* Square icon-only verb (bookmark, overflow). */
   .plan-soft-pill--icon {
     width: 1.75rem;
     padding: 0;
     justify-content: center;
   }
-  /* Amber, and only amber, stands for annotation — so the comment count wears a
-     swatch of the same hue as the marks it counts rather than an icon. */
   .plan-soft-pill__swatch {
     flex-shrink: 0;
     width: 0.4375rem;
@@ -73,10 +56,7 @@
     background: var(--solus-art-2);
   }
 
-  /* Reading typography — including raw (markdown) mode — comes from the shared
-     doc-shell column in index.css; the plan surface no longer overrides it. */
 
-  /* ── Tablet / compact ── */
   @media (max-width: 1100px) and (min-width: 768px) {
     .plan-soft-pill__label {
       display: none;
@@ -87,7 +67,6 @@
     }
   }
 
-  /* Split pane / narrow pane: collapse action buttons to icon-only */
   @container doc-shell (max-width: 34rem) {
     .plan-soft-pill__label {
       display: none;
@@ -98,12 +77,10 @@
     }
   }
 
-  /* ── Mobile ── */
   @media (max-width: 767px) {
     .plan-soft-pill__label {
       display: none;
     }
-    /* Touch target, not a new surface — the verb stays unfilled here too. */
     .plan-soft-pill {
       width: 2rem;
       height: 2rem;
@@ -111,8 +88,6 @@
       gap: 0;
       justify-content: center;
     }
-    /* Text fields read at the mobile minimum (16px) so they line up with the
-       document body and iOS doesn't zoom the viewport when they're focused. */
     .plan-action-bar-sleeve .inp {
       font-size: var(--text-sm);
     }

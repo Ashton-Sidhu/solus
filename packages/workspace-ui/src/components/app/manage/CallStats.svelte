@@ -8,20 +8,11 @@
   import * as Tabs from "../../ui/tabs";
   import { bucketRangeLabel, callAtPoint, callBarText, callBars, callTickFormat, callTrendPoints, callZoomText, type CallBar } from "./lib/activity";
 
-  /**
-   * The chart of the Activity section (docs/plans/apps.md §9.2), plain on the
-   * page: every call that passes the query in numbers, then the Insights
-   * volume bars over the range, the failed calls on top. Dragging across the
-   * bars zooms the query to that time; Reset goes back to the range. Duration
-   * shows each call in view as a point of its time; a point opens its call.
-   */
   interface Props {
     title: string;
     stats: AppCallStats | undefined;
     error: string | null;
-    /** The rows in view, for the duration points. */
     calls: readonly AppCallView[];
-    /** The time the chart is zoomed to; null for the whole range. */
     zoom: TimeSelection | null;
     onZoom: (zoom: TimeSelection | null) => void;
     onRetry: () => void;
@@ -32,7 +23,6 @@
   let view = $state<"count" | "duration">("count");
   let plotWidth = $state(0);
   const bars = $derived(stats ? callBars(stats) : []);
-  // One label per ~190px, as the Insights chart does.
   const ticks = $derived(bucketAxisTicks(bars, Math.min(9, Math.max(3, Math.round(plotWidth / 190)))));
   const trendPoints = $derived(view === "duration" ? callTrendPoints(calls) : []);
 </script>

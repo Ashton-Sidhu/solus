@@ -11,7 +11,6 @@ import { useMemo } from "react";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { archivedSnapshotAtom } from "../../solus/archive";
 
-// Solus sessions have no T3 hidden-tag setting.
 const hiddenTags = Atom.make(null);
 
 const archivedSnapshotsAtom = createArchivedThreadSnapshotsAtomFamily({

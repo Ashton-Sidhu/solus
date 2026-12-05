@@ -13,30 +13,13 @@ import { errorText, IntegrationSignIns, isUnsupportedHostError, type Integration
 
 export type ProbeAttempt = { result: IntegrationProbeResult } | { error: string }
 
-/**
- * The integrations of each host (docs/plans/mcp-integrations.md §7). The list
- * follows `integration.changed` and reloads on reconnect. Catalog results and
- * probe results are not kept here: they belong to the Add flow that asked.
- *
- * The caller's own connections (§4) load beside the list and follow
- * `integration.connectionChanged`. The sign-ins are `IntegrationSignIns`.
- */
 export class IntegrationsStore extends IntegrationSignIns {
   private watches = new Map<string, { count: number; stop: () => void }>()
-  /** Per host and integration: bumped by every event, so an older read for that id does not land. */
   private eventSequence = new Map<string, number>()
-  /** Per host: bumped by every connection list load; an older load does not land. */
   private connectionRevisions = new Map<string, number>()
-  /** Per host: the integrations whose connection changed while a list load ran. The event is newer. */
   private connectionEventsDuringLoad = new Map<string, Set<string>>()
-  /** Set by `listen`: told when a working sign-in stops working while the app runs. */
   private onSignInExpired: ((serverId: string, integrationName: string) => void) | null = null
 
-  /**
-   * Called once at boot. A sign-in can expire while no surface that shows it
-   * is open, so every connected host is watched for the life of the app. That
-   * also keeps `attentionCount` true for the Settings nav.
-   */
   listen(onSignInExpired: (serverId: string, integrationName: string) => void): () => void {
     this.onSignInExpired = onSignInExpired
     const releases = new Map<string, () => void>()
@@ -46,7 +29,6 @@ export class IntegrationsStore extends IntegrationSignIns {
     const stopRemoving = hostCatalog.onForgotten((server) => {
       releases.get(server.id)?.()
       releases.delete(server.id)
-      // A removed host's connections must not stay in the count.
       if (!this.watches.has(server.id)) this.states.delete(server.id)
     })
     return () => {
@@ -58,7 +40,6 @@ export class IntegrationsStore extends IntegrationSignIns {
     }
   }
 
-  /** The caller's connections, on every host, that need them to act: the number beside MCP in Settings. */
   get attentionCount(): number {
     let count = 0
     for (const state of this.states.values()) {
@@ -71,7 +52,7 @@ export class IntegrationsStore extends IntegrationSignIns {
     let watch = this.watches.get(serverId)
     if (!watch) {
       const stopChanged = serverConnections.eventsFor(serverId).subscribe('integration.changed', (event) => {
-        void this.applyChange(serverId, event)
+        void ('integrationId' in event ? this.applyChange(serverId, event) : this.load(serverId))
       })
       const events = serverConnections.eventsFor(serverId)
       const stopConnection = events.subscribe('integration.connectionChanged', (event) => this.applyConnectionChange(serverId, event))
@@ -81,7 +62,6 @@ export class IntegrationsStore extends IntegrationSignIns {
         if (status === 'ready') void this.load(serverId)
         else {
           const state = this.states.get(serverId)
-          // A load in flight answers from a host that is gone; drop it.
           if (state) this.states.set(serverId, { ...state, isDisconnected: true, loading: false, revision: state.revision + 1 })
           this.connectionRevisions.set(serverId, (this.connectionRevisions.get(serverId) ?? 0) + 1)
           this.dropHostFlows(serverId)
@@ -95,7 +75,13 @@ export class IntegrationsStore extends IntegrationSignIns {
     return () => { if (--watch.count === 0) { watch.stop(); this.watches.delete(serverId) } }
   }
 
-  /** Every loaded integration name, on every host: what settings search matches. */
+  attentionOf(serverId: string, integration: Integration): 'Needs approval' | 'Needs sign-in' | null {
+    const state = this.states.get(serverId)
+    if (state?.facts.get(integration.id)?.needsApproval) return 'Needs approval'
+    if (state?.connectionsStatus !== 'loaded' || !new IntegrationSignIn(integration).needsConnection) return null
+    return state.connections.get(integration.id)?.status === 'connected' ? null : 'Needs sign-in'
+  }
+
   names(): string[] {
     return [...this.states.values()].flatMap((state) => state.integrations?.map((integration) => integration.name) ?? [])
   }
@@ -127,8 +113,6 @@ export class IntegrationsStore extends IntegrationSignIns {
     const state = this.states.get(serverId)
     if (!state) return
     state.toolErrors.delete(integrationId)
-    // The facts only add the instructions section: a facts read that fails, or an
-    // older host without it, keeps what the row had and keeps the tools.
     void state.processes.load(integrationId)
     try {
       const tools = await serverConnections.apiFor(serverId).integrationTools({ id: integrationId })
@@ -146,9 +130,7 @@ export class IntegrationsStore extends IntegrationSignIns {
       facts,
       starting: new SvelteSet(),
       errors: new SvelteMap(),
-      // A loopback server that runs again lists its tools in an open row, not the error of when it stopped (§9.3).
       onFacts: (integrationId, answer) => { if (answer.reachable === 'running') toolErrors.delete(integrationId) },
-      // A started command lists its tools for its open row (§7.7).
       onStarted: (integrationId) => { void this.loadTools(serverId, integrationId) },
     })
     return {
@@ -173,11 +155,6 @@ export class IntegrationsStore extends IntegrationSignIns {
     })
   }
 
-  /**
-   * Saves or, with null, removes the owner's custom OAuth client. A custom
-   * client selects host sign-in. The secret goes to the host in this one
-   * call and is not kept: the record that comes back says only whether it has one.
-   */
   async setOAuthClient(serverId: string, integrationId: string, oauthClient: IntegrationOAuthClientInput | null): Promise<Integration | null> {
     return this.write(serverId, oauthClient ? 'Could not save the OAuth client.' : 'Could not remove the OAuth client.', async () => {
       await this.cancel(serverId, integrationId)
@@ -196,7 +173,6 @@ export class IntegrationsStore extends IntegrationSignIns {
     return removed === true
   }
 
-  /** Probes an address from the host. The result is the caller's to show; it is not kept. */
   async probe(serverId: string, url: string): Promise<ProbeAttempt> {
     try {
       return { result: await serverConnections.apiFor(serverId).integrationProbe({ url }) }
@@ -205,20 +181,12 @@ export class IntegrationsStore extends IntegrationSignIns {
     }
   }
 
-  /** One page of the catalog. Throws when the catalog is unavailable. */
   catalogPage(serverId: string, query: string, category: CatalogCategoryId | null, offset: number, limit: number): Promise<CatalogPage> {
     const request: IntegrationCatalogListRequest = { query: query || undefined, offset, limit }
-    // A host from before categories refuses the field, so it is sent only when set.
     if (category) request.category = category
     return serverConnections.apiFor(serverId).integrationCatalogList(request)
   }
 
-  /**
-   * The caller's own integration that cannot start a sign-in until its owner
-   * enters an OAuth client (§13.2), or null. Integrations are personal, so only
-   * the owner's list holds it and only the owner gets the form.
-   */
-  /** What the caller must set up at the vendor before their own integration can connect (§13.4), as its hand-off; null when nothing. */
   setupHandoff(serverId: string, integrationId: string): SetupHandoff | null {
     const integration = this.states.get(serverId)?.integrations?.find((item) => item.id === integrationId)
     if (!integration) return null
@@ -279,16 +247,14 @@ export class IntegrationsStore extends IntegrationSignIns {
     }
   }
 
-  private async applyChange(serverId: string, { integrationId, change }: IntegrationChangedEvent): Promise<void> {
+  private async applyChange(serverId: string, { integrationId, change }: Extract<IntegrationChangedEvent, { integrationId: string }>): Promise<void> {
     const state = this.states.get(serverId)
     if (!state) return
     if (change === 'tools' || change === 'facts') {
       if (state.tools.has(integrationId)) void this.loadTools(serverId, integrationId)
-      // A command's process state, and whether a loopback server runs, show on its row, open or not.
       else if (showsFactsOnRow(state.integrations?.find((item) => item.id === integrationId))) void state.processes.load(integrationId)
       return
     }
-    // A list read in flight, or none yet: read the whole list again instead.
     if (state.integrations === null || state.loading) {
       void this.load(serverId)
       return
@@ -305,7 +271,6 @@ export class IntegrationsStore extends IntegrationSignIns {
       if (this.eventSequence.get(key) !== sequence || this.states.get(serverId)?.loading) return
       if (integration) this.upsert(serverId, integration)
       else this.drop(serverId, integrationId)
-      // A changed command stopped and lost its facts (§7.6).
       if (integration?.kind === 'stdio') void state.processes.load(integrationId)
     } catch {
       if (this.eventSequence.get(key) === sequence) void this.load(serverId)

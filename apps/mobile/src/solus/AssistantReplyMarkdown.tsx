@@ -1,6 +1,6 @@
 import { UNMEASURED_REPLY_HEIGHT, type ReplyHtmlLayout } from "@solus/contracts/session-history";
 import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
-import { lazy, Suspense, useMemo } from "react";
+import { useMemo } from "react";
 import { resolveArtifactTitle } from "@solus/contracts/work-preview";
 import { InlineHtmlRender } from "../features/threads/HtmlRenderWebView";
 import { replySegments } from "@solus/document-model/reply-html-layout";
@@ -8,8 +8,7 @@ import { renderCodexInlineDirectivesAsMarkdown } from "@t3tools/shared/codexMark
 import { markdownReferenceDefinitions, withReferenceDefinitions } from "../lib/markdownDocument";
 import { SelectableMarkdownText } from "../native/SelectableMarkdownText";
 import type { SelectableMarkdownTextProps } from "../native/SelectableMarkdownText.types";
-
-const InlineReviewGuide = lazy(() => import("./InlineReviewGuide"));
+import InlineReviewGuide from "./InlineReviewGuide";
 
 export function AssistantReplyMarkdown({
   markdown,
@@ -45,9 +44,7 @@ export function AssistantReplyMarkdown({
   if (!renderHtml) return renderText(markdown, "md:0");
   return segments.map((segment) =>
     segment.kind === "guide" ? (
-      <Suspense key={segment.key} fallback={renderText(segment.guide.title, segment.key)}>
-        <InlineReviewGuide draft={segment.guide} />
-      </Suspense>
+      <InlineReviewGuide key={segment.key} draft={segment.guide} />
     ) : segment.kind === "html" ? (
       <InlineHtmlRender
         key={segment.key}

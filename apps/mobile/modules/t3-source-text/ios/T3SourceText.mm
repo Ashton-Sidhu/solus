@@ -16,7 +16,6 @@ using namespace facebook::react;
 
 @implementation T3SourceTextView
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender {
-  // Read-only UITextViews must still allow selecting the whole file.
   if (action == @selector(selectAll:)) {
     return self.selectable && self.text.length > 0 &&
            self.selectedRange.length < self.text.length;
@@ -274,7 +273,6 @@ T3SourceTextOutsideTapCoordinatorForWindow(UIWindow *window) {
   if ([hitView isDescendantOfView:self])
     return;
   UITextView *textView = _textView;
-  // Allow a pending native Copy action to consume its selection first.
   dispatch_async(dispatch_get_main_queue(), ^{
     UITextRange *range = textView.selectedTextRange;
     if (range != nil && !range.isEmpty)

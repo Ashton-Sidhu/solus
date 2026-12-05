@@ -18,26 +18,15 @@ import type { AppAuthority, AppLifecyclePart, Apps } from './apps'
 
 const log = createLogger('apps', 'app-schedules.ts')
 
-/**
- * App schedules (docs/plans/apps.md §8): each one runs a mutation of its app
- * on a timer, with no person there and no agent turn. The declarations are in
- * the active version's descriptor; the rows here hold only their state. The
- * rules are the automation scheduler's: one timer for the earliest due row, a
- * wait of at most five minutes because a sleeping machine stops Node's clock,
- * one overdue run after the host was off, and no second run of a schedule
- * while one is in progress.
- */
 
 const MAX_WAIT_MS = 5 * 60_000
 
-/** The trigger math is the automations' (`automation-schedule.ts`). */
 function automationTrigger(trigger: AppScheduleTrigger): AutomationTrigger {
   return trigger.type === 'interval'
     ? { type: 'interval', everyMinutes: trigger.everyMinutes }
     : trigger.timezone ? { type: 'cron', expr: trigger.expr, timezone: trigger.timezone } : { type: 'cron', expr: trigger.expr }
 }
 
-/** Why a declared trigger cannot be scheduled, or null. A deploy refuses a descriptor with one. */
 export function scheduleTriggerProblem(schedule: AppScheduleDeclaration): string | null {
   const trigger = automationTrigger(schedule.trigger)
   const problem = validateTrigger(trigger)
@@ -50,12 +39,9 @@ function nextRunAt(trigger: AppScheduleTrigger, from: number): number | null {
   return next === undefined ? null : Date.parse(next)
 }
 
-/** The most runs the calendar counts that a trigger plans in one span. */
 const MAX_PLANNED = 1000
-/** The runs to come that the calendar names for each schedule. */
 const UPCOMING_RUNS = 5
 
-/** How many runs `trigger` plans from `from` to before `to`, at most `MAX_PLANNED`. An interval has no fixed phase, so its count is the span over the interval. */
 export function plannedRuns(trigger: AppScheduleTrigger, from: number, to: number): number {
   if (trigger.type === 'interval') return Math.min(Math.floor((to - from) / (trigger.everyMinutes * 60_000)), MAX_PLANNED)
   let count = 0
@@ -67,7 +53,6 @@ export function plannedRuns(trigger: AppScheduleTrigger, from: number, to: numbe
   return count
 }
 
-/** The runs to come of a schedule whose next run is `next`, the soonest first. */
 export function upcomingRuns(trigger: AppScheduleTrigger, next: number | null, count = UPCOMING_RUNS): number[] {
   const runs: number[] = []
   for (let at = next; at !== null && runs.length < count; at = nextRunAt(trigger, at)) runs.push(at)
@@ -78,7 +63,6 @@ export class AppSchedules implements AppLifecyclePart {
   private timer: ReturnType<typeof setTimeout> | null = null
   private started = false
   private ticking = false
-  /** `<app id>/<name>` of each schedule with a run in progress. */
   private readonly running = new Set<string>()
 
   constructor(private readonly apps: Pick<Apps, 'callOperation' | 'record' | 'hostRecord'>, private readonly now: () => number = Date.now) {}
@@ -94,13 +78,11 @@ export class AppSchedules implements AppLifecyclePart {
     this.timer = null
   }
 
-  /** The active version changed: its schedules get rows, and the rows of schedules it no longer declares go. A new schedule is on. */
   async activated(app: AppRecord, descriptor: AppDescriptor): Promise<void> {
     const rows = new Map((await listSchedules(app.id)).map((row) => [row.name, row]))
     for (const declared of descriptor.schedules) {
       const row = rows.get(declared.name)
       rows.delete(declared.name)
-      // A schedule that is already there keeps its switch and its history; its next run follows the trigger it has now.
       await saveSchedule({
         appId: app.id, name: declared.name, enabled: row?.enabled ?? true, nextRunAt: nextRunAt(declared.trigger, this.now()),
         lastRunAt: row?.lastRunAt ?? null, lastOutcome: row?.lastOutcome ?? null, lastError: row?.lastError ?? null,
@@ -110,7 +92,6 @@ export class AppSchedules implements AppLifecyclePart {
     await this.arm()
   }
 
-  /** The store deletes an app's rows with the app. */
   async removed(): Promise<void> {
     await this.arm()
   }
@@ -128,11 +109,6 @@ export class AppSchedules implements AppLifecyclePart {
     })
   }
 
-  /**
-   * The calendar of the app's schedules: for each one, its runs in each span
-   * between `edges`, how many runs its trigger plans there, and its runs to
-   * come. The runs are the calls the log keeps.
-   */
   async calendar(authority: AppAuthority, idOrSlug: string, edges: readonly number[]): Promise<AppScheduleCalendar> {
     const app = await this.apps.record(authority, idOrSlug)
     const views = await this.list(authority, idOrSlug)
@@ -141,7 +117,6 @@ export class AppSchedules implements AppLifecyclePart {
       const spans = edges.slice(1).map((to, index): AppScheduleSpan => ({ ok: 0, failed: 0, running: 0, planned: plannedRuns(view.trigger, edges[index], to), lastRunAt: null, lastOutcome: null }))
       for (const call of calls) {
         if (call.schedule !== view.name) continue
-        // The last edge at or before the call's start names its span.
         let index = edges.length - 2
         while (index > 0 && edges[index] > call.startedAt) index -= 1
         const span = spans[index]
@@ -156,7 +131,6 @@ export class AppSchedules implements AppLifecyclePart {
     return { edges: [...edges], keptSince: await callLogKeptSince(app.id), lanes }
   }
 
-  /** Pauses a schedule, or turns it on: its next run is then one period from now. */
   async set(authority: AppAuthority, idOrSlug: string, name: string, enabled: boolean): Promise<AppScheduleView[]> {
     const app = await this.apps.record(authority, idOrSlug)
     const { declared, row } = await this.schedule(app, name)
@@ -165,7 +139,6 @@ export class AppSchedules implements AppLifecyclePart {
     return this.list(authority, idOrSlug)
   }
 
-  /** Runs a schedule's mutation now. Its timer does not move. */
   async runNow(authority: AppAuthority, idOrSlug: string, name: string): Promise<AppScheduleView[]> {
     const app = await this.apps.record(authority, idOrSlug)
     const { declared, row } = await this.schedule(app, name)
@@ -185,25 +158,21 @@ export class AppSchedules implements AppLifecyclePart {
     return { declared, row }
   }
 
-  /** Sets the one timer for the next due schedule. */
   private async arm(retryLater = false): Promise<void> {
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
-    // A tick in progress sets the timer when it ends.
     if (!this.started || this.ticking) return
     try {
       const dueAt = await nextScheduleDueAt()
       if (dueAt === null) return
       const wait = retryLater ? MAX_WAIT_MS : Math.min(Math.max(dueAt - this.now(), 0), MAX_WAIT_MS)
       this.timer = setTimeout(() => void this.tick(), wait)
-      // The scheduler alone does not keep the process alive.
       this.timer.unref?.()
     } catch (error) {
       log.error('app_scheduler_arm_failed', { error: error instanceof Error ? error.message : String(error) })
     }
   }
 
-  /** Runs every schedule that is due. A wake reads the real time, so a late timer after a sleep still claims what is due. */
   async tick(): Promise<void> {
     if (this.ticking) return
     this.ticking = true
@@ -217,7 +186,6 @@ export class AppSchedules implements AppLifecyclePart {
           await deleteSchedule(row.appId, row.name)
           continue
         }
-        // The next run is set before this one starts: a host that stops in the middle does not run it twice.
         const claimed = await this.claim(row, nextRunAt(declared.trigger, this.now()))
         void this.run(row.appId, declared, claimed).catch((error) => log.error('app_schedule_run_failed', { appId: row.appId, schedule: row.name, error: error instanceof Error ? error.message : String(error) }))
       }
@@ -235,7 +203,6 @@ export class AppSchedules implements AppLifecyclePart {
     return app ? (await this.declarations(app)).find((schedule) => schedule.name === row.name) ?? null : null
   }
 
-  /** Marks a run as started: the row gets its next run and the time of this one. */
   private async claim(row: AppScheduleRecord, next: number | null): Promise<AppScheduleRecord> {
     const key = `${row.appId}/${row.name}`
     if (this.running.has(key)) throw new Error(`The schedule ${row.name} has a run in progress.`)
@@ -245,7 +212,6 @@ export class AppSchedules implements AppLifecyclePart {
     return claimed
   }
 
-  /** One run of a claimed schedule's mutation, as the app's owner. It records how the run ended and does not retry. */
   private async run(appId: string, declared: AppScheduleDeclaration, claimed: AppScheduleRecord): Promise<void> {
     let error: string | null = null
     try {
@@ -257,7 +223,6 @@ export class AppSchedules implements AppLifecyclePart {
     } finally {
       this.running.delete(`${appId}/${declared.name}`)
     }
-    // The switch may have changed while the run was in progress: only the outcome is written over the row as it is now.
     const current = (await listSchedules(appId)).find((entry) => entry.name === declared.name)
     if (current) await saveSchedule({ ...current, lastRunAt: claimed.lastRunAt, lastOutcome: error === null ? 'ok' : 'failed', lastError: error })
     await this.arm()

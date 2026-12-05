@@ -42,7 +42,6 @@ export function usePullRequestFilesViewed(params: PullRequestParams, pr: PullReq
   const reads = useAtomValue(supported ? readsAtom : unreadViewedFiles);
   const write = useAtomCommand(composerPullRequests.setFilesViewed, { reportFailure: false });
   const [state, setState] = useState<ViewedState>({ key: scopeKey, presses: {}, error: null });
-  // Kept apart from `presses`, which a failed write clears, so a file marked here stays listed.
   const [marked, setMarked] = useState({ key: scopeKey, paths: new Set<string>() });
   const markedPaths = marked.key === scopeKey ? marked.paths : null;
   const presses = state.key === scopeKey ? state.presses : {};
@@ -72,7 +71,6 @@ export function usePullRequestFilesViewed(params: PullRequestParams, pr: PullReq
       ...target,
       input: { ...target.input, expectedHeadSha: pr?.headSha, files: [{ path, viewed }] },
     });
-    // A read completed by the time the write lands may predate it; the next one carries it.
     const readsAtWrite = registry.get(readsAtom);
     setState((current) => {
       if (current.key !== scopeKey || current.presses[path]?.version !== version) return current;

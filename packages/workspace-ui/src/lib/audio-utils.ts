@@ -17,11 +17,6 @@ export function resampleLinear(
   return output
 }
 
-/**
- * Stateful linear resampler for live PCM. Keeping the fractional input position
- * across worklet messages avoids the clock drift and edge discontinuities that
- * come from resampling each tiny AudioWorklet block independently.
- */
 export class StreamingLinearResampler {
   private tail = new Float32Array()
   private position = 0

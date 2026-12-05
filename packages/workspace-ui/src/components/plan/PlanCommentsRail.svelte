@@ -10,26 +10,12 @@
 
   interface Props {
     comments: PlanComment[]
-    /** Local threads whose highlight is not in this text any more — the quote
-     *  was edited away, or never anchored. They have no line, so they belong
-     *  to the Page view. */
     pageComments?: PlanComment[]
     activeCommentId?: string | null
     editingCommentId?: string | null
-    /** Guidance shown in the empty state; lets each host surface its own shortcut. */
     emptyHint?: string
-    /**
-     * `anchored` places each card on the line of its highlight, the way the
-     * margin of a marked-up page does. `stacked` is for surfaces whose
-     * comments have no y in a scroll container.
-     */
     placement?: 'stacked' | 'anchored'
-    /** Measured mark geometry. Anchored placement only. */
     anchors?: MeasuredAnchor[]
-    /**
-     * False while the rail is moving. Cards still follow their anchors, but
-     * connectors are suppressed so nothing flickers across the margin.
-     */
     settled?: boolean
     onScrollTo: (commentId: string) => void
     onHover: (commentId: string | null) => void
@@ -39,11 +25,7 @@
     onDelete: (commentId: string) => void
     onResolve?: (commentId: string, resolved: boolean) => void
     onReply?: (commentId: string, text: string) => void
-    /** Optional action bar pinned below the thread list. */
     footer?: Snippet
-    /** Set when the rail is a drawer over the text rather than a margin beside
-     *  it: the header then carries the way out, because the drawer covers the
-     *  control that opened it on a phone-width pane. */
     onClose?: () => void
   }
 
@@ -70,14 +52,7 @@
 
   const anchorById = $derived(new Map(anchors.map((a) => [a.id, a])))
 
-  // Two views of one rail. Inline is the margin: every thread that annotates a
-  // passage on its own line. Page is the list of
-  // threads that annotate the document rather than a passage — they have no
-  // line, and crowding them into the margin pushes the anchored cards off the
-  // end of it. The toggle only appears when there is a second view to show.
   let view = $state<'inline' | 'page'>('inline')
-  // Never show an empty view while the other one holds the threads: a document
-  // whose only comments are on the page as a whole opens on them.
   const activeView = $derived(
     view === 'page'
       ? pageComments.length > 0
@@ -93,22 +68,16 @@
   const open = $derived(openThreads(threads).length)
   const resolved = $derived(resolvedThreads(threads).length)
 
-  // One clock for the whole rail rather than a timer per card.
   let now = $state(Date.now())
   $effect(() => {
     const timer = setInterval(() => (now = Date.now()), 30_000)
     return () => clearInterval(timer)
   })
 
-  // Card heights, measured as they render. Layout reads them back, which
-  // settles in one extra frame — cheaper and simpler than pre-measuring.
   let heights = $state<Record<string, number>>({})
   let canvasEl: HTMLDivElement | null = $state(null)
   let canvasHeight = $state(0)
 
-  // Anchors arrive in viewport space; the canvas's own box converts them. Read
-  // off the same anchors signal so a scroll re-reads it rather than caching a
-  // box that the pane may have moved out from under.
   const canvasBox = $derived.by(() => {
     void anchors
     void canvasHeight
@@ -116,9 +85,6 @@
     return { top: rect?.top ?? 0, left: rect?.left ?? 0 }
   })
 
-  // How far it is from the canvas's left edge to a card's left edge — the whole
-  // alley the connector has to cross. Measured off the element that spans it
-  // rather than restated as a number, so the CSS stays the one source of truth.
   let connectorWidth = $state(0)
 
   const layout = $derived.by(() => {
@@ -140,23 +106,12 @@
     })
   })
 
-  /**
-   * A curve from the end of the highlighted run to the card's top-left corner.
-   * The canvas reaches back over the prose column's own right gutter (see
-   * `--rail-alley`) precisely so this can start at the text rather than in mid
-   * air — a line that stops short of the run it belongs to connects nothing.
-   *
-   * It leaves the run horizontally and drops into the corner, so the eye reads
-   * "this line, that card" rather than a diagonal across the margin.
-   */
   function connectorPath(commentId: string): string {
     const anchor = anchorById.get(commentId)
     const top = layout?.tops.get(commentId)
     if (!anchor || top === undefined || connectorWidth === 0) return ''
     const from = anchor.anchorBottom - canvasBox.top
     const to = top + 15
-    // Clamped: a run that ends past the alley (or before the canvas begins)
-    // would otherwise send the curve backwards across the text.
     const startX = Math.min(Math.max(anchor.anchorRight - canvasBox.left, 0), connectorWidth - 8)
     const span = connectorWidth - startX
     return `M${startX} ${from}C${startX + span * 0.46} ${from} ${startX + span * 0.54} ${from} ${connectorWidth} ${to}`
@@ -185,9 +140,6 @@
     }
   }
 
-  // Bring the active thread into view when it's selected from the document.
-  // Stacked only — anchored placement puts the card on its line already, so
-  // scrolling the rail would fight the document's own scroll.
   let bodyEl: HTMLDivElement | null = $state(null)
   $effect(() => {
     const id = activeCommentId
@@ -202,22 +154,14 @@
   <CommentThreadCard {...threadProps(thread)} />
 {/snippet}
 
-<!-- Threads in the margin, not a panel: the same page as the prose, with no
-     frame, fill or shadow of their own. Only the amber thread cards are drawn,
-     because amber *is* annotation everywhere in the document. -->
 <aside class="plan-comments-rail">
   <div
     class="plan-comments-rail__header no-drag"
     class:plan-comments-rail__header--anchored={placement === 'anchored'}
   >
-    <!-- The count is of the view you are in, so the toggle beside it carries no
-         numbers of its own — and the count is what yields when the rail is too
-         narrow for both, because losing the toggle would strand a whole view. -->
     <span class="plan-comments-rail__count"
       >{open} open{resolved > 0 ? ` · ${resolved} resolved` : ''}</span
     >
-    <!-- Only when the document has threads of both kinds: with one kind there
-         is nothing to switch between, and the count says what you are reading. -->
     {#if pageComments.length > 0}
       <div class="ml-auto shrink-0">
         <SettingsSelect
@@ -249,8 +193,6 @@
   {#if threads.length === 0}
     <p class="plan-comments-rail__empty">{emptyHint}</p>
   {:else if anchored}
-    <!-- Anchored: each card rides its own line, the rail clips what scrolls
-         past, and the counts at the edges stand in for the rest. -->
     <div
       class="plan-comments-rail__canvas no-drag"
       class:plan-comments-rail__canvas--settled={settled}
@@ -337,33 +279,16 @@
 
 <style>
   .plan-comments-rail {
-    /* The alley: how far it is from the end of a line of prose to the rail's
-       own left edge, which is the gap a connector has to cross. Constant at
-       every pane width — the editor's `margin-inline: auto` slack takes back
-       exactly what the --doc-pad-x ladder in index.css gives up. */
     --rail-alley: 3.5rem;
-    /* The rail's own left inset — where a card's left edge sits. */
     --rail-gutter: 1.5625rem;
-    /* Width is governed by the host sleeve (container-relative), so the rail
-       fills whatever space it's given and scales with the shell, not the
-       viewport — keeps proportions sane in a narrow split pane. */
     width: 100%;
     height: 100%;
     display: flex;
     flex-direction: column;
-    /* Aligned with the top of the text column, not with the chrome above it. */
     padding: 0.625rem 0 0.5rem;
     background: transparent;
-    /* Visible, not hidden: the canvas below reaches back over the prose
-       column's right gutter so a connector can start at the text. The canvas
-       does its own vertical clipping. */
     overflow: visible;
   }
-  /* Micro label, the same mono voice as the section numerals and the code
-     captions — the one piece of chrome the margin is allowed, and the count is
-     the whole of it. Hiding the threads is the toolbar's job, where the same
-     count already lives; a second control here would be the margin growing a
-     second surface. */
   .plan-comments-rail__header {
     flex-shrink: 0;
     display: flex;
@@ -379,21 +304,15 @@
     color: var(--solus-text-tertiary);
     font-variant-numeric: tabular-nums;
   }
-  /* Line the label up over the cards, not over the connector gutter beside
-     them — the count belongs to the column of threads it counts. */
   .plan-comments-rail__header--anchored {
     padding-left: var(--rail-gutter);
   }
-  /* One line, always. The count truncates before the toggle gives up a pixel:
-     a wrapped header pushes the margin's first card down its own line. */
   .plan-comments-rail__count {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* The drawer's way out: the same weight as the view toggle beside it, and
-     a thumb-sized target on touch, where it is the only way to close. */
   .plan-comments-rail__close {
     flex-shrink: 0;
     display: inline-flex;
@@ -439,15 +358,6 @@
     flex-direction: column;
     gap: 0.75rem;
   }
-  /* Anchored: a clipped plane the cards are placed on, not a scroller. The
-     document's scroll is the only scroll — the rail follows it.
-
-     The plane reaches back across the alley, over the prose column's own right
-     gutter, because that is where a connector has to be drawn: the gap between
-     the text and the card is the alley *plus* the rail's inset, and a curve
-     confined to the inset alone stops well short of the run it belongs to.
-     Nothing is painted there, and pointer events pass straight through, so the
-     overhang costs the text nothing. */
   .plan-comments-rail__canvas {
     position: relative;
     flex: 1;
@@ -465,20 +375,12 @@
     will-change: transform;
     pointer-events: auto;
   }
-  /* Cards track their anchors 1:1 while the text moves — no lag, no easing, no
-     parallax. The 120ms only ever animates the collision pass that runs once
-     the scroll has stopped, which is the moment a card actually changes line. */
   .plan-comments-rail__canvas--settled .plan-comments-rail__slot {
     transition: transform 120ms var(--ease-premium);
   }
-  /* The stuck card floats over the ones still on their lines. */
   .plan-comments-rail__slot--stuck {
     z-index: 2;
   }
-  /* The connector: a 1.2px amber curve from the end of the highlighted run to
-     the card's top-left corner. It spans the whole alley, so its own width is
-     the distance the curve has to cover — which is what the path is measured
-     against rather than a number restated in two places. */
   .plan-comments-rail__connectors {
     position: absolute;
     top: 0;
@@ -498,9 +400,6 @@
     stroke: color-mix(in srgb, var(--solus-art-2) 60%, transparent);
     stroke-width: 1.2;
   }
-  /* Off-screen threads are one pill per direction, never a stack of stubs and
-     never a badge over the text: the margin says how many conversations it is
-     holding out of view, and clicking takes you to the nearest of them. */
   .plan-comments-rail__edge {
     position: absolute;
     right: 0;

@@ -7,22 +7,10 @@
   import { Textarea } from "../ui/textarea";
   import { flagChoice, flagColor, flagTitle, TURN_FLAG_CHOICES } from "./lib/turn-flags";
 
-  /**
-   * The person's mark on this turn: one chip in the action row that says what
-   * the mark is, and a popover that sets it, clears it, and holds the reason.
-   *
-   * Marks are what make the query surface useful later — "show me every turn
-   * I called too slow" — so the choice is one click, and the reason is typed
-   * after, into a field that saves when it is left or the popover closes,
-   * never a dialog that has to be confirmed. The reason lives in the popover
-   * and the chip's hover, not beside the chip, so the action row stays one
-   * line of equal controls.
-   */
   interface Props {
     flag: Pick<TurnFlag, "kind" | "note"> | null;
     onSet: (kind: TurnFlagKind, note: string) => void;
     onClear: () => void;
-    /** The reader may see the mark but not set one: a viewer of a shared report. */
     readOnly?: boolean;
   }
 
@@ -30,8 +18,6 @@
 
   let open = $state(false);
   let noteDraft = $state("");
-  // The draft follows the stored note when the turn changes underneath it —
-  // stepping to the next row must not carry the last row's reason along.
   $effect(() => {
     noteDraft = flag?.note ?? "";
   });
@@ -44,7 +30,6 @@
     onSet(flag.kind, noteDraft);
   }
 
-  /** Set when a first mark is chosen, so the note box that then appears takes focus. */
   let asksForNote = false;
 
   function choose(kind: TurnFlagKind): void {

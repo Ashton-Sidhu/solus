@@ -86,8 +86,7 @@ export function parseDelimitedPreview(
   return { rows, truncated: truncated || quoted };
 }
 
-// Push text until a delimiter is returned, or finish at the end of the sample. Records are
-// compared with the header until one tells the two delimiters apart; a lasting tie keeps commas.
+
 export function createCsvPreviewDetector({ stripBom = true } = {}) {
   let headerCommas = 0;
   let headerSemicolons = 0;
@@ -164,7 +163,6 @@ export function createCsvPreviewDetector({ stripBom = true } = {}) {
       }
       if (dataRecords > 0 || inHeader) return ",";
       if (inputComplete) return headerSemicolons > headerCommas ? ";" : ",";
-      // Trust a comma-free header unless the partial record already rules it out.
       return headerCommas === 0 && semicolons <= headerSemicolons ? ";" : ",";
     },
   };

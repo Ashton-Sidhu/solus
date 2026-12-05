@@ -5,18 +5,12 @@
   import { prStatusGlyph } from "../prs/lib/prs-list-view";
   import { stackLayerStatus } from "./lib/pr-stack";
 
-  /**
-   * Every layer of a stack as menu rows, top first as GitHub draws it, ending
-   * on the branch the stack lands on. The pull request header's stack menu
-   * and the list row's stack menu both draw it.
-   */
   let {
     stack,
     current,
     onOpen,
   }: {
     stack: PrStack;
-    /** The layer being looked at; it is marked and does not open. */
     current: number;
     onOpen: (number: number) => void;
   } = $props();

@@ -27,9 +27,6 @@
   import { requestInputFocus } from "../../lib/inputFocus";
   import type { ReviewThread, ReviewComment } from "@solus/contracts/providers";
 
-  // One review thread in the activity timeline: anchored diff hunk, stacked
-  // comments, reply / resolve. Mutates the shared thread object in place (the
-  // Diff tab renders the same objects) — the host only supplies the RPCs.
   let {
     thread,
     headingTag = "h3",
@@ -41,14 +38,8 @@
   }: {
     thread: ReviewThread;
     headingTag?: "h3" | "h4";
-    /** Complete containing hunk from the PR patch, when it has loaded. */
     fullDiffHunk?: string;
-    /** A resolved or outdated thread folds to one line (hiding its diff hunk
-     *  and conversation), as GitHub folds them. True while the reader has
-     *  opened it; resolving folds it again. Bindable because the timeline row
-     *  takes a different shape for each state. */
     unfolded?: boolean;
-    /** Jump to the thread's location in the Diff tab. */
     onJump?: (path: string, line: number | null) => void;
     onReply: (threadId: string, body: string) => Promise<ReviewComment>;
     onResolve: (threadId: string, resolved: boolean) => Promise<void>;
@@ -66,9 +57,6 @@
   const startsFolded = $derived(threadStartsFolded(thread));
   const collapsed = $derived(startsFolded && !unfolded);
   let diffOpen = $state(true);
-  // The diff engine is the heaviest thing on the card, so it mounts the first
-  // time the card comes near the viewport. A long timeline then builds the
-  // diffs the reader reaches, not one per open thread.
   let diffNearViewport = $state(false);
   let diffBeforeExpanded = $state(false);
   let diffAfterExpanded = $state(false);
@@ -133,10 +121,6 @@
 </script>
 
 {#if collapsed}
-  <!-- A resolved or outdated thread is not the open question on the page: one
-       prose line on the spine in the same voice as a commit row (the spine
-       node carries its state), so a run of them reads as a list rather than a
-       stack of cards. The row opens the full card. -->
   <svelte:element this={headingTag}>
     <button
       type="button"
@@ -160,10 +144,6 @@
     </button>
   </svelte:element>
 {:else}
-<!-- The same card as a thread in the Diff tab (DiffThreadComment), with the
-     anchored file and hunk as its head. One header row carries the file, the
-     thread's state, and Resolve, so the first comment starts right under the
-     diff. -->
 <div
   class="overflow-hidden rounded-lg border border-border/70 bg-background text-sm"
 >
@@ -202,7 +182,6 @@
     >
       <span class="truncate"><span class="text-muted-foreground">{dirName(thread.filePath)}</span>{fileName(thread.filePath)}{thread.line !== null ? `:${thread.line}` : ""}</span>
     </Button>
-    <!-- A thread that folds by default folds again from its status. -->
     {#if startsFolded}
       <button
         type="button"
@@ -227,8 +206,6 @@
     </Button>
   </div>
 
-    <!-- The diff GitHub anchored the thread to (first comment's hunk),
-         rendered through the same @pierre/diffs engine as the Diff tab. -->
     {#if diffHunk && diffOpen}
       <div class="border-b border-border/60">
         {#if collapsedDiffPreview && collapsedDiffPreview.hiddenBeforeLineCount > 0}
@@ -261,8 +238,6 @@
             hunkSeparators="simple"
           />
         {:else}
-          <!-- Holds about the diff's height so the page does not jump when
-               it mounts. -->
           <div
             class="h-[calc(var(--lines)*1.25rem+0.5rem)]"
             style:--lines={diffLineCount(visibleDiffPreview?.hunk ?? diffHunk)}
@@ -293,9 +268,6 @@
       </div>
     {/if}
 
-    <!-- The conversation: each comment hangs from its avatar, and a hairline
-         joins one avatar to the next, so replies read top to bottom as one
-         exchange. 16px between comments keeps two short replies apart. -->
     <div class="px-3 pt-3 pb-3">
       {#each thread.comments as comment, index (comment.id)}
         <article class="group/thread-comment relative grid min-w-0 grid-cols-[18px_minmax(0,1fr)] gap-x-2 pb-4 last-of-type:pb-0">
@@ -329,11 +301,7 @@
         </article>
       {/each}
 
-      <!-- Reply aligns with the comment bodies, past the avatar gutter. At
-           rest it is a quiet field, so the card ends on an invitation rather
-           than a row of buttons. -->
       {#if replying}
-        <!-- Forced 400 weight so typed text never reads bold. -->
         <CommentComposer
           surface="embedded"
           class="mt-3 pl-[26px]"

@@ -1,4 +1,3 @@
-/** Return speech for a selection, with separators from the surrounding text. */
 export function dictationInsertion(
   transcript: string,
   textBefore: string,

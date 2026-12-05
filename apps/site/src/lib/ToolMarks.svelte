@@ -1,7 +1,6 @@
 <script lang="ts">
 	import BrandMark from "./BrandMark.svelte";
 
-	// Eight marks, so the grid is one row of eight or two rows of four.
 	const labels = ["Claude Code", "Codex", "GitHub", "Jira", "Linear", "Confluence", "Google Drive", "Any MCP server"];
 </script>
 

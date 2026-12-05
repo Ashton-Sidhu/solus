@@ -7,11 +7,6 @@ const DECISION_VERBS = {
   commented: 'commented on',
 } satisfies Record<WorkReviewDecision, string>
 
-/**
- * The toast a review change earns the reader, or null. A request is news to
- * the people asked; a decision is news to the person who asked for it. The
- * reader's own actions are never news.
- */
 export function workReviewNotice(change: WorkReviewsChanged, review: WorkReview | null, self: UserId | null, title: string): string | null {
   if (!self) return null
   const me = userKey(self)

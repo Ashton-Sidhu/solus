@@ -26,7 +26,7 @@ Preconditions:
 
 ## Gotchas
 
-- Not driven: the clients' sync engines (`packages/client-core/src/document-sync.ts`, `settings-sync.ts`, `agent-profile-sync.ts`) and their screens. The scenario calls the account routes those engines call; unit tests cover the engines.
+- Not driven: the clients' sync engines (`packages/client-core/src/document-sync.ts`, `settings-sync.ts`, `agent-profile-sync.ts`) and their screens. The scenario calls the account routes those engines call.
 - Not driven: a skill from the registry (`kind: 'skill'`), which the host installs with the skills CLI over the network.
 - A profile pull writes into the host login's homes (`~/.claude`, `~/.codex`); Lab hosts have their own `HOME`. The scenario checks that the file is inside the host's data directory and not in the developer's home.
 - The scenario restores `themeMode` and removes the file entry at its end, as mobile (a second client grant).

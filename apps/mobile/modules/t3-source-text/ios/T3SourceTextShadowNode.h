@@ -42,4 +42,4 @@ public:
 private:
   mutable AttributedString _attributedString;
 };
-} // namespace facebook::react
+}

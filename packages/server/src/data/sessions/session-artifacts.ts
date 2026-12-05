@@ -10,32 +10,22 @@ import { works } from '../works/schema'
 import { workTypeSchema } from '../works/work-rows'
 import { readArtifactStills, requestArtifactStills } from '../works/artifact-stills'
 import { readSessionPullRequests } from './session-pull-requests'
+import { readSessionIssues } from '../tasks/task-sessions'
 import { ancestorsOf, readSessionMetadataPage } from './session-records'
 import type { SessionRecord } from '@solus/contracts/types'
 
-/**
- * What a session produced or linked (docs/plans/session-artifacts.md): its
- * pull requests, the works it is a member of, and its file and automation
- * links, read together from the session's edges in `resource_links`. Nothing
- * is stored here. A lead also reads the artifacts of every session below it in
- * its delegation tree: the sessions it started, the ones they started, and so on.
- */
 
-/** A lead starts few sessions; this only bounds a runaway read. */
 const MAX_DELEGATED_SESSIONS = 200
 
 type ChangeListener = (sessionId: string) => void
 const listeners = new Set<ChangeListener>()
 
-/** Hear each session whose artifacts changed. A delegate's change is also each ancestor's. */
 export function onSessionArtifactsChanged(listener: ChangeListener): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
 }
 
-/** Announce a change to a session's artifacts, and to each ancestor's list, which groups them. */
 export async function emitSessionArtifactsChanged(sessionId: string): Promise<void> {
-  // An event reaches only the readers of the session it names, so each ancestor gets its own.
   for (const announced of await ancestorsOf(sessionId)) {
     for (const listener of listeners) listener(announced)
   }
@@ -68,7 +58,6 @@ function inList(ids: readonly string[]): SQL {
   return sql.join(ids.map((id) => sql`${id}`), sql`, `)
 }
 
-/** The works each session is a member of, with when it was linked. */
 async function readWorkArtifacts(scope: RecordScope, sessionIds: readonly string[], into: Map<string, SessionArtifact[]>): Promise<void> {
   const rows = workRowSchema.array().parse(await getDatabase().all(sql`
     SELECT resource_links.source_id AS session_id, resource_links.created_at AS linked_at, works.id, works.title, works.type,
@@ -81,7 +70,6 @@ async function readWorkArtifacts(scope: RecordScope, sessionIds: readonly string
   `))
   for (const row of rows) {
     const stills = row.type === 'artifact' ? await readArtifactStills(row.id, row.content_hash) : null
-    // An artifact listed without its picture gets one, and its readers are told when it is ready.
     if (row.type === 'artifact' && !stills) {
       requestArtifactStills(scope, row.id, row.content_hash, () => void emitSessionArtifactsChanged(row.session_id))
     }
@@ -101,7 +89,6 @@ async function readLinkArtifacts(scope: RecordScope, sessionIds: readonly string
     WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND resource_links.source_kind = 'session'
       AND resource_links.target_kind IN ('file', 'automation', 'app') AND resource_links.source_id IN (${inList(sessionIds)})
   `))
-  // An app's surface goes by its slug, which only the app's own row holds. A link to an app that is gone names nothing.
   const appIds = [...new Set(rows.filter((row) => row.target_kind === 'app').map((row) => row.target_key))]
   const slugs = new Map(appIds.length === 0 ? [] : appSlugRowSchema.array().parse(await getDatabase().all(sql`SELECT id, slug FROM ${apps} WHERE id IN (${inList(appIds)})`)).map((row) => [row.id, row.slug]))
   for (const row of rows) {
@@ -118,12 +105,14 @@ async function readLinkArtifacts(scope: RecordScope, sessionIds: readonly string
   }
 }
 
-/** Each session's artifacts, newest link first. */
 export async function readArtifactsBySession(scope: RecordScope, sessionIds: readonly string[]): Promise<Map<string, SessionArtifact[]>> {
   const bySession = new Map<string, SessionArtifact[]>(sessionIds.map((id) => [id, []]))
   const pullRequests = await readSessionPullRequests(scope, sessionIds)
   for (const [sessionId, links] of Object.entries(pullRequests)) {
     bySession.get(sessionId)?.push(...links.map((link): SessionArtifact => ({ kind: 'pull-request', link })))
+  }
+  for (const [sessionId, links] of await readSessionIssues(scope, sessionIds)) {
+    bySession.get(sessionId)?.push(...links.map((link): SessionArtifact => ({ kind: 'issue', link })))
   }
   await readWorkArtifacts(scope, sessionIds, bySession)
   await readLinkArtifacts(scope, sessionIds, bySession)
@@ -131,10 +120,6 @@ export async function readArtifactsBySession(scope: RecordScope, sessionIds: rea
   return bySession
 }
 
-/**
- * Every session below this one in its delegation tree, level by level, each
- * level oldest started first. A cycle ends the walk.
- */
 async function readDelegatedSessions(scope: RecordScope, sessionId: string): Promise<SessionRecord[]> {
   const found: SessionRecord[] = []
   const seen = new Set([sessionId])
@@ -151,12 +136,10 @@ async function readDelegatedSessions(scope: RecordScope, sessionId: string): Pro
   return found
 }
 
-/** Read only this session's links, without traversing delegated sessions. */
 export async function readOwnSessionArtifacts(scope: RecordScope, sessionId: string): Promise<SessionArtifact[]> {
   return (await readArtifactsBySession(scope, [sessionId])).get(sessionId) ?? []
 }
 
-/** The session's own artifacts, then one group for each session below it in its delegation tree. */
 export async function readSessionArtifacts(scope: RecordScope, sessionId: string): Promise<SessionArtifacts> {
   const children = await readDelegatedSessions(scope, sessionId)
   const bySession = await readArtifactsBySession(scope, [sessionId, ...children.map((child) => child.sessionId)])

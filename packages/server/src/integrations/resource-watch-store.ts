@@ -3,11 +3,6 @@ import { z } from 'zod'
 import { RESOURCE_WATCH_END_REASONS, type ResourceWatchEndReason } from '@solus/contracts/integrations/resource-watch'
 import { rows, runSql } from '../db/sql'
 
-/**
- * The host table `integration_resource_watch` (docs/plans/mcp-first-class.md
- * §11.5). A row is `live` until it ends; a restart of the host reads the live
- * rows again. `wakes` and `last_wake_at` keep the limits across a restart.
- */
 export interface ResourceWatchRow {
   id: string
   organizationId: string
@@ -70,7 +65,6 @@ export class ResourceWatchStore {
     `)
   }
 
-  /** A session's rows that are live, or that changed at `since` or later, the oldest first. */
   listForSession(sessionId: string, since: number): ResourceWatchRow[] {
     return rows(sql`
       SELECT * FROM integration_resource_watch WHERE session_id = ${sessionId} AND (status = 'live' OR updated_at >= ${since})
@@ -78,12 +72,10 @@ export class ResourceWatchStore {
     `, rowSchema)
   }
 
-  /** Every live row: the work of a restart. */
   live(): ResourceWatchRow[] {
     return rows(sql`SELECT * FROM integration_resource_watch WHERE status = 'live' ORDER BY created_at`, rowSchema)
   }
 
-  /** One change started the agent. */
   woke(id: string, wakes: number, at: number): void {
     runSql(sql`UPDATE integration_resource_watch SET wakes = ${wakes}, last_wake_at = ${at}, updated_at = ${at} WHERE id = ${id}`)
   }
@@ -99,7 +91,6 @@ export class ResourceWatchStore {
     `)
   }
 
-  /** Ended rows older than `before` are only history: the list stops showing them. */
   prune(before: number): void {
     runSql(sql`DELETE FROM integration_resource_watch WHERE status = 'ended' AND updated_at < ${before}`)
   }

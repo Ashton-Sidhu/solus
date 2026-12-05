@@ -64,7 +64,6 @@ internal enum class ActivityPhase(
   }
 }
 
-/** The relay orders rows and their deep link together; never reorder them in the client. */
 internal fun activityRows(data: Map<String, String>) = (0..4).mapNotNull {
   val parts = data["activity_line_$it"]?.split('\t', limit = 3) ?: return@mapNotNull null
   if (parts.size != 3 || parts[1].isBlank()) {
@@ -127,8 +126,6 @@ internal class ActivityPresentation(data: Map<String, String>, private val activ
   fun applyTo(builder: NotificationCompat.Builder, context: Context) {
     val tint = phase?.let { ContextCompat.getColor(context, it.color) }
     if (tint != null) builder.setColor(tint)
-    // Tint the summary only when it names an outcome or a request; a plain
-    // "3 working" stays neutral so the accent keeps meaning something.
     val tintedSummary = tint != null && rows.size > 1 && phase != ActivityPhase.RUNNING &&
       phase != ActivityPhase.STARTING
     builder.setContentTitle(if (tintedSummary) tinted(summary, tint!!) else summary)
@@ -144,8 +141,6 @@ internal class ActivityPresentation(data: Map<String, String>, private val activ
     val lineBreak = body.indexOf('\n')
     val firstLine = if (lineBreak >= 0) body.subSequence(0, lineBreak) else body
     builder.setContentText(firstLine).setStyle(NotificationCompat.BigTextStyle().bigText(body))
-    // Thread update timestamps can change while an approval remains pending.
-    // Leave the timer hidden until the payload has a stable phase-entry timestamp.
     builder.setShowWhen(false).setUsesChronometer(false)
   }
 
@@ -166,7 +161,6 @@ internal class ActivityPresentation(data: Map<String, String>, private val activ
       val color = ContextCompat.getColor(context, status?.color ?: R.color.agent_activity_waiting)
       append(tinted(row.status, color, bold = true))
       append(" ").append(row.title)
-      // Promoted cards drop text color, so the separator has to do the work of the dimming.
       if (trailing.isNotBlank()) {
         val start = length
         append(" · ").append(trailing)

@@ -15,14 +15,6 @@
   import { emptySshHostDraft, sshHostDraftConfig, type SshHostDraft } from "./lib/device-host-draft";
   import { hostProgressLabel } from "./lib/device-settings";
 
-  /**
-   * One host's device settings (docs/native-devices.md): the Settings →
-   * Devices page, which the Devices pane's Setup opens. Reading it installs
-   * and starts nothing. Each switch shows the value the host stored, never the value
-   * asked for: a call that fails leaves the switch where it was and says why.
-   * The layout follows T3 Code's Devices settings (`IntegrationsSettings.tsx`,
-   * `DeviceHostsSettings.tsx`, MIT): tool versions as chips, one row per host.
-   */
 
   let { serverId }: { serverId: string } = $props();
 

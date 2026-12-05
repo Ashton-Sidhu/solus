@@ -1,8 +1,3 @@
-/**
- * GitLab's issue tracker over `glab api`. GitLab pages by offset, so every cursor is a page
- * number. Notes, label events, linked merge requests and awards are separate endpoints, joined
- * into the detail.
- */
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -47,7 +42,6 @@ import {
 } from "./gitLabMergeRequestJson.ts";
 
 const KIND = IssueTrackerKind.make("gitlab");
-/** How many pages of system notes the timeline reads before giving up on the rest. */
 const MAX_ACTIVITY_PAGES = 20;
 
 const CAPABILITIES: IssueCapabilities = {
@@ -63,12 +57,6 @@ const CAPABILITIES: IssueCapabilities = {
   search: true,
 };
 
-/**
- * Everything granted. GitLab's REST API reports the viewer's role on the project but never whether
- * they opened this issue, and an issue's author may close, reopen and edit it whatever their role.
- * Withholding those controls from the one person entitled to them is the worse mistake, so they
- * are offered and GitLab explains any refusal itself.
- */
 const VIEWER_PERMISSIONS: IssueViewerPermissions = {
   setState: true,
   comment: true,
@@ -77,31 +65,23 @@ const VIEWER_PERMISSIONS: IssueViewerPermissions = {
   assignees: true,
 };
 
-/** How many of a scope's templates are read in full; each one is a request of its own. */
 const TEMPLATE_LIMIT = 20;
 
 const encodeBody = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
-/** The REST API addresses a project by its URL-encoded full path. */
 function projectPath(scope: string): string {
   return encodeURIComponent(scope.trim());
 }
 
-/** An issue key is its iid; anything else names no GitLab issue. */
 function parseNumber(key: string): number | null {
   return /^[1-9]\d*$/.test(key) ? Number(key) : null;
 }
 
-/** A page cursor this tracker handed out, or null for anything it could not have issued. */
 function parsePage(cursor: string | undefined): number | null {
   if (cursor === undefined) return 1;
   return /^[1-9]\d{0,6}$/.test(cursor) ? Number(cursor) : null;
 }
 
-/**
- * A comments cursor: the next REST page of notes and, after a colon, where GraphQL's awards for
- * that page start. The two page alike, so a page of comments is joined with its own awards.
- */
 function parseCommentsCursor(
   cursor: string,
 ): { readonly page: number; readonly awards: string | null } | null {
@@ -114,11 +94,6 @@ function commentsCursor(notesNext: string | null, awardsNext: string | null): st
   return awardsNext === null ? notesNext : `${notesNext}:${awardsNext}`;
 }
 
-/**
- * `glab api --include` output split into the body and GitLab's next page. GitLab can return a
- * short page when it hides notes the viewer may not see, so only `X-Next-Page` says whether more
- * exists; without headers a full page is taken as the sign.
- */
 function splitPagedResponse(raw: string): {
   readonly body: string;
   readonly nextPage: number | null | undefined;
@@ -145,11 +120,7 @@ function involvementParams(
     case "authored":
       return [["author_username", input.viewer]];
     case "assigned":
-      // A named assignee takes the one assignee parameter GitLab reads; `listIssues` keeps the
-      // viewer by dropping rows.
       return input.assignee === undefined ? [["assignee_username", input.viewer]] : [];
-    // GitLab's `my_reaction_emoji` and `iteration` filters aside, nothing narrows to mentions, so
-    // the listing stays as wide as `all` rather than guessing.
     case "mentioned":
     case "all":
       return [];
@@ -220,8 +191,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
             input.path,
             ...(input.includeHeaders === true ? ["--include"] : []),
             ...(input.method === undefined ? [] : ["--method", input.method]),
-            // A JSON body from stdin: argv is visible in process listings, and `glab api --input`
-            // sends no Content-Type of its own, which GitLab answers with HTTP 415.
             ...(input.body === undefined
               ? []
               : ["--input", "-", "--header", "Content-Type: application/json"]),
@@ -261,7 +230,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
       readonly body?: unknown;
     }) => api(input).pipe(Effect.asVoid);
 
-    /** The signed-in account; an answer naming nobody is a failure, since every comparison needs a login. */
     const viewer = (input: {
       readonly cwd: string;
       readonly host: string;
@@ -280,7 +248,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
         ),
       );
 
-    /** The issue as REST addresses it, or a not-found for a key that names no iid. */
     const issuePath = (
       input: { readonly scope: string; readonly key: string },
       operation: string,
@@ -291,10 +258,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
         : Effect.succeed({ number, path: `projects/${projectPath(input.scope)}/issues/${number}` });
     };
 
-    /**
-     * GitLab writes assignees by numeric id, which is what the candidates carry as `id`. An issue
-     * names the people it already has by username, so a kept assignee is looked up.
-     */
     const assigneeIds = (
       input: { readonly cwd: string; readonly host: string },
       operation: string,
@@ -358,7 +321,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
         },
       });
 
-    /** Every system note, wherever it falls among the comments, for the issue's timeline. */
     const activity = Effect.fn("GitLabIssueTracker.activity")(function* (input: {
       readonly cwd: string;
       readonly host: string;
@@ -404,7 +366,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
         },
         decode: decodeAwardEmojiJson,
       }).pipe(
-        // GitLab before 16.1 has no `Note.awardEmoji`; comments then load without reactions.
         Effect.catchIf(
           (error) => error.reason === "failed",
           () => Effect.succeed(null),
@@ -460,8 +421,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
           path: `projects/${projectPath(input.scope)}/issues?${query([
             ["state", input.state === "open" ? "opened" : input.state],
             ...involvementParams(input),
-            // GitLab's own `search` matches title and description, URL-encoded like every other
-            // value here, so no text in it can become a parameter of its own.
             ...(text.length === 0 ? [] : [["search", text] as const]),
             ...(input.labels === undefined || input.labels.length === 0
               ? []
@@ -583,7 +542,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
                   ),
                   ...labelEvents,
                 ].sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
-                // A merge request that closes the issue outranks its sighting as a mere mention.
                 linkedPullRequests: [
                   ...closing,
                   ...related.filter(
@@ -610,7 +568,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
                       page: cursor.page,
                       operation: "getComments",
                     }),
-                    // Without its awards cursor a later page's awards cannot be found.
                     cursor.awards === null && cursor.page > 1
                       ? Effect.succeed(null)
                       : awards({
@@ -735,8 +692,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
             method: "POST",
           });
         }
-        // GitLab deletes an award by its id and takes no emoji name there, so the reader's own
-        // award of that name is looked up first. Nothing to delete is success.
         const login = yield* viewer({
           cwd: input.cwd,
           host: input.host,
@@ -759,7 +714,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
               method: "DELETE",
             });
           }
-          // An empty raw page establishes exhaustion even when the host caps page size.
           if (own.empty) return;
         }
       }),
@@ -775,7 +729,6 @@ export const make: Effect.Effect<IssueTrackerApi, never, GitLabCli.GitLabCli> = 
           Effect.flatMap((entries) =>
             Effect.forEach(entries.slice(0, TEMPLATE_LIMIT), template(input), { concurrency: 4 }),
           ),
-          // GitLab has no switch that forbids an issue filed from nothing.
           Effect.map((templates) => ({ templates, blankIssuesEnabled: true })),
         ),
 

@@ -44,9 +44,6 @@
   const seriesColor = $derived(colorForKind(kind))
   const spansDays = $derived(spansMultipleDays(rows.map((row) => row.startedAt)))
 
-  /** Same rule as the turn listing: the column worth reading in place takes the
-   *  leftover width until the reader resizes it, and every other column is
-   *  pinned so no row can size the table. */
   function trackStyle(column: EventColumn, columnId: string, sizePx: number): string {
     return columnGrows(column, eventTable.columns) && !isColumnResized(dataTable, columnId)
       ? `min-width:${sizePx}px;width:100%;max-width:0`
@@ -125,8 +122,6 @@
       : 'var(--foreground)'
   }
 
-  /** A click that ends a drag-select is the reader finishing a selection, not
-   *  asking for the waterfall. */
   function open(row: EventRow): void {
     if (hasTextSelection()) return
     if (row.traceId) onOpenSpan(row.traceId, row.spanId)
@@ -229,8 +224,6 @@
           </Table.Row>
         {/each}
       </Table.Header>
-      <!-- The app disables selection at the root, so the rows opt back in: a
-           reader must be able to drag a prompt or an id out of the table. -->
       <Table.Body zebra class="select-text">
         {#each dataTable.getRowModel().rows as row (row.original.spanId ?? `${row.original.startedAt}:${row.id}`)}
           <Table.Row

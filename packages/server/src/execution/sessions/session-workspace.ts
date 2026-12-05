@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { realpath, rmdir, stat } from 'node:fs/promises'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute } from 'node:path'
 import { isChat } from '@solus/contracts/chat'
 import { isTaskFolderPath } from '@solus/contracts/codebases'
 import type { SessionWorkspaceRequest, SessionWorkspaceState } from '@solus/contracts/session-workspace'
@@ -10,10 +10,9 @@ import { recordScopeOf } from '../../admission/principal'
 import { resolveSessionLineageById } from '../../data/sessions/session-lineage'
 import { getSessionRecord, moveSessionRecord } from '../../data/sessions/session-records'
 import { getIndexedSession } from '../../db/session-indexer'
-import { memberFolderFor } from '../../host/member-folders'
-import { isInsideRoot, realPathOf } from '../../paths'
+import { realPathOf } from '../../paths'
 import { resolveProjectRoot } from '../../project-config/project-config'
-import { chatFolderFor, projectsRootFor, setupProjectsRoot } from '../../workspace'
+import { chatFolderFor, projectsRootFor } from '../../workspace'
 import type { SessionRuntime } from '../session-runtime'
 import { refusalForSolusData } from './attach-target'
 
@@ -26,16 +25,11 @@ async function directoryMissing(path: string): Promise<boolean> {
   }
 }
 
-async function replacementFolder(folder: string, actor: Actor): Promise<{ cwd: string; projectRoot: string }> {
-  const { principal } = actor
+async function replacementFolder(folder: string): Promise<{ cwd: string; projectRoot: string }> {
   if (!isAbsolute(folder)) throw new Error('Choose an absolute folder on this host.')
   const cwd = await realpath(folder).catch(() => null)
   if (!cwd || await directoryMissing(cwd)) throw new Error('The selected folder is missing.')
   const projectRoot = await realPathOf(resolveProjectRoot(cwd))
-  if (principal.kind === 'org-member') {
-    const root = await realPathOf(join(setupProjectsRoot(), memberFolderFor(principal.userId, principal.displayName)))
-    if (!isInsideRoot(root, cwd) || !isInsideRoot(root, projectRoot)) throw new Error('Choose a folder in your projects on this host.')
-  }
   for (const path of [cwd, projectRoot]) {
     const refusal = await refusalForSolusData(path, path)
     if (refusal) throw new Error(refusal)
@@ -64,7 +58,6 @@ function workspaceTurnRunning(rt: SessionRuntime, record: SessionRecord, lineage
     || !!(thread && rt.backends.get(lineage.active.provider)?.isSessionRunning(thread))
 }
 
-/** A provider transcript discovered on disk uses its own id until Solus first binds it. */
 function indexedWorkspaceThread(record: SessionRecord): SessionLineageResolution | null {
   const indexed = getIndexedSession(record.sessionId)
   if (!indexed || !isAbsolute(indexed.cwd) || indexed.provider !== record.provider) return null
@@ -119,7 +112,7 @@ async function moveWorkspace(
   try {
     const destination = move.folder === null
       ? { cwd: chatFolderFor(randomUUID(), actor.principal), projectRoot: null }
-      : await replacementFolder(move.folder, actor)
+      : await replacementFolder(move.folder)
     if (move.folder === null) emptyChat = destination.cwd
     if (destination.cwd === cwd) throw new Error('Choose a different folder.')
     if (workspaceBusy(rt, record, lineage)) throw new Error('Wait for running and queued work to finish before moving this session.')

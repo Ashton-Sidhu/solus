@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** The WSL distros of a Windows host that it does not reach yet, each with
-   *  Add (docs/plans/windows.md §5.13). State lives in `addWslDistroStore`. */
   import { LoaderCircle as LoaderIcon } from "@lucide/svelte";
   import { wslHostLabel } from "@solus/contracts/remote-machines";
   import { Button } from "../ui/button";
@@ -9,7 +7,6 @@
 
   interface Props {
     hostId: string;
-    /** Say why the host offers no distro. Off in the nearby list, where a Windows host without WSL is the usual case. */
     reportsUnavailable?: boolean;
   }
 

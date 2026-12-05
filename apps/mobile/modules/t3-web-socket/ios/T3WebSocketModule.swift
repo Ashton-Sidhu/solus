@@ -13,9 +13,7 @@ private final class Connection {
   }
 }
 
-/// A WebSocket client that offers permessage-deflate. React Native's SocketRocket never does,
-/// so a large snapshot reached an iPhone uncompressed. URLSession offers the extension on every
-/// handshake with no public switch, which is what we want here.
+
 public final class T3WebSocketModule: Module {
   private var connections: [Int: Connection] = [:]
   private var nextId = 1
@@ -43,8 +41,6 @@ public final class T3WebSocketModule: Module {
       let task = protocols.isEmpty
         ? session.webSocketTask(with: url)
         : session.webSocketTask(with: url, protocols: protocols)
-      // The app splits frames at 48 KiB, but older servers and the outdated-host probe send whole
-      // messages, so stay well above URLSession's 1 MiB default.
       task.maximumMessageSize = 128 * 1024 * 1024
       self.withLock { connection.task = task }
       task.resume()
@@ -69,7 +65,6 @@ public final class T3WebSocketModule: Module {
 
     Function("close") { (id: Int, code: Int, reason: String) in
       guard let connection = self.connection(id) else { return }
-      // URLSession can only send the codes it names; anything else goes out as a normal closure.
       let closeCode = URLSessionWebSocketTask.CloseCode(rawValue: code).flatMap { $0 == .invalid ? nil : $0 } ?? .normalClosure
       let task = self.withLock { () -> URLSessionWebSocketTask? in
         connection.requestedCloseCode = closeCode.rawValue
@@ -85,7 +80,6 @@ public final class T3WebSocketModule: Module {
 
   private func makeSession() -> URLSession {
     let configuration = URLSessionConfiguration.default
-    // Dev clients register URLProtocol classes that intercept the upgrade and drop the socket.
     configuration.protocolClasses = []
     return URLSession(configuration: configuration, delegate: SessionDelegate(module: self), delegateQueue: delegateQueue)
   }
@@ -122,8 +116,6 @@ public final class T3WebSocketModule: Module {
     }
   }
 
-  /// Every ending is reported once, from the delegate. A receive or send failure on a task that is
-  /// still running (an oversized message, for one) gets no delegate callback until it is cancelled.
   private func fail(_ connection: Connection, task: URLSessionWebSocketTask, error: Error) {
     let live = withLock { () -> Bool in
       guard !connection.finished else { return false }
@@ -150,8 +142,6 @@ public final class T3WebSocketModule: Module {
     if requested == nil, let message = failure ?? error?.localizedDescription {
       sendEvent("error", ["id": connection.id, "message": message])
     }
-    // A task that ends without a close frame is an abnormal closure, as in browsers; one we
-    // cancelled ourselves reports the code we asked for.
     finish(connection, code: requested ?? (error == nil && failure == nil ? 1005 : 1006), reason: "", clean: requested != nil)
   }
 

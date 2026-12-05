@@ -3,12 +3,6 @@
   import DiffFileTypeBadge from "./DiffFileTypeBadge.svelte";
   import { dirName, fileName } from "./lib/diff-file-path";
 
-  /**
-   * The header row of a diff card: a disclosure caret, the file-type badge,
-   * and the path with the folder muted and the name emphasized — the same
-   * header the diff stream draws. The review guide and the Insights result
-   * both use it. `trailing` holds the card's own actions or figures.
-   */
   interface Props {
     path: string;
     open: boolean;
@@ -20,7 +14,6 @@
 </script>
 
 <div class="flex items-center gap-2 border-(--solus-art-border) px-3 py-2.5" class:border-b={open}>
-  <!-- The card's own header row, not a button primitive. -->
   <button
     type="button"
     class="flex min-w-0 flex-1 cursor-pointer items-center gap-2 overflow-hidden text-left text-chrome-shelf"

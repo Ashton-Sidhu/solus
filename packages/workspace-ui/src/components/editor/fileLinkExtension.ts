@@ -19,12 +19,6 @@ export function fileLinkDecorations(doc: ProseMirrorNode): DecorationSet {
   return DecorationSet.create(doc, decorations);
 }
 
-/**
- * A markdown link to a file path shows as a file chip, as it does in the
- * conversation, not as a web link. Only the view changes: the link mark and
- * the saved markdown stay the same, and a click opens the file pane
- * (`linkActivation`).
- */
 export const FileLinkExtension = Extension.create({
   name: "fileLink",
 

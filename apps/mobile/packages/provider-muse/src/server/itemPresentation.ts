@@ -55,7 +55,6 @@ export function museToolPresentation(
     try {
       args = decodeToolArgs(item.args);
     } catch {
-      // Streaming model-authored arguments may not be valid JSON yet.
     }
   }
   const stringArg = (...keys: string[]) => {

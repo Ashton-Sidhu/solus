@@ -1,9 +1,5 @@
 @import "tailwindcss" source(".");
 
-/* A sample theme for Notes. Keep the form, replace the values: write the
-   palette and the face from your app's brief. The page's `color-scheme`
-   follows Solus, so `light-dark()` gives each color its value for the open
-   mode. */
 @theme {
   --color-page: light-dark(#fafaf8, #151614);
   --color-surface: light-dark(#ffffff, #1c1d1b);

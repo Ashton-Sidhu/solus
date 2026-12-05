@@ -1,41 +1,15 @@
 import type { BrowserAnnotateOp, BrowserAnnotationTool } from '@solus/contracts/browser-types'
 import { REF_ATTRIBUTE } from './page-script'
 
-/**
- * The annotation overlay, injected into the browser guest.
- *
- * It lives in the page rather than in the client, and that is the whole design:
- * a native `<webview>` paints over the pane, so a client-drawn overlay would be
- * invisible on the surface it exists to annotate, while a streamed canvas has no
- * DOM to hit-test against. One overlay inside the guest serves both — the
- * desktop user draws on it directly, the phone's forwarded taps reach it as
- * ordinary events, and any capture taken while the marks are up contains them.
- *
- * Everything the user marks is held here, in the page, so a reload clears the
- * marks exactly as it clears the page's own state. Nothing is pushed: the pane
- * showing the overlay reads the state back when it needs it.
- */
 
-/** One global on the guest. Named for what it is so a page's own debugging does
- *  not collide with it, and so it is obvious in a console who put it there. */
 const GLOBAL = '__solusBrowserAnnotations'
 
-// One colour for every mark: the primary terracotta,
-// solid for every stroke and badge. The guest has no `--primary`, so the value
-// is a literal. `ON` is the text on a filled badge; `FILL` is a faint wash used
-// only for the drag browser, never a committed mark.
+
+
 const HIGHLIGHT = 'rgb(217, 119, 87)'
 const ON_HIGHLIGHT = '#ffffff'
 const FILL = 'rgba(217, 119, 87, 0.12)'
 
-/**
- * Install the overlay if it is absent, arm a tool, and report the marks.
- *
- * Idempotent by construction, because it is also the recovery path: the guest
- * navigates and reloads on its own schedule, so the pane simply asks for this
- * again rather than tracking whether the page it is looking at is the one that
- * was instrumented.
- */
 export function annotationSyncExpression(tool: BrowserAnnotationTool | null): string {
   return `(() => {
 ${installerBody()}
@@ -45,8 +19,6 @@ ${installerBody()}
 })()`
 }
 
-/** Apply one change to the marks and report the result. The tool stays as it
- *  was: noting a mark is not a reason to disarm the tool that made it. */
 export function annotationOpExpression(op: BrowserAnnotateOp): string {
   return `(() => {
 ${installerBody()}
@@ -56,15 +28,6 @@ ${installerBody()}
 })()`
 }
 
-/**
- * The overlay itself.
- *
- * Pointer handling is capture-phase on the window and stops propagation, so
- * while a tool is armed the page underneath never sees the gesture — a click
- * meant to circle a broken button must not also press it. The overlay element
- * itself never takes pointer events, which is what keeps `document
- * .elementFromPoint` and `event.target` pointing at the real page.
- */
 function installerBody(): string {
   return `  if (!window[${JSON.stringify(GLOBAL)}]) {
     const REF = ${JSON.stringify(REF_ATTRIBUTE)};

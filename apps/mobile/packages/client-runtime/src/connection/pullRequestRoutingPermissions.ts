@@ -21,11 +21,6 @@ export const StoredPullRequestRoutingPermission = Schema.Struct({
 });
 export type StoredPullRequestRoutingPermission = typeof StoredPullRequestRoutingPermission.Type;
 
-/**
- * Trust belongs to the saved endpoints, never to an environment id advertised
- * by a server alone. With several routes the key covers all of them, sorted so
- * reordering keeps trust but adding or changing an address revokes it.
- */
 export function pullRequestRoutingConnectionKey(entry: ConnectionCatalogEntry): string | null {
   const routes = [
     { target: entry.target, profile: entry.profile },

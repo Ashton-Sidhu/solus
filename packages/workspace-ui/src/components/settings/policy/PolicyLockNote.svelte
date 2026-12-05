@@ -1,5 +1,4 @@
 <script lang="ts">
-  /** One lock's words, such as "Remote access is managed by Globex.", and the way to its policy. */
   import { Lock } from "@lucide/svelte";
   import OpenPolicyLink from "./OpenPolicyLink.svelte";
 

@@ -11,18 +11,13 @@ import {
   type CookieSourceDirectory,
 } from './cookie-sources'
 
-/** Reading a Firefox profile's cookies. `cookies.sqlite` is plain, so this
- *  reader touches no keyring and can never prompt the user. */
 
-/** Firefox's own encoding of the `SameSite` attribute. */
 const SAME_SITE_BY_CODE = new Map<number, BrowserProfileCookie['sameSite']>([
   [0, 'no_restriction'],
   [1, 'lax'],
   [2, 'strict'],
 ])
 
-/** `schemeMap` is a bitmask: 1 http, 2 https, 4 file. A cookie that only ever
- *  applied to `file://` has no meaning in a profile that browses dev servers. */
 const SCHEME_FILE_ONLY = 4
 
 function profileRoots(): string[] {
@@ -37,14 +32,6 @@ function profileRoots(): string[] {
   })
 }
 
-/**
- * Profile display names, from Firefox's own index.
- *
- * The directory name is a random prefix plus a suffix (`8fj2k1.default-release`),
- * which tells a user with two profiles nothing. `profiles.ini` holds the names
- * they chose; it is a plain INI file, and an unreadable or absent one simply
- * leaves the directory name as the label rather than failing the scan.
- */
 function profileNames(root: string): Map<string, string> {
   const names = new Map<string, string>()
   const iniPath = join(root, 'profiles.ini')
@@ -83,9 +70,6 @@ export function firefoxProfiles(): CookieSourceDirectory[] {
   for (const root of profileRoots()) {
     if (!existsSync(root)) continue
     const names = profileNames(root)
-    // Firefox 60+ puts profiles under `Profiles/`; older and some Linux packages
-    // put them directly in the root. Both are scanned, so neither layout is a
-    // silent "no sources found".
     for (const container of [join(root, 'Profiles'), root]) {
       if (!existsSync(container)) continue
       let entries: string[]
@@ -105,12 +89,9 @@ export function firefoxProfiles(): CookieSourceDirectory[] {
           label: `Firefox — ${names.get(entry) ?? entry.replace(/^[^.]*\./, '')}`,
           storePath,
         }
-        // When the store was last written is the only honest "is this the one I
-        // use" signal available without reading a single cookie.
         try {
           directory.lastUsedAt = statSync(storePath).mtimeMs
         } catch {
-          // A profile whose mtime cannot be read is still importable.
         }
         found.push(directory)
       }
@@ -119,8 +100,6 @@ export function firefoxProfiles(): CookieSourceDirectory[] {
   return found
 }
 
-/** Everything about a row except its value: enough to decide whether it may
- *  cross, which is all a scan needs. */
 const metadataRowSchema = z.object({
   name: z.string(),
   host: z.string(),
@@ -163,8 +142,6 @@ export function readFirefoxCookies(directory: CookieSourceDirectory): CookieRead
   return { cookies, read, skipped }
 }
 
-/** How many rows would land, judged on metadata alone: the value column is
- *  never selected, so a scan holds no cookie in memory. */
 export function countFirefoxCookies(directory: CookieSourceDirectory): number {
   const nowSeconds = Math.floor(Date.now() / 1000)
   let count = 0
@@ -177,13 +154,6 @@ export function countFirefoxCookies(directory: CookieSourceDirectory): number {
   return count
 }
 
-/**
- * Why a row cannot cross. Null means it may.
- *
- * Every rejection is counted under a named reason rather than dropped quietly:
- * "imported 412 of 900" with no explanation is indistinguishable from a broken
- * importer, and the reasons here are the ones a user can act on.
- */
 function rejection(
   row: z.output<typeof metadataRowSchema>,
   nowSeconds: number,

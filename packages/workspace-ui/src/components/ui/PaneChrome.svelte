@@ -7,34 +7,14 @@
   import * as TooltipUI from "@solus/workspace-ui/components/ui/tooltip";
   import { underStrip } from "./lib/pane-strip";
 
-  /** The pane's only chrome: a floating icon cluster over the top-right of the
-   *  content. Every surface below the top rail is content now, so pane-level
-   *  controls (maximize, close) live here instead of in a
-   *  per-surface header bar. The room it
-   *  occupies is published as `--solus-pane-chrome-inset` by the pane columns so
-   *  an in-content top strip can reserve space for it.
-   *
-   *  Hosts must render this AFTER the surface content, not before it. Window
-   *  drag rects are collected in DOM order and applied union-then-subtract in
-   *  that same order, so a `workspace-titlebar` row rendered after this cluster
-   *  re-covers its no-drag holes and swallows every click as a window move. */
   interface Props {
     onClose: () => void;
-    /** Present when the pane can be maximized over the window. */
     onToggleMaximize?: (() => void) | null;
     maximized?: boolean;
-    /** The binding the tooltip names. Defaults to the shared pane key; a surface
-     *  whose own scope claims that key passes its own binding instead, so the
-     *  tooltip never names a key that does something else in this pane. */
     maximizeBinding?: BindingId;
-    /** Surface-specific extras rendered before the shared controls. */
     trailing?: Snippet;
     closeLabel?: string;
     closeTestId?: string;
-    /** Draw the controls as raised pills, so the cluster continues a header
-     *  row of pills instead of standing apart from it: `strong` beside a
-     *  work's full-ink pills, `soft` beside the quieter page-style pills, and
-     *  `pill` joins them in one pill, like the header groups beside it. */
     raised?: "strong" | "soft" | "pill";
   }
 
@@ -57,7 +37,6 @@
         : PAGE_ICON_BTN,
   );
   const iconStroke = $derived(raised ? 1.5 : 2);
-  // The companion strip carries maximize and close for its whole pane.
   const isUnderStrip = underStrip();
 
   const maximizeHint = $derived(comboHint(maximizeBinding));
@@ -66,11 +45,6 @@
   );
 </script>
 
-<!-- Pinned to the chrome row and centred inside it, not offset by a fixed inset:
-     the cluster has to sit on the same optical line as whatever in-content top
-     strip reserves room for it (the diff toolbar, the tab strip), and those are
-     all --solus-chrome-row-h tall. A fixed top-2.5 put the 26px buttons' centre
-     at 23px against the row's 20px. -->
 {#if !isUnderStrip()}
 <div
   class="no-drag pointer-events-auto absolute right-2.5 top-0 z-30 flex h-(--solus-chrome-row-h,2.5rem) items-center {raised ? 'gap-1.5' : 'gap-1'}"

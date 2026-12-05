@@ -4,16 +4,6 @@
   import MarkdownLink from "../conversation/MarkdownLink.svelte";
   import MarkdownListItem from "../ui/MarkdownListItem.svelte";
 
-  // The automation's prompt, read rather than edited: one reading column of
-  // author-written prose set a step below the title. Numbered steps get a
-  // gutter numeral, sub-points a muted dot, and paths/identifiers the terracotta
-  // mono that means "a thing in the repo" — never a filled chip, which fragments
-  // the line at this size.
-  //
-  // `codespan` is deliberately left as the plain `<code>` default: the shared
-  // CodeSpan renderer promotes file-path-looking spans to token chips, which is
-  // right in dense chrome and wrong in a reading column. Links keep MarkdownLink
-  // so embedded plan / work / PR / file refs stay clickable.
   let { markdown }: { markdown: string } = $props();
 
   const renderers = { link: MarkdownLink, listitem: MarkdownListItem };
@@ -24,8 +14,6 @@
 </div>
 
 <style>
-  /* Markdown is rendered by child components, so every rule below has to reach
-     out of this component's scope with :global(). */
   .automation-prose {
     display: flex;
     flex-direction: column;
@@ -33,8 +21,6 @@
     font-size: var(--text-sm);
     font-weight: 400;
     line-height: 1.75;
-    /* One step below the title: full foreground competes with the h1, pure
-       muted-foreground reads as a caption. The mix is the body voice. */
     color: color-mix(in oklab, var(--foreground) 78%, var(--muted-foreground));
     text-wrap: pretty;
   }
@@ -43,7 +29,6 @@
     margin: 0;
   }
 
-  /* Space, not rules, separates steps. */
   .automation-prose :global(ol),
   .automation-prose :global(ul) {
     display: flex;
@@ -57,16 +42,7 @@
     gap: 1.625rem;
   }
 
-  /* Markers hang in the gutter from a positioned ::before, and the item's own
-     content is left to flow as ordinary text.
-     A list item's content is raw inline markup — a sentence with `code`, links
-     and emphasis spliced through it. Laying the item out as a grid or flex row
-     would promote every one of those inline elements to its own item and break
-     the sentence into stacked fragments, so only the marker is taken out of
-     flow. */
 
-  /* Numbered step: a tabular numeral in a 1.625rem gutter (plus the 1rem gap)
-     is the only structure a step needs — no rule, no card. */
   .automation-prose :global(ol > li) {
     counter-increment: step;
     position: relative;
@@ -84,16 +60,12 @@
     color: color-mix(in oklab, var(--muted-foreground) 75%, transparent);
   }
 
-  /* A step that qualifies itself keeps its lead sentence at body size and drops
-     to a sub-list under it. */
   .automation-prose :global(li > ul),
   .automation-prose :global(li > ol),
   .automation-prose :global(li > p + p) {
     margin-top: 0.75rem;
   }
 
-  /* Sub-points: a 0.1875rem dot sitting on the first line's optical centre —
-     half the line box, less half the dot. */
   .automation-prose :global(ul) {
     gap: 0.5625rem;
     padding-left: 0.125rem;
@@ -113,8 +85,6 @@
     border-radius: 9999px;
     background: color-mix(in oklab, var(--muted-foreground) 55%, transparent);
   }
-  /* One step down in size under a parent step, same colour — and a shorter line
-     box, so the dot rides that much higher. */
   .automation-prose :global(li ul) {
     font-size: var(--text-sm);
     line-height: 1.65;
@@ -123,7 +93,6 @@
     top: 0.6rem;
   }
 
-  /* Terracotta means "a thing in the repo": paths, filenames, branches, ids. */
   .automation-prose :global(code) {
     font-family: var(--solus-code-font-family);
     font-size: var(--text-sm);
@@ -145,15 +114,11 @@
     color: inherit;
   }
 
-  /* An author's emphasis is honoured as colour, not weight — weight is reserved
-     for the title and the eyebrows. */
   .automation-prose :global(strong) {
     font-weight: inherit;
     color: var(--foreground);
   }
 
-  /* Links read as body text with an underline, as in the transcript. A bare URL
-     breaks anywhere so it never pushes the column wider. */
   .automation-prose :global(a) {
     color: inherit;
     overflow-wrap: anywhere;

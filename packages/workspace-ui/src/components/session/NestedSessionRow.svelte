@@ -20,31 +20,21 @@
   } from "./lib/sidebar-rows";
 
   interface Props {
-    /** A session the row's session delegated, listed under that row. */
     session: SidebarSessionChild;
-    /** This session is the one on screen. */
     isCurrent: boolean;
-    /** The parent's card is raised: a hover takes a wash, not a second plate. */
     inRaisedCard: boolean;
-    /** The project of the row this session is listed under (`SidebarSession.groupKey`). */
     groupKey: string;
     projectLabel: string;
-    /** A share link's guest is not told which host runs the session (host-sharing.md §10). */
     isGuest: boolean;
-    /** The parent row's tooltip is quiet: this one stays shut too. */
     isTooltipQuiet: boolean;
-    /** True while this row's name is being edited in place. */
     renaming: boolean;
     onSelect: () => void;
-    /** Rename this row where it sits, the same edit the context menu opens. */
     onStartRename: () => void;
     onRename: (next: string) => void;
     onRenameCancel: () => void;
     onMore: (event: MouseEvent | PointerEvent) => void;
     onClose: () => void;
-    /** The person keeps Archive among the shown hover actions (`sidebarRowActions`). */
     showsArchive: boolean;
-    /** Start a drag of this session onto an input bar. Absent on touch. */
     onDragStart?: (event: DragEvent) => void;
   }
   let {
@@ -67,18 +57,12 @@
   }: Props = $props();
 
   const status = $derived(sidebarStatusFor(session.attention));
-  // The session you are reading leads in weight, except for a read error,
-  // whose glyph already states it.
   const titleIsEmphasized = $derived(
     shouldEmphasizeTitle(status, session.unread, isCurrent),
   );
-  // A started session recedes like any row you are not reading, unless it
-  // asks for you: the one on screen and one with news keep full ink.
   const recedes = $derived(shouldRecedeRow(status, session.unread, false, isCurrent));
 
   const sidebarStore = getSessionSidebarStore();
-  // What the agent does now, and whether its host is reachable: the dot
-  // mark of a live state.
   const live = $derived(sidebarStore.liveFactsOf(session, session.attention));
   const label = $derived(attentionLabel(session.attention, session.limitResetsAt, live));
 
@@ -90,9 +74,6 @@
     });
   });
 
-  // The same ladder the row above spends, one level down: a session row is a
-  // leaf, so it always has a single datable turn, and neither shelf's clock
-  // can reach it.
   const mark = $derived(
     resolveSidebarRowMark({
       status,
@@ -126,23 +107,6 @@
 </script>
 
 {#snippet trailing()}
-  <!-- One mark at rest, the row's actions on hover, in the same slot. The
-       mark declares its own colour so it holds at full strength on a row
-       that has receded, and the actions cross-fade over it rather than
-       arriving beside it — the context line beside them is the only thing
-       that yields width to a cluster appearing under the pointer, and the
-       title below is never touched.
-
-       Touch has no hover to swap on, so a coarse pointer keeps both.
-
-       The faded mark also gives up its pointer events: it goes out of flow
-       at right-0, which paints it above the in-flow actions that replaced
-       it, and an invisible box still answers a click. Without this it ate
-       the presses aimed at the check and the cross beneath it.
-
-       The column is reserved only while it holds a mark: an empty one still
-       spends its own width and the gap before it, which pushed the mark a
-       column left of the same mark on the row above. -->
   <span
     class="relative ml-auto flex h-4 shrink-0 items-center justify-end {mark
       ? 'min-w-4'
@@ -158,9 +122,6 @@
           limitResetsAt={session.limitResetsAt}
         />
       {:else if mark?.kind === "dot"}
-        <!-- The time and the dots are one unit in one tone, as T3 Code pairs
-             its duration and symbol; a row you are not reading takes both
-             down together. Offline is muted, as its state can be old. -->
         <span
           class="flex shrink-0 items-center gap-2 {mark.mark === 'offline'
             ? 'text-muted-foreground'
@@ -217,13 +178,9 @@
   {/if}
 {/snippet}
 
-<!-- A session listed one step in under the session that started it. In the
-     raised card a row takes a wash, never a second plate. -->
 <TooltipUI.Root bind:open={isTooltipOpen} disabled={isTooltipQuiet}>
   <TooltipUI.Trigger>
     {#snippet child({ props: tooltipProps })}
-<!-- The row's pointer and click handlers run after the tooltip's, never
-     instead of them: a press on the row closes its tooltip. -->
 <div
   {...mergeProps(tooltipProps, {
     onclick: (event: MouseEvent) => {

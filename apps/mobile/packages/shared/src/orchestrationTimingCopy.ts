@@ -1,7 +1,6 @@
 import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
-/** @public */
 export function formatDuration(durationMs: number, resolve: MFunctionType = mFallback): string {
   if (!Number.isFinite(durationMs) || durationMs < 0) return resolve(msg("{ms}ms", { ms: 0 }));
   if (durationMs < 1_000) {
@@ -11,7 +10,6 @@ export function formatDuration(durationMs: number, resolve: MFunctionType = mFal
     return resolve(msg("{seconds}s", { seconds: Math.round(durationMs / 100) / 10 }));
   }
   const totalSeconds = Math.round(durationMs / 1_000);
-  // Choose the unit after rounding so 59.5 seconds never renders as "60s".
   if (totalSeconds < 60) return resolve(msg("{seconds}s", { seconds: totalSeconds }));
   const hours = Math.floor(totalSeconds / 3_600);
   const minutes = Math.floor((totalSeconds % 3_600) / 60);

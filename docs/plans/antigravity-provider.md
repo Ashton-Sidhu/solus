@@ -115,6 +115,17 @@ agy reports an upstream failure (a 502, a quota) as an answer and `end_turn`. It
 - Any other error step fails the run with the API's message. Google's account check names Google's link only.
 - No error step: the stop reason is the whole answer.
 
+agy also writes the failure into the answer, as one chunk `"\n⚠ <message>\n"`. The agent's `failureNotice` takes that chunk out of the answer. The model's own text with a `⚠` is not that chunk and stays in the answer.
+
+Each way a turn ends has the row that Claude and Codex turns have, live and in the kept history (an `Error:` row), so a reload shows the same transcript:
+
+- A limit: an `error` event with agy's report, else the limit's message, and then the rate-limit card.
+- Another failure: the run's own error is the live row on every client, so the turn sends no second `error` event. The kept history gets the same message.
+- agy's report with no error step: an `error` event with the report.
+- `max_tokens`, `max_turn_requests`, or `refusal` with no failure: an `error` event with its message.
+- Stop: the host's `stopped` activity gives the Stopped divider, as for every provider.
+- Compaction: agy sends no compaction over ACP, so there is no compaction divider.
+
 ## 6. Managed install
 
 - Manifest: `https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/<target>.json`, with `version`, `url`, and `sha512`. `<target>` is `darwin_arm64`, `darwin_amd64`, `linux_amd64`, `linux_arm64`, and so on.
@@ -185,5 +196,5 @@ What Antigravity still leaves out, and why:
 | Seats | `execution/seats/seat-manager.ts` (tables by provider, table migration, pasted credentials), `seat-login.ts`, `seat-connect.ts`, `antigravity-enterprise-sign-in.ts` |
 | Sign-in form | `workspace-ui/src/components/seats/AntigravitySignIn.svelte`, `lib/antigravity-sign-in.ts`; the address step in `client-core/src/sign-in-steps.ts` |
 | Provider ids | `AGENT_IDS`, `agentIdSchema`, and `AGENT_LABELS` in `contracts/src/types.ts` |
-| Tests | `tests/unit/acp-backend.test.ts`, `antigravity-agent.test.ts`, `antigravity-seats.test.ts`, `antigravity-skills.test.ts`, `antigravity-sign-in-form.test.ts`, `antigravity-turn-outcome.test.ts`, `antigravity-plan-and-children.test.ts`, `antigravity-thread-handoff.test.ts`, `antigravity-version.test.ts`; the fake agent is `tests/unit/helpers/acp-fake-agent.ts` |
+| Tests | |
 

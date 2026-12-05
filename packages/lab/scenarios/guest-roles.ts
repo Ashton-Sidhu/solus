@@ -8,31 +8,14 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-/**
- * Custom roles on a session link (docs/plans/custom-roles.md). The owner decides
- * what a guest may do, leaf by leaf, and the host holds every call to it:
- *
- * - the default link watches, sees changes, suggests, and attaches; it never
- *   prompts, approves, reads files, or reaches the host machine;
- * - a suggestion waits for the owner, who sends it as her own turn: the agent
- *   reads it prefixed with who wrote it, and the transcript shows the guest's
- *   words under the guest's name, sent into a running turn or from the queue
- *   alike; a queued suggestion cannot be edited, and no client can mark its own
- *   prompt as a guest's (docs/plans/turn-request.md);
- * - prompting is its own choice, and approving the agent's tool call another;
- * - a change of leaves keeps the guest connected with the new standing;
- * - an expired link ends its guests and opens nothing.
- */
 
 const SESSION_ID = 'guest-roles-s1'
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** The renderer's prompt context for the Lab's conversation, as `seats.ts` writes it. */
 function promptContext(ctx: ScenarioContext): IpcContext {
   const session: Partial<SessionCtx> = { sessionId: SESSION_ID, provider: 'claude-code', agentSessionId: null, status: 'idle', workingDirectory: ctx.cwd, projectPath: ctx.cwd, gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access', preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null, organizationId: ORGANIZATION_ID }
   const settings: Partial<SettingsCtx> = { activeAgent: 'claude-code', executionPreferences: { rateLimitBehavior: 'queue' } }
   const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
-  // SAFETY: the host reads only the fields named here (run-input.ts), as `seats.ts` relies on.
   return { session, settings, statusBar } as IpcContext
 }
 
@@ -41,7 +24,6 @@ const prompt = (client: LabClient, ctx: ScenarioContext, text: string) =>
 
 type UserMessage = Extract<NormalizedEvent, { type: 'user_message' }>
 
-/** The user message `watcher` receives, after its first `after` events, whose words hold `text`. */
 async function userMessage(ctx: ScenarioContext, watcher: LabClient, after: number, text: string, timeoutMs = 5_000): Promise<UserMessage | null> {
   const received = await expectOk(ctx, `${watcher.persona.id} receives the user message "${text}"`, watcher.waitForEvent('session.eventReceived', (event) =>
     event.payload.sessionId === SESSION_ID && event.payload.event.type === 'user_message' && event.payload.event.text.includes(text)
@@ -49,10 +31,8 @@ async function userMessage(ctx: ScenarioContext, watcher: LabClient, after: numb
   return received?.payload.event.type === 'user_message' ? received.payload.event : null
 }
 
-/** What people read of a user message: its words and who it names. */
 const shownOf = (message: UserMessage | null) => message && { text: message.text, author: message.author?.displayName, suggestedBy: message.suggestedBy?.displayName, delivery: message.delivery, clientPromptId: message.clientPromptId }
 
-/** A call the host must refuse for the reason it names. */
 async function expectRejected(ctx: ScenarioContext, name: string, call: Promise<unknown>, reason: RegExp): Promise<void> {
   try {
     await call
@@ -91,9 +71,6 @@ async function defaultGuestStep(ctx: ScenarioContext, maya: LabClient, resource:
   await expectOk(ctx, 'maya sees the changes (git status of the checkout)', maya.rpc('gitRefreshState', ctx.cwd))
   await expectRefused(ctx, 'maya cannot prompt', prompt(maya, ctx, 'maya tries to prompt'))
   await expectRefused(ctx, 'maya cannot list the checkout files', maya.rpc('listProjectFiles', promptContext(ctx)))
-  // The host-machine methods (takeScreenshot, attachFilePaths, …) exist only on the
-  // desktop host, which the Lab does not boot; tests/unit/access-policy.test.ts proves
-  // the gate refuses them to every principal but the local window.
 }
 
 async function suggestionStep(ctx: ScenarioContext, alice: LabClient, maya: LabClient): Promise<void> {
@@ -117,14 +94,12 @@ async function suggestionStep(ctx: ScenarioContext, alice: LabClient, maya: LabC
   ctx.check('the transcript shows maya\'s words alone, named as hers and sent by alice',
     bubble?.text === '/logout and add a test for the parser' && bubble.suggestedBy?.displayName === 'Maya' && bubble.author?.displayName === 'Alice',
     JSON.stringify(bubble && { text: bubble.text, suggestedBy: bubble.suggestedBy?.displayName, author: bubble.author?.displayName }))
-  // Alice's own client composed nothing: the host must send her the message too, or her view joins two replies.
   const aliceShown = alice.received('session.eventReceived').slice(aliceHeardBefore)
     .map((received) => received.payload.event)
     .find((event) => event.type === 'user_message' && event.text.includes('add a test for the parser'))
   ctx.check('alice, who pressed Send, also receives the message, named as maya\'s',
     aliceShown?.type === 'user_message' && aliceShown.suggestedBy?.displayName === 'Maya',
     JSON.stringify(aliceShown?.type === 'user_message' && { text: aliceShown.text, suggestedBy: aliceShown.suggestedBy?.displayName }))
-  // Each client starts the turn at `turn_started`, so a missed user message never joins two replies (turn-request.md decision 8).
   for (const [watcher, after] of [[alice, aliceHeardBefore], [maya, heardBefore]] as const) {
     const events = watcher.received('session.eventReceived').slice(after).map((received) => received.payload.event)
     const message = events.findIndex((event) => event.type === 'user_message' && event.text.includes('add a test for the parser'))
@@ -142,7 +117,6 @@ async function suggestionStep(ctx: ScenarioContext, alice: LabClient, maya: LabC
   ctx.check('runs nothing again', twice === false)
 }
 
-/** A 1×1 PNG: a guest may attach only an image whose bytes are the type it names. */
 const PIXEL_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 
 async function attachmentStep(ctx: ScenarioContext, alice: LabClient, maya: LabClient): Promise<void> {
@@ -181,10 +155,8 @@ async function claimedPeopleStep(ctx: ScenarioContext, alice: LabClient, maya: L
   ctx.check('the agent got it as alice\'s words, with no guest line', !!run && !run.prompt.includes('Message from guest'), run?.prompt)
 }
 
-/** Where each watcher's events stood before a step: what it receives after that is the step's. */
 type Watchers = ReadonlyArray<readonly [LabClient, number]>
 
-/** True when `message` is maya's words `text`, sent by alice. */
 const isMayasSentByAlice = (message: UserMessage | null, text: string): boolean =>
   message?.text === text && message.suggestedBy?.displayName === 'Maya' && message.author?.displayName === 'Alice'
 
@@ -238,7 +210,6 @@ async function queueWhileBusy(ctx: ScenarioContext, alice: LabClient, maya: LabC
   ctx.check('the agent got the queued suggestion unchanged, named as maya\'s', served?.prompt === `Message from guest Maya, sent by Alice:\n\n${text}`, served?.prompt)
 }
 
-/** A queued suggestion stays its guest's words (turn-request.md §4): alice may remove it, never edit it. */
 async function refuseQueuedEdit(ctx: ScenarioContext, alice: LabClient, text: string): Promise<void> {
   const queue = await expectOk(ctx, 'alice reads the queue', alice.rpc('sessionQueue', promptContext(ctx)))
   const entry = queue?.entries.find((item) => item.text === text)
@@ -248,8 +219,6 @@ async function refuseQueuedEdit(ctx: ScenarioContext, alice: LabClient, text: st
 }
 
 async function promptAndApproveStep(ctx: ScenarioContext, alice: LabClient, maya: LabClient, resource: SessionResource, link: Link): Promise<void> {
-  // A guest has no provider login: a turn of hers would run on alice's
-  // (docs/plans/provider-terms-compliance.md decision 1). Each message she writes goes to alice as a suggestion.
   ctx.step('alice asks to let maya prompt: the link stays one that suggests, with the same secret')
   const prompting = await expectOk(ctx, 'alice asks for Prompt directly and Approve', alice.rpc('shareSetLink', { resource, role: 'custom', actions: [...DEFAULT_LINK_ACTIONS, 'drive.prompt', 'drive.approve'] }))
   ctx.check('the secret is the same', prompting?.secret === link.secret)

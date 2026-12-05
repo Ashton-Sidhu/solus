@@ -4,15 +4,8 @@
   import type { VersionDiffFile } from "../lib/app-version-diff";
   import { dirName, fileName } from "../../diff/lib/diff-file-path";
 
-  /**
-   * The files of a source change, flat on the page: for each file the head of
-   * the diff panel (a 32px row with no card, fill, or border: caret, file
-   * icon, folder and name, counts), then its diff. The first file is open;
-   * the others open with their head.
-   */
   interface Props {
     files: VersionDiffFile[];
-    /** The whole patch, for a change the file list cannot split. */
     patch: string;
     truncated: boolean;
   }
@@ -32,7 +25,6 @@
   {#each files as file, index (file.path)}
     {@const isOpen = (index === 0) !== toggled.has(file.path)}
     {@const folder = dirName(file.path)}
-    <!-- The head of the diff panel's file, flat on the page: caret, file icon, folder and name, counts. -->
     <button
       type="button"
       class="flex h-8 w-full min-w-0 shrink-0 cursor-pointer items-center gap-2 overflow-hidden rounded-md border-0 bg-transparent px-0 text-left transition-colors duration-150 hover:bg-(--solus-surface-hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_50%,transparent)]"

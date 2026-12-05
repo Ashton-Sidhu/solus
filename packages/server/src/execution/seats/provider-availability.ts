@@ -6,7 +6,6 @@ import { resolveHomePath } from '../../platform/paths'
 import { captureActingScope } from '../../connection-credentials/acting-scope'
 import { privateProviderInstances } from './provider-instances'
 
-/** Auto must obey the same project enablement as a direct provider selection. */
 export function providerAvailableForProject(provider: AgentId, cwd: string): boolean {
   const personKey = captureActingScope()?.personKey
   if (!personKey || !isInstanceProvider(provider)) return true

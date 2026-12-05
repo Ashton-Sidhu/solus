@@ -1,8 +1,3 @@
-/**
- * Origin's REST shapes, read leniently: the API is in beta and int64 fields arrive as strings.
- *
- * @module source-control-cursor-origin/server/originPullRequests
- */
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -42,17 +37,14 @@ const OriginActorSchema = Schema.Struct({
 });
 type OriginActor = typeof OriginActorSchema.Type;
 
-/** Cursor profile pictures by actor id. The REST API omits them; the CLI's JSON carries them. */
 export type OriginAvatars = ReadonlyMap<string, string>;
 
-/** The id an actor's avatar is keyed by, which the REST API and the CLI share. */
 export function originActorId(actor: OriginActor | null | undefined): string | null {
   return (
     actor?.user?.id?.trim() || actor?.app?.id?.trim() || actor?.serviceAccount?.id?.trim() || null
   );
 }
 
-/** Every `{ id, avatarUrl }` pair anywhere in `origin pr list/view --json` output. */
 export function originAvatars(json: unknown): Map<string, string> {
   const avatars = new Map<string, string>();
   const visit = (value: unknown): void => {
@@ -254,13 +246,7 @@ export function originActor(
   return name ? { login: name, name, avatarUrl, isBot: true } : null;
 }
 
-/**
- * Whether the head merges cleanly into the base, from the merge commit Origin prepared for the
- * pull request's latest version. That merge was made against the base as it stood then, so it
- * only answers for the base's current tip when the version was built on it.
- */
 export function preparedMergeability(pullRequest: OriginPullRequest): PullRequestMergeability {
-  // A version still being built for a new head answers for the old one.
   if (!pullRequest.head.sha || pullRequest.version?.headSha !== pullRequest.head.sha)
     return "unknown";
   const state = pullRequest.version?.potentialMergeCommit?.state;
@@ -286,7 +272,6 @@ export function originState(pullRequest: OriginPullRequest): PullRequestState {
   return pullRequest.state === "closed" ? "closed" : "open";
 }
 
-/** Stands in for a time Origin left out, so a row still sorts and renders. */
 export const UNKNOWN_TIME = "1970-01-01T00:00:00.000Z";
 
 const timestamp = (value: string | null | undefined) => value?.trim() || null;
@@ -358,7 +343,6 @@ export function checksState(
   return "passing";
 }
 
-/** A unified patch for the files a pull request or commit touches, from GitHub-style hunks. */
 export function originFilesPatch(
   files: NonNullable<(typeof OriginFileListSchema.Type)["files"]>,
 ): string {
@@ -394,18 +378,15 @@ export function originFilesPatch(
     .join("");
 }
 
-/** `42` or `#42`; anything else, such as `123/fix`, is a branch. */
 function originPullNumber(reference: string): number | null {
   const match = /^#?(\d+)$/u.exec(reference.trim());
   const number = Number(match?.[1]);
   return Number.isSafeInteger(number) && number > 0 ? number : null;
 }
 
-/** A cursor.com pull request URL names its own repository, which need not be the checkout's. */
 export function pullReference(reference: string) {
   const trimmed = reference.trim();
   if (!URL.canParse(trimmed)) return { repository: null, number: originPullNumber(trimmed) };
-  // Another host's pull request URL must not resolve to the same number here.
   const link = parseChangeRequestUrl(new URL(trimmed));
   return { repository: link?.repository ?? null, number: link?.number ?? null };
 }

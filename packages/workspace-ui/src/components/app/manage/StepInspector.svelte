@@ -8,25 +8,15 @@
   import { prettyJson } from "./lib/activity";
   import { notRunText, stepCodeRefusal, stepPolicyLine, tryRows, type GraphStep } from "./lib/run-graph";
 
-  /**
-   * The step the graph selected, beside the canvas, plain on the page: where
-   * it is in the run, how it tries again, each try with its outcome and time,
-   * its error, and what to read next — the run's input, the step's result,
-   * the run's log, and the code of the step in the version the run ran.
-   */
   interface Props {
     serverId: string;
     appId: string;
     workflow: string;
-    /** The version the run ran; null for the active version. */
     version: number | null;
     entry: GraphStep;
-    /** 1-based place of the step among the steps of the graph. */
     position: number;
     count: number;
-    /** The run's input as JSON text. */
     input: string;
-    /** The newest good run's receipt of a step this run did not reach. */
     lastGood: AppStepView | null;
     now: number;
     onShowLog: () => void;
@@ -36,7 +26,6 @@
   let shown = $state<"input" | "result" | null>(null);
   const step = $derived(entry.step);
 
-  // The host finds where the step is in the source, so the Code button knows whether it can open it.
   const sourceQuery = $derived.by(() => {
     const query: AppStepSourceQuery = { workflow, step: entry.name };
     if (version !== null) query.version = version;
@@ -61,7 +50,6 @@
   }
 </script>
 
-<!-- A container of its own, so the error callout lays out for this column, not for the pane. -->
 <aside class="@container flex w-65 shrink-0 flex-col gap-3.5 pt-1.5 pb-4.5 @max-[48rem]/pane:w-full" aria-label="Step {entry.name}" data-testid="app-step-inspector">
   <div class="flex min-w-0 flex-col gap-0.75">
     <span class="text-xs text-(--solus-text-tertiary)">Step {position} of {count}</span>
@@ -123,7 +111,6 @@
         data-testid="app-step-code">Code</button
       >
     </div>
-    <!-- A disabled button takes no focus, so the reason is also on the page once the host answered. -->
     {#if codeRefusal !== null && (source === null || sourceError !== null)}
       <span class="-mt-2 text-xs text-pretty text-(--solus-text-tertiary)">{codeRefusal}</span>
     {/if}

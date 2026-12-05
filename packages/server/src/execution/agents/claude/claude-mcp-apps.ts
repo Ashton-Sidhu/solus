@@ -7,18 +7,15 @@ import { openTurnlessClaude } from './claude-mcp-auth'
 
 const log = createLogger('ClaudeMcpApps', 'claude-mcp-apps.ts')
 
-/** Without these, tools carry no `_meta.ui` and a model-shaped result would reach the app. */
 const APP_CAPABILITIES = ['mcp_tool_ui_meta_v1', 'mcp_read_resource_v1', 'mcp_call_result_not_for_model_v1']
 const CAPTURE_TIMEOUT_MS = 15_000
 const SERVER_CONNECT_TIMEOUT_MS = 15_000
 const SERVER_CONNECT_POLL_MS = 250
-/** A card's next click finds the process ready; a closed card leaves nothing running. */
 const PROCESS_IDLE_MS = 2 * 60_000
 
 const SOLUS_SERVER = 'mcp__solus'
 const toolNamePart = (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, '_')
 
-/** Claude Code's `mcp__<server>__` prefix; it also collapses and trims `_` in `claude.ai ` connector names. */
 function toolPrefix(server: string): string {
   const part = toolNamePart(server)
   return `mcp__${server.startsWith('claude.ai ') ? part.replace(/_+/g, '_').replace(/^_|_$/g, '') : part}__`
@@ -28,14 +25,12 @@ export function claudeToolName(server: string, tool: string): string {
   return `${toolPrefix(server)}${toolNamePart(tool)}`
 }
 
-/** The name Claude sees for a tool of a Solus integration. */
 export function claudeIntegrationToolName(agentToolName: string): string {
   return `${SOLUS_SERVER}__${agentToolName}`
 }
 
 type ServerTool = NonNullable<McpServerStatus['tools']>[number]
 
-/** Claude routes `mcp__a__b__tool` to server `a` even when `a__b` is connected, so either prefix is ambiguous. */
 function prefixOverlaps(statuses: McpServerStatus[], server: string): boolean {
   const prefix = toolPrefix(server)
   return statuses.some((status) => {
@@ -65,12 +60,6 @@ const permissionRulesSchema = z.object({
 })
 export type ClaudePermissionRule = z.infer<typeof permissionRulesSchema>['state']['rules'][number]
 
-/**
- * Deliberately broader than Claude's matcher on a server Claude owns: Claude also
- * matches rules against server aliases Solus cannot list, so any `mcp__` rule or
- * wildcard may cover the tool. The Solus server has no aliases. A false match
- * only refuses a card's call, or asks first.
- */
 function ruleMayCover({ rule }: ClaudePermissionRule, claudeName: string): boolean {
   const name = rule.split('(', 1)[0] ?? rule
   if (name.includes('*')) return true
@@ -79,7 +68,6 @@ function ruleMayCover({ rule }: ClaudePermissionRule, claudeName: string): boole
   return true
 }
 
-/** What Claude's rules say of a card calling a tool. A card's call reaches the tool without Claude's own check. */
 export function cardAccess(rules: ClaudePermissionRule[], claudeName: string): 'allow' | 'ask' | 'deny' {
   const covering = rules.filter((entry) => entry.notInEffect !== true && ruleMayCover(entry, claudeName))
   if (covering.some((entry) => entry.behavior === 'deny')) return 'deny'
@@ -87,7 +75,6 @@ export function cardAccess(rules: ClaudePermissionRule[], claudeName: string): '
 }
 
 const textContent = z.string().transform((text) => [{ type: 'text', text }])
-/** A model turn flattens text `content` to a string; apps expect MCP's `CallToolResult`. */
 export const appToolResultSchema = z.union([
   z.looseObject({ content: z.union([textContent, z.array(z.json())]).default([]) }),
   textContent.transform((content) => ({ content })),
@@ -97,12 +84,10 @@ type JsonValue = z.output<ReturnType<typeof z.json>>
 
 let saveApp: ((sessionId: string, app: ClaudeMcpApp) => Promise<void>) | null = null
 
-/** Installed once at boot: what saves the MCP App of a finished Claude tool call. */
 export function useClaudeAppCapture(save: (sessionId: string, app: ClaudeMcpApp) => Promise<void>): void {
   saveApp = save
 }
 
-/** What a run's capture saves through. */
 export function claudeAppSaver(sessionId: () => string | undefined): (app: ClaudeMcpApp) => Promise<void> {
   return async (app) => {
     const id = sessionId()
@@ -110,7 +95,6 @@ export function claudeAppSaver(sessionId: () => string | undefined): (app: Claud
   }
 }
 
-/** A finished tool call that declares an app, with the document it read. */
 export interface ClaudeMcpApp {
   server: string
   tool: { name: string }
@@ -138,12 +122,6 @@ const toolResultMessageSchema = z.object({
 })
 const toolResultSchema = z.object({ type: z.literal('tool_result'), tool_use_id: z.string(), is_error: z.boolean().optional(), content: appToolResultSchema.optional().catch(undefined) })
 
-/**
- * Saves the app of a tool that a run's own MCP server answered. It reads the
- * app beside the event stream, so a slow server never delays the transcript.
- * A call inside a subagent is not captured, and a capture that fails leaves the
- * plain tool row.
- */
 export class ClaudeAppCapture {
   private isSupported = false
   private readonly calls = new Map<string, ToolCall>()
@@ -183,7 +161,6 @@ export class ClaudeAppCapture {
     }
   }
 
-  /** Waits for the captures in flight: they read through this run's process, which a finished turn closes. */
   async settled(): Promise<void> {
     await Promise.all(this.running)
   }
@@ -212,7 +189,6 @@ function withTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer))
 }
 
-/** Where a card's request runs: the session's directory, on the caller's Claude login. */
 export interface ClaudeAppPlace {
   cwd: string
   seat?: ClaudeSeat
@@ -233,7 +209,6 @@ type ControlRequest =
   | { subtype: 'mcp_call'; tool: string; arguments: JsonObject; result_not_for_model: true }
 type JsonObject = { [key: string]: JsonValue }
 
-/** The SDK types these control requests but has no method for them; its own readMcpResource sends them this way. */
 interface ControlRequests {
   request(request: ControlRequest): Promise<{ response?: JsonValue }>
 }
@@ -247,17 +222,11 @@ function hasControlRequests(candidate: Query): candidate is Query & ControlReque
   return 'request' in candidate
 }
 
-/**
- * The Claude processes that answer app cards. A run's process ends with its
- * turn and a card outlives it, so a card has its own process with no turn. It
- * spends no tokens, and it stops when its cards go quiet.
- */
 export class ClaudeAppProcesses {
   private readonly open = new Map<string, OpenProcess>()
 
   constructor(private readonly openProcess: (place: ClaudeAppPlace) => Promise<AppProcess> = openTurnlessClaude) {}
 
-  /** What a card may do with this tool of a server Claude owns. */
   async toolInfo(place: ClaudeAppPlace, server: string, name: string): Promise<McpAppToolInfo> {
     return this.using(place, async (session) => {
       const statuses = await connectedStatuses(session, server)
@@ -278,7 +247,6 @@ export class ClaudeAppProcesses {
     })
   }
 
-  /** Claude's answer for a tool that is not on a server it owns. */
   access(place: ClaudeAppPlace, claudeName: string): Promise<'allow' | 'ask' | 'deny'> {
     return this.using(place, (session) => this.accessIn(session, claudeName))
   }
@@ -306,10 +274,8 @@ export class ClaudeAppProcesses {
     }))
   }
 
-  /** An unreadable rule set refuses: a deny rule in it must not stop applying because Solus cannot see it. */
   private async accessIn(session: Query, claudeName: string): Promise<'allow' | 'ask' | 'deny'> {
     const parsed = permissionRulesSchema.safeParse((await controlRequest(session, { subtype: 'list_permission_rules' })).response)
-    // A settings file Claude could not parse was skipped, so its rules are not in the list.
     if (!parsed.success || parsed.data.state.errors?.length) return 'deny'
     return cardAccess(parsed.data.state.rules, claudeName)
   }
@@ -322,7 +288,6 @@ export class ClaudeAppProcesses {
     try {
       return await work((await entry.process).session)
     } catch (error) {
-      // A process that failed once is not reused: the next request starts clean.
       this.close(key, entry)
       throw error
     } finally {
@@ -344,7 +309,6 @@ export function deniedByClaude(tool: string): string {
   return `A Claude permission rule may cover ${tool}, or Claude's rules could not be read, so it was not called.`
 }
 
-/** A new process connects its servers after it starts. */
 async function connectedStatuses(session: Query, server: string): Promise<McpServerStatus[]> {
   const deadline = Date.now() + SERVER_CONNECT_TIMEOUT_MS
   for (;;) {

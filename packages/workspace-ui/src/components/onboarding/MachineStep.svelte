@@ -1,17 +1,10 @@
 <script lang="ts">
-  /**
-   * Where your agents run, step 1 of the cloud flow (one-page-onboarding
-   * decision 5). With hosts the account can use now: a list by group, with a
-   * search and "Show n more". With none: the organization's cloud host, sized.
-   * Under either, "Install Solus on it" opens Add a computer (decision 11).
-   */
   import { Search as SearchIcon } from "@lucide/svelte";
   import { MANAGED_HOST_IDLE_TIMEOUT_OPTIONS, formatManagedHostIdleTimeout } from "@solus/contracts/uplink";
   import { onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { serversStore } from "../../contexts";
   import * as Select from "../ui/select";
-  import AddComputer from "./AddComputer.svelte";
   import HostChoiceRow from "./HostChoiceRow.svelte";
   import { cloudOnboardingStore as cloud } from "./cloud-onboarding.store.svelte";
   import {
@@ -51,16 +44,11 @@
     });
   });
 
-  // WHY $effect: machines dialed on mount connect after `refreshDirectory()` resolves;
-  // keep the default selection synced as online hosts appear until the person chooses one.
   $effect(() => {
     if (allGroups.length > 0 && !cloud.chosenServerId) cloud.chooseDefaultHost();
   });
 </script>
 
-{#if store.isAddingComputer}
-  <AddComputer mode="link" backLabel="Your hosts" onback={() => store.closeAddComputer()} />
-{:else}
   {#if allGroups.length > 0}
     {#if hostCount > SHOWN_HOSTS_PER_GROUP}
       <label class="mt-1 mb-1 flex h-8.5 items-center gap-2 rounded-md border border-border px-2.5 focus-within:border-(--solus-text-secondary)">
@@ -106,7 +94,7 @@
         <p class="m-0 py-3 text-[13px] leading-4.5 text-(--solus-text-tertiary)">No host has “{query}” in its name.</p>
       {/each}
     </div>
-  {:else if store.machineTargets.cloud}
+  {:else if store.offersCloudMachine}
     <div class="flex items-start gap-3.5 py-3">
       <div class="flex min-w-0 flex-1 flex-col gap-0.75">
         <span class="text-[14px] leading-5 font-medium text-(--solus-text-primary)">{cloud.choices.cloudHost?.label ?? store.cloudHostDefaultName}</span>
@@ -117,7 +105,6 @@
           {#if sizes.length > 1 && size}
             <Select.Root type="single" value={size.id} onValueChange={(value) => (store.sizeId = value)}>
               <Select.Trigger aria-label="Cloud host size" class="h-7.5 rounded-md px-3 text-[13px]">{sizeSummary(size)}</Select.Trigger>
-              <!-- The onboarding page is a z-[10005] layer; the menu opens above it. -->
               <Select.Content class="z-[10010]">
                 {#each sizes as entry (entry.id)}
                   <Select.Item value={entry.id} label={sizeSummary(entry)} />
@@ -137,19 +124,8 @@
       {/if}
     </div>
   {:else}
-    <p class="m-0 py-2 text-[13px] leading-4.5 text-(--solus-text-tertiary)">Your organization has no cloud host you can use. Add a computer of your own.</p>
-  {/if}
-  {#if store.machineTargets.own}
-    <p class="m-0 pt-2 pb-1 text-[13px] leading-4.5 text-(--solus-text-tertiary)">
-      Want your agents on another computer?
-      <button
-        type="button"
-        class="rounded-sm font-medium text-(--solus-text-primary) underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-ring"
-        onclick={() => store.openAddComputer()}
-      >Install Solus on it →</button>
-    </p>
+    <p class="m-0 py-2 text-[13px] leading-4.5 text-(--solus-text-tertiary)">Your organization has no cloud host you can use.</p>
   {/if}
   {#if cloud.hostError}
     <p class="m-0 pt-1 text-[13px] leading-4.5 text-(--solus-status-error)" role="alert">{cloud.hostError}</p>
   {/if}
-{/if}

@@ -5,7 +5,6 @@ import { isSelectable, type MenuItem, type MenuRow, type SelectableRow } from '.
 import { mentionCandidates, mentionQuery } from './mentions'
 import { mentionRows } from './mention-rows'
 
-/** What the picker needs from the editor it sits on: CodeMirror or Tiptap. */
 export interface MentionEditor {
   textBeforeCursor(): string
   cursorRect(): DOMRect | null
@@ -13,14 +12,10 @@ export interface MentionEditor {
   focus(): void
 }
 
-/** Who `@` can name, and what naming them writes: an organization member or a code-host account. */
 export interface MentionSource {
-  /** The `@` query the caret is in, or null when it is in none. */
   query(textBeforeCursor: string): string | null
   rows(query: string): MenuRow[]
-  /** Loads the people on the first `@`, not on every keystroke. */
   warm(): void
-  /** Writes the item over the `@query`; returns true when it wrote. */
   insert(item: MenuItem, editor: MentionEditor): boolean
 }
 
@@ -30,21 +25,18 @@ export interface MentionPickerDeps {
 }
 
 export interface OrganizationMentionDeps {
-  /** The record organization's directory; null when there is no one to mention. */
   directory: () => OrganizationPeople | null
   recentUserIds: () => readonly string[]
   warm: () => void
   onMention?: (mention: PersonMention) => void
 }
 
-/** `@` names a member of the record's organization and writes the person token. */
 export function organizationMentionSource(deps: OrganizationMentionDeps): MentionSource {
   return {
     query: mentionQuery,
     rows(query) {
       const directory = deps.directory()
       const candidates = mentionCandidates(directory, deps.recentUserIds(), query)
-      // A spaced query that names no one hands the words back to the sentence.
       if (candidates.length === 0 && /\s/.test(query)) return []
       return mentionRows(candidates, query, !!directory && directory.members.length > 0)
     },
@@ -59,14 +51,8 @@ export function organizationMentionSource(deps: OrganizationMentionDeps): Mentio
   }
 }
 
-/** Hover selects, except right after a navigation key. */
 const HOVER_SUPPRESSION_MS = 400
 
-/**
- * The `@` people picker for a comment or a work body. The editor text is the
- * source of truth: the query is re-read from the caret on each change, so undo
- * and caret moves need no state here. Accepting a row writes the source's token.
- */
 export class MentionPicker {
   #textBeforeCursor = $state('')
   #dismissed = $state(false)
@@ -126,7 +112,6 @@ export class MentionPicker {
     this.#dismissed = true
   }
 
-  /** Returns true when the picker used the key; the host must then not act on it. */
   handleKeyDown(event: KeyboardEvent): boolean {
     if (!this.open) return false
     const rows = this.selectableRows
@@ -159,7 +144,6 @@ export class MentionPicker {
   }
 }
 
-/** The CodeMirror comment editor's own verbs, as the picker names them. */
 export function plainTextMentionEditor(editor: {
   textBeforeCursor(): string
   getCursorRect(): DOMRect | null

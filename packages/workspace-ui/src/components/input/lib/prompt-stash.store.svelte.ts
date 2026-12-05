@@ -13,7 +13,6 @@ import {
 const entriesByKey = new SvelteMap<string, PromptStashEntry[]>()
 const OPEN_PROMPT_STASH_EVENT = 'solus:open-prompt-stash'
 
-/** Opens the tray of the composer for `sourceId`: a tab, or a draft. */
 export function openPromptStash(sourceId: string): void {
   window.dispatchEvent(new CustomEvent(OPEN_PROMPT_STASH_EVENT, { detail: sourceId }))
 }
@@ -53,7 +52,6 @@ interface ComposerStashTarget {
 
 export function usePromptStash(options: {
   target: () => ComposerStashTarget | null
-  /** The tab or draft this composer writes for. */
   sourceId: () => string | undefined
   ownsShortcuts: () => boolean
   canStash: () => boolean

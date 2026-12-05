@@ -1,12 +1,9 @@
 export interface TranscriptRange { start: number; end: number; before: number; after: number }
 
-/** Measured heights survive row unmounts. Scroll lookup is logarithmic and
- * never reads a rectangle for each historical message. */
 export class TranscriptGeometry {
   keys: string[] = []
   offsets: number[] = [0]
   private heights = new Map<string, number>()
-  /** Rows measured at least once, including any whose height equals the estimate. */
   private measured = new Set<string>()
   private indices = new Map<string, number>()
 

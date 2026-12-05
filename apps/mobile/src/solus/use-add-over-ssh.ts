@@ -1,7 +1,6 @@
 import { sshAddStatusCard } from "@solus/client-core/ssh-progress";
 import type { SshAddProgress } from "@solus/contracts/remote-machines";
 import type { StatusCardState } from "@solus/contracts/types";
-import { useListened } from "@solus-mobile/app/app-context";
 import {
   fixKeyAndRunSshAdd,
   isMissingIdentityFile,
@@ -18,17 +17,9 @@ import { useEffect, useRef, useState } from "react";
 
 import { solus, useSolusWorkspace } from "./runtime";
 
-/**
- * The Add over SSH sheet of the Add environment screen (docs/plans/host-routes.md
- * D6). A phone cannot run `ssh`: a connected host where this phone holds
- * `host.local.reach` runs it. A password or passphrase lives only in this
- * state until the one request that sends it.
- */
 
-/** `form` waits on the person; `running` waits on the host; `done` shows what the add did. */
 export type AddOverSshPhase = "form" | "running" | "done";
 
-/** The connected hosts that may run SSH for this phone, the one it connected to last first. */
 export function useSshRunners(): SshRunner[] {
   const { environments } = useSolusWorkspace();
   const connected = environments
@@ -41,28 +32,20 @@ export function useSshRunners(): SshRunner[] {
   return sshRunnerChoices(connected, (hostId) => solus.connections.may(hostId, "host.local.reach"));
 }
 
-/** The hosts a finished add changed: the account's directory, or the runner's forwards. */
 function afterAdded(outcome: SshAddOutcome, runnerHostId: string, syncSettings: boolean | null) {
-  if (outcome.kind === "linked") {
-    void solus.account.refreshDirectory();
-    if (syncSettings !== null) solus.settingsSync.hostAdded(outcome.installationId, syncSettings);
-  }
   if (outcome.kind === "forwarded") {
     void solus.forwardedHosts.load(runnerHostId);
     if (syncSettings !== null) solus.settingsSync.hostAdded(outcome.host.installationId, syncSettings);
   }
 }
 
-/** The typed values of the form. */
 function useSshAddFields() {
   const [sshTarget, setSshTarget] = useState("");
   const [identityFile, setIdentityFile] = useState("");
-  const [shouldLink, setShouldLink] = useState(true);
   const [authSecret, setAuthSecret] = useState("");
-  return { sshTarget, setSshTarget, identityFile, setIdentityFile, shouldLink, setShouldLink, authSecret, setAuthSecret };
+  return { sshTarget, setSshTarget, identityFile, setIdentityFile, authSecret, setAuthSecret };
 }
 
-/** What the host answered last: a request for a password, a key to fix, or an error. */
 function useSshAddAnswers() {
   const [askAuth, setAskAuth] = useState<string | null>(null);
   const [keyFix, setKeyFix] = useState<string | null>(null);
@@ -81,13 +64,10 @@ export function useAddOverSsh(syncSettings: boolean | null) {
   const runners = useSshRunners();
   const [chosenRunnerId, setChosenRunnerId] = useState<string | null>(null);
   const runner = runners.find((host) => host.hostId === chosenRunnerId) ?? runners[0] ?? null;
-  // Signed in, the account issues the ticket that links the new machine (as `uplinkStore.canLink` on desktop).
-  const canLink = useListened(solus.account.changes, () => solus.account.isSignedIn);
   const fields = useSshAddFields();
   const answers = useSshAddAnswers();
   const [phase, setPhase] = useState<AddOverSshPhase>("form");
   const [steps, setSteps] = useState<readonly SshAddProgress[]>([]);
-  // Two taps can both run before a re-render; this guard is synchronous.
   const inFlight = useRef(false);
   const mounted = useRef(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an answer that lands after the sheet closed changes nothing on screen
@@ -102,8 +82,6 @@ export function useAddOverSsh(syncSettings: boolean | null) {
     runnerHostId: runner?.hostId ?? null,
     sshTarget: fields.sshTarget,
     identityFile: fields.identityFile,
-    shouldLink: fields.shouldLink && canLink,
-    // The secret goes only into the add that follows the host's request for it.
     authSecret: answers.askAuth !== null ? fields.authSecret : "",
   };
 
@@ -125,7 +103,6 @@ export function useAddOverSsh(syncSettings: boolean | null) {
     setPhase("form");
   };
 
-  /** Why Add cannot send now, or null; a password over a connection that is not encrypted is refused here. */
   const sendIssue = (): string | null => {
     const issue = sshAddFormIssue(form);
     if (issue || !runner || !form.authSecret) return issue;
@@ -150,7 +127,6 @@ export function useAddOverSsh(syncSettings: boolean | null) {
     const options = {
       requestId: solus.platform.uuid(),
       deviceLabel: runner.label,
-      issueTicket: () => solus.account.issueEnrollmentTicket(),
       onProgress: (progress: SshAddProgress) => {
         if (mounted.current) setSteps((current) => [...current, progress]);
       },
@@ -179,7 +155,6 @@ export function useAddOverSsh(syncSettings: boolean | null) {
     runners,
     runner,
     chooseRunner: setChosenRunnerId,
-    canLink,
     ...fields,
     ...answers,
     phase,

@@ -46,7 +46,6 @@ const hasToken = (token: SettingsSecretValue | undefined) =>
 export const sourceControlProviderReady = (item: SourceControlProviderDiscoveryItem) =>
   item.status === "available" && item.auth.status === "authenticated";
 
-/** The line under a provider's name: whether it works on this server, and what to do if not. */
 export function sourceControlProviderSummary(
   item: SourceControlProviderDiscoveryItem,
   resolve: MessageResolver = m,
@@ -85,10 +84,6 @@ export function sourceControlProviderSummary(
   );
 }
 
-/**
- * Every hosting integration each selected environment knows: whether it works there, whether
- * the project pickers offer it, and its credentials where the app can set them.
- */
 export function SourceControlProvidersSection(props: {
   readonly environments: readonly SettingsTarget[];
   readonly canWrite: (environmentId: EnvironmentId) => boolean;
@@ -198,7 +193,6 @@ export function SourceControlTokenForm(props: {
   const gt = useGT();
   const { definition, credentials } = props;
   const { environmentId } = props.environment;
-  // Translates the GitHub definition's English `tokenAccess`, as the web settings do.
   const tokenAccess =
     definition.kind === "github"
       ? gt("read and write access to pull requests and contents")
@@ -227,7 +221,6 @@ export function SourceControlTokenForm(props: {
     setFailure(null);
     const result = await updateSettings({
       environmentId,
-      // Send the whole map; other tokens' redaction markers preserve their values.
       input: {
         patch: {
           sourceControlHosts: { [definition.kind]: { tokens: { ...tokens, [target]: token } } },
@@ -332,7 +325,6 @@ export function SourceControlTokenForm(props: {
 
 type HostSettings = NonNullable<SourceControlDefinition["settings"]>;
 
-/** The fields a host declares, in its own order, with what its schema says about each. */
 function hostSettingsFields(settings: HostSettings) {
   const order = Schema.resolveAnnotations(settings)?.providerSettingsFormSchema?.order ?? [];
   const position = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
@@ -356,7 +348,6 @@ function hostSettingsFields(settings: HostSettings) {
     });
 }
 
-/** Credentials for a host that names its own fields rather than one token per host. */
 export function SourceControlHostFieldsForm(props: {
   readonly environment: SettingsTarget;
   readonly definition: SourceControlDefinition;

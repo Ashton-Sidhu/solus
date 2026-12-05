@@ -1,13 +1,4 @@
 <script lang="ts">
-  /**
-   * Settings → Agent profile → MCP servers: each server's record (name,
-   * address, how it signs in), never a credential, drawn like a server on the
-   * MCP page. Adding probes the address through a host this client talks to,
-   * so the record carries the auth the server asks for. The sign-in does not
-   * travel with the record: a server that asks for one has no tools on a host
-   * until the person connects it there. Each row says how the server stands on
-   * that same host, and Connect opens the MCP page's connect dialog for it.
-   */
   import { onDestroy, tick, untrack } from "svelte";
   import { LoaderCircle, Plug, Plus, Trash2 } from "@lucide/svelte";
   import { agentProfileKeyOf, type AgentProfileKey } from "@solus/contracts/agent-profile";
@@ -30,7 +21,6 @@
 
   interface Props {
     integrations: AgentProfileSections["integrations"];
-    /** The host that probes an address and whose sign-ins the rows show; null with no host connected. */
     probeHostId: string | null;
     hostLabel: string;
   }
@@ -38,11 +28,9 @@
   let { integrations, probeHostId, hostLabel }: Props = $props();
 
   const hostState = $derived(probeHostId ? mcpStore.integrations.states.get(probeHostId) : undefined);
-  /** The rows show a status only when the host can say one. */
   const showsStatus = $derived(!!hostState && !hostState.isUnsupported && !hostState.error);
   const isHostOffline = $derived(!!hostState?.isDisconnected);
   let connectRequest = $state<ConnectRequest | null>(null);
-  /** The connect dialog adds a server the host does not have yet through a catalog; made for one dialog. */
   let connectCatalog: McpCatalog | null = null;
 
   $effect(() => {
@@ -149,7 +137,6 @@
     <form class="flex flex-col gap-3 px-4 py-3" onsubmit={(event) => { event.preventDefault(); void add(); }} aria-label="Add an MCP server">
       <div class="flex min-w-0 items-start gap-3">
         {#if address && !urlProblem}
-          <!-- Keyed by the address, so a logo that failed for one address is tried again for the next. -->
           {#key address}<McpServerIcon name={name.trim() || urlHost(address)} url={address} />{/key}
         {:else}
           <span class="grid size-8 shrink-0 place-items-center rounded-lg border border-dashed border-border text-muted-foreground" aria-hidden="true"><Plug size={14} /></span>

@@ -1,5 +1,4 @@
-// RFC 9449 DPoP proofs for relay requests. Platforms supply the key: web keeps a
-// non-extractable WebCrypto key, mobile signs with the platform's P-256 through a native module.
+
 import { msg } from "gt-i18n";
 import { MarkedText, translatableMessage } from "../errors/translatable.ts";
 import { normalizeDpopHtu, type DpopPublicJwk } from "@t3tools/shared/dpopCommon";
@@ -26,7 +25,6 @@ export class DpopProofError extends Schema.TaggedError<DpopProofError>()("DpopPr
   cause: Schema.optional(Schema.Defect()),
 }) {}
 
-/** A P-256 proof key. `sign` returns the raw `r‖s` ES256 signature over the JWS signing input. */
 export interface DpopProofKey {
   readonly publicJwk: DpopPublicJwk;
   readonly sign: (signingInput: Uint8Array) => Effect.Effect<Uint8Array, DpopProofError>;
@@ -40,7 +38,6 @@ const sha256Base64Url = (data: Uint8Array) =>
     Effect.map(Base64Url.encode),
   );
 
-/** RFC 7638 thumbprint: SHA-256 over the required members in lexicographic order. */
 export const thumbprint = (jwk: DpopPublicJwk) =>
   sha256Base64Url(utf8(JSON.stringify({ crv: jwk.crv, kty: jwk.kty, x: jwk.x, y: jwk.y })));
 
@@ -66,7 +63,6 @@ export const createProof = Effect.fn("DpopProof.createProof")(function* (input: 
   return `${header}.${payload}.${Base64Url.encode(signature)}`;
 });
 
-/** A relay DPoP signer that loads its key once and keeps it; a failed load is retried. */
 export const layerSigner = <E, R>(options: {
   readonly keyStore: ManagedRelayDpopKeyLoadError["keyStore"];
   readonly loadOrCreateKey: Effect.Effect<DpopProofKey, E, R>;

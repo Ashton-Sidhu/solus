@@ -3,28 +3,17 @@ import { hasHostCapability } from '@solus/client-core/host-capabilities'
 import type { IpcContext } from '@solus/contracts/types'
 import type { HostConnection } from '../hosts/host-connections'
 
-/**
- * A URL the phone can load for a file on a host, the way the web client gets
- * one (`host-media-url.svelte.ts`). The phone never reads a host path itself:
- * the host signs a short-lived URL on its own origin, and this cache renews it
- * one minute before it expires.
- */
 
 const REFRESH_WINDOW_MS = 60_000
 
 export interface HostPathRequest {
-  /** A path on the host: absolute, `~`-relative, or relative to the project `ctx` names. */
   path: string
   ctx?: IpcContext
 }
 
 export type HostMediaRequest =
   | HostPathRequest
-  /** A file in the host asset store, such as a picture a tool returned. */
   | { assetId: string; ctx?: undefined }
-  /** GitHub media that the host fetches with its own GitHub credential:
-   *  only a URL that `githubMediaFetchUrl` gives. `repository` is the pull
-   *  request's `owner/name`. */
   | { githubMediaUrl: string; repository?: string; ctx?: IpcContext }
 
 interface SignedUrl {
@@ -42,13 +31,6 @@ const cacheKey = (hostId: string, request: HostMediaRequest) =>
       ? `${hostId}\u0000github\u0000${request.repository ?? ''}\u0000${request.githubMediaUrl}`
       : `${hostId}\u0000${request.ctx?.session.workingDirectory ?? ''}\u0000${request.path}`
 
-/**
- * The expo-image `cacheKey` for a host image. Each mint signs a new URL, so a
- * cache keyed by the URL misses after every renewal or reconnect. An asset in
- * the host asset store never changes after the host stores it, so its host and
- * asset id name it. Null for a workspace path or GitHub media: their content
- * can change, so they keep the URL as the key (as in T3 Code #18824).
- */
 export function stableImageCacheKey(hostId: string, request: HostMediaRequest): string | null {
   return 'assetId' in request ? `solus-asset:${JSON.stringify([hostId, request.assetId])}` : null
 }
@@ -67,7 +49,6 @@ async function mint(connection: HostConnection, request: HostMediaRequest): Prom
   return { url: new URL(signed.relativeUrl, `${origin}/`).toString(), expiresAt: signed.expiresAt }
 }
 
-/** A signed URL for a host file. `refresh` mints a new one even when the cached one has time left. */
 export async function resolveHostMediaUrl(
   connection: HostConnection,
   request: HostMediaRequest,
@@ -98,15 +79,9 @@ export type HostMediaUrlState =
 
 export interface HostMediaUrl {
   state: HostMediaUrlState
-  /** Mints a new URL; null when it cannot. */
   refresh: () => Promise<string | null>
 }
 
-/**
- * The URL of one host file while a screen shows it. Null `request` shows
- * nothing. The request is read by its host, path, and project, so a caller
- * may build a new request object on every render.
- */
 export function useHostMediaUrl(
   connection: HostConnection | null,
   request: HostMediaRequest | null,

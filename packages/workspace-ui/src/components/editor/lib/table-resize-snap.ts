@@ -1,16 +1,6 @@
-/**
- * The two widths a dragged column border wants to find on its own.
- *
- * A column drag is 1:1 with the pointer — the text reflows under it and the
- * neighbour absorbs the delta. Two widths are worth more than exactness,
- * though, because they are the ones a reader would otherwise chase by eye: an
- * equal share of the table, and the width the column's own content fits in.
- * Within 4px the drag lands on them instead of near them.
- */
 
 export const SNAP_TOLERANCE_PX = 4
 
-/** The widths a column border settles onto, nearest-first ties broken by order. */
 export function columnSnapCandidates(
   tableWidth: number,
   columnCount: number,
@@ -22,7 +12,6 @@ export function columnSnapCandidates(
   return candidates
 }
 
-/** The candidate within tolerance, or the width the pointer actually asked for. */
 export function snapWidth(
   width: number,
   candidates: number[],
@@ -40,14 +29,6 @@ export function snapWidth(
   return best ?? width
 }
 
-/**
- * The pointer position to hand the resize plugin so the column lands snapped.
- *
- * ProseMirror derives the column width from `startWidth + clientX - startX`, so
- * the snap is expressed back as the `clientX` that would have produced it. That
- * keeps one source of truth for the width: the plugin still does the resizing,
- * and undo, persistence and the neighbour's delta stay native.
- */
 export function snappedClientX(
   dragging: { startX: number; startWidth: number },
   clientX: number,

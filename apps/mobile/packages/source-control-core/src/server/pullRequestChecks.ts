@@ -9,11 +9,9 @@ import * as Option from "effect/Option";
 const zonedDateTimePattern =
   /^(?:\d{4}|[+-]\d{6})-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?|24:00(?::00(?:\.0+)?)?)(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/i;
 
-// Parse whole seconds separately so sub-millisecond fractions keep their precision.
 function timestampParts(value: string) {
   if (!zonedDateTimePattern.test(value)) return { time: Number.NaN, fraction: "" };
   const fraction = /\.(\d+)(?=Z$|[+-]\d{2}:\d{2}$)/i.exec(value);
-  // Date can normalize impossible days. Check the calendar date before applying the offset.
   const datePart = value.split(/[Tt]/, 1)[0] ?? "";
   const date = DateTime.make(`${datePart}T00:00:00Z`);
   const parts = Option.isSome(date) ? DateTime.toPartsUtc(date.value) : null;
@@ -59,16 +57,11 @@ export function sortChecks(
   );
 }
 
-/**
- * Rollups repeat checks during reruns or overlapping runs, and checks carry no ids.
- * Identify checks by workflow plus name because different workflows may share job names.
- */
 export function dedupeChecks(
   entries: ReadonlyArray<{
     readonly check: PullRequestCheck;
     readonly workflowName: string | null;
     readonly at: string | null;
-    // Hosts with one-second timestamps can date a final and an earlier status alike.
     readonly sequence?: number;
   }>,
 ): ReadonlyArray<PullRequestCheck> {

@@ -17,7 +17,6 @@
   let { target }: Props = $props();
 
   const device = thisDevice(localApi.getPlatform(), navigator.userAgent);
-  // The SSH and code forms wait on the person, so the host stands found.
   const phase = $derived<PairingPhase>(
     store.pairingView === "connecting" || store.pairingBusy ? "pairing"
       : store.pairingView === "error" ? "error"
@@ -37,21 +36,17 @@
       void tick().then(() => codeInput?.focus());
   });
 
-  // Every form submits the same way the footer's primary does, so Enter and the
-  // button are never out of step.
   function submit(event: SubmitEvent) {
     event.preventDefault();
     store.submitCurrentPairingView();
   }
 </script>
 
-<!-- The stage owns the title and the one-line why; this is only the control. -->
 <div class="mb-5">
   <PairingBridge {phase} {device} host={{ name: target.name, os: target.os }} />
 </div>
 <form onsubmit={submit}>
   {#if store.pairingView === "connecting"}
-    <!-- The bridge above says it: pairing is running. -->
   {:else if store.pairingView === "error"}
     <p class="cursor-text select-text text-pretty text-destructive">{store.pairingError}</p>
   {:else if store.pairingView === "ssh-target"}
@@ -101,7 +96,6 @@
         dictation={false}
       />
     </label>
-    <!-- Where the code comes from: a machine with no screen has a shell. -->
     <p class="mt-2.5 text-pretty text-[0.8125rem] text-muted-foreground">
       {#each stepTextParts(pairCodeSteps(target.name)) as part, index (index)}{#if part.isCode}<code class="rounded-sm bg-(--solus-surface-hover) px-1 font-mono text-[0.95em]">{part.text}</code>{:else}{part.text}{/if}{/each}
     </p>
@@ -125,6 +119,5 @@
       {/if}
     </p>
   {/if}
-  <!-- Submits on Enter; the visible control lives in the stage footer. -->
   <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Continue</button>
 </form>

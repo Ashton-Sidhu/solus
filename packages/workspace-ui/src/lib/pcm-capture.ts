@@ -1,9 +1,7 @@
 import { StreamingLinearResampler } from './audio-utils'
 
 const SAMPLE_RATE = 16_000
-// 40ms (half a Parakeet encoder frame) cuts capture buffering delay in half so
-// speech onset and live tentative text react faster while VoiceStreamSession
-// coalesces queued packets whenever inference or transport is busy.
+
 const CHUNK_SAMPLES = 640
 const METER_SAMPLES = SAMPLE_RATE * 0.032
 
@@ -27,11 +25,8 @@ class SolusPcmCaptureProcessor extends AudioWorkletProcessor {
 registerProcessor('solus-pcm-capture', SolusPcmCaptureProcessor)
 `
 
-// One capture context per renderer. Recreating and asynchronously closing an
-// AudioContext for every utterance makes Chromium's shared audio service retain
-// teardown work across rapid starts and renderer reloads. Reusing the context
-// also means the worklet module is compiled only once instead of on every
-// voice invocation.
+
+
 let captureAudioCtx: AudioContext | null = null
 let captureWorkletReady: Promise<void> | null = null
 
@@ -52,7 +47,6 @@ async function prepareCaptureContext(): Promise<AudioContext> {
   try {
     await captureWorkletReady
   } catch (error) {
-    // A transient module-load failure must not poison every later recording.
     captureWorkletReady = null
     throw error
   }
@@ -60,13 +54,11 @@ async function prepareCaptureContext(): Promise<AudioContext> {
   return audioCtx
 }
 
-/** Pre-compile the capture worklet and wake the AudioContext while mic setup runs. */
 export function warmPcmCapture(): void {
   if (!('AudioContext' in globalThis) || !('AudioWorkletNode' in globalThis)) return
   void prepareCaptureContext().catch(() => {})
 }
 
-/** Close renderer-lifetime audio resources before a reload or window close. */
 export async function disposePcmCaptureResources(): Promise<void> {
   const audioCtx = captureAudioCtx
   captureAudioCtx = null
@@ -136,8 +128,6 @@ export class PcmCapture {
   }
 
   private acceptResampled(samples: Float32Array): void {
-    // Meter timing follows audio samples, independently of network packets or
-    // main-thread timers. The recorder writes a plain ref, not reactive state.
     if (this.onLevel) for (const sample of samples) {
       this.meterSquares += sample * sample
       if (++this.meterSamples === METER_SAMPLES) {

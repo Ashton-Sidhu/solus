@@ -5,7 +5,6 @@ import { homedir } from 'node:os'
 import { resolveHomePath } from '../platform/paths'
 import { withBareRepositoryGuard } from '../git/bare-repository-guard'
 
-/** What a finished command produced. Output is bounded; a timeout reports code 124. */
 export interface DeviceCommandResult {
   code: number
   stdout: string
@@ -17,15 +16,9 @@ export interface DeviceCommandOptions {
   stdin?: string
   env?: NodeJS.ProcessEnv
   cwd?: string
-  /** Each line of stdout and stderr as it arrives, for a command that reports its progress. */
   onOutput?: (line: string) => void
 }
 
-/**
- * Runs one command to completion. Injected everywhere a device module starts a
- * process, so tests use fake results instead of the machine's simulators.
- * Arguments are an array; nothing here goes through a shell.
- */
 export type DeviceCommandRunner = (
   command: string,
   args: readonly string[],
@@ -72,10 +65,6 @@ export const runDeviceCommand: DeviceCommandRunner = (command, args, options = {
     if (options.stdin !== undefined) child.stdin?.end(options.stdin)
   })
 
-/**
- * Splits a stream into its lines for `onOutput`. A carriage return ends a line
- * too, so a progress bar that redraws in place reports each redraw.
- */
 export function outputLines(onLine: (line: string) => void): (text: string) => void {
   let pending = ''
   return (text) => {
@@ -85,7 +74,6 @@ export function outputLines(onLine: (line: string) => void): (text: string) => v
   }
 }
 
-/** The oldest Node the pinned helpers accept (agent-device engines). */
 const MIN_NODE: readonly [number, number] = [22, 12]
 
 export function nodeVersionSupported(version: string): boolean {
@@ -96,12 +84,6 @@ export function nodeVersionSupported(version: string): boolean {
   return major > MIN_NODE[0] || (major === MIN_NODE[0] && minor >= MIN_NODE[1])
 }
 
-/**
- * A real Node runtime for the helpers. Electron's own binary is not one: the
- * hub loads native addons built for Node's ABI. The PATH copy wins, then the
- * usual install locations, so a GUI-launched app without a login PATH still
- * finds Homebrew's Node.
- */
 export async function resolveNodeRuntime(
   env: NodeJS.ProcessEnv,
   run: DeviceCommandRunner,
@@ -130,7 +112,6 @@ export async function resolveNodeRuntime(
   }
 }
 
-/** A message safe for clients and logs: first line, bounded, no stack. */
 export function boundedDetail(text: string, max = 300): string {
   const line = text.split('\n').map((part) => part.trim()).find(Boolean) ?? ''
   return line.length > max ? `${line.slice(0, max - 1)}…` : line

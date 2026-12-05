@@ -1,7 +1,6 @@
 export type TextDirection = "ltr" | "rtl";
 
-// Hebrew through Arabic Extended-A, their presentation forms, and the
-// supplementary right-to-left blocks.
+
 export const RTL_LETTER =
   /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
 export const LETTER = /\p{L}/u;
@@ -34,12 +33,6 @@ function wordDirection(word: string): TextDirection | undefined {
   return RTL_LETTER.test(letter) ? "rtl" : "ltr";
 }
 
-/**
- * `dir="auto"` misreads Arabic prose that opens with an English term.
- * Each sentence follows its main language by word count, and the text follows most of its
- * sentences, so one long English sentence cannot outvote the Arabic ones around it.
- * Sentence ties use the whole-text word majority, then the first word.
- */
 export function textDirection(text: string): TextDirection | undefined {
   if (!RTL_LETTER.test(text)) return LETTER.test(text) ? "ltr" : undefined;
   return majority(

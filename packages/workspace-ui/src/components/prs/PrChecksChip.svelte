@@ -26,20 +26,9 @@
     summary?: PrChecksSummary;
     headSha?: string | null;
     loadFailed?: boolean;
-    /** Render nothing while checks pass so only non-passing states spend ink —
-     *  a column of green "Passing" pills is noise, and even a dot reads as a
-     *  stray speck in a list. The check details stay reachable from the PR's
-     *  review surface. */
     quietWhenPassing?: boolean;
-    /** `chip`: the tinted capsule with the state's word, where the chip is a
-     *  standalone status object (review bar). `glyph`: the list row's bare
-     *  14px icon, no word and no fill, the way a code host draws it — the
-     *  details wait in the popover rather than spending ink on every row. */
     variant?: "chip" | "glyph";
-    /** The glyph's state and words as the row already knows them from its
-     *  listing, so the glyph is right before any check runs are read. */
     rowChecks?: ListChecksSpec;
-    /** The popover opened: read the check runs now, not once per row. */
     onOpen?: () => void;
   } = $props();
 
@@ -83,7 +72,6 @@
 
 {#snippet checkRow(item: CheckItem)}
   {#if item.detailsUrl}
-    <!-- A list row mirroring the non-clickable branch below, not a button primitive. -->
     <button
       type="button"
       class="group/row flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[color-mix(in_srgb,var(--solus-accent)_45%,transparent)]"
@@ -113,8 +101,6 @@
 {/snippet}
 
 {#if display && !hidden && (variant === "chip" || glyph)}
-  <!-- The state's colour rides on `currentColor`, so the badge's tint is one
-       color-mix of it rather than a second per-state background list. -->
   {@const tone =
     display.state === "pending"
       ? "text-chart-2"
@@ -123,9 +109,6 @@
         : display.state === "failing" || display.state === "unavailable"
           ? "text-(--solus-art-negative)"
           : "text-muted-foreground"}
-  <!-- Stop list-row activation while the checks popover is being used. The
-       span carries no behaviour of its own — the trigger inside is the control,
-       and it is reachable by keyboard without the row also activating. -->
   <span
     class="inline-flex shrink-0"
     role="none"
@@ -141,9 +124,6 @@
       <Popover.Trigger>
         {#snippet child({ props })}
           {#if glyph}
-            <!-- A list row is itself a button, so the trigger is a span with the
-                 button's role: a nested button is not valid inside one. Its own
-                 click and keys open the popover without also selecting the row. -->
             <span
               {...props}
               role="button"

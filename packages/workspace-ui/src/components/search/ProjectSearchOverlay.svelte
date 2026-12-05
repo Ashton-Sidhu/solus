@@ -28,20 +28,15 @@
   interface Props {
     open: boolean;
     isDark: boolean;
-    /** The chat whose environment scopes the search — its worktree when the
-     *  session runs in one, the project root otherwise. */
     tabId: string | null;
   }
 
   let { open = $bindable(), isDark, tabId }: Props = $props();
 
   const session = getWorkspaceContext();
-  // Pinned near the top of the window, so it grows downward only.
   const resizable = new ResizableModal("project-search", "top");
   const environmentStore = getSessionEnvironmentStore();
 
-  // Rows are cheap individually but 500 of them janks the first paint, so the
-  // list grows as the sentinel at the bottom scrolls into view.
   const RESULT_WINDOW = 100;
   const DEBOUNCE_MS = 160;
 
@@ -68,10 +63,6 @@
   const targetTabId = $derived(tabId ?? session.focusedChatTabId ?? session.activeTabId);
   const targetSession = $derived(session.sessionFor(targetTabId));
   const environment = $derived(environmentStore.environmentFor(targetSession?.run));
-  // Narrowed to the string the search actually keys on: the environment object
-  // is rebuilt whenever git status refreshes, which would otherwise re-run the
-  // search mid-agent-turn for no reason. The working directory first, then the
-  // session's other folders on its host.
   const searchRootsKey = $derived(
     searchFolders(environment.cwd ?? undefined, otherSearchFoldersOfRun(targetSession?.run, targetSession, codebasesStore)).join("\0"),
   );
@@ -87,8 +78,6 @@
   const visibleMatches = $derived(matches.slice(0, visibleCount));
   const groups = $derived(groupMatches(visibleMatches));
   const fileCount = $derived(distinctFileCount(matches));
-  // While a newer query is still in flight the rows on screen belong to the
-  // previous one, so opening a result would jump somewhere unasked for.
   const canOpen = $derived(!isPending);
 
   useScope("project-search", { exclusive: true, active: () => open });
@@ -135,8 +124,6 @@
     isPending = false;
   }
 
-  // Debounced search. Whitespace is significant in a content query, so only the
-  // blank check trims — the query itself goes to the engine verbatim.
   $effect(() => {
     const request: ProjectContentSearchRequest = {
       query,
@@ -161,16 +148,11 @@
     };
   });
 
-  // Reopening keeps the previous query but selects it, so typing replaces it
-  // and ⌘⇧F twice in a row is not a chore.
   $effect(() => {
     if (!open) return;
     void tick().then(() => searchEl?.select());
   });
 
-  // Grow the window when the selection walks past its end, then bring the
-  // selected row into view once it exists. `visibleCount` is read untracked:
-  // this effect writes it, and tracking it would re-run on its own write.
   $effect(() => {
     const index = selectedIndex;
     if (index >= untrack(() => visibleCount)) {
@@ -197,7 +179,6 @@
   function openMatch(match: ProjectContentMatch) {
     if (!canOpen) return;
     open = false;
-    // A match of another folder opens the Files pane on that folder.
     session.openFileInFiles({ path: match.path, line: match.lineNumber }, targetTabId, match.root);
   }
 
@@ -388,11 +369,7 @@
 </div>
 
 <style>
-  /* Keyframes can't be expressed as Tailwind utilities; referenced via the
-     class on the panel above. */
   .project-search-enter {
-    /* `backwards`, not `both`: a retained end transform keeps the panel on its
-       own compositing layer and blurs its text. */
     animation: project-search-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
   }
 

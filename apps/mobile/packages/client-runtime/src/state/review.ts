@@ -22,9 +22,7 @@ import type { EnvironmentRegistry } from "../connection/registry.ts";
 
 interface PreviewRevisionState {
   readonly key: string | null;
-  /** When the preview's pending read was first seen; set only while it waits. */
   readonly requestedAt: number | undefined;
-  /** The revision patches are read under. */
   readonly revision: string | null;
 }
 
@@ -60,7 +58,6 @@ export function createReviewEnvironmentAtoms<R, E>(
           ...input,
           trackedOnly: true,
         });
-        // Older servers ignore trackedOnly and already return the complete preview.
         if (!tracked.incomplete) return tracked;
         yield* emit(tracked);
         if (tracked.completionToken !== undefined) {
@@ -74,26 +71,20 @@ export function createReviewEnvironmentAtoms<R, E>(
     }),
     ...(options.onDiffPreviewAnswer === undefined ? {} : { onAnswer: options.onDiffPreviewAnswer }),
   });
-  // A file patch is a slice of the comparison its preview generated, so a preview revision
-  // requested after the patch was read makes it stale. A read that overlaps the revision's own
-  // read, such as the Diff panel's patches requested as it revalidates on show, is as fresh as it.
   const previewRevision = (
     target: Parameters<typeof diffPreview>[0],
     patch: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>,
   ) => {
-    // Held outside the node so a swept and rebuilt node does not report a revision change.
     const states = new WeakMap<AtomRegistry.AtomRegistry, PreviewRevisionState>();
     return Atom.make((get) => {
-      // Reading the preview here keeps its query mounted while any of its patches is read.
       const result = get(diffPreview(target));
-      // A failed refresh keeps the last revision, so an error does not refresh every patch.
       const key = Option.match(AsyncResult.value(result), {
         onNone: () => null,
         onSome: (preview) => DateTime.formatIso(preview.generatedAt),
       });
       const previous = states.get(get.registry);
       const requestedAt = result.waiting
-        ? // @effect-diagnostics-next-line globalDate:off - Compared with `AsyncResult` timestamps, which come from `Date.now`.
+        ?
           (previous?.requestedAt ?? Date.now())
         : undefined;
       let revision = key;
@@ -127,7 +118,6 @@ export function createReviewEnvironmentAtoms<R, E>(
       execute: (input: {
         request: ReviewDiffPreviewInput & { file: NonNullable<ReviewDiffPreviewInput["file"]> };
         cacheKey: string;
-        /** The preview this patch belongs to; its revisions refresh the patch. */
         preview?: ReviewDiffPreviewInput;
       }) =>
         request(WS_METHODS.reviewGetDiffPreview, input.request).pipe(

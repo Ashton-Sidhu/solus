@@ -26,20 +26,15 @@
   const agentContext = getAgentContext();
   const session = getWorkspaceContext();
   const projectPath = $derived(projectScopeOf(session.ctx.session));
-  // Review warming runs on a host, for one of its projects: the host's setting.
   const warmingServerId = $derived(session.serverIdForContextOrNull(session.ctx));
   const warmingEnabled = $derived(
     warmingServerId ? hostSettingsStore.isReviewWarmingEnabled(warmingServerId, projectPath) : false,
   );
 
-  // These are the exact durable values used for review guide generation.
   const reviewAgentId = $derived(theme.reviewAgent);
   const reviewAgentMeta = $derived(agentContext.metadata[reviewAgentId] ?? null);
   const reviewAgentLabel = $derived(reviewAgentMeta?.label ?? reviewAgentId);
   const reviewModels = $derived(reviewAgentMeta?.models ?? []);
-  // Only honor the stored model override when it belongs to the resolved agent —
-  // otherwise a stale cross-provider id (e.g. a Claude model under codex) would
-  // display while the run silently falls back to the agent default.
   const reviewModelId = $derived(
     theme.reviewModel && reviewModels.some((m) => m.id === theme.reviewModel)
       ? theme.reviewModel
@@ -49,12 +44,9 @@
     reviewModels.find((m) => m.id === reviewModelId)?.label ?? reviewModelId,
   );
   const reviewAgentRows = $derived(
-    // A review answers through a Solus capture tool, which only these agents can call.
     agentContext.agents.filter((a) => a.available !== false && SOLUS_TOOL_AGENT_IDS.some((id) => id === a.id)),
   );
 
-  // Reasoning levels are model-specific (sourced from MODEL_PROFILES), so the
-  // available options change with the selected agent/model.
   const reviewModelProfile = $derived(MODEL_PROFILES[reviewAgentId]?.[reviewModelId]);
   const reviewReasoningLevels = $derived(reviewModelProfile?.reasoningLevels ?? []);
   const reviewReasoningId = $derived(

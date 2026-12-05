@@ -27,7 +27,6 @@ function pathInFolder(token: string, folder: string, side: "a/" | "b/" | ""): st
 }
 
 function gitHeaderPaths(paths: string): readonly [string, string] | null {
-  // An unchanged name is repeated, which settles where a name holding " b/" ends.
   const middle = (paths.length - 1) / 2;
   if (
     Number.isInteger(middle) &&
@@ -73,11 +72,6 @@ function patchInFolder(patch: string, folder: string): string {
     .join("\n");
 }
 
-/**
- * A turn diff as the one patch review shows. Each tracked repository's files are renamed from
- * the thread's folder, so the same path in two repositories stays two files and a review comment
- * names a path the agent can open.
- */
 export function reviewTurnDiffText(diff: Parameters<typeof turnDiffSections>[0]): string {
   const sections = turnDiffSections(diff, "");
   if (sections.every((section) => section.repositoryPath === null)) return diff.diff;
@@ -97,8 +91,7 @@ export function reviewTurnDiffText(diff: Parameters<typeof turnDiffSections>[0])
 
 const EMPTY_TURN_DIFFS = Object.freeze<Readonly<Record<number, string>>>({});
 
-// The last answered diff of each single turn, keyed by its turn count, so review keeps showing
-// turns it already loaded while the environment is disconnected and no turn query is mounted.
+
 const lastTurnDiffsFamily = Atom.family((key: string) =>
   Atom.make(EMPTY_TURN_DIFFS).pipe(
     Atom.keepAlive,
@@ -119,8 +112,6 @@ export const recordReviewTurnDiffAnswer = (
   registry: AtomRegistry.AtomRegistry,
 ) =>
   Effect.sync(() => {
-    // Review shows one turn with whitespace changes; other ranges and whitespace-ignoring
-    // reads are not what a review section displays.
     if (target.input.ignoreWhitespace === true || value.fromTurnCount !== value.toTurnCount - 1) {
       return;
     }

@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * A user name and a password for a server that asks for HTTP Basic
-   * (`basic-credentials.ts`), in place of the API key field. Both leave this
-   * form as one encoded key in the call that saves it; the password field is
-   * cleared, and comes back only when the host refuses the key. Shared by the
-   * connect dialog, the Settings row, and the conversation's connect card.
-   */
   import { tick } from "svelte";
   import { basicCredentials, basicUsernameError } from "@solus/contracts/integrations/basic-credentials";
   import { Button } from "../ui/button";
@@ -14,13 +7,10 @@
 
   interface Props {
     idPrefix: string;
-    /** The host's or the cloud's refusal of the last try. */
     error?: string;
     disabled?: boolean;
-    /** The connect card's buttons. */
     compact?: boolean;
     autofocus?: boolean;
-    /** Saves the encoded key; false when it was refused. */
     onsubmit: (key: string) => Promise<boolean>;
     oncancel?: () => void;
   }
@@ -54,7 +44,6 @@
   }
 </script>
 
-<!-- Escape from either field cancels, as it does in the API key field. -->
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <form class="flex flex-col gap-2.5" onsubmit={submit} onkeydown={onKeydown}>
   <div class="flex flex-col gap-1.5">

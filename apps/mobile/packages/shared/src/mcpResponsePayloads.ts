@@ -3,8 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
 const SSE_EVENT_SEPARATOR = /(?:\r\n|\r(?!\n)|\n){2}/u;
-// A separator is at most four characters, so one that a new chunk completes starts within the
-// last three characters already read. Scanning only those plus the chunk keeps parsing linear.
+
 const SEPARATOR_OVERLAP = 3;
 
 function sseEventData(rawEvent: string): string {
@@ -50,8 +49,7 @@ async function readText(reader: ReadableStreamDefaultReader<Uint8Array>): Promis
   }
 }
 
-// Interrupting a read cannot settle the promise parked on read(), so the reader is cancelled
-// from a finalizer instead; that settles the read and closes the body.
+
 const scopedReader = (body: ReadableStream<Uint8Array>) =>
   Effect.acquireRelease(
     Effect.sync(() => body.getReader()),

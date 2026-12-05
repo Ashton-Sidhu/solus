@@ -18,12 +18,6 @@ import {
 
 const READ_SCOPE = { session: 'sessions:read', work: 'works:read' } as const satisfies Record<ShareResource['kind'], SolusApiScope>
 
-/**
- * The caller's notifications on the record API (plans/015-notifications-hub.md §4).
- * The recipient is the credential's person; a row whose work or task the
- * credential may not read, by scope or by share, is left out like a record the
- * caller cannot open.
- */
 export class NotificationApiOperations {
   constructor(private readonly shares: ShareManager) {}
 

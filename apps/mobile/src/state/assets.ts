@@ -53,7 +53,6 @@ const emptyHostMediaState = Atom.make<AssetUrlState | null>(null).pipe(
 function hostMediaPath(resource: AssetResource | null, environmentId: EnvironmentId | null): CheckoutAsset | null {
   if (resource?._tag === "attachment") {
     const upload = readUploadAttachmentId(resource.attachmentId);
-    // A saved artifact page is signed by its Solus host, as a stored asset is.
     return upload ? { cwd: "~", ...upload }
       : readArtifactPageAttachmentId(resource.attachmentId) ||
           /^[a-f0-9]{64}\.[a-z0-9][a-z0-9+_-]{0,15}$/.test(resource.attachmentId)
@@ -100,10 +99,6 @@ export function useAssetConnectionAvailable(
   return isHostMedia ? host !== null : connection._tag === "Some";
 }
 
-/**
- * Pass `revision` for a host file whose bytes can change under the same path; each new
- * revision re-mints the URL so the image reloads.
- */
 export function useAssetUrlState(
   environmentId: EnvironmentId | null,
   resource: AssetResource | null,
@@ -163,7 +158,6 @@ export function useAssetUrl(
   return state._tag === "Success" ? state.url : null;
 }
 
-/** Explicit playback and sharing must reauthorize files that may have been replaced on disk. */
 export function useRefreshAssetUrl(
   environmentId: EnvironmentId | null,
   resource: AssetResource | null,
@@ -197,10 +191,6 @@ export function useRefreshAssetUrl(
   };
 }
 
-/**
- * {@link useRefreshAssetUrl} for async tasks that resolve several resources at once. Resolves
- * null without a connection and rejects with the server's error when it refuses the URL.
- */
 export async function refreshAssetUrl(
   environmentId: EnvironmentId,
   resource: AssetResource,
@@ -225,7 +215,6 @@ export async function refreshAssetUrl(
         return isCurrent() ? signed.url : null;
       } catch (error) {
         if (!isCurrent()) return null;
-        // Solus asset signing sends filesystem errors as RPC messages.
         if (error instanceof HostRpcError && error.message.startsWith("ENOENT: ")) {
           throw new AssetWorkspaceAssetNotFoundError({ resource });
         }
@@ -245,7 +234,6 @@ export async function refreshAssetUrl(
     ...(signal ? { signal } : {}),
   });
   if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-  // A route can change while the query runs; resolve against the connection now current.
   const connection = appAtomRegistry.get(connectionAtom);
   if (connection._tag === "None") return null;
   const state = assetUrlStateFromResult(result, connection.value.httpBaseUrl);
@@ -262,9 +250,7 @@ interface FreshAssetUrlKey {
   readonly generation?: number;
   readonly environmentId: EnvironmentId | null;
   readonly resource: AssetResource;
-  /** A reconnect changes the base URL, and any URL minted against the old one is unusable. */
   readonly httpBaseUrl: string | null;
-  /** Bumped by Retry so a file replaced on disk is reauthorized. */
   readonly revision: number;
 }
 
@@ -276,7 +262,6 @@ class AssetUrlUnavailableError extends Schema.TaggedError<AssetUrlUnavailableErr
   },
 ) {}
 
-// Plain-object keys compare structurally (Effect `Equal`/`Hash`).
 const freshAssetUrlFamily = Atom.family((key: FreshAssetUrlKey) =>
   Atom.make(
     Effect.tryPromise({
@@ -314,10 +299,6 @@ const noFreshAssetUrl = Atom.make(
 ).pipe(Atom.withLabel("fresh-asset-url:none"));
 const noSessionGeneration = Atom.make(0);
 
-/**
- * A signed URL minted when the reader mounts, not a cached one: cached links can
- * expire while the client is suspended.
- */
 export function useFreshAssetUrl(
   environmentId: EnvironmentId | null,
   resource: AssetResource | null,
@@ -341,13 +322,10 @@ export function useFreshAssetUrl(
           account: account.key,
           generation: host?.generation,
         });
-  // Minting fails at once while the environment is unreachable; mint again once a new session is
-  // up instead of keeping the error until Retry.
   const sessionGeneration =
     environmentId === null
       ? noSessionGeneration
       : environmentCatalog.sessionGenerationAtom(environmentId);
-  // A listener alone does not compute the atom, so nothing would follow the connection.
   useAtomMount(sessionGeneration);
   useAtomSubscribe(sessionGeneration, () => {
     if (AsyncResult.isFailure(appAtomRegistry.get(atom))) appAtomRegistry.refresh(atom);

@@ -4,21 +4,12 @@
   import { isNestedInteractive } from "./lib/transcript-card";
   import { pauseWhenOffscreen } from "./lib/visible-animation";
 
-  /**
-   * One row inside a grouped transcript card: sub-agents, a document stack.
-   * The same slots as the card line, one step smaller, and no borders between
-   * rows. Put it in a `TranscriptCard` with `bodyLayout="rows"`.
-   */
   interface Props {
     name: string;
-    /** What the row is doing or became: `reading`, `returned 2 findings`. */
     activity?: string;
-    /** Sweep the activity while it is live. */
     isLive?: boolean;
     target?: string;
-    /** The row's object is open in the companion pane. */
     open?: boolean;
-    /** Tint for the glyph slot: `is-done`, `is-failed`, or `is-artifact`. */
     glyphClass?: string;
     ariaLabel?: string;
     secondaryActionLabel?: string;
@@ -27,9 +18,7 @@
     onOpen?: () => void;
     onOpenSecondary?: () => void;
     glyph: Snippet;
-    /** Counts and time only. */
     rail?: Snippet;
-    /** The row's own control at its end, such as a pull request's watch. */
     trailing?: Snippet;
   }
 
@@ -142,13 +131,11 @@
     outline-offset: -0.125rem;
   }
 
-  /* The composer's focus ring, inset: the card clips anything outside the row. */
   .tx-row.is-open {
     box-shadow: inset 0 0 0 0.0625rem color-mix(in oklch, var(--solus-accent) 34%, transparent);
   }
 
   .tx-row__glyph {
-    /* Sizes the shared .activity-spinner. */
     --activity-icon-size: 0.75rem;
     display: inline-flex;
     min-width: var(--tx-card-glyph);
@@ -175,7 +162,6 @@
     color: var(--primary);
   }
 
-  /* The name lets a reader act on the row, so the activity gives way first. */
   .tx-row__name {
     min-width: 0;
     flex-shrink: 0;

@@ -42,9 +42,6 @@ export function selectThreadCreationDetail<Ref>(input: {
     const message = queued ?? outcome?.message ?? null;
     return message === null ? null : { message, outcome };
   })();
-  // The shell can arrive before creation is acknowledged. Wait for delivery
-  // before subscribing: an early not-found is cached as a deleted thread.
-  // Every detail reader must use this ref, not the route id.
   const detailRef =
     pendingCreation === null || pendingCreation.outcome?.kind === "delivered"
       ? input.threadRef
@@ -78,7 +75,6 @@ export function resolvePendingThreadCreation(input: {
     terminalStatus === "interrupted"
   )
     return null;
-  // Message delivery can precede startup; wait for turn timing before replacing the preparing pill.
   if (
     detail !== null &&
     latestRun !== undefined &&
@@ -114,7 +110,6 @@ export function clearPendingThreadCreationOutcome(threadKey: string): void {
   appAtomRegistry.set(pendingThreadCreationOutcomesAtom, next);
 }
 
-/** Thread shell and empty detail precede the prompt: worktree setup runs between creation and turn start. */
 function isPendingThreadCreationVisible(input: {
   readonly creationMessageId: string;
   readonly loadedMessageIds: ReadonlyArray<string> | null;
@@ -128,14 +123,12 @@ export function pendingThreadCreationMessage(message: QueuedThreadMessage): Loca
     role: "user",
     text: message.text,
     context: message.context,
-    // Local draft ids cannot resolve server-side and would spin forever on rejected creation.
     streaming: false,
     createdAt: message.createdAt,
     updatedAt: message.createdAt,
   };
 }
 
-/** Launches show as preparing from Send, before the server's shell exists, until their first run. */
 export function withLaunchingThreads(input: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   readonly launches: ReadonlyArray<QueuedThreadMessage>;

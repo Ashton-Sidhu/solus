@@ -14,17 +14,7 @@ import { linkedWorktrees, worktreeOfRepository, type WorktreeMover } from './wor
 
 const log = createLogger('worktree', 'worktree-offers.ts')
 
-/**
- * Finds the agent working in a worktree the session is not bound to, and
- * offers the user a switch (docs/worktree-names.md, "Agent worktrees"). Solus does
- * not block the agent: Claude's `EnterWorktree` and a shell `git worktree add`
- * run as usual. When one succeeds, Solus asks git for the worktree, and records
- * a `worktree_offered` activity that the conversation draws as a card. The
- * answer is a `worktree_offer_decided` activity, so every client and every
- * reload shows the same state.
- */
 
-/** Claude's tool, Claude's shell, and Codex's shell. */
 const WATCHED_TOOLS = new Set(['EnterWorktree', 'Bash', 'exec_command'])
 
 interface WatchedCall {
@@ -41,22 +31,17 @@ interface Offer {
 export interface WorktreeOffersDeps {
   mover: WorktreeMover
   recordActivity(sessionId: string, actor: Actor, kind: ActivityKind): Promise<Activity>
-  /** The session's stored activity, oldest first. */
   sessionActivity(sessionId: string): Promise<Activity[]>
   hostActor: Actor
 }
 
 export class WorktreeOffers {
-  /** Watched tool calls in flight, by session and tool id. */
   private readonly calls = new Map<string, WatchedCall>()
-  /** Offers per session, read from the activity record once. */
   private readonly offers = new Map<string, Promise<Map<string, Offer>>>()
-  /** One check at a time per session, so one worktree is offered once. */
   private readonly checks = new Map<string, Promise<void>>()
 
   constructor(private readonly deps: WorktreeOffersDeps) {}
 
-  /** Watch one broadcast session event. A sub-agent's tools work elsewhere. */
   observe(sessionId: string, event: NormalizedEvent): void {
     if ('parentToolUseId' in event && event.parentToolUseId) return
     if (event.type === 'tool_call') this.onToolCall(sessionId, event)
@@ -75,7 +60,6 @@ export class WorktreeOffers {
     const call = this.calls.get(callKey(sessionId, toolId))
     if (!call) return
     if (event.toolInput) call.input = event.toolInput
-    // Without an outcome Claude only finished the input; its result follows.
     if (!event.outcome && event.completedAtMs === undefined) return
     this.calls.delete(callKey(sessionId, toolId))
     if (succeeded(event.outcome)) this.check(sessionId, call, '')
@@ -88,16 +72,10 @@ export class WorktreeOffers {
     if (!event.isError) this.check(sessionId, call, event.content)
   }
 
-  /** Wait for the checks started so far. For tests and orderly shutdown. */
   async settled(sessionId: string): Promise<void> {
     await this.checks.get(sessionId)
   }
 
-  /**
-   * Answer an offer. `switch` moves the session through the same path as the
-   * `move_checkout` tool. An answered offer returns its answer; a failed
-   * switch can be answered again.
-   */
   async decide(
     sessionId: string,
     offerId: string,
@@ -143,7 +121,6 @@ export class WorktreeOffers {
     const worktree = await this.detectedWorktree(bound, call, result)
     if (!worktree || worktree === await realpath(bound).catch(() => null)) return
     const offers = await this.offersFor(sessionId)
-    // One card per worktree: a pending, kept, or failed offer already speaks for it.
     for (const offer of offers.values()) {
       if (offer.path === worktree && offer.resolution?.decision !== 'switched') return
     }
@@ -155,10 +132,8 @@ export class WorktreeOffers {
     log.info('worktree_offered', { sessionId, offerId: activity.id, worktreePath: worktree, toolName: call.toolName })
   }
 
-  /** The verified worktree a successful call entered or created, or null. */
   private async detectedWorktree(bound: string, call: WatchedCall, result: string): Promise<string | null> {
     if (call.toolName === 'EnterWorktree') {
-      // The result names the worktree's path. Pick the worktree git lists, not the text.
       const worktrees = await linkedWorktrees(bound)
       const named = worktrees.find((worktree) => result.includes(worktree))
       if (named) return named
@@ -201,7 +176,6 @@ function callKey(sessionId: string, id: string): string {
   return `${sessionId}\u0000${id}`
 }
 
-/** The offers a session's activity holds, with the answers given so far. */
 export function offersFromActivity(activity: readonly Activity[]): Map<string, Offer> {
   const offers = new Map<string, Offer>()
   for (const row of activity) {
@@ -217,7 +191,6 @@ export function offersFromActivity(activity: readonly Activity[]): Map<string, O
 const commandInputSchema = z.object({ command: z.string() })
 const enterWorktreeInputSchema = z.object({ name: z.string().min(1) })
 
-/** `text` read as JSON of `schema`'s shape, or null. */
 function parsedJson<T>(schema: z.ZodType<T>, text: string): T | null {
   try {
     const parsed = schema.safeParse(JSON.parse(text))
@@ -227,21 +200,17 @@ function parsedJson<T>(schema: z.ZodType<T>, text: string): T | null {
   }
 }
 
-/** Claude's Bash input is JSON with a `command`; Codex sends the command itself. */
 function shellCommand(input: string): string {
   return parsedJson(commandInputSchema, input)?.command ?? input
 }
 
 function enterWorktreeName(input: string): string | null {
   const name = parsedJson(enterWorktreeInputSchema, input)?.name
-  // A name is a single directory name. Anything else is not trusted.
   return name && basename(name) === name ? name : null
 }
 
 type ShellToken = { word: string } | { operator: string }
 
-/** Split a shell command into words and control operators. Quotes and
- *  backslashes are read as a POSIX shell reads them; nothing is expanded. */
 function shellTokens(command: string): ShellToken[] {
   const tokens: ShellToken[] = []
   let word: string | null = null
@@ -270,7 +239,6 @@ function shellTokens(command: string): ShellToken[] {
 
 const CONTROL_CHARACTERS = new Set(['\n', ';', '&', '|'])
 
-/** One quoted run, escaped character, or plain character from `index`, and the index after it. */
 function wordPart(command: string, index: number): [string, number] {
   const char = command[index]
   if (char === "'") {
@@ -283,7 +251,6 @@ function wordPart(command: string, index: number): [string, number] {
   return [char, index + 1]
 }
 
-/** A double-quoted run that starts at `index`: `\` escapes only `"`, `\`, `$`, and a backtick. */
 function doubleQuoted(command: string, index: number): [string, number] {
   let text = ''
   while (index < command.length && command[index] !== '"') {
@@ -295,34 +262,19 @@ function doubleQuoted(command: string, index: number): [string, number] {
 }
 
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'fish'])
-/**
- * Codex on Windows runs each command as
- * `"C:\…\powershell.exe" -Command '<script>'`. The script's commands and
- * quoting are read as a POSIX shell's: a `git worktree add` there splits the same.
- */
 const POWERSHELLS = new Set(['powershell', 'pwsh'])
 
-/** A program as a command line names it: `git` for `C:\…\git.exe`. */
 function programName(word: string): string {
   return hostPathBaseName(word).toLowerCase().replace(/\.exe$/, '')
 }
 
-/** The flag that hands a shell its script: `-c` and its bundles, or PowerShell's `-Command`. */
 function isScriptFlag(program: string, word: string): boolean {
   if (POWERSHELLS.has(program)) return /^-(?:c|command)$/i.test(word)
   return /^-[a-z]*c[a-z]*$/.test(word)
 }
-/** `git worktree add` options that take a value. */
 const ADD_VALUE_OPTIONS = new Set(['-b', '-B', '--reason'])
-/** Git's own options that take a value, before the subcommand. */
 const GIT_VALUE_OPTIONS = new Set(['-c', '--git-dir', '--work-tree', '--namespace', '--exec-path'])
 
-/**
- * The paths a shell command creates worktrees at with `git worktree add`, made
- * absolute from `cwd`. A `cd` earlier in the command, `git -C`, and a shell
- * started with `-c` are followed. These are candidates only: a caller asks git
- * whether each is a worktree of the session's repository.
- */
 export function worktreeAddPaths(command: string, cwd: string): string[] {
   const paths: string[] = []
   let directory = cwd
@@ -339,7 +291,6 @@ export function worktreeAddPaths(command: string, cwd: string): string[] {
   return paths
 }
 
-/** Read one simple command; returns the directory the next command runs in. */
 function readSimpleCommand(words: string[], directory: string, paths: string[]): string {
   let start = 0
   while (start < words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[start])) start++
@@ -356,7 +307,6 @@ function readSimpleCommand(words: string[], directory: string, paths: string[]):
   return directory
 }
 
-/** The path a `git … worktree add …` command creates its worktree at, or null. */
 function gitWorktreeAddPath(argv: string[], directory: string): string | null {
   let gitDirectory = directory
   let index = 1
@@ -369,7 +319,6 @@ function gitWorktreeAddPath(argv: string[], directory: string): string | null {
   return path ? absolutePath(path, gitDirectory) : null
 }
 
-/** The index of `git worktree add`'s first operand, after its options. */
 function firstAddOperand(argv: string[], index: number): number {
   for (; index < argv.length; index++) {
     const word = argv[index]

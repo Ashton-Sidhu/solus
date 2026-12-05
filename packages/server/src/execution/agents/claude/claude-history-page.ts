@@ -14,11 +14,8 @@ import {
   verifyJsonlAnchor,
 } from '../jsonl-tail-reader'
 
-/** Stored bytes one page may read inside a turn. Tool output the transcript
- *  does not return can make a line far larger than its row. */
 const TURN_READ_BYTES = 16 * 1024 * 1024
 
-/** Fast conservative upper bound for a row's serialized byte size without allocating JSON. */
 function estimateRowBytes(row: SessionLoadMessage): number {
   if (row.imageAttachments?.length || row.toolImages?.length || row.toolAudio?.length || row.questionAnswer) {
     return Buffer.byteLength(JSON.stringify(row))
@@ -29,11 +26,6 @@ function estimateRowBytes(row: SessionLoadMessage): number {
   return size
 }
 
-/** Read backwards from a byte boundary, decoding only complete UTF-8 lines,
- * until `turnLimit` user turns are complete or the page is full at a turn
- * start; then the cursor is the line the page starts at. A turn past the hard
- * budget, or past `TURN_READ_BYTES` read, is cut inside. Appending live
- * messages cannot shift an older page's boundary. */
 export async function loadClaudeHistoryPage(filePath: string, turnLimit: number, before?: string): Promise<ProviderHistoryPage> {
   const file = await open(filePath, 'r')
   try {
@@ -75,9 +67,6 @@ export async function loadClaudeHistoryPage(filePath: string, turnLimit: number,
   }
 }
 
-/** The rows from the start of the file through its first turn. Lines are read
- *  forward and the read stops where the second turn starts, so the rest of the
- *  file is never parsed. */
 export async function loadClaudeFirstTurn(filePath: string): Promise<SessionLoadMessage[]> {
   const input = createReadStream(filePath, { highWaterMark: JSONL_TAIL_FIRST_BLOCK_BYTES })
   const lines = createInterface({ input, crlfDelay: Infinity })

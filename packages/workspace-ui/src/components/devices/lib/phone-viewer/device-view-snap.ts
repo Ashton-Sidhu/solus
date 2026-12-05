@@ -1,8 +1,6 @@
-// Adapted from T3 Code `packages/client-runtime/src/device/deviceViewSnap.ts` (MIT, pingdotgg/t3code@77823bd102).
 import { Quaternion, Vector3 } from "three";
 const y = new Vector3(0, 1, 0);
 
-/** Each useful view permits a small yaw. Pick the closest member of each family, then the closest family. */
 export function nearestDeviceView<T extends { rotation: Quaternion; yawLimit: number }>(
   rotation: Quaternion,
   snaps: readonly T[],

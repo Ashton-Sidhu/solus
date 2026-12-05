@@ -3,7 +3,6 @@ import { MediaVideoPlayer } from "../components/MediaVideoPlayer";
 import { ThreadMediaVisibleContext } from "../features/threads/ThreadMarkdownVideo";
 import type { UploadVideo } from "./upload-images";
 
-/** Solus signs a host path on demand. The T3 player owns the poster and playback. */
 export function MessageVideo({ attachment, thumbnailKey, onPlaybackStart }: {
   attachment: UploadVideo;
   thumbnailKey: string;

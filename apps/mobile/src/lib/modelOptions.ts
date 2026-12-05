@@ -25,7 +25,6 @@ import {
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { resolveProvidersForCwd } from "@t3tools/client-runtime/providerSkills";
 
-/** The contracts `disallowedProviderMessage` English, as translatable sentences. */
 function disallowedProviderText(organization: string | undefined, label: string): string {
   return organization === undefined
     ? m(msg("Your organization policy does not allow the {label} provider.", { label }))
@@ -73,7 +72,6 @@ export type ProviderGroup = {
   readonly models: ReadonlyArray<ModelOption>;
   readonly updateRequired?: ProviderUpdateRequired;
   readonly statusNotice?: string | undefined;
-  /** Solus: what fixes the notice, such as connecting the agent (UPSTREAM.md). */
   readonly noticeAction?: { readonly label: string; readonly onPress: () => void } | undefined;
   readonly subProviders?: ModelOption["providerSubProviders"];
 };
@@ -143,7 +141,6 @@ function selectionDriver(
   );
 }
 
-/** Whether the environment's managed policy leaves this driver out; the server refuses its turns. */
 function isDriverDisallowed(config: T3ServerConfig | null | undefined, driver: string | undefined) {
   return (
     driver !== undefined &&
@@ -177,7 +174,6 @@ function normalizeSelectionOptions(
       };
 }
 
-/** The config as a project at `cwd` sees it, with that project's own provider models. */
 export function serverConfigForCwd<C extends T3ServerConfig | null | undefined>(
   config: C,
   cwd: string | null,
@@ -187,7 +183,6 @@ export function serverConfigForCwd<C extends T3ServerConfig | null | undefined>(
   return providers === config.providers ? config : { ...config, providers };
 }
 
-/** Require explicit projectId or null so omissions cannot bypass project provider disablement. */
 export function isModelSelectionUnavailable(
   config: T3ServerConfig | null | undefined,
   selection: ModelSelection | null | undefined,
@@ -312,7 +307,6 @@ export function resolveNewTaskModelSelection(input: {
   );
 }
 
-// Rows built after a pick on another instance carry no options for the thread's own model.
 export function withStoredThreadModelOptions(
   selection: ModelSelection,
   stored: ModelSelection,

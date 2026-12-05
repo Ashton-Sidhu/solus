@@ -24,7 +24,6 @@ import { organizationInsightsFilterSchema, organizationInsightsPageRequestSchema
 import {
   createManagedHost,
   deleteManagedHost,
-  issueEnrollmentTicket,
   listDirectory,
   loadOrganizationDirectory,
   readAccount,
@@ -57,7 +56,6 @@ export const ACCOUNT_CHANNELS = {
   uplinkReadAccount: 'solus:uplink-read-account',
   uplinkRemoveHost: 'solus:uplink-remove-host',
   uplinkRenameHost: 'solus:uplink-rename-host',
-  uplinkTicket: 'solus:uplink-enrollment-ticket',
   uplinkOrganizationDirectory: 'solus:uplink-organization-directory',
   accountSettingsGet: 'solus:account-settings-get',
   accountSettingsPatch: 'solus:account-settings-patch',
@@ -85,29 +83,20 @@ export const ACCOUNT_CHANNELS = {
   organizationInsightsTrace: 'solus:organization-insights-trace',
 } as const
 
-/** A renderer request that fails its schema never reaches the website. */
 const INVALID_REQUEST: SettingsRequestFailure = { kind: 'error', code: 'invalid_request', message: null }
 
 const hostIdSchema = z.string().min(1).max(64)
 const organizationIdSchema = z.string().min(1).max(128)
 const policyIdSchema = z.string().min(1).max(128)
-/** A managed host's name and spec; the organization comes as its own argument. */
 const createManagedHostOptionsSchema = createManagedHostRequestSchema.omit({ organizationId: true }).strict()
 const INVALID_CREATE: CreateManagedHostOutcome = { ok: false, code: 'invalid_request', message: null }
-/** A typed Solus Cloud address, or null for the hosted one. */
 const cloudAddressInputSchema = z.string().max(2048).nullable()
 const INVALID_CLOUD_ADDRESS: CloudAddressChange = { ok: false, refusal: 'not-a-url' }
-/** What a renderer may get a token for: one host or the Solus API, never the account plane. */
 const connectionTokenResourceSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('host'), hostId: hostIdSchema }).strict(),
   z.object({ kind: z.literal('api') }).strict(),
 ])
 
-/**
- * Wires the account session into Electron: IPC for the renderer, the keychain for
- * the refresh token, the system browser and a loopback callback for the sign-in. Returns the session so the
- * app can verify on boot and on window focus.
- */
 export function registerAccountIpc(broadcast: (channel: string, payload: AccountState | CloudAddressState) => void): AccountSession {
   const cloudAddress = new DeviceCloudAddress(join(app.getPath('userData'), 'cloud-address.json'), process.env.SOLUS_CLOUD_URL)
   const session = new AccountSession({
@@ -125,7 +114,6 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
   ipcMain.on(ACCOUNT_CHANNELS.cancelSignIn, () => session.cancelSignIn())
   ipcMain.handle(ACCOUNT_CHANNELS.signOut, () => session.signOut())
   ipcMain.handle(ACCOUNT_CHANNELS.retryVerify, () => session.verify('retry'))
-  // The Solus Cloud address of this computer: read by the renderer, changed only while signed out.
   ipcMain.handle(ACCOUNT_CHANNELS.cloudAddress, () => cloudAddress.current())
   ipcMain.handle(ACCOUNT_CHANNELS.setCloudAddress, (_event, rawAddress) => {
     const address = cloudAddressInputSchema.safeParse(rawAddress)
@@ -134,7 +122,6 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     if (change.ok) broadcast(ACCOUNT_CHANNELS.cloudAddressChanged, change.address)
     return change
   })
-  // Personal Uplink on the account's behalf; the renderer gets answers, never the token.
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkDirectory, () => listDirectory(session))
   ipcMain.handle(ACCOUNT_CHANNELS.accountAccessToken, (_event, rawResource, rawOptions) => {
     const resource = connectionTokenResourceSchema.safeParse(rawResource)
@@ -178,13 +165,11 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     const body = renameHostRequestSchema.safeParse({ label: rawLabel })
     return hostId.success && body.success ? renameHost(session, hostId.data, body.data.label) : false
   })
-  ipcMain.handle(ACCOUNT_CHANNELS.uplinkTicket, () => issueEnrollmentTicket(session))
   ipcMain.handle(ACCOUNT_CHANNELS.uplinkOrganizationDirectory, (_event, rawOrganizationId) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
     return organizationId.success ? loadOrganizationDirectory(session, organizationId.data) : null
   })
 
-  // Settings sync and the policy API: typed calls only, decoded here.
   const settings = desktopSettingsRequests(session)
   ipcMain.handle(ACCOUNT_CHANNELS.accountSettingsGet, () => settings.accountSettingsGet())
   ipcMain.handle(ACCOUNT_CHANNELS.accountSettingsPatch, (_event, rawRequest) => {
@@ -192,7 +177,6 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     return request.success ? settings.accountSettingsPatch(request.data) : INVALID_REQUEST
   })
   ipcMain.handle(ACCOUNT_CHANNELS.accountSettingsDelete, () => settings.accountSettingsDelete())
-  // The agent profile document (plans/020-agent-profile.md §3): the same three narrow calls.
   const agentProfile = desktopAgentProfileRequests(session)
   ipcMain.handle(ACCOUNT_CHANNELS.accountAgentProfileGet, () => agentProfile.accountAgentProfileGet())
   ipcMain.handle(ACCOUNT_CHANNELS.accountAgentProfilePatch, (_event, rawRequest) => {
@@ -200,7 +184,6 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     return request.success ? agentProfile.accountAgentProfilePatch(request.data) : INVALID_REQUEST
   })
   ipcMain.handle(ACCOUNT_CHANNELS.accountAgentProfileDelete, () => agentProfile.accountAgentProfileDelete())
-  // Every account document (contracts/account-documents.ts) through one call, checked against its table row.
   const accountDocument = accountDocumentCall(async (request) => {
     if (!session.isSignedIn) return 'signed-out'
     return session.cloudRequest(request.path, {
@@ -227,7 +210,6 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     const request = vaultDisconnectRequestSchema.safeParse(rawRequest)
     return request.success ? agentProfile.accountVaultDisconnect(request.data) : INVALID_REQUEST
   })
-  // The policy API (plans/030 §5.2): owners' reads and writes, each id and body decoded here.
   ipcMain.handle(ACCOUNT_CHANNELS.organizationPolicyGet, (_event, rawOrganizationId) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
     return organizationId.success ? settings.organizationPolicyGet(organizationId.data) : INVALID_REQUEST
@@ -281,7 +263,6 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     const request = organizationSettingsPatchRequestSchema.safeParse(rawRequest)
     return organizationId.success && request.success ? settings.organizationSettingsPatch(organizationId.data, request.data) : INVALID_REQUEST
   })
-  // An organization's Insights, for its owners: each id and filter decoded here.
   const insights = desktopOrganizationInsightsRequests(session)
   ipcMain.handle(ACCOUNT_CHANNELS.organizationInsightsSummary, (_event, rawOrganizationId, rawRequest) => {
     const organizationId = organizationIdSchema.safeParse(rawOrganizationId)
@@ -299,8 +280,6 @@ export function registerAccountIpc(broadcast: (channel: string, payload: Account
     return organizationId.success && request.success ? insights.organizationInsightsTrace(organizationId.data, request.data) : INVALID_REQUEST
   })
 
-  // The keychain is not reliably readable before `ready`, and this module is
-  // evaluated earlier: load the stored account when it is, then confirm it.
   void app.whenReady().then(() => {
     session.reloadFromDisk()
     void session.verify('boot')

@@ -15,7 +15,6 @@
 >
   <Dialog.Portal>
     <Dialog.Overlay class="fixed inset-0 z-[10030] modal-backdrop duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none" />
-    <!-- Centred with margins, not a translate, so the zoom of the animation does not fight the position. -->
     <Dialog.Content
       data-solus-ui
       onCloseAutoFocus={(event) => { event.preventDefault(); requestInputFocus(); }}
@@ -31,8 +30,6 @@
           </Dialog.Close>
         </div>
         <Dialog.Description class="sr-only">The full message of a notification.</Dialog.Description>
-        <!-- A long message is mostly a command's output, so it reads as the
-             terminal printed it, with the terminal's own Copy on its corner. -->
         <TerminalOutput output={message.text} label="Full message" class="max-h-[calc(100dvh-10rem)]" />
       {/if}
     </Dialog.Content>

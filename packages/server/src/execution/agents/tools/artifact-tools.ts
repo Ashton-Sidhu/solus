@@ -21,42 +21,21 @@ import { readWorkFile } from './work-file'
 
 const log = createLogger('folio', 'artifact-tools.ts')
 
-/**
- * Agent-facing `render_artifact` tool — declares a *visual* HTML deliverable
- * that renders flush in the conversation (charts, sliders, simulations).
- *
- * The HTML is persisted as an `artifact` work, so it has the same standing as
- * a document: a durable id, a place in the works gallery, a task
- * link, `read_work`/`update_work`, and a copy that ships with a dispatched
- * task snapshot. The conversation still renders it inline from the event.
- *
- * Image artifacts are NOT produced here — they arrive only from Codex's native
- * ImageGeneration tool, normalized into the same `artifact_created` event and
- * rendered by the shared ArtifactView. They are not works.
- *
- * The executor returns error text rather than throwing so a bad call degrades
- * to a message the agent can recover from.
- */
 
 export interface ArtifactPayload {
   html: string
   workId: string
   title: string
-  /** The organization whose Solus API holds the artifact; null when it is on this host. */
   organizationId: string | null
-  /** The frame the save check measured for the saved version, when it measured one. */
   layout?: ArtifactLayout
 }
 
 export type OnArtifact = (artifact: ArtifactPayload) => void
 
-/** Side-effects and creation context threaded into the executor per call. */
 export interface ArtifactToolDeps {
   onArtifact?: OnArtifact
   ctx?: WorkCreateCtx
-  /** Renders a page in the headless browser. Replaced in tests. */
   preview?: typeof previewArtifactHtml
-  /** Writes a page's local images into it. Replaced in tests. */
   inlineImages?: typeof inlineHostImages
 }
 
@@ -112,8 +91,6 @@ function consoleLines(entries: HtmlPreview['console'], levels: ReadonlySet<strin
 const ALL_LEVELS = new Set(['log', 'info', 'warn', 'error', 'debug'])
 const ERROR_LEVELS = new Set(['error'])
 
-/** The screenshot comes back as an image the agent sees, so checking a page
- *  takes one call. One too large for a tool result is stored as a file to read. */
 async function previewReport(title: string, preview: HtmlPreview): Promise<AgentToolResult> {
   const image = await agentToolImageFromDataUrl(preview.screenshot)
   const lines = [
@@ -136,8 +113,6 @@ async function previewReport(title: string, preview: HtmlPreview): Promise<Agent
   return report
 }
 
-/** Errors a saved page raises, so a broken render is reported rather than silent.
- *  A host with no headless browser, or a slow page, saves without the check. */
 function saveCheckNote(checked: HtmlPreview | null): string {
   if (!checked) return ''
   const errors = consoleLines(checked.console, ERROR_LEVELS)
@@ -171,11 +146,8 @@ export async function executeArtifactTool(
       })
       return await previewReport(title, preview)
     }
-    // A saved artifact carries its local images, so it renders on any client
-    // and matches what a preview showed.
     html = (await (deps.inlineImages ?? inlineHostImages)(html)).html
     const created = await createAgentWork(title, 'artifact', html, deps.ctx, false)
-    // The render shows once the check measured its frame, so a client sizes it before it loads.
     const checked = await saveCheckPreview(html, deps.preview)
     const layout = await artifactLayoutStore.keepVersionLayout(created.workId, NEW_WORK_CONTENT_VERSION, checked)
     deps.onArtifact?.({ html, workId: created.workId, title: created.title, organizationId: created.organizationId, layout })
@@ -196,7 +168,6 @@ export async function executeArtifactTool(
   }
 }
 
-/** A new work's first body is version 1, as its receipt is read (`result-projection.ts`). */
 const NEW_WORK_CONTENT_VERSION = 1
 
 const artifactInputSchema = z.object({
@@ -213,8 +184,6 @@ export const renderArtifactAgentTool: AgentTool = {
   description: ARTIFACT_TOOL_DESC,
   inputFields: artifactFields,
   requiresApproval: false,
-  // The description is where the agent learns that a ```html fence renders
-  // live. Deferred behind tool search, that rule is invisible until too late.
   alwaysLoad: true,
   execute: async (args, context) => executeArtifactTool(args, {
     ctx: {

@@ -1,7 +1,3 @@
-/** The first item after `currentId` that `isEligible` accepts, reading
- * downward and wrapping to the top. Finishing work moves the queue forward, so
- * the row below comes before the row above. An item absent from the list
- * starts the search at the top. */
 function nextAfterWrapping<T>(
   items: readonly T[],
   current: T,
@@ -12,9 +8,6 @@ function nextAfterWrapping<T>(
   return ordered.find(isEligible) ?? null
 }
 
-/** Pick the next still-open sidebar conversation after the selected one is
- * removed. Shelved conversations can remain in `sidebarTabIds`, but only ids
- * in `openTabIds` are eligible navigation targets. */
 export function nextOpenSidebarTabAfterClose(
   sidebarTabIds: string[],
   openTabIds: string[],
@@ -27,8 +20,6 @@ export function nextOpenSidebarTabAfterClose(
   return nextAfterWrapping(orderedTabIds, activeTabId, (tabId) => eligible.has(tabId))
 }
 
-/** Pick the task row to show after `currentTaskId` leaves the active list —
- * snoozed, or completed with others. Rows in `leavingTaskIds` go with it. */
 export function nextTaskAfterLeaving<T extends { id: string }>(
   tasks: readonly T[],
   currentTaskId: string,

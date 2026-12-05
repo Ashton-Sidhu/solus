@@ -1,6 +1,4 @@
 <script lang="ts">
-  /** The webhooks of this project (docs/plans/webhooks.md §4), with their state
-   *  and last delivery. A row opens the webhook in Settings. */
   import { Webhook as WebhookIcon } from "@lucide/svelte";
   import { getWorkspaceContext } from "../../contexts";
   import { relativeTime } from "../../lib/relative-time";

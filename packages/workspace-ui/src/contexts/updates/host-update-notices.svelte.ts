@@ -14,7 +14,6 @@ import { toasts } from '../../lib/toasts'
 import { notificationsStore } from '../notifications/notifications.store.svelte'
 import { runHost } from '../workspace/run-location'
 
-/** Every pending host update, and every update `hostUpdater` runs, share this one toast. */
 const UPDATES_TOAST_ID = 'host-updates'
 
 function hostLabel(serverId: string): string {
@@ -27,7 +26,6 @@ function updatesKey(items: HostUpdateItem[]): string {
 
 export function installHostUpdateNotices(session: ReturnType<typeof createAppCore>['session'], _shell: ClientShellContext): void {
   hostUpdatesStore.start()
-  // A manual check's answer is feedback for a click, so it is reported either way.
   $effect(() => {
     const hosts = new Set([...hostUpdatesStore.statuses.keys(), ...hostUpdatesStore.errors.keys()])
     for (const serverId of hosts) {
@@ -44,7 +42,6 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
     }
   })
 
-  // The notice lists what it would update; while a batch runs, the same toast shows the batch.
   let shownKey: string | null = null
   const observedCodexUpdates = new Map<string, string>()
   $effect(() => {
@@ -83,7 +80,6 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
         const shown: UpdateOutcome = outcome.phase !== 'running' ? outcome
           : {
               phase: 'running',
-              // A batch row names its host itself; one update has the host in its title.
               detail: steps ? (hostUpdater.items.length > 1 ? steps.current : serverUpdateStepLine(steps))
                 : item.state === 'running' ? providerOperationText(providerUpdate ?? item.providerUpdate) : null,
             }
@@ -116,13 +112,8 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
       })
       return
     }
-    // Read here, not under `untrack`, so a notice held back by the switch
-    // shows once the switch is turned on.
     const updateNoticesWanted = notificationsStore.wants('update_available')
-    // A host with work running is not interrupted; its updates join the notice once it is idle.
     const busyHosts = new Set(Object.values(session.sessions.byId).filter((item) => isSessionBusyStatus(item.status)).map((item) => serverConnections.resolveId(runHost(item.run))))
-    // Only a Solus release is announced. A Claude Code or Codex release waits in
-    // Settings, the header update button, and the palette, which already offer it.
     const items = hostUpdatesStore.installableUpdates.filter((item) => item.target === 'solus' && !busyHosts.has(item.serverId))
     const key = updatesKey(items)
     untrack(() => {
@@ -132,11 +123,9 @@ export function installHostUpdateNotices(session: ReturnType<typeof createAppCor
         shownKey = null
         return
       }
-      // A notice on screen follows the list; a new one needs a release the user has not seen.
       if (shownKey === null && (!updateNoticesWanted || items.every((item) => hostUpdatesStore.isNoticeShown(item)))) return
       for (const item of items) hostUpdatesStore.markNoticeShown(item)
       const text = updateNoticeText(items.map((item) => ({ target: item.target, version: item.version, host: hostLabel(item.serverId) })))
-      // Replacing the toast in place dismisses the previous one, so set the key after.
       toasts.show({
         id: UPDATES_TOAST_ID, message: text.message, description: text.description,
         duration: 15_000, closeButton: true,

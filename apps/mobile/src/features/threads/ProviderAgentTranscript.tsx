@@ -95,8 +95,6 @@ function Transcript({
   const gt = useGT();
   const state = useSyncExternalStore(history.subscribe, history.read);
   const [older, setOlder] = useState(false);
-  // The parent already watches the host. Read the child from that same scoped
-  // transcript as it changes, with the saved pages as the history fallback.
   const subscribe = useCallback((notify: () => void) => {
     const stopOrder = store.order.subscribe(notify);
     const stopItems = store.subscribeFeedItems(() => notify());

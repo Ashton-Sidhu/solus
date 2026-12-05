@@ -63,12 +63,9 @@ const tokenBreakdownSchema = z.object({
   reasoningOutputTokens: finiteNumberSchema.optional(),
   reasoning_output_tokens: finiteNumberSchema.optional(),
 })
-// Every one of these is `nullish`, not `optional`. Codex sends JSON null for an
-// absent window and an unreached limit — `"secondary": null`,
-// `"rateLimitReachedType": null` — and `.optional()` rejects null, so the whole
-// snapshot failed to parse and this normalizer returned nothing for every real
-// notification. That is why a spent window never reached the transcript and the
-// terminal error's guess was the only limit anything ever saw.
+
+
+
 const rateLimitWindowSchema = z.object({
   usedPercent: finiteNumberSchema.nullish(),
   resetsAt: z.union([z.string(), finiteNumberSchema]).nullish(),
@@ -144,8 +141,6 @@ export interface CodexPendingServerRequest {
   method: string
   params: any
   sessionId: string | null
-  /** For a Solus tool the endpoint asked about (plans/035 §6): called with the
-   *  person's decision, instead of the responder sending one to Codex. */
   execute?: (approved: boolean) => void | Promise<void>
 }
 
@@ -224,8 +219,6 @@ function normalizeCodexNotification(method: string, params: any, opts?: { planMo
           status: normalizePlanItemStatus(planItem.status),
         }))
         .filter((p: { content: string }) => p.content)
-      // A sub-agent's plan belongs to its own card. Untagged it would overwrite
-      // the main agent's tracker, since the reducer routes on this id alone.
       return todos.length > 0
         ? [{ type: 'progress', todos, parentToolUseId: codexParentToolUseId(params) }]
         : []
@@ -443,9 +436,6 @@ function isThreadGoalStatus(value: string): value is ThreadGoal['status'] {
 function normalizeCodexTokenCount(method: string, params: any): UsageEvent | null {
   if (method === 'thread/tokenUsage/updated') {
     const tokenUsage = params?.tokenUsage
-    // `last` is the prompt of the turn that just ran — the window as it stands.
-    // `total` sums every turn in the thread, so it passes the window many times
-    // over and only means anything as cumulative spend.
     const context = codexContextUsage(tokenUsage?.last, finiteTokenCount(tokenUsage?.modelContextWindow) || undefined)
     const run = codexRunUsage(tokenUsage?.total)
     if (!context && !run) return null
@@ -493,8 +483,6 @@ interface CodexSubagentToolInput {
   reasoning_effort?: string
 }
 
-/** Reads a Codex token breakdown in either the v2 camelCase or the older
- *  snake_case spelling — the two protocol versions report the same numbers. */
 function codexTokenBreakdown<Raw>(raw: Raw): CodexTokenBreakdown | null {
   const parsed = tokenBreakdownSchema.safeParse(raw)
   if (!parsed.success) return null
@@ -519,16 +507,11 @@ function codexTokenBreakdown<Raw>(raw: Raw): CodexTokenBreakdown | null {
 function codexContextUsage<Raw>(raw: Raw, windowTokens?: number): ContextUsage | null {
   const breakdown = codexTokenBreakdown(raw)
   if (!breakdown) return null
-  // Codex/OpenAI counts cached input inside inputTokens. Split it out so the
-  // meter's composition rows sum to the total instead of counting cache twice.
   const inputTokens = Math.max(
     0,
     breakdown.inputTokens - breakdown.cachedInputTokens - breakdown.cacheWriteInputTokens,
   )
   const usage: ContextUsage = {
-    // Codex's own context indicator uses `last.totalTokens`: after a response,
-    // the assistant output is retained in history too. Counting input alone
-    // makes the meter lag increasingly far behind on output-heavy turns.
     usedTokens: breakdown.totalTokens,
     windowTokens,
     inputTokens,
@@ -578,8 +561,6 @@ function normalizeCodexRateLimitsUpdated(params: any): NormalizedEvent[] {
     if (!window) continue
 
     const usedPercent = window.usedPercent ?? null
-    // Codex states the epoch in seconds. This is the reset every surface ends
-    // up reading, by way of the usage store — nothing re-derives it later.
     const resetsAt = normalizeResetNumber(Number(window.resetsAt))
     const windowDurationMins = window.windowDurationMins ?? null
     if (!resetsAt || !windowDurationMins) continue
@@ -590,9 +571,6 @@ function normalizeCodexRateLimitsUpdated(params: any): NormalizedEvent[] {
       resetsAt: resetsAt * 1000,
     })
 
-    // Only a spent window reaches the transcript. A window that is filling up
-    // is what the sidebar usage meters are for; Codex reports every update, so
-    // warning on a fraction meant a card for news the reader already had.
     let status: 'limited' | null = null
     if (reachedType && (
       reachedType === key ||
@@ -625,7 +603,6 @@ function normalizeCodexRateLimitsUpdated(params: any): NormalizedEvent[] {
     events.push({
       type: 'rate_limit',
       status,
-      // Preserve the provider timestamp, including windows outside the usage meters.
       resetsAt,
       rateLimitType: `Codex ${windowDurationMins === 300 || windowDurationMins === 10_080 ? durationLabel : `${key} ${durationLabel}`}`,
       windowDurationMins,
@@ -634,7 +611,6 @@ function normalizeCodexRateLimitsUpdated(params: any): NormalizedEvent[] {
     })
   }
 
-  // Update the cache for later terminal errors that omit a reset.
   return windows.length > 0 ? [{ type: 'usage_limits', windows }, ...events] : events
 }
 
@@ -662,8 +638,6 @@ function normalizeItemStarted(params: any): NormalizedEvent[] {
     return [event]
   }
 
-  // The thought's text arrives with the completed item, so the start is only
-  // the span boundary.
   if (item.type === 'reasoning') {
     return [{ type: 'thinking', state: 'start', parentToolUseId: codexParentToolUseId(params) }]
   }
@@ -732,10 +706,6 @@ function normalizeToolUpdate(params: any): NormalizedEvent[] {
 function normalizeItemCompleted(params: any, opts?: { assembledAgentMessages?: boolean }): NormalizedEvent[] {
   const item = params?.item
   if (!item?.id) return []
-  // Codex emits sub-agent lifecycle records as completed items without a
-  // preceding item/started notification. Treat the record itself as the
-  // lifecycle event: "started" opens the still-running card, while
-  // "interrupted" settles it through the same normalization used above.
   if (item.type === 'subAgentActivity') return normalizeItemStarted(params)
   if (isCompactionItem(item.type)) {
     const event: Extract<NormalizedEvent, { type: 'context_compaction' }> = {
@@ -749,8 +719,6 @@ function normalizeItemCompleted(params: any, opts?: { assembledAgentMessages?: b
     return [event]
   }
   if (item.type === 'reasoning') {
-    // The concise summary when the model wrote one, else the raw content.
-    // Encrypted reasoning carries neither, so the span closes without text.
     const event: Extract<NormalizedEvent, { type: 'thinking' }> = {
       type: 'thinking',
       state: 'stop',
@@ -784,10 +752,6 @@ function normalizeItemCompleted(params: any, opts?: { assembledAgentMessages?: b
         })),
       }]
     }
-    // Not parented: headless transcript mode emits the assembled message so the
-    // renderer can reconcile it with streamed chunks; regular mode adds a
-    // paragraph separator. Parented Codex collaboration messages still arrive
-    // assembled here because their deltas are filtered above.
     if (!parentToolUseId) {
       if (opts?.assembledAgentMessages) {
         const text = parsedString(item.text)
@@ -851,15 +815,11 @@ function normalizeItemCompleted(params: any, opts?: { assembledAgentMessages?: b
       toolInput: JSON.stringify({ changes: item.changes }),
     })
   } else if (!isSubagent) {
-    // An MCP result keeps its images in `result.content`; a dynamic tool of an
-    // older thread in `contentItems`. The pictures go to the asset store, and the text
-    // output keeps only their type.
     const toolImages = storeToolResultImages(item.result?.content ?? item.contentItems)
     const result = toolImages && Array.isArray(item.result?.content)
       ? { ...item.result, content: withoutImageBytes(item.result.content) }
       : item.result
     const payload = item.aggregatedOutput || result || item.error || (Array.isArray(item.changes) ? { changes: item.changes } : null)
-    // A Solus tool's text names its saved audio and what it left out.
     const media = toolResultMedia(codexToolResultText(item.result ?? (item.contentItems ? { contentItems: item.contentItems } : undefined)))
     if (payload || toolImages || media.toolAudio || media.toolLeftOut) {
       const update: Extract<NormalizedEvent, { type: 'tool_call_update' }> = { type: 'tool_call_update', toolId: item.id }
@@ -891,7 +851,6 @@ function normalizeItemCompleted(params: any, opts?: { assembledAgentMessages?: b
   }
   if (parentToolUseId) {
     for (const update of updates) {
-      // SAFETY: Every normalized event accepts the routing metadata added by the event reducer.
       const routedUpdate = update as NormalizedEvent & { parentToolUseId?: string }
       routedUpdate.parentToolUseId = parentToolUseId
     }
@@ -933,8 +892,6 @@ function contentPartText<Part>(part: Part): string {
   return parsedString(parsed.data) ?? parsed.data.text ?? ''
 }
 
-/** A web-search tool call as Solus records its input. A search with no action
- *  states none rather than an empty one. */
 interface WebSearchToolInput {
   query: string
   action?: unknown
@@ -1012,7 +969,6 @@ function codexToolOutcome(item: any): Extract<NormalizedEvent, { type: 'tool_cal
   return outcome
 }
 
-/** The started-at stamp a tool-call event carries, where the run reported one. */
 function startedAtField(params: any): { startedAtMs?: number } {
   const startedAtMs = parsedFiniteNumber(params?.startedAtMs)
   return startedAtMs === undefined ? {} : { startedAtMs }
@@ -1106,10 +1062,6 @@ function codexRateLimitEvent<ErrorValue>(error: ErrorValue): NormalizedEvent | n
     (!!payload.message && /\b(usage limit|rate limit|429)\b/i.test(payload.message))
   if (!isRateLimit) return null
 
-  // The error names the failure, never a window, and its "try again at Sep 15th,
-  // 2026 12:26 AM" is prose no parser here reads. The control plane resolves the
-  // reset from the usage store, which holds what the stream already reported —
-  // with one window open, that is unambiguous.
   return {
     type: 'rate_limit',
     status: 'limited',

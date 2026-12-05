@@ -19,20 +19,9 @@ import { insightLogEvents, insightSpans, insightSpanTexts } from '../../data/ins
 import { sessionTranscripts, sessionTurnDiffs } from '../../data/sessions/transcript-schema'
 import { storeMirroredActivity } from '../../data/activity/activity'
 
-/**
- * Where a host's mirrored items land on the Solus API
- * (docs/plans/cloud-service-model.md §6). Each sink is idempotent by the item's
- * own key — a transcript row by its position, a turn diff by its turn index, a
- * span by its id, a log event by the host's event id, an activity by its id —
- * so a redelivery writes the same row again. A payload the schema does not accept is a
- * `PermanentApplyError`: the batch moves past it, because the host would only
- * send the same bytes again.
- */
 
 export interface MirrorOrigin {
-  /** The mirror scope the items land in: the runner's organization, or its person's own scope (`data/sessions/mirror-scope.ts`). */
   organizationId: string
-  /** The runner the item came from; part of every key, so two runners never collide. */
   hostId: string
 }
 
@@ -64,7 +53,6 @@ async function applyTurnDiff(origin: MirrorOrigin, payload: TurnDiffMirrorPayloa
   `)
 }
 
-/** Rows per statement: well under the bound-parameter limit of either engine at 20 values a row. */
 const ROWS_PER_STATEMENT = 500
 
 function chunks<T>(rows: T[]): T[][] {
@@ -73,7 +61,6 @@ function chunks<T>(rows: T[]): T[][] {
   return result
 }
 
-/** Every span of one turn and the log events they own, in multi-row statements. */
 async function applyInsights(origin: MirrorOrigin, payload: InsightsMirrorPayload): Promise<void> {
   const db = getDatabase()
   const spanRows = payload.spans.map(({ span }) => sql`(
@@ -114,7 +101,6 @@ async function applyInsights(origin: MirrorOrigin, payload: InsightsMirrorPayloa
   `)
 }
 
-/** Lands one mirrored item in its organization. Throws `PermanentApplyError` for a payload the domain's schema refuses. */
 export async function applyMirrorItem(origin: MirrorOrigin, item: { kind: Exclude<DeliveryKind, 'session' | 'webhooks'>; payload: unknown }, shares?: ShareManager): Promise<void> {
   const { kind, payload } = item
   switch (kind) {

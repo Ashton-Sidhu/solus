@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** A project's override of how Solus names a codebase that it forms from
-   *  this project and a second one. It is saved in the project's
-   *  `.solus/config.json`, so a team can commit it, as the branch naming of
-   *  the project is. */
   import { untrack } from "svelte";
   import type { HostApi } from "@solus/client-core/host-api";
   import { settingsDefinitions } from "@solus/client-core/settings-definitions";
@@ -14,7 +10,6 @@
 
   let { serverId, api, cwd }: { serverId: string; api: HostApi; cwd: string } = $props();
 
-  /** No override: the project uses the setting of the person. */
   const PERSONAL = "personal";
   const options: ReadonlyArray<{ value: CodebaseNaming | typeof PERSONAL; label: string }> = [
     { value: PERSONAL, label: "Your setting" },

@@ -9,14 +9,7 @@
 <script lang="ts">
   import Icon from "@iconify/svelte";
   import { webLinkIcon } from "@solus/client-core/web-link-icon";
-  import type { ComponentProps } from "svelte";
-  import * as ContextMenu from "../ui/context-menu";
-  import { Copy, Download } from "@lucide/svelte";
-  import FileOpenMenuItems from "../files/FileOpenMenuItems.svelte";
-  import { fileOpenPath, fileOpenRoute, openFileAction, type FileOpenAction } from "../files/lib/file-open-actions";
-  import { canSaveCheckoutFile, saveCheckoutFile } from "../files/lib/save-checkout-file";
-  import { requestInputFocus } from "../../lib/inputFocus";
-  import { copyText, toasts } from "../../lib/toasts";
+  import FileChipMenu from "./FileChipMenu.svelte";
   import { fileDrag } from "../../lib/file-drag";
   import { localApi } from "@solus/client-core/local-api";
   import { serverConnections } from "@solus/client-core/server-connections";
@@ -45,7 +38,6 @@
   import { getSessionLinkContext } from "./lib/session-link-context";
   import type { Snippet } from "svelte";
   import { checkoutPlace } from "../../contexts/workspace/run-location";
-  import { isAbsoluteHostPath } from "@solus/contracts/host-path";
 
   interface Props {
     href?: string;
@@ -63,9 +55,6 @@
     rejected: "plan-rejected",
   } satisfies Record<Status, "plan-pending" | "plan-accepted" | "plan-rejected">;
 
-  // A link to a plan, a session, or a file opens in the workspace; a client
-  // with none (the cloud console) opens a work or a task at its own page and
-  // shows the rest as text.
   const session = getSurfaceContext().workspace;
   const shell = getClientShellContext();
   const sessionLinkContext = getSessionLinkContext();
@@ -76,15 +65,9 @@
   const isPrRef = $derived(href.startsWith("pr://"));
   const isTaskRef = $derived(href.startsWith("task://"));
   const isAutomationRef = $derived(href.startsWith("automation://"));
-  // What a paste into a composer restores this chip from (`reference-clipboard.ts`).
   const reference = $derived(linkReference(text ?? "", href));
   const sessionParams = $derived(parseSessionHref(href));
-  // A host chip. It opens the host's page when
-  // the host is one of this client's; a reader with no such host sees what the
-  // link says of it.
   const hostRef = $derived(parseHostHref(href, text ?? ""));
-  // The link names the host by the identity every client knows. A host of this
-  // client shows the name and the mark this client has for it now.
   const knownHost = $derived(
     hostRef ? (serversStore.servers.find((server) => server.id === serverConnections.resolveId(hostRef.serverId)) ?? null) : null,
   );
@@ -126,7 +109,6 @@
     };
   });
   const codeFileLabel = $derived(codeFileLinkLabel(text, fileRef?.line));
-  // A file link copies as its path; a paste into a composer restores the mention.
   const fileCopyParts = $derived(
     fileRef
       ? fileLinkCopyParts(fileRef.path, fileRef.line, `${codeFileLabel ?? text ?? ""}${fileRef.line ? `:${fileRef.line}` : ""}`)
@@ -137,17 +119,12 @@
       ? projectFolderMarkdown(projectFolder)
       : fileRef ? fileReferenceText(fileRef.line ? `${fileRef.path}:${fileRef.line}` : fileRef.path) : undefined,
   );
-  // The same tab a click would preview against, so the tooltip names the
-  // directory the link would actually open in.
   const fileLinkWorkingDirectory = $derived(
     checkoutPlace(session?.sessionFor(session.focusedChatTabId ?? session.activeTabId)?.run)?.path,
   );
-  // The destination comes from the codec; only the chip's own decoration is
-  // read off the href here, and a plan's approval status is the whole of it.
   const linkRoute = $derived(
     routeForHref(href, { title, serverId: sessionLinkContext?.serverId() }),
   );
-  // A GitHub link carries the page to fall back to; a `pr://` link has none.
   const prSourceUrl = $derived(
     linkRoute?.name === "prReview" && /^https:\/\//i.test(href) ? href : undefined,
   );
@@ -167,46 +144,6 @@
 
   const webIcon = $derived(webLinkIcon(href));
   const faviconUrl = $derived(webIcon?.kind === "favicon" ? webIcon.url : null);
-
-  // A file chip offers what the Files pane offers for its row, wherever the
-  // file lives: an agent often saves its result outside the checkout.
-  const isFolderRef = $derived(!!fileRef && /[\\/]$/.test(fileRef.path));
-  const fileServerId = $derived(fileRef ? assetContext?.serverId() : undefined);
-  const fileCwd = $derived(assetContext?.cwd());
-  const hasFileBase = $derived(
-    !!fileRef && (isAbsoluteHostPath(fileRef.path) || fileRef.path.startsWith("~") || (!!fileCwd && fileCwd !== "~")),
-  );
-  const canSaveFile = $derived(!!fileServerId && hasFileBase && !isFolderRef && canSaveCheckoutFile(fileServerId));
-  const openRoute = $derived(fileServerId && assetContext?.api() && assetContext.ctx() ? fileOpenRoute(fileServerId) : null);
-  const openPath = $derived(
-    openRoute && fileRef ? fileOpenPath(openRoute, fileCwd ?? "", fileRef.path, isFolderRef) : null,
-  );
-
-  function saveFile() {
-    const serverId = assetContext?.serverId();
-    const ctx = assetContext?.ctx();
-    const api = assetContext?.api();
-    if (serverId && ctx && api && fileRef) {
-      void saveCheckoutFile({ serverId, api, ctx, cwd: assetContext?.cwd(), path: fileRef.path });
-    }
-  }
-
-  function openFile(action: FileOpenAction) {
-    const serverId = assetContext?.serverId();
-    const ctx = assetContext?.ctx();
-    const api = assetContext?.api();
-    if (serverId && ctx && api && fileRef) {
-      void openFileAction(action, { serverId, api, ctx, cwd: assetContext?.cwd() ?? "", path: fileRef.path, isFolder: isFolderRef });
-    }
-  }
-
-  async function copyFilePath() {
-    if (!fileRef) return;
-    const write = copyText(openPath ?? fileRef.path);
-    requestInputFocus();
-    if (await write) toasts.success("Path copied");
-    else toasts.error("Could not copy path");
-  }
 
   function openHost() {
     if (!session || !knownHost) return;
@@ -265,8 +202,6 @@
   }
 </script>
 
-<!-- A chip copies as what it reads as: its label, or a file's path. Its
-     reference rides along in the copied HTML (`data-solus-reference`). -->
 {#snippet fileLabel()}{#if codeFileLabel !== null}{codeFileLabel}{:else}{@render children?.()}{/if}{#if fileRef?.line}<span class="solus-token__line-number">:{fileRef.line}</span>{/if}{/snippet}
 
 {#if isPlanRef && linkRoute}
@@ -342,7 +277,8 @@
     <span title={hostFacts} class={tokenClassName('host')} data-solus-reference={reference}>{@render hostChip()}</span>
   {/if}
 {:else if fileRef}
-  {#snippet fileButton(path: string, trigger?: Parameters<NonNullable<ComponentProps<typeof ContextMenu.Trigger>["child"]>>[0]["props"])}
+  <FileChipMenu path={fileRef.path}>
+  {#snippet chip(trigger)}
   <button
     {...trigger}
     type="button"
@@ -354,30 +290,14 @@
         : null;
     }}
     data-solus-reference={fileReference}
-    title={fileLinkTooltip(path, fileRef?.line, fileLinkWorkingDirectory)}
+    title={fileLinkTooltip(fileRef?.path ?? "", fileRef?.line, fileLinkWorkingDirectory)}
     onclick={handleClick}
   ><span class="solus-token__icon">
-      <!-- Only trusted package SVG and static local symbols enter this markup. -->
-      <FileIcon path={projectFolder ? `${path}/` : path} size={12} />
+      <FileIcon path={projectFolder ? `${projectFolder}/` : (fileRef?.path ?? "")} size={12} />
 </span><span>{#if fileCopyParts}<span class="solus-token__copy-only">{fileCopyParts.open}</span><span class={fileCopyParts.isLabelCopied ? undefined : "solus-token__shown-only"}>{@render fileLabel()}</span><span class="solus-token__copy-only">{fileCopyParts.close}</span>{/if}</span>
   </button>
   {/snippet}
-  <ContextMenu.Root>
-    <ContextMenu.Trigger>
-      {#snippet child({ props })}
-        {@render fileButton(fileRef?.path ?? "", props)}
-      {/snippet}
-    </ContextMenu.Trigger>
-    <ContextMenu.Content class="min-w-48">
-      {#if openRoute && openPath}
-        <FileOpenMenuItems route={openRoute} path={openPath} isFolder={isFolderRef} onSelect={openFile} />
-      {/if}
-      {#if canSaveFile}
-        <ContextMenu.Item onSelect={saveFile}><Download /> Save file</ContextMenu.Item>
-      {/if}
-      <ContextMenu.Item onSelect={copyFilePath}><Copy /> Copy path</ContextMenu.Item>
-    </ContextMenu.Content>
-  </ContextMenu.Root>
+  </FileChipMenu>
 {:else}
   {#snippet linkContents()}
     {#if webIcon}<span class="mr-[0.3em] inline-flex size-[0.85em] items-center justify-center align-[-0.125em] text-(--solus-text-primary) [&>svg]:block [&>svg]:size-full" aria-hidden="true">

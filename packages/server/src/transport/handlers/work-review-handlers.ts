@@ -6,17 +6,11 @@ import { decideWorkReview, loadWorkReview, removeWorkReviewer, requestWorkReview
 import type { ShareManager } from '../../sharing/share-manager'
 import type { SolusServer } from '../server'
 
-/**
- * Work review (docs/plans/work-review-and-live-editing.md, phase 2). The access
- * policy decides the role each call needs; the host names the reviewer from
- * the admitted principal, never from the call.
- */
 export function registerWorkReviewHandlers(server: SolusServer, deps: { shares?: ShareManager } = {}): void {
   server.register('workReviewGet', ([workId], ctx) => loadWorkReview(recordScopeOf(ctx.principal), workId))
 
   server.register('workReviewRequest', async ([workId, rawRequest], ctx) => {
     const request = workReviewRequestSchema.parse(rawRequest)
-    // One transaction: a refused request gives nobody access.
     return getDatabase().transaction(async () => {
       const review = await requestWorkReview(recordScopeOf(ctx.principal), workId, request, ctx.actor.user)
       await shareWithReviewers(deps.shares, ctx.principal, workId, request.reviewers.map((reviewer) => reviewer.userId))

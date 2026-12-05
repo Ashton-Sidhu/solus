@@ -1,22 +1,9 @@
-/**
- * Writes the replay scenarios that come from recorded provider streams
- * (docs/replay-provider.md). Each source is a raw Claude or Codex stream from
- * tests/unit/__fixtures__, run once through the real event normalizer, so the
- * scenario holds exactly the events Solus produced for it.
- *
- *   bun scripts/generate-replay-scenarios.ts          write the scenarios
- *   bun scripts/generate-replay-scenarios.ts --check  fail when one is stale
- *
- * `showcase.ndjson` is written by hand and is not touched here.
- */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { NormalizedEvent } from '@solus/contracts/types'
 
-// The normalizers are pure, but their module graph reaches the database module.
-// This script opens no database: a stub stands in for `node:sqlite`, which Bun
-// lacks, and the data folder is a fresh temporary one.
+
 process.env.SOLUS_DATA_DIR = mkdtempSync(join(tmpdir(), 'solus-replay-generate-'))
 process.env.SOLUS_DEV_LOG ??= join(process.env.SOLUS_DATA_DIR, 'dev.log')
 Bun.plugin({ setup(build) { build.module('node:sqlite', () => ({ exports: { DatabaseSync: class {} }, loader: 'object' })) } })
@@ -26,16 +13,14 @@ const { CodexTurnNormalizer } = await import('@solus/server/execution/agents/cod
 const { isReplayableEventType, parseReplayScenario } = await import('@solus/server/execution/agents/replay/replay-scenario')
 
 const ROOT = resolve(import.meta.dir, '..')
-const FIXTURES = join(ROOT, 'tests/unit/__fixtures__')
+const FIXTURES = join(ROOT, 'tests/fixtures/replay')
 const SCENARIOS = join(ROOT, 'packages/server/src/execution/agents/replay/scenarios')
-/** The checkout the fixtures were recorded in; it becomes the live workspace. */
 const RECORDED_WORKSPACE = '/Users/sidhu/solus'
 
 interface DerivedScenario {
   id: string
   label: string
   source: string
-  /** The source's lines, each one raw event of the provider's stream. */
   normalize(lines: string[]): NormalizedEvent[]
 }
 
@@ -56,7 +41,6 @@ const DERIVED: DerivedScenario[] = [
 
 function scenarioText(scenario: DerivedScenario): string {
   const lines = readFileSync(join(FIXTURES, scenario.source), 'utf8').trim().split('\n')
-  // The replay backend owns the turn's start and end, so lifecycle events drop out.
   const events = scenario.normalize(lines).filter((event) => isReplayableEventType(event.type))
   const entries = [
     JSON.stringify({ kind: 'scenario', label: scenario.label }),

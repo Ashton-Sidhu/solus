@@ -13,60 +13,32 @@ import { isSolusApiId } from '@solus/contracts/uplink'
 import type { DocumentSyncStorage } from './document-sync'
 import { HostRpcError } from './rpc-error'
 
-/**
- * Sync settings (docs/plans/settings-sync-hosts.md): a signed-out person's server
- * settings — their personal settings on a host and the shared host settings — the
- * same on each of their hosts whose Sync settings switch is on. One per client.
- *
- * Hosts never talk to each other: this client copies the settings to a host that
- * the person adds (`hostAdded`), and sends each later change that the person makes
- * on a synced host to the other synced hosts (`personalChanged`,
- * `hostConfigChanged`). What a host that is away must take waits in storage, and
- * goes when the host is ready (`refresh`). Before it sends, this reads the host's
- * switch: a host whose switch is off keeps its own settings. Signed in, the account
- * keeps every host the same (ADR 0007), so this copies and sends nothing.
- */
 
-/** A host this client can call now. */
 export interface SettingsSyncHost {
   api: Pick<SolusAPI, 'personalSettingsGet' | 'personalSettingsPatch' | 'personalSettingsSyncSet' | 'configGet' | 'configUpdate'>
-  /** The person may change this host's config (`host.admin`). */
   mayWriteHostConfig(): boolean
 }
 
 export interface SettingsSyncHostsPorts {
-  /** Every host this client knows, ready or not. */
   knownHostIds(): string[]
-  /** A host's calls when it is ready; null when it is not. */
   readyHost(hostId: string): SettingsSyncHost | null
-  /** Signed in, the account is the source of every host's settings. */
   isSignedIn(): boolean
-  /** The host a new host copies from: the home host (`personalSettingsHomeId`); null with none. */
   copySourceId(): string | null
-  /** Durable storage for what waits for a host. */
   storage: DocumentSyncStorage
-  /** The switch of a host changed, or became known. */
   onSwitchesChange?(): void
 }
 
-/** What waits for one host. */
 interface Pending {
-  /** The switch to set first: from the Sync settings checkbox when the person added the host. */
   syncSettings?: boolean
-  /** Copy the server settings of this host first (the person added the host with Sync settings on). */
   copyFrom?: string
-  /** Personal changes made on a synced host since. */
   personal: PersonalSettingsPatch
-  /** Shared host settings changed on a synced host since. */
   hostConfig: HostConfigPatch
 }
 
 const STORAGE_PREFIX = 'solus.settings-sync.pending.v1:'
 
-// SAFETY: `PERSONAL_SETTING_KEYS` is derived from the exhaustive owner table and is never empty.
 const personalKeySchema = z.enum(PERSONAL_SETTING_KEYS as [PersonalSettingKey, ...PersonalSettingKey[]])
 
-/** A stored queue, key by key: a value that no longer passes its schema is dropped. */
 const pendingSchema = z.object({
   syncSettings: z.boolean().optional(),
   copyFrom: z.string().min(1).optional(),
@@ -92,7 +64,6 @@ function same<V>(left: V, right: V): boolean {
   return JSON.stringify(left) === JSON.stringify(right)
 }
 
-/** Keys sorted, so two equal documents compare equal. */
 function sorted(document: PersonalSettingsDocument): [string, unknown][] {
   return Object.entries(document).sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
 }
@@ -101,7 +72,6 @@ function hasPersonalChange(change: PersonalSettingsPatch): boolean {
   return Object.keys(change.set).length > 0 || change.reset.length > 0
 }
 
-/** `change` laid over `pending`: the last value of a key wins. */
 function mergePersonal(pending: PersonalSettingsPatch, change: PersonalSettingsPatch): void {
   const setKeys = Object.keys(change.set)
   pending.reset = pending.reset.filter((key) => !setKeys.includes(key))
@@ -112,7 +82,6 @@ function mergePersonal(pending: PersonalSettingsPatch, change: PersonalSettingsP
   }
 }
 
-/** `patch` laid over `pending`. The nested keys merge, as the host merges them (`mergeHostConfig`): a panel sends one field of them. */
 function mergeHostConfigPatch(pending: HostConfigPatch, patch: HostConfigPatch): HostConfigPatch {
   const { otel, solusTools, ...rest } = structuredClone(patch)
   Object.assign(pending, rest)
@@ -121,38 +90,29 @@ function mergeHostConfigPatch(pending: HostConfigPatch, patch: HostConfigPatch):
   return pending
 }
 
-/** The document `copy`, with `change` laid over it. */
 function applied(copy: PersonalSettingsDocument, change: PersonalSettingsPatch): PersonalSettingsDocument {
   const result = structuredClone(copy)
   for (const key of change.reset) delete result[key]
   return Object.assign(result, structuredClone(change.set))
 }
 
-/** The change that makes a host's copy equal to `desired`. */
 function changeTo(current: PersonalSettingsDocument, desired: PersonalSettingsDocument): PersonalSettingsPatch {
   const reset = PERSONAL_SETTING_KEYS.filter((key) => Object.hasOwn(current, key) && !Object.hasOwn(desired, key))
   return { set: structuredClone(desired), reset }
 }
 
 export class SettingsSyncHosts {
-  /** hostId → the person's switch there, as the host last said (or as the person chose). */
   private readonly switches = new Map<string, boolean>()
-  /** The ready hosts whose switch was read since they became ready. */
   private readonly read = new Set<string>()
   private readonly sending = new Set<string>()
   private readonly sendAgain = new Set<string>()
 
   constructor(private readonly ports: SettingsSyncHostsPorts) {}
 
-  /** The person's switch on a host; null before this client read it. */
   switchOf(hostId: string): boolean | null {
     return this.switches.get(hostId) ?? null
   }
 
-  /**
-   * A host connected or left, or the person signed in or out. Each ready host is
-   * read once after it became ready, and takes what waits for it.
-   */
   refresh(): void {
     for (const hostId of [...this.read]) if (!this.ports.readyHost(hostId)) this.read.delete(hostId)
     if (this.ports.isSignedIn()) return
@@ -162,27 +122,19 @@ export class SettingsSyncHosts {
     }
   }
 
-  /** A host said that the person's switch there changed (`personalDocument.changed`). */
   hostChanged(hostId: string): void {
     this.read.delete(hostId)
     if (!this.ports.isSignedIn()) void this.send(hostId)
   }
 
-  /** The person turned the switch of a ready host on or off. It changes no setting. */
   async setSwitch(hostId: string, syncSettings: boolean): Promise<void> {
     const host = this.ports.readyHost(hostId)
     if (!host) throw new Error('This host cannot be reached now.')
     const held = await host.api.personalSettingsSyncSet(syncSettings)
     this.learnSwitch(hostId, held.syncSettings)
-    // Off: what waits for the host is no longer wanted. On: it takes the changes made from now on.
     if (!held.syncSettings) this.dropQueuedSettings(hostId)
   }
 
-  /**
-   * The person added or paired a host. With Sync settings on, it takes the server
-   * settings of the copy source (the home host, else `fromHostId`), and its switch
-   * is on. With it off, nothing is copied, and its switch is off.
-   */
   hostAdded(hostId: string, choice: { syncSettings: boolean; fromHostId?: string | null }): void {
     if (this.ports.isSignedIn() || isSolusApiId(hostId)) return
     const source = this.ports.copySourceId() ?? choice.fromHostId ?? null
@@ -195,20 +147,17 @@ export class SettingsSyncHosts {
     void this.send(hostId)
   }
 
-  /** The person changed their settings on `fromHostId`. A synced host's change goes to the other synced hosts. */
   personalChanged(fromHostId: string, change: PersonalSettingsPatch): void {
     if (!hasPersonalChange(change)) return
     this.spread(fromHostId, (pending) => mergePersonal(pending.personal, change))
   }
 
-  /** The person changed host settings on `fromHostId`. Only the shared keys go to the other synced hosts. */
   hostConfigChanged(fromHostId: string, patch: HostConfigPatch): void {
     const shared = sharedHostConfigOf(patch)
     if (Object.keys(shared).length === 0) return
     this.spread(fromHostId, (pending) => mergeHostConfigPatch(pending.hostConfig, shared))
   }
 
-  /** The person forgot a host on this client: nothing waits for it any more. */
   forget(hostId: string): void {
     this.ports.storage.removeItem(STORAGE_PREFIX + hostId)
     this.read.delete(hostId)
@@ -226,7 +175,6 @@ export class SettingsSyncHosts {
     }
   }
 
-  /** Reads the host's switch, then sends what waits for it. One at a time per host; a call during one runs once after it. */
   private async send(hostId: string): Promise<void> {
     if (this.sending.has(hostId)) {
       this.sendAgain.add(hostId)
@@ -249,7 +197,6 @@ export class SettingsSyncHosts {
       this.read.add(hostId)
       this.learnSwitch(hostId, held.syncSettings)
       pending = this.pending(hostId)
-      // Off: the host keeps its own settings.
       if (!held.syncSettings) {
         this.dropQueuedSettings(hostId)
         return
@@ -258,7 +205,6 @@ export class SettingsSyncHosts {
       let hostConfig = pending.hostConfig
       if (pending.copyFrom) {
         const source = this.ports.readyHost(pending.copyFrom)
-        // The copy waits until its source is ready too.
         if (!source) return
         const [copy, config] = await Promise.all([source.api.personalSettingsGet(), source.api.configGet()])
         personal = changeTo(held.settings, applied(copy.settings, pending.personal))
@@ -271,13 +217,11 @@ export class SettingsSyncHosts {
         try {
           await host.api.configUpdate(hostConfig)
         } catch (error) {
-          // The host refused it (a policy lock, or a key this older host does not know): a retry would be refused again.
           if (!(error instanceof HostRpcError)) throw error
         }
       }
       this.dropSent(hostId, pending)
     } catch {
-      // An older host, or a connection that dropped: what waits stays, and the next refresh tries again.
       this.read.delete(hostId)
     } finally {
       this.sending.delete(hostId)
@@ -291,13 +235,11 @@ export class SettingsSyncHosts {
     this.ports.onSwitchesChange?.()
   }
 
-  /** A host with its switch off: only a switch that waits to be set stays. */
   private dropQueuedSettings(hostId: string): void {
     const now = this.pending(hostId)
     this.store(hostId, now.syncSettings === undefined ? emptyPending() : { ...emptyPending(), syncSettings: now.syncSettings })
   }
 
-  /** What was sent stops waiting; a key the person changed again since stays. */
   private dropSent(hostId: string, sent: Pending): void {
     const now = this.pending(hostId)
     if (now.copyFrom === sent.copyFrom) delete now.copyFrom

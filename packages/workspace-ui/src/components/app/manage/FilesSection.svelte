@@ -38,14 +38,6 @@
   import { FilePreview } from "./lib/app-file-preview.svelte";
   import { FILE_TILE_TONES } from "./lib/file-tile-styles";
 
-  /**
-   * The app files as a file browser (docs/plans/apps.md §4.3, §9.2): the files
-   * people uploaded and the ones the backend wrote. Figures sum them up; the
-   * band of the list pages (a search, an order, and the Filters menu with the
-   * source and the type) narrows the plain table; the inspector beside
-   * it previews the selected file and downloads, copies the id of, or deletes
-   * it. A file dropped anywhere on the section uploads.
-   */
   let { serverId, app }: { serverId: string; app: AppSummary } = $props();
 
   $effect(() => {
@@ -55,7 +47,6 @@
   });
   const files = $derived(appsStore.files.get(serverId, app.id));
 
-  // "3 min ago" moves with the clock, once a minute.
   let nowMs = $state(Date.now());
   $effect(() => messageTimestampClock.subscribe((now) => (nowMs = now)));
 
@@ -69,24 +60,19 @@
   const matching = $derived(visibleFiles(files ?? [], query, filter, order));
   const shown = $derived(matching.slice(0, shownCount));
 
-  /** The file the person chose; the first row until they choose, or when theirs is gone. */
   let chosenFileId = $state<string | null>(null);
   const selected = $derived(matching.find((file) => file.id === chosenFileId) ?? shown[0] ?? null);
 
-  /** The files on their way to the app, and the ones that did not arrive. */
   let uploads = $state<FileUpload[]>([]);
   let isUploading = $state(false);
-  /** Drag events fire for each child the pointer crosses: the depth says when it left the section. */
   let dragDepth = $state(0);
   const isDropTarget = $derived(dragDepth > 0);
-  /** The file a download or a delete runs for; its buttons wait. */
   let busyFileId = $state<string | null>(null);
   let copiedFileId = $state<string | null>(null);
   let fileInput = $state<HTMLInputElement | null>(null);
   let table = $state<HTMLElement | null>(null);
   let searchInput = $state<HTMLInputElement | null>(null);
 
-  // Bound to the app once, so each part of a file goes to the same app.
   function hostCall() {
     const hostId = serverId;
     const appId = app.id;
@@ -95,13 +81,11 @@
 
   const preview = new FilePreview();
   onDestroy(() => preview.dispose());
-  // The preview follows the selection: it reads the selected file through the app's `@files/read`.
   $effect(() => {
     const file = selected;
     untrack(() => preview.show(hostCall(), file));
   });
 
-  /** Sends the files one at a time: each one is many calls, and the host takes them in order. */
   async function upload(chosen: File[]) {
     if (isUploading || chosen.length === 0) return;
     isUploading = true;
@@ -119,7 +103,6 @@
           row.error = cause instanceof Error ? cause.message : "The file was not sent.";
         }
       }
-      // What arrived is in the table now; what did not arrive stays here with its reason.
       uploads = uploads.filter((row) => row.error !== null);
       await appsStore.files.load(serverId, app.id);
     } finally {
@@ -130,7 +113,6 @@
 
   function handleChosen(event: Event & { currentTarget: HTMLInputElement }) {
     const chosen = [...(event.currentTarget.files ?? [])];
-    // The same file can be chosen again after a failure.
     event.currentTarget.value = "";
     void upload(chosen);
   }
@@ -146,7 +128,6 @@
     void upload([...(event.dataTransfer?.files ?? [])]);
   }
 
-  /** Up and Down move the selection along the rows; Home and End go to the ends. */
   async function handleTableKeydown(event: KeyboardEvent) {
     const index = shown.findIndex((file) => file.id === selected?.id);
     const next =
@@ -162,7 +143,6 @@
     table?.querySelector<HTMLElement>(`[data-file-id="${chosenFileId}"]`)?.focus();
   }
 
-  // "/" focuses the search, as on the list pages; Escape in the field gives the keyboard back to the table.
   useKeybinding("app-manage.focus-search", () => searchInput?.focus(), { enabled: () => document.activeElement !== searchInput });
 
   function handleSearchKeydown(event: KeyboardEvent) {
@@ -226,12 +206,10 @@
 >
   <input bind:this={fileInput} type="file" multiple class="sr-only" tabindex="-1" aria-hidden="true" onchange={handleChosen} data-testid="app-file-input" />
 
-  <!-- The figures, plain and large, with Upload at the end of the row. -->
   <div class="flex min-w-0 flex-wrap items-end gap-x-12 gap-y-4 px-1">
     {#if figures}
       <dl class="m-0 flex min-w-0 flex-wrap items-end gap-x-12 gap-y-4" data-testid="app-file-figures">
         {#each [figures.count, figures.size, figures.newest] as figure, index (index)}
-          <!-- The words name the figure, so they come first; the figure shows above them. -->
           <div class="flex min-w-0 flex-col-reverse gap-0.5">
             <dt class="max-w-72 truncate text-[13px] leading-4 text-(--solus-text-tertiary)" title={figure.detail}>{figure.detail}</dt>
             <dd class="m-0 text-[30px] leading-9 font-semibold tracking-[-0.02em] text-foreground tabular-nums">{figure.value}</dd>
@@ -246,7 +224,6 @@
   </div>
 
   {#if uploads.length > 0}
-    <!-- The uploads: each file's progress, or why it did not arrive. Plain on the page. -->
     <section class="flex min-w-0 flex-col" aria-label="Uploads" data-testid="app-file-uploads">
       <div class="flex min-h-9 items-center justify-between gap-3 border-b border-border/60 px-1">
         <span class="text-[13px] font-medium {isUploading ? '' : 'text-destructive'}" role="status">{uploadsHeading(uploads, isUploading)}</span>
@@ -278,7 +255,6 @@
   {/if}
 
   {#if files?.length === 0}
-    <!-- No file yet: the whole place is where to drop one. -->
     <div
       class="flex flex-col items-center gap-4 rounded-2xl border border-dashed px-6 py-14 text-center transition-colors duration-150 {isDropTarget ? 'border-(--solus-accent) bg-(--solus-accent-light)' : 'border-border'}"
       data-testid="app-files-empty"
@@ -300,7 +276,6 @@
       onRetry={() => void appsStore.files.load(serverId, app.id)}
     >
       <div class="flex min-w-0 flex-col gap-5">
-        <!-- The narrowing band of the list pages: search, order, and the Filters menu. -->
         <div class="flex min-w-0 flex-wrap items-center gap-2">
           <div class="flex h-8 min-w-0 flex-1 basis-60 items-center gap-2 rounded-lg bg-card px-2.5 text-workspace-chrome shadow-[shadow:var(--elev-ring)] focus-within:shadow-[0_0_0_1px_color-mix(in_oklch,var(--primary)_45%,transparent)]">
             <SearchIcon size={16} class="shrink-0 text-muted-foreground" />
@@ -329,7 +304,6 @@
         </div>
 
         <div class="flex min-w-0 items-start gap-7 @max-[52rem]/pane:flex-col">
-          <!-- The table: plain on the page. -->
           <div class="flex min-w-0 flex-1 flex-col gap-0.5 @max-[52rem]/pane:w-full">
             <div class="mb-1 flex h-10 min-w-0 items-center gap-3 border-b border-border px-5 text-xs leading-4 font-medium tracking-[0.06em] text-(--solus-text-tertiary) uppercase" aria-hidden="true">
               <span class="min-w-0 flex-1">Name</span>
@@ -413,7 +387,6 @@
   {/if}
 
   {#if isDropTarget && (files?.length ?? 0) > 0}
-    <!-- Over a table, the drop target is a layer on the whole section. -->
     <div class="pointer-events-none absolute -inset-3 z-10 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-(--solus-accent) bg-[color-mix(in_oklch,var(--background)_88%,transparent)] dark:bg-[color-mix(in_oklch,var(--card)_88%,transparent)]" aria-hidden="true">
       <span class="grid size-11 place-items-center rounded-xl bg-(--solus-accent-light) text-(--solus-accent)"><DropIcon size={20} strokeWidth={1.5} /></span>
       <p class="m-0 text-[15px] font-medium text-foreground">Drop to upload to {app.name}</p>

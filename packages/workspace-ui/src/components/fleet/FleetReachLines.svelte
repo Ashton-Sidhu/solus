@@ -1,15 +1,9 @@
 <script lang="ts">
   import { isTwoWay, REACH_HEALTH_LABELS, REACH_STYLES, reachNeedsAttention, type ReachPath } from "./lib/fleet-reach";
 
-  /** The lines between your hosts that reach each other, on the outer side of
-   *  Your machines. A line ends in an arrowhead at each host that is reached, so a
-   *  two-way line has one at each end. A healthy line stays neutral; each kind of
-   *  trouble has its own dash and color, and stays clear when another host is in
-   *  focus. A click on a line selects it. */
   interface Props {
     paths: ReachPath[];
     selectedEdgeId: string | null;
-    /** The host selected or pointed at: lines that do not touch it step back. */
     focusId: string | null;
     labelOf: (serverId: string) => string;
     onSelectEdge: (edgeId: string) => void;
@@ -33,7 +27,6 @@
     <g opacity={isLit(path) ? 1 : 0.25}>
       <path d={path.d} fill="none" vector-effect="non-scaling-stroke" stroke-linejoin="round"
         stroke-width={style.width + (selected ? 1 : 0)} stroke-dasharray={style.dash ?? undefined} style:stroke={style.color} />
-      <!-- A wide, clear stroke over the line, so a click need not land on a hairline. -->
       <path
         d={path.d}
         fill="none"
@@ -52,7 +45,6 @@
   {/each}
 </svg>
 
-<!-- Arrowheads into each host that is reached, drawn in px so the map's stretch does not bend them. -->
 {#each paths as path (path.edge.id)}
   {#each path.ends as end (end.serverId)}
     {#if end.isReached}

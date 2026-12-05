@@ -1,8 +1,7 @@
 import type { SessionLoadMessage } from '@solus/contracts/session-history'
 import { codexItemToMessage, codexTurnToMessages, completeCodexTurnMessages, toEpochMs, type CodexHistoryItem, type CodexTurnHistory } from './codex-utils'
 
-// Experimental pagination fields from the installed Codex protocol. Keep this
-// boundary local until the generated protocol includes these methods.
+
 export interface CodexItemsListParams {
   threadId: string
   turnId: string
@@ -16,11 +15,8 @@ export interface CodexItemsListResponse {
   nextCursor?: string | null
 }
 
-/** The most items one `thread/items/list` request asks for. */
 export const CODEX_ITEM_PAGE = 200
 
-/** Summaries omit tools. Read the newest item pages needed by the client window,
- * preserving chronological order and the turn's completion timestamp. */
 export async function loadCodexHistory(
   threadId: string,
   turns: CodexTurnHistory[],
@@ -44,7 +40,6 @@ export async function loadCodexHistory(
           threadId, turnId: turn.id, cursor,
           limit: Math.min(CODEX_ITEM_PAGE, cap - count - newestMessages.length), sortDirection: 'desc',
         })
-        // Each page and the page sequence arrive newest first.
         for (const entry of page.data) {
           const message = codexItemToMessage(entry.item, startedAt)
           if (message) newestMessages.push(message)
@@ -55,7 +50,6 @@ export async function loadCodexHistory(
       } while (cursor && newestMessages.length < cap - count)
       messages = completeCodexTurnMessages(turn, newestMessages.reverse())
     } else {
-      // Older runtimes omit itemsView and return complete items in thread/read.
       messages = codexTurnToMessages(turn)
     }
     loaded.push(messages)

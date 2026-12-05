@@ -95,7 +95,6 @@ function reactedWith(
   }
 }
 
-/** Hosts omit the viewer from actors; add You only if count has room, since viewer login is unavailable. */
 export function pullRequestReactionTooltip(
   reaction: PullRequestReaction,
   resolve: MFunctionType = mFallback,
@@ -118,7 +117,6 @@ export function pullRequestReactionTooltip(
   return reactedWith(reaction.content, formatConjunctionList(parts, locale, resolve), resolve);
 }
 
-/** Changes whenever the host reports different reactions, so pending overlays can reset. */
 export function pullRequestReactionsSignature(
   reactions: ReadonlyArray<PullRequestReaction>,
 ): string {
@@ -127,7 +125,6 @@ export function pullRequestReactionsSignature(
     .join(" ");
 }
 
-/** One toggle awaiting the host. Its identity tells it apart from a later toggle of the same reaction. */
 export interface PendingPullRequestReaction {
   readonly reacted: boolean;
 }

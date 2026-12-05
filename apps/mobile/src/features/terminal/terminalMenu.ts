@@ -66,7 +66,6 @@ export function getTerminalStatusLabel(
   return resolve(msg("Not started", { $context: "terminal status" }));
 }
 
-/** Count the mounted terminal before sessions load, or new-terminal navigation may replace it with itself. */
 export function nextOpenTerminalId(input: {
   readonly listedTerminalIds: ReadonlyArray<string>;
   readonly activeRouteTerminalId?: string | null;
@@ -122,7 +121,6 @@ export function buildTerminalMenuSessions(
   return Arr.sort(sessionsById.values(), terminalMenuSessionOrder);
 }
 
-/** Returns null when no other live session remains; dismiss the terminal UI. */
 export function previousLiveTerminalId(input: {
   readonly sessions: ReadonlyArray<TerminalMenuSession>;
   readonly exitedTerminalId: string;

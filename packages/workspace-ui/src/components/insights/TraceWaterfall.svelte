@@ -34,48 +34,10 @@
     type WaterfallLine,
   } from "./lib/waterfall-tree";
 
-  /**
-   * One turn's spans on a shared time axis, folded into lanes.
-   *
-   * The bars are a LayerChart chart: a band scale over the visible lines and one
-   * linear time scale across the whole trace, so every bar is placed by the same
-   * axis rather than by a per-row percentage. That is what makes a child which
-   * overlaps a sibling visibly overlap it instead of being stacked into a false
-   * sequence, and it is why the ruler and its gridlines are the axis rather than
-   * a drawn approximation of one.
-   *
-   * A trace is long and mostly repetition, so a run of consecutive siblings of
-   * one kind opens as a single lane with every member still drawn on it. The
-   * fold is by run, not by kind, because sequence is what a waterfall is for:
-   * thinking, three tools, thinking again, five more tools stays four rows in
-   * that order. Nothing is hidden from the picture by the fold — only from the
-   * label column — and a member stays clickable from the folded lane, so the
-   * reader opens a lane to read names, not to find a span.
-   *
-   * Labels and durations are HTML columns beside the plot, pinned to the same
-   * row height as the band scale. They carry the indentation, truncation, and
-   * hit targets that SVG axis ticks cannot. A label carries no coloured dot:
-   * the bar on that same line already wears the kind's hue, so a dot beside the
-   * name only spends left margin the name needs.
-   *
-   * Selecting a span opens its detail in a dock at the foot of the plot rather
-   * than inline: rows share one axis here, so pushing them apart mid-trace
-   * would break the very alignment the chart exists to provide. The dock is
-   * sticky, so a trace hundreds of rows long can be read from top to bottom
-   * with the open span's detail still on screen — the reader picks a row and
-   * keeps reading instead of scrolling to the end and back for every pick.
-   * Because the detail is no longer beside its own row, the dock carries a
-   * position track showing where in the trace the open span sits.
-   */
   interface Props {
     trace: TraceView;
-    /** Span whose detail opens on arrival — how a deep link lands on one span.
-     *  A click on any row takes over from there. */
     selectedSpanId?: string | null;
-    /** Draw the work Solus did around the agent's — dispatch and its steps, the
-     *  queue, settlement — as rows of their own. */
     showInternals?: boolean;
-    /** Number of rows in the preview before opening lanes. Omit for a full trace. */
     previewRows?: number;
   }
 
@@ -83,20 +45,13 @@
   const plotId = $props.id();
 
   const markdownRenderers = { code: CodeBlock, codespan: CodeSpan };
-  // A thought stored before Codex joined its summary parts as paragraphs has
-  // one title per line; a single newline must stay a line break.
   const thoughtMarkdownOptions = { breaks: true };
 
-  /** Row height, shared by the band scale and the HTML columns beside it —
-   *  the one number that keeps the three columns on the same lines. */
   const ROW_HEIGHT = 30;
-  /** Space the top axis and its labels occupy above the first row. */
   const AXIS_HEIGHT = TIME_AXIS_INSET_PX;
   const BAR_HEIGHT = 12;
 
   const rows = $derived(visibleRows(trace.rows, showInternals, selectedSpanId));
-  /** What each subagent run holds, for its row: a run is a fold, so it never
-   *  opens the dock, and its shape has to be readable from the lane itself. */
   const subagentRollups = $derived(
     new Map<string, SubagentRollup>(
       rows
@@ -109,19 +64,12 @@
   );
   const tree = $derived(buildWaterfallTree(rows, trace.totalMs));
   const expandable = $derived(expandableIds(tree));
-  /** Spans that are folds — a bar on one unfolds it, as its row does, rather
-   *  than opening a dock for a container that has no detail of its own. */
   const foldSpanIds = $derived(new Set(expandable));
 
-  /** Lanes opened so a deep-linked span is on screen. Everything else stays
-   *  folded: the fold is the point. */
   const deepLinkExpanded = $derived(
     new Set(selectedSpanId ? pathToSpan(tree, selectedSpanId) : []),
   );
 
-  /** The reader's own expansion, and the trace it was made in — so moving to
-   *  another turn falls back to that turn's deep link rather than carrying
-   *  span ids from the previous one. */
   const userExpanded = new SvelteSet<string>();
   let userExpandedTraceId = $state<string | null>(null);
   const expanded = $derived(
@@ -131,7 +79,6 @@
   const allLines = $derived(flattenTree(tree, expanded));
   const previewCount = $derived(previewRows == null ? allLines.length : previewLineCount(allLines, previewRows));
   const hiddenCount = $derived(allLines.length - previewCount);
-  // A linked span can open the full trace until the reader chooses a view.
   let showAll = $state<boolean | null>(null);
   const showingAll = $derived(
     showAll ?? (selectedSpanId !== null && allLines.findIndex((line) => line.id === selectedSpanId) >= previewCount),
@@ -144,7 +91,6 @@
     expandable.length > 0 && expandable.every((id) => expanded.has(id)),
   );
 
-  /** `undefined` = no click yet, follow the deep link; a click owns it after. */
   let openSpanIdOverride = $state<string | null | undefined>(undefined);
   const openSpanId = $derived(
     openSpanIdOverride === undefined ? selectedSpanId : openSpanIdOverride,
@@ -155,8 +101,6 @@
   let hoveredBar = $state<WaterfallBar | null>(null);
   let labelColumn: HTMLDivElement;
 
-  /** The lines the open span is drawn on — its own row when it has one, and
-   *  the folded lane that still carries its bar when it does not. */
   const openLineIds = $derived(
     bars.filter((bar) => bar.spanId === openSpanId).map((bar) => bar.lineId),
   );
@@ -210,9 +154,6 @@
     else selectSpan(bar.spanId);
   }
 
-  /** A row with a caret unfolds on click; a leaf span's row opens its detail.
-   *  A fold has no detail of its own — its members do, and they are one click
-   *  away either from the lane's bars or from the rows it reveals. */
   function activate(line: WaterfallLine): void {
     const { toggleId, selectSpanId } = activation(line);
     if (toggleId) setExpanded(toggleId, !line.expanded);
@@ -231,15 +172,11 @@
     }
   }
 
-  /** What the label column reads for a line: the lane's name, or — while the
-   *  pointer is on one of its bars — the span under the pointer. */
   function labelOf(line: WaterfallLine): string {
     if (hoveredBar?.lineId === line.id) return hoveredBar.label;
     return line.type === "group" ? line.group.label : line.row.label;
   }
 
-  /** The row's tooltip: a lane says what is inside it, a span keeps the detail
-   *  its label compacted — the whole command, the whole path. */
   function titleOf(line: WaterfallLine): string {
     if (hoveredBar?.lineId === line.id) return hoveredBar.title;
     if (line.type === "group") {
@@ -268,13 +205,8 @@
 
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  /** Where the open span sits in the trace, as the dock's position track. The
-   *  detail is at the foot of the plot rather than beside its row, so this is
-   *  the only thing left saying when in the turn the span ran. */
   const openExtent = $derived.by(() => {
     if (!openRow || trace.totalMs <= 0) return null;
-    // The plot's own extent, so the track and the bar agree — a span that
-    // began before the turn is drawn from the turn's start on both.
     const [from, to] = barExtent(openRow, trace.totalMs);
     return { left: (from / trace.totalMs) * 100, width: ((to - from) / trace.totalMs) * 100 };
   });
@@ -290,11 +222,6 @@
   const fullWidth = (): [number, number] => [0, trace.totalMs];
 </script>
 
-<!-- Three columns on one row height. The label and duration columns are fixed
-     so the plot between them is the one thing that flexes — and at a narrow
-     container they step down rather than starve it: the label column gives up
-     half its width and the share column folds, so a phone-wide panel still
-     draws bars instead of a list of durations beside an empty plot. -->
 <div id={plotId} class="flex w-full items-start">
   <div class="w-52 shrink-0 @max-[40rem]:w-28" bind:this={labelColumn}>
     <div class="flex items-center" style="height:{AXIS_HEIGHT}px">
@@ -309,10 +236,6 @@
     {#each lines as line (line.id)}
       {@const isExpandable = line.type === "group" || line.expandable}
       {@const isOpen = line.type === "span" && line.row.spanId === openSpanId}
-      <!-- The caret hangs in the gutter: the row is pulled left by exactly the
-           caret slot and its gap, so a top-level name starts on the column's own
-           edge, level with the expand control above it, and the disclosure
-           triangle sits outside the text rather than pushing every name right. -->
       <button
         type="button"
         data-trace-line
@@ -355,10 +278,6 @@
           {/if}
         {:else if line.row.kind === "agent_run" && subagentRollups.has(line.row.spanId)}
           {@const rollup = subagentRollups.get(line.row.spanId)!}
-          <!-- A subagent is its own trace inside this one. Its lane says what
-               it holds — tool calls, active time, failures — because the
-               provider reports tokens per turn and a run has no cost of its
-               own to show. -->
           <span
             class="shrink-0 rounded-sm bg-[var(--wash-2)] px-1 text-insights-chrome font-normal tabular-nums text-muted-foreground"
             title="Subagent: {rollup.spanCount} spans, {rollup.toolCallCount} tool calls, {formatDuration(
@@ -407,8 +326,6 @@
             format={(value: unknown) => formatDuration(Number(value))}
             classes={{ tickLabel: "text-[length:var(--text-insights-chrome)] tabular-nums fill-[var(--muted-foreground)]" }}
           />
-          <!-- Row wash first, so the selected and hovered rows sit behind the
-               bars rather than tinting them. -->
           <Bars data={highlightBands} x={fullWidth} rounded="none" class="fill-[var(--wash-2)]" />
           {#each bars as bar (bar.id)}
             <Bar
@@ -475,13 +392,7 @@
 {#if openRow?.span}
   {@const attributes = spanAttributes(openRow.span)}
   {@const payload = spanPayload(openRow.span)}
-  <!-- The dock sticks to the foot of the reader's view while any of the plot is
-       still on screen, so picking a row deep in a long trace never costs a
-       round trip to the bottom of the page. `bottom-0` is the scroller's own
-       edge; the card keeps its own inset so it reads as lifted off the page. -->
   <div class="sticky bottom-0 z-20 pt-4 pb-2">
-    <!-- The dock is a region, not a control; the keydown is only there so Escape
-         dismisses it from anywhere inside it. -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
       class="flex max-h-[min(24rem,45vh)] flex-col overflow-hidden rounded-xl bg-card shadow-[0_1rem_2.5rem_-1rem_rgba(0,0,0,0.3),var(--elev-lift)] [.dark_&]:shadow-[0_1.25rem_3rem_-1rem_rgba(0,0,0,0.62),var(--elev-lift)]"
@@ -491,10 +402,6 @@
       onkeydown={onDockKeydown}
       transition:fly={{ y: 10, duration: reduceMotion ? 0 : 160 }}
     >
-      <!-- The head states the span in three descending registers — what it is,
-           what it is called, how long it took — and closes on the ruler that
-           says where in the turn it ran. Colour is spent only where it carries
-           a fact: a failed status. -->
       <div class="shrink-0 shadow-[inset_0_-0.5px_0_var(--hairline)]">
         <div class="flex items-center gap-3 px-4 pt-3">
           <span class="min-w-0 truncate text-insights-chrome text-muted-foreground"
@@ -528,9 +435,6 @@
               : 'var(--muted-foreground)'}">{openRow.span.status}</span
           >
         </div>
-        <!-- Where in the turn this span ran, drawn edge to edge so the head sits
-             on the trace's own clock. The detail is no longer beside its row,
-             and this is what replaces that adjacency. -->
         <div class="relative h-0.5 bg-[var(--wash-2)]">
           {#if openExtent}
             <span
@@ -542,8 +446,6 @@
       </div>
       <div class="flex min-h-0 flex-col gap-3.5 overflow-y-auto px-4 pt-3.5 pb-3.5" data-sb>
         {#if attributes.length === 0 && !payload}
-          <!-- Said, not left blank: an empty body under a full head reads as a
-               body that was cut off. -->
           <p class="m-0 text-insights-chrome text-muted-foreground">
             This span recorded no attributes beyond its timing.
           </p>
@@ -553,8 +455,6 @@
             {#each attributes as attribute (attribute.key)}
               <div class="flex min-w-0 flex-col gap-1">
                 <span class="text-insights-chrome text-muted-foreground">{attribute.key}</span>
-                <!-- Wraps rather than truncates: a value clipped by CSS cannot be
-                     dragged over, and this block exists to be read and copied. -->
                 <span class="text-insights-chrome tabular-nums wrap-anywhere select-text">{attribute.value}</span>
               </div>
             {/each}

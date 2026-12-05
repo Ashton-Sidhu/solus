@@ -149,7 +149,6 @@ export function fileHeaderSubtitle(projectName: string, relativePath: string): s
     : [projectName, parentDir].filter(Boolean).join(" · ");
 }
 
-/** A file route captures all remaining path segments, including a nested citation. */
 export function fileRouteLinking(prefix: string) {
   return {
     path: prefix + "/:path(.+)",

@@ -23,20 +23,16 @@ import {
 export interface ShellSnapshotOptions {
   readonly omitIdleSubagents?: boolean;
   readonly omitOlderSettled?: boolean;
-  /** The cursor of held rows loaded with these omissions; the server may answer `resumable`. */
   readonly resumeFrom?: number;
 }
 
-/** `projectIdentities` names the repository identities the snapshot carried. */
 export interface ShellHttpSnapshot extends DeferredShellSnapshot {
   readonly projectIdentities?: string;
 }
 
 export type ShellHttpAnswer = ShellHttpSnapshot | OrchestrationV2ShellResumable;
 
-// On timeout the socket asks the same server for the same full snapshot, so a
-// short deadline only throws the first build away. The socket fallback is for
-// setups where /api fails but /ws works, such as a proxy that blocks /api.
+
 const DEFAULT_SHELL_SNAPSHOT_TIMEOUT_MS = 20_000;
 
 export const fetchEnvironmentShellSnapshot = Effect.fn(
@@ -129,8 +125,6 @@ export const layer: Layer.Layer<ShellSnapshotLoader, never, HttpClient.HttpClien
   ShellSnapshotLoader,
   Effect.gen(function* () {
     const httpClient = yield* HttpClient.HttpClient;
-    // Resolve the DPoP signer optionally: it is only needed for relay/DPoP
-    // connections, so the loader must not hard-require it.
     const signer = yield* Effect.serviceOption(ManagedRelay.ManagedRelayDpopSigner);
     const remoteAuthorization = yield* Effect.serviceOption(
       RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorization,

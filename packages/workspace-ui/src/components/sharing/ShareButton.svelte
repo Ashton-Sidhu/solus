@@ -5,22 +5,11 @@
   import { accountStore, sharesStore } from "../../contexts";
   import { shareSummary } from "./lib/share-rows";
 
-  /**
-   * The Share control (docs/plans/multiplayer-sharing.md §4.4): present wherever the
-   * resource can be shared (`sharesStore.canShareFrom`), and shaped like the header it sits
-   * in. Every Share entry point uses the one share glyph; the session band and
-   * the work header add the word beside it (`labelled`). The count and the
-   * state ride the tooltip; the control stays as quiet as its neighbours. A session is shared
-   * from its host with no sign-in; a work is pushed to the cloud by this button,
-   * which needs one (docs/plans/host-sharing.md §2).
-   */
   interface Props {
     serverId: string | null | undefined;
     resource: ShareResource | null;
     title: string;
-    /** The caller's own action geometry, so the control reads as one of its header's. */
     class?: string;
-    /** Render the word beside the glyph. Off, the control is a glyph alone. */
     labelled?: boolean;
   }
   let { serverId, resource, title, class: className = "", labelled = false }: Props = $props();

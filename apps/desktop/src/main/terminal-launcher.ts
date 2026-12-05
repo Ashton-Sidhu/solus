@@ -9,27 +9,10 @@ import type { TerminalApp } from '@solus/desktop-main/terminal-apps'
 
 const log = createLogger('terminal-launcher', 'terminal-launcher.ts')
 
-/**
- * "Open in terminal" on macOS and Linux: every request becomes a window in one
- * shared tmux session, shown in the terminal that already holds it, or else in
- * the terminal chosen in Settings. The parts that differ by operating system
- * (`TerminalApps`) live beside each adapter: `platform/darwin-terminal.ts` and
- * `platform/linux-terminal.ts`. Windows has no tmux (`platform/win32-terminal.ts`).
- */
 
 const TMUX_SESSION_NAME = 'solus'
-/** What a newly launched terminal runs, so it comes up attached to the session.
- *  The terminal can inherit `TMUX` from Solus (`open` passes its environment
- *  on), so the command removes it first; see `tmuxEnv`. */
 export const ATTACH_COMMAND = `unset TMUX; exec tmux attach-session -t ${TMUX_SESSION_NAME}`
 
-/**
- * The environment of every tmux call. A Solus that was started inside tmux
- * inherits `TMUX`, and tmux then uses that server's socket path as it is: it
- * does not make the socket folder again after macOS clears it from `/tmp`
- * ("error creating /private/tmp/tmux-501/default"), and it treats the call as
- * nested. The shared session always uses the default socket.
- */
 function tmuxEnv(): NodeJS.ProcessEnv {
   const env = hostCliEnv()
   delete env.TMUX
@@ -37,26 +20,16 @@ function tmuxEnv(): NodeJS.ProcessEnv {
   return env
 }
 
-/** A terminal app that already shows the session. */
 export interface AttachedApp {
-  /** The app's own name, also for one Solus cannot launch (Warp). */
   name: string
-  /** Its catalog id, or null when it is not in the catalog. */
   id: TerminalAppId | null
-  /** Bring it to the front. */
   raise(): void
 }
 
-/** The operating system's side of the shared tmux terminal. */
 export interface TerminalApps {
-  /** The app that draws one of these attached tmux clients, or null when this
-   *  system cannot tell from the process tree. */
   attachedApp(clientPids: readonly number[]): Promise<AttachedApp | null>
-  /** The terminal a launch uses for this choice, when it is installed. */
   available(id: TerminalAppId): Promise<TerminalApp | undefined>
-  /** Start `app` running `command`. */
   start(app: TerminalApp, command: string): Promise<boolean>
-  /** What the clients call the app. */
   displayName(app: TerminalApp): string
 }
 
@@ -97,8 +70,6 @@ function createTmuxWindow(command: string, cwd?: string): boolean {
   }
 }
 
-/** A short read-only probe. Join PATH warmup before using the CLI environment
- *  so a first inspection cannot start a second, synchronous login-shell probe. */
 export async function probeOutput(
   file: string,
   args: string[],
@@ -113,10 +84,6 @@ export async function probeOutput(
   })
 }
 
-/**
- * Process ids of the tmux clients already attached to the shared session. An
- * empty list is the only reliable signal that nothing can show the new window.
- */
 async function attachedClientPids(): Promise<number[]> {
   const output = await probeOutput('tmux', ['list-clients', '-t', TMUX_SESSION_NAME, '-F', '#{client_pid}'], 2000, tmuxEnv)
   if (output === null) return []
@@ -126,13 +93,7 @@ async function attachedClientPids(): Promise<number[]> {
     .filter((pid) => Number.isInteger(pid) && pid > 0)
 }
 
-/** The shared tmux terminal, with one operating system's apps. */
 export function tmuxTerminal(apps: TerminalApps) {
-  /**
-   * Which terminal "Open in terminal" will actually use. The clients read this to
-   * name and badge the action, so it answers with what will happen rather than
-   * with what is configured.
-   */
   async function resolve(fallbackTerminalId: TerminalAppId): Promise<ResolvedTerminal> {
     const startedAt = performance.now()
     const clientPids = await attachedClientPids()
@@ -157,11 +118,6 @@ export function tmuxTerminal(apps: TerminalApps) {
     return resolved
   }
 
-  /**
-   * Raises the terminal that already holds the shared session. Returns false only
-   * when no client is attached, because a second client would fight the first one
-   * over the session's size — the long-standing "open in terminal" breakage.
-   */
   async function useAttachedTerminal(): Promise<boolean> {
     const clientPids = await attachedClientPids()
     if (clientPids.length === 0) return false
@@ -170,11 +126,6 @@ export function tmuxTerminal(apps: TerminalApps) {
     return true
   }
 
-  /**
-   * Opens a window in the shared tmux session, then shows it wherever the user is
-   * already working: an attached terminal is raised, and only an unattached
-   * session falls back to launching the terminal chosen in Settings.
-   */
   async function launch(request: TerminalLaunchRequest): Promise<boolean> {
     const { command, fallbackTerminalId, cwd } = request
     log.info('terminal_launch', { fallbackTerminalId, command })
@@ -195,7 +146,6 @@ export function tmuxTerminal(apps: TerminalApps) {
   return { resolve, launch }
 }
 
-/** A login shell for the shared session: the user's `$SHELL` when it exists, else `fallback`. */
 export function loginShellCommand(env: NodeJS.ProcessEnv, fallback: string): string {
   const shell = env.SHELL && existsSync(env.SHELL) ? env.SHELL : fallback
   return `exec '${shell.replace(/'/g, `'\\''`)}' -l`

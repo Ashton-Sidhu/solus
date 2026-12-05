@@ -42,16 +42,11 @@ const clientMetadataTokenExchangeFields = (
   };
 };
 
-/** Hashes of who is connecting. Only hashes leave the client. */
 export interface ClientOwnerParams {
   readonly connect?: string;
   readonly device?: string;
 }
 
-/**
- * Tells the environment, for analytics, which T3 Connect account and device
- * are connecting, so it can count the environment as theirs.
- */
 export const readClientOwnerParams = Effect.gen(function* () {
   const session = yield* Effect.serviceOption(ClientCapabilities.CloudSession);
   const account = Option.isSome(session) ? yield* session.value.identity : Option.none();
@@ -118,7 +113,6 @@ export const exchangeRemoteDpopAccessToken = Effect.fn(
 )(function* (input: {
   readonly httpBaseUrl: string;
   readonly credential: string;
-  /** An access token renews its own session on hosts that advertise `accessTokenRenewal`. */
   readonly credentialType?: typeof AuthEnvironmentBootstrapTokenType | typeof AuthAccessTokenType;
   readonly scopes?: ReadonlyArray<AuthEnvironmentScope>;
   readonly clientMetadata?: AuthClientPresentationMetadata;
@@ -193,11 +187,6 @@ export const fetchRemoteSessionState = Effect.fn(
 const webSocketTicketPath = (use: AuthWebSocketTicketUse | undefined) =>
   use === undefined ? "/api/auth/websocket-ticket" : `/api/auth/websocket-ticket/${use}`;
 
-/**
- * A server that predates ticket audiences has no `/:use` route and answers 404.
- * Its tickets are the unbound kind it always issued, so the bare path is the
- * right request there, not an error.
- */
 const issueWebSocketTicketWithFallback = <E, R>(
   use: AuthWebSocketTicketUse | undefined,
   issue: (
@@ -242,7 +231,6 @@ export const issueRemoteDpopWebSocketTicket = Effect.fn(
   readonly accessToken: string;
   readonly dpopProof: string;
   readonly use?: AuthWebSocketTicketUse;
-  /** Proof for the bare path, used only when the server lacks the `/:use` route. */
   readonly fallbackProof?: Effect.Effect<string, E>;
   readonly timeoutMs?: number;
 }) {
@@ -252,7 +240,6 @@ export const issueRemoteDpopWebSocketTicket = Effect.fn(
     input.use,
     (use) =>
       Effect.gen(function* () {
-        // The proof names the path it signs, so the fallback request needs its own.
         const dpopProof =
           use === input.use || fallbackProof === undefined ? input.dpopProof : yield* fallbackProof;
         const headers = { authorization: `DPoP ${input.accessToken}`, dpop: dpopProof };
@@ -304,11 +291,6 @@ export const resolveRemoteWebSocketConnectionUrl = Effect.fn(
   return url.toString();
 });
 
-/**
- * A DPoP client's RPC ticket is bound to its key, so the upgrade carries a
- * proof too. A WebSocket cannot set headers, so it rides in the `dpop` query
- * parameter and names the socket URL as the HTTP request the server sees.
- */
 export const resolveRemoteDpopWebSocketConnectionUrl = Effect.fn(
   "clientRuntime.authorization.resolveRemoteDpopWebSocketConnectionUrl",
 )(function* <E>(input: {

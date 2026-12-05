@@ -1,9 +1,4 @@
 <script lang="ts">
-  /** What the interface font and size settings change, shown as a short
-   *  exchange: your message in the transcript's own bubble, the agent's reply
-   *  in the transcript prose (so the reply opacity below shows here too), and a
-   *  chrome-rung meta line. Nothing is set here — the sample inherits the root
-   *  face, tracking, features, and scale exactly as every panel does. */
   import { INTERFACE_PREVIEW } from "./lib/font-preview-samples";
 </script>
 

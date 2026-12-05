@@ -17,8 +17,6 @@
     <SubagentPane sessionId={params.sessionId} serverId={params.serverId} messageId={params.messageId} requestedToolId={params.toolId} />
   {/key}
 {/await}
-<!-- After the content: a window drag rect later in the DOM would re-cover this
-     cluster's no-drag holes. -->
 <PaneChrome
   onClose={pane.close}
   onToggleMaximize={pane.toggleMaximize}

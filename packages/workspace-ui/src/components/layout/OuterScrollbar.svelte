@@ -17,8 +17,6 @@
   let dragStartY = 0;
   let dragStartScrollTop = 0;
 
-  // Scroll events fire faster than frames paint; coalesce the layout reads and
-  // the five state writes to one per frame, like ConversationMinimap does.
   let updateRaf = 0;
 
   function scheduleThumbUpdate() {
@@ -65,8 +63,6 @@
     resizeObserver.observe(track);
     for (const child of scrollElement.children) resizeObserver.observe(child);
     scrollElement.addEventListener("scroll", scheduleThumbUpdate, { passive: true });
-    // In the frame, with the other reads: called here, it forced a layout in the
-    // middle of the update that mounted the transcript.
     scheduleThumbUpdate();
 
     return () => {
@@ -96,8 +92,6 @@
   }
 
   function handlePointerDown(event: PointerEvent) {
-    // The thumb geometry is rAF-coalesced; flush it so the click-vs-drag
-    // hit-test below never classifies against a one-frame-stale thumb.
     if (updateRaf) {
       cancelAnimationFrame(updateRaf);
       updateRaf = 0;

@@ -1,11 +1,3 @@
-/**
- * Searches the skills.sh registry and drives the CLI (`npx skills`) to install skills
- * across the user's active agent providers. This is the opt-in path surfaced in
- * Settings → Skills; it is independent of the bundled auto-installer in installer.ts.
- *
- * The registry API works without a user API key.
- * Provider ids map to the CLI's `-a` agent values through `SKILLS_CLI_AGENTS`.
- */
 
 import { spawn, type ChildProcess } from 'child_process'
 import { chmod, lstat, mkdir, mkdtemp, readlink, rm, symlink, unlink } from 'fs/promises'
@@ -22,10 +14,8 @@ import { skillAddArgs, type SkillListResult, type SkillRemoveResult } from '@sol
 
 const log = createLogger('skills', 'skills-cli.ts')
 
-// `npx -y skills <args>`. `-y` auto-confirms the one-time package fetch.
 const NPX = 'npx'
 const BASE_ARGS = ['-y', 'skills']
-// A skill comes from a clone of its whole repository, and some repositories are gigabytes.
 const CLI_TIMEOUT_MS = 10 * 60_000
 const STOP_GRACE_MS = 3_000
 const CLI_OUTPUT_LIMIT = 4 * 1024 * 1024
@@ -33,38 +23,25 @@ const CLI_ERROR_LIMIT = 4 * 1024
 const SEARCH_API = 'https://skills.sh/api/search'
 const SEARCH_LIMIT = 20
 
-/**
- * An organization member's global skills live in their own seat homes, where
- * their agent looks for them (docs/skills.md). The CLI reads `CLAUDE_CONFIG_DIR`
- * and `CODEX_HOME` for each agent's global folder, and keeps its own store and
- * lock file under `HOME`, so `HOME` is the member's Claude seat home: nothing of
- * one member's reaches the host's home or another member's.
- */
 export interface MemberSkillHomes {
   claudeHome: string
   codexHome: string
-  /** The member's Antigravity profile: the CLI writes `~/.gemini/config/skills`, so `<claudeHome>/.gemini` links here. */
   antigravityHome: string
 }
 
 function skillsEnv(member: MemberSkillHomes | undefined): NodeJS.ProcessEnv {
-  // Where each member is their own user, the launch gives them their own `HOME`, and the
-  // CLI's defaults under it are their agents' folders and their npm cache.
   if (!member || memberUsers()) return { DISABLE_TELEMETRY: '1' }
   return {
     DISABLE_TELEMETRY: '1',
     CLAUDE_CONFIG_DIR: member.claudeHome,
     CODEX_HOME: member.codexHome,
     HOME: member.claudeHome,
-    // The npx cache stays the host's, so a member's first command does not fetch the CLI again.
     npm_config_cache: process.env.npm_config_cache ?? join(homedir(), '.npm'),
   }
 }
 
-/** Keep npm's project discovery out of the server's working directory. */
 async function runGlobalSkills(args: string[], member?: MemberSkillHomes, env?: NodeJS.ProcessEnv): Promise<string> {
   const cwd = await mkdtemp(join(tmpdir(), 'solus-skills-'))
-  // Empty, and only a working folder: a member who is their own user must be able to enter it.
   if (member && memberUsers()) await chmod(cwd, 0o755)
   try {
     return await runCli(launchProcess(NPX, [...BASE_ARGS, ...args], { ...skillsEnv(member), ...env }), cwd)
@@ -73,11 +50,6 @@ async function runGlobalSkills(args: string[], member?: MemberSkillHomes, env?: 
   }
 }
 
-/**
- * Runs the CLI in a process group of its own. At the time limit the whole group
- * stops: `npm exec` starts the CLI, and the CLI starts `git clone`, so stopping
- * only `npm exec` leaves the clone running with no owner.
- */
 function runCli(run: { file: string; args: string[]; env: NodeJS.ProcessEnv }, cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
     let stdout = ''
@@ -89,7 +61,6 @@ function runCli(run: { file: string; args: string[]; env: NodeJS.ProcessEnv }, c
       if (failure) return
       failure = reason
       stopGroup(child, 'SIGTERM')
-      // A process that ignores SIGTERM keeps the output open, so the call cannot end without this.
       grace = setTimeout(() => stopGroup(child, 'SIGKILL'), STOP_GRACE_MS)
     }
     const timer = setTimeout(() => stop(`The skills CLI did not finish in ${CLI_TIMEOUT_MS / 60_000} minutes, so Solus stopped it.`), CLI_TIMEOUT_MS)
@@ -99,7 +70,6 @@ function runCli(run: { file: string; args: string[]; env: NodeJS.ProcessEnv }, c
     })
     child.stderr?.setEncoding('utf8').on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-CLI_ERROR_LIMIT) })
     child.once('error', (error) => {
-      // A CLI that never started has no group and may never close.
       if (child.pid !== undefined) return stop(error.message)
       clearTimeout(timer)
       reject(error)
@@ -116,7 +86,6 @@ function runCli(run: { file: string; args: string[]; env: NodeJS.ProcessEnv }, c
 
 function stopGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.pid === undefined) return
-  // ESRCH: the group is gone. EPERM: a member's group runs as their user; stop the child at least.
   try { process.kill(-child.pid, signal) } catch { child.kill(signal) }
 }
 
@@ -131,8 +100,7 @@ const skillSearchSchema = z.object({
     source: z.string(),
   })),
 })
-// The CLI lists a skill whose folder is gone with `path: null` and `status: "missing"`;
-// it is not installed, and it must not hide the skills that are.
+
 const installedSkillSchema = z.array(z.object({
   name: z.string().min(1),
   path: z.string().nullable(),
@@ -140,7 +108,6 @@ const installedSkillSchema = z.array(z.object({
   source: z.string().nullable().optional().transform((value) => value ?? null),
 })).transform((skills) => skills.flatMap(({ path, ...skill }) => path === null ? [] : [{ ...skill, path }]))
 
-// CLI options, paths, and control characters cannot identify one global skill.
 // eslint-disable-next-line no-control-regex
 const removableSkillName = z.string().min(1).max(255).regex(/^[^-\s/\\][^/\\\x00-\x1f]*$/).refine((name) => name !== '.' && name !== '..')
 
@@ -155,10 +122,6 @@ function formatInstalls(count: number): string | undefined {
   return String(count)
 }
 
-/**
- * Searches the registry API directly.
- * Returns [] for blank queries or no matches. Request failures reach the inline error state.
- */
 export async function searchSkills(query: string): Promise<RemoteSkill[]> {
   const q = query.trim()
   if (!q) return []
@@ -185,7 +148,6 @@ export async function searchSkills(query: string): Promise<RemoteSkill[]> {
   }
 }
 
-/** A failed list must not appear as an empty installation. */
 export async function listInstalledSkills(member?: MemberSkillHomes): Promise<SkillListResult> {
   try {
     const stdout = await runGlobalSkills(['list', '-g', '--json'], member)
@@ -197,7 +159,6 @@ export async function listInstalledSkills(member?: MemberSkillHomes): Promise<Sk
   }
 }
 
-/** Remove only a listed global skill; never accept CLI flags or path arguments. */
 export async function removeSkill(name: string, member?: MemberSkillHomes): Promise<SkillRemoveResult> {
   const parsed = removableSkillName.safeParse(name)
   if (!parsed.success) return { ok: false, error: 'Invalid skill name.' }
@@ -208,7 +169,6 @@ export async function removeSkill(name: string, member?: MemberSkillHomes): Prom
   }
   try {
     await runGlobalSkills(['remove', name, '-g', '-y'], member)
-    // The CLI can report a partial failure with exit code zero. Verify the result.
     const remaining = await listInstalledSkills(member)
     if (!remaining.ok) return remaining
     if (remaining.skills.some((skill) => skill.name === name)) {
@@ -221,17 +181,8 @@ export async function removeSkill(name: string, member?: MemberSkillHomes): Prom
   }
 }
 
-/**
- * Installs `id` globally into every active provider via
- * `skills add <id> -g -y -a <agent>...`. Returns which agents it targeted.
- * A member's install copies the files into each seat rather than linking them
- * to the CLI's store, so each seat holds plain files the agent reads directly.
- */
-/**
- * The CLI's agent for each provider. `antigravity-cli` installs into
- * `~/.gemini/config/skills`, where agy reads global skills
- * (docs/plans/antigravity-provider.md §7.1). The replay provider has none.
- */
+
+
 const SKILLS_CLI_AGENTS = new Map<AgentId, string>([
   ['claude-code', 'claude-code'],
   ['codex', 'codex'],
@@ -239,11 +190,6 @@ const SKILLS_CLI_AGENTS = new Map<AgentId, string>([
   ['antigravity', 'antigravity-cli'],
 ])
 
-/**
- * A member's CLI runs with their Claude seat as `HOME`, so its `~/.gemini` is
- * linked to their Antigravity profile: a skill then lands where their agy reads
- * it. A real folder there is the member's and stays.
- */
 async function linkMemberGemini(member: MemberSkillHomes): Promise<void> {
   const link = join(member.claudeHome, '.gemini')
   const current = await lstat(link).catch(() => null)
@@ -255,10 +201,8 @@ async function linkMemberGemini(member: MemberSkillHomes): Promise<void> {
   await symlink(member.antigravityHome, link, 'dir')
 }
 
-/** `githubToken` installs from a private repository for this install only (`githubTokenEnv`). */
 export async function installSkill(id: string, agentIds: AgentId[], member?: MemberSkillHomes, githubToken?: string): Promise<SkillInstallResult> {
   if (!id.trim()) return { ok: false, agents: [], error: 'No skill specified' }
-  // One source and one skill, never a CLI option or a local path.
   const addArgs = skillAddArgs(id)
   if (!addArgs) return { ok: false, agents: [], error: 'Invalid skill.' }
   if (agentIds.length === 0) return { ok: false, agents: [], error: 'No active agent providers' }
@@ -271,7 +215,6 @@ export async function installSkill(id: string, agentIds: AgentId[], member?: Mem
   log.info('skill_install_started', { skillId: id, agentIds })
 
   try {
-    // Where each member is their own user, their CLI's `~/.gemini` is already their own.
     if (member && !memberUsers() && agentIds.includes('antigravity')) await linkMemberGemini(member)
     await runGlobalSkills(['add', ...addArgs, '-g', '-y', ...(member ? ['--copy'] : []), ...agentArgs], member, tokenEnv ?? undefined)
     log.info('skill_installed', { skillId: id })

@@ -1,14 +1,4 @@
 <script lang="ts">
-  /** The sidebar footer: the foot of the places column, one icon button
-   *  below the other. Settings, saved sessions, and notifications come
-   *  first; the account is last. Signed in, that is
-   *  a quiet user icon that matches the column (the avatar waits in the menu, so a
-   *  bright profile picture does not pull the eye), and its menu holds the
-   *  organization picker, the account and organization pages, and sign-out. Signed out it keeps the user icon — the desktop app is
-   *  free without an account, so it reads as a quiet control, never a pitch.
-   *  Web and mobile cannot start a sign-in (`accountStore.isAvailable`); served
-   *  by the account origin they show the cookie's account and its menu, and
-   *  anywhere else their column has the other icon buttons alone. */
   import { localApi } from "@solus/client-core/local-api";
   import {
     Bell as BellIcon,
@@ -39,18 +29,14 @@
   const account = $derived(accountStore.state);
   const signedIn = $derived(account.kind === "signed-in" ? account : null);
   const settingsOpen = $derived(session.router.at("settings"));
-  // Unread notifications addressed to you across every source; "+" while a source has not answered.
   const notificationCount = $derived(notificationHubStore.unreadCount);
   const notificationCountLabel = $derived(unreadCountLabel(notificationCount));
-  // Keep retry available after the desktop keyring is unlocked.
   const offersSignIn = $derived(
     accountStore.isAvailable && !signedIn,
   );
   const signInLabel = $derived(
     account.kind === "unavailable" ? "Retry sign-in" : account.kind === "invalid" ? "Sign in again" : "Sign in",
   );
-  // The organization this window works in (organization-scope §2): a filter on
-  // what the window shows beside Local. Listed only when the account holds one.
   const organizations = $derived(serversStore.organizations);
   const activeOrganizationName = $derived(serversStore.activeOrganizationName);
 </script>
@@ -186,8 +172,6 @@
         {/each}
         <DropdownMenu.Separator />
       {/if}
-      <!-- A main process older than `consoleUrl` sends none; the links go
-           rather than open a page that cannot be named. -->
       {#if signedIn.consoleUrl}
         {@const consoleUrl = signedIn.consoleUrl}
         <DropdownMenu.Item
@@ -213,7 +197,6 @@
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 {:else if offersSignIn && account.kind === "signing-in"}
-  <!-- The browser is open on the sign-in page; clicking cancels. -->
   {@render utilityButton(
     "Signing in. Finish in your browser, or click to cancel.",
     undefined,

@@ -28,9 +28,6 @@ import { ownerKeyOf, type Actor } from '../../admission/actor'
 const NL_TIMEOUT_MS = 60_000
 const log = createLogger('main', 'observability-handlers')
 
-/** The person a saved query or a turn flag belongs to: the actor's user key,
- *  the key `automations.owner_key` holds. The host itself and a runner own
- *  neither (plans/029 P8). */
 function createdBy(actor: Actor): string {
   const key = ownerKeyOf(actor)
   if (key === null) throw new Error("The host's own work has no saved queries or turn flags.")
@@ -39,14 +36,10 @@ function createdBy(actor: Actor): string {
 
 export function registerObservabilityHandlers(server: SolusServer, deps: {
   sessionRuntime: SessionRuntime
-  /** Pulls the person's turns from other hosts; null while this host is not linked. */
   insightPull: () => InsightPull | null
 }): void {
   const textGenerator = new TextGenerator(deps.sessionRuntime)
 
-  // Insights reads hold the reader's own turns, or every turn for a host
-  // administrator (docs/plans/access-model.md §4 D2). Arbitrary SQL cannot be held
-  // to that, so `metricsRunSql` is an administrator's (`host.admin`).
   server.register('metricsQuery', (args, ctx) => {
     const [spec] = args
     const compiled = compileQuerySpec(spec, visibleInsights(ctx.actor))
@@ -59,8 +52,6 @@ export function registerObservabilityHandlers(server: SolusServer, deps: {
     return runGuardedSql(sql)
   })
 
-  // A list read starts a pull and answers from what is here; the turns it
-  // writes arrive as `metrics.turnsChanged`, as a turn this host runs does.
   server.register('metricsTurnPage', (args, ctx) => {
     const [request] = args
     void deps.insightPull()?.request()
@@ -88,7 +79,6 @@ export function registerObservabilityHandlers(server: SolusServer, deps: {
       ? ctx.session.workingDirectory
       : solusDir()
     const provider = ctx.session.provider ?? ctx.statusBar.activeAgent
-    // The question runs on the caller's own provider login, as their turns do.
     const seat = await deps.sessionRuntime.seatForTurn(handlerCtx.actor, provider) ?? undefined
     return compileNlToSql(question, {
       generate: (prompt) => textGenerator.generate({
@@ -145,9 +135,7 @@ export function registerObservabilityHandlers(server: SolusServer, deps: {
     if (!traceId.trim()) {
       throw new Error('metricsTurnTrace requires a trace id')
     }
-    // The turn's own row is here before its tree: a list read pulled it.
     if (!traceVisible(traceId, visibleInsights(ctx.actor))) throw new RpcAccessError('metricsTurnTrace', ctx.principal.kind, 'This turn is not yours to open.')
-    // A turn another host ran holds only its row until it is opened.
     try {
       await deps.insightPull()?.fetchTree(traceId)
     } catch (error) {

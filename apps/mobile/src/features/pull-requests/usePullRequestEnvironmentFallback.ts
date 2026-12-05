@@ -14,7 +14,6 @@ export function usePullRequestEnvironmentFallback(params: PullRequestEnvironment
   const isReady = useConnectionsReady();
   const environments = useWorkspaceEnvironments();
   const fallback = isReady ? pullRequestFallbackEnvironment(params, projects, environments) : null;
-  // Only while focused: a screen kept as a placeholder throws on any navigation action.
   useFocusEffect(
     useCallback(() => {
       if (fallback) navigation.setParams(fallback);

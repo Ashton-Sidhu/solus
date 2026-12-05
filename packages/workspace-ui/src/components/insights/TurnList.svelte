@@ -82,12 +82,8 @@
     onGroupedChange: (grouped: boolean) => void;
     selectedTraceId: string | null;
     onOpenTurn: (row: TurnRow) => void;
-    /** Opens a turn's conversation; absent where conversations cannot be opened. */
     onOpenSession?: (sessionId: string) => void;
-    /** The session's own Insights page — every turn of it on one axis. */
-    /** The session's own name, when the host has one, for a turn with no task. */
     sessionName?: (sessionId: string) => string | null;
-    /** A person's marks on turns, by trace, for the chip beside the prompt. */
     flags?: ReadonlyMap<string, TurnFlag>;
     emptyHint: string;
     totalRows?: number;
@@ -95,29 +91,20 @@
     pageSize?: number;
     onPageChange?: (pageIndex: number) => void;
     onPageSizeChange?: (pageSize: number) => void;
-    /** A page or sort change is reading new rows. The rows on screen stay,
-     *  dimmed, until the new ones land. */
     rowsLoading?: boolean;
     fullStatusCounts?: TurnStatusCounts;
     fullP95DurationMs?: number | null;
     search?: string;
     onSearchChange?: (search: string) => void;
-    /** What the Host column names a turn's host by. */
     hostLabel: (row: TurnRow) => string;
-    /** Adds a Member column: who ran each turn, for an organization's listing. */
     showUser?: boolean;
-    /** The Host filter's choices; the menu shows only when turns ran on more than one host. */
     hostChoices?: TurnHostChoice[];
     hostFilter?: string | null;
     onHostFilterChange?: (hostId: string | null | undefined) => void;
-    /** The Member filter's choices, for an organization's listing. */
     userChoices?: TurnUserChoice[];
-    /** The chosen member's user id; absent for every member. */
     userFilter?: string | null;
     onUserFilterChange?: (userId: string | undefined) => void;
-    /** The host is pulling turns other hosts ran: rows may still arrive. */
     pulling?: boolean;
-    /** Why the last pull of other hosts' turns failed. */
     pullError?: string | null;
   }
 
@@ -164,9 +151,6 @@
   const serverPaged = $derived(totalRows !== undefined);
 
   let collapsed = $state<Record<string, boolean>>({});
-  /** A session's turns are a bounded window, so a turn opened from anywhere but
-   *  a click on its own row — a deep link, the panel's turn stepper — can sit
-   *  below it. The list brings the open row back into view. */
   let listElement = $state<HTMLElement | null>(null);
   $effect(() => {
     const traceId = selectedTraceId;
@@ -187,8 +171,6 @@
     fullP95DurationMs !== undefined ? fullP95DurationMs : p95Duration(rows),
   );
 
-  // The clock column names two different instants once a listing straddles a
-  // day, so the rows say which day they are on.
   const spansDays = $derived(
     spansMultipleDays(rows.map((row) => row.startedAt)),
   );
@@ -207,10 +189,6 @@
     { key: "costUsd", label: "Cost", align: "end" },
     { key: "tokens", label: "Tokens", align: "end" },
   ];
-  // Default widths, in pixels and including the cell's own padding, sized from
-  // what each column holds: a wall-clock instant with its day, a task title or
-  // a short session id, a model name, and measures no wider than their widest
-  // value. They are only defaults — every column is resizable.
   const WIDTHS = {
     startedAt: 148,
     prompt: 360,
@@ -223,14 +201,6 @@
     tokens: 96,
   } satisfies Record<TurnSortKey, number>;
 
-  /** The leftover width goes to the prompt, which is the column worth reading
-   *  in place. Left to the browser it pools between the ids and the measures,
-   *  which is how a truncated prompt ends up beside four columns of blank.
-   *
-   *  `width:100%` claims the slack and `max-width:0` stops the prompt's own
-   *  length from sizing the table instead — the two together are what make a
-   *  cell truncate rather than scroll. Drag the prompt and it stops absorbing
-   *  the slack: a width the reader set is theirs. */
   function trackStyle(key: TurnSortKey, sizePx: number): string {
     return key === "prompt" && !isColumnResized(dataTable, "prompt")
       ? `min-width:${sizePx}px;width:100%;max-width:0`
@@ -341,10 +311,6 @@
         return [{ id: sort.key, desc: sort.dir === "desc" }];
       },
     },
-    // The listing is always sorted by something: the parent holds one sort key
-    // and one direction, and there is no "unsorted" turn order to return to.
-    // With removal enabled, the third state is an empty sorting array this
-    // component cannot express, so a header stopped toggling after one click.
     enableSortingRemoval: false,
     onSortingChange: (updater) => {
       const next = functionalUpdate(updater, [
@@ -379,8 +345,6 @@
     return HEADS.find((candidate) => candidate.key === columnId) ?? HEADS[0];
   }
 
-  /** A click that ends a drag-select is the reader finishing a selection, not
-   *  asking for the turn. */
   function activate(row: TurnRow): void {
     if (hasTextSelection()) return;
     onOpenTurn(row);
@@ -417,15 +381,11 @@
     return () => column.toggleVisibility(false);
   }
 
-  /** A finished turn slower than 95% of the turns in the range. Its duration
-   *  reads amber, and says so on hover. */
   function isSlow(row: TurnRow): boolean {
     return p95 != null && row.durationMs != null && row.durationMs >= p95;
   }
 </script>
 
-<!-- One menu, the rail's Status menu in this band's pill: the three outcomes
-     and their counts, and a way back to every turn. -->
 {#snippet statusFilters()}
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
@@ -516,8 +476,6 @@
 
 {#snippet turnCell(row: TurnRow, columnId: string, indent: number)}
   {#if columnId === "startedAt"}
-    <!-- The status lane leads the time: a fixed slot, empty for a turn that
-         ended well, so the clocks line up on every row. -->
     {@const mark = turnStatusMark(row)}
     <span class="flex min-w-0 items-center gap-2" style="padding-left:{indent}px">
       <span class="flex w-4 shrink-0 justify-center">
@@ -535,8 +493,6 @@
       >
       {#if flag}
         {@const choice = flagChoice(flag.kind)}
-        <!-- The person's own mark, in the row: it is why the row is worth a
-             second look, and the query surface later filters on it. -->
         <span
           class="flex shrink-0 items-center gap-1 text-insights-table"
           style="color:{flagColor(flag.kind)}"
@@ -551,11 +507,6 @@
     {#if grouped}
       <span></span>
     {:else}
-      <!-- Text, not a link: the row is the target, and it opens the turn. A
-           session cell that was itself a button caught every click that landed
-           mid-row and opened the conversation instead. The way to the session
-           is the small control at the cell's edge, shown on hover and always
-           in the tab order, and the row's context menu. -->
       {@const label = sessionCellLabel(row, row.sessionId ? (sessionName?.(row.sessionId) ?? null) : null)}
       <span class="flex min-w-0 items-center gap-1">
         <span
@@ -582,8 +533,6 @@
       </span>
     {/if}
   {:else if columnId === "model"}
-    <!-- The model by its own name, behind its backend's logo. The recorded
-         id — what a query filters on — is the hover. -->
     <span class="flex min-w-0 items-center gap-1.5" title={row.model ?? undefined}>
       <ProviderMark mark={providerMark(row.provider)} size={12} />
       <span class="truncate text-insights-table text-muted-foreground"
@@ -600,7 +549,6 @@
     >
   {:else if columnId === "durationMs"}
     {#if isRunningTurn(row)}
-      <!-- A turn with no end is still running; its mark leads the row. -->
       <span class="block text-right text-insights-table text-muted-foreground">Running</span>
     {:else}
       {@const slow = isSlow(row)}
@@ -622,10 +570,6 @@
   {/if}
 {/snippet}
 
-<!-- One turn, listed flat or under its session. The turn open in the panel
-     takes a hairline outline in place of its own row rule: it says "this is the
-     one you are reading" without a fill that would read as selection. A row has
-     no tint: its status is the mark at the start of the Time column. -->
 {#snippet turnRow(row: TurnRow, indent: number)}
   {@const current = row.traceId === selectedTraceId}
   <Table.Row
@@ -693,11 +637,9 @@
     {#if pullError}
       <span class="shrink-0 text-insights-chrome text-muted-foreground" title={pullError}>Other hosts unavailable</span>
     {/if}
-    <!-- "All hosts" is the first choice, so one more is one host to narrow to. -->
     {#if hostChoices.length > 1 && onHostFilterChange}
       {@render hostMenu(onHostFilterChange)}
     {/if}
-    <!-- A chosen member stays offered when alone in the window, so the filter can be cleared. -->
     {#if onUserFilterChange && (userChoices.length > 0 || activeUser)}
       {@render userMenu(onUserFilterChange)}
     {/if}
@@ -764,8 +706,6 @@
           </Table.Row>
         {/each}
       </Table.Header>
-      <!-- The app disables selection at the root, so the rows opt back in: a
-           reader must be able to drag a prompt or an id out of the table. -->
       <Table.Body
         class={["select-text motion-safe:transition-opacity", rowsLoading && "opacity-60"]}
         aria-busy={rowsLoading}
@@ -817,18 +757,6 @@
               {/each}
             </Table.Row>
             {#if open}
-              <!-- An expanded session is bounded so it stays an entry in a list
-                   of sessions: three turns, five on a taller display, then
-                   the session scrolls in place under the
-                   app's standard thumb. Without it one long session pushes
-                   every other session off the screen.
-
-                   The turns are their own table inside one full-width cell,
-                   which is what lets them scroll at all — table rows cannot.
-                   The columns still line up because the inner table reserves a
-                   stable gutter and is drawn that much wider, so the thumb sits
-                   over the last cell's padding instead of narrowing the
-                   prompt. -->
               <Table.Row class="border-0 hover:bg-transparent">
                 <Table.Cell
                   colspan={Math.max(1, dataTable.getVisibleLeafColumns().length)}

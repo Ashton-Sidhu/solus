@@ -97,8 +97,7 @@ interface ComposerDraftSelection {
   readonly end: number;
 }
 
-// Keyed by draft so a caret move in one composer neither replaces another draft's caret
-// nor notifies its readers. Kept alive so the caret survives the composer unmounting.
+
 const composerDraftSelectionAtom = Atom.family((_draftKey: string) =>
   Atom.make<ComposerDraftSelection | null>(null).pipe(
     Atom.keepAlive,
@@ -107,8 +106,7 @@ const composerDraftSelectionAtom = Atom.family((_draftKey: string) =>
 );
 const NO_COMPOSER_DRAFT_SELECTION_ATOM = Atom.make<ComposerDraftSelection | null>(null);
 
-// Never persisted. One counter across drafts, so an editor moved between drafts never
-// sees a later reset numbered below one it already applied.
+
 let lastComposerDraftReset = 0;
 const composerDraftResetAtom = Atom.family((_draftKey: string) =>
   Atom.make(0).pipe(Atom.withLabel("mobile:composer-draft-reset")),
@@ -124,17 +122,9 @@ function markComposerDraftReset(draftKey: string): void {
   appAtomRegistry.set(composerDraftResetAtom(draftKey), nextComposerDraftReset());
 }
 
-/**
- * Raised when a draft's text is replaced outright (sent, discarded), or when the editor switches
- * drafts. iOS editor events read it synchronously, so an edit the editor made before applying the
- * reset cannot restore the text or land in the next draft. Android ignores it.
- */
 export function useComposerDraftResetGeneration(draftKey: string | null): () => number {
   const atom = draftKey === null ? NO_COMPOSER_DRAFT_RESET_ATOM : composerDraftResetAtom(draftKey);
-  // Subscribing re-renders the editor so it sends the reset even when the text did not change.
   useAtomValue(atom);
-  // The editor stays mounted across drafts (remounting drops the keyboard), so a switch takes a
-  // fresh generation; the selected draft's own, possibly older, stamp would move it backwards.
   const [selected, setSelected] = useState({ draftKey, generation: 0 });
   if (selected.draftKey !== draftKey) {
     setSelected({ draftKey, generation: nextComposerDraftReset() });
@@ -158,7 +148,6 @@ function matchingComposerDraftSelection(
   return { start: selection.start, end: selection.end };
 }
 
-/** Read the post-chip-insertion selection or the editor restores the pre-insert caret before the chip. */
 function readComposerDraftSelection(
   draftKey: string,
   text: string,
@@ -202,7 +191,6 @@ function mapCapturedRange(
   text: string,
 ): { start: number; end: number } | null {
   if (captured.text === text) return captured;
-  // A replaced selection is not safe to delete after edits; only a caret follows them.
   if (captured.start !== captured.end) return null;
   const previous = captured.text;
   const shared = Math.min(previous.length, text.length);
@@ -215,14 +203,12 @@ function mapCapturedRange(
   ) {
     suffix += 1;
   }
-  // Text typed at the caret lands after it, so the insertion stays before that text.
   if (captured.start <= prefix) return captured;
   if (captured.start < previous.length - suffix) return null;
   const caret = captured.start + text.length - previous.length;
   return { start: caret, end: caret };
 }
 
-/** Keep a caret after the insertion where it was, or the next keystroke lands before typed text. */
 function caretAfterInsertion(
   draftKey: string,
   previousText: string,
@@ -243,7 +229,6 @@ function contextInsertionRange(
   target?: ComposerDraftInsertion,
 ) {
   const captured = target ?? appAtomRegistry.get(composerDraftSelectionAtom(draftKey));
-  // Follow edits made during writes; append when an edit touched the captured range.
   const selection = captured ? mapCapturedRange(captured, draft.text) : null;
   const start = Math.max(0, Math.min(selection?.start ?? draft.text.length, draft.text.length));
   return { start, end: Math.max(start, Math.min(selection?.end ?? start, draft.text.length)) };
@@ -292,7 +277,6 @@ function withReferencedContextFiles(
       !previousIds.has(attachment.id) ||
       retainedIds.has(attachment.id),
   );
-  // Keep the array identity on plain text edits so attachment readers see no change.
   return {
     ...draft,
     text,
@@ -301,7 +285,6 @@ function withReferencedContextFiles(
   };
 }
 
-/** Retains file bytes while native text undo can restore their references. */
 export function createComposerDraftContextHistory() {
   const restoreContext = createComposerContextHistory();
   const files = new Map<
@@ -454,7 +437,6 @@ export interface ComposerDraft {
   readonly modelSelection?: ModelSelection;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
-  /** `/clear` armed this draft: its next message starts a fresh provider session. */
   readonly freshContext?: boolean;
   readonly workspaceSelection?: ComposerDraftWorkspaceSelection;
   readonly project?: ComposerDraftProject;
@@ -463,7 +445,6 @@ export interface ComposerDraft {
 export interface ComposerDraftProject {
   readonly environmentId: EnvironmentId;
   readonly projectId: ProjectId;
-  /** Undefined follows the folder. Null explicitly starts without a codebase. */
   readonly codebaseId?: string | null;
   readonly createdAt: string;
 }
@@ -483,16 +464,7 @@ export interface ComposerDraftWorkspaceSelection {
   readonly worktreePath: string | null;
   readonly startFromOrigin?: boolean;
   readonly pullRequestReference?: string;
-  /**
-   * Local mode chosen before refs named the current branch. It is never cleared when refs load:
-   * a local task runs on the checkout, so the draft keeps following it (a later checkout change
-   * included) until the user picks a branch, rather than pinning the first name refs reported.
-   */
   readonly followsCurrentCheckout?: boolean;
-  /**
-   * Tracked repositories a new worktree takes, by path. Absent until the user chooses, so the
-   * server's default applies.
-   */
   readonly repositories?: ReadonlyArray<string>;
 }
 
@@ -523,7 +495,6 @@ const ComposerDraftProjectSchema = Schema.Struct({
   createdAt: Schema.String,
 });
 
-// Recovery can exceed send limits; keep payloads reloadable and let send guards request trimming.
 const PersistedComposerContextSchema = Schema.Struct({
   version: Schema.Literal(1),
   records: ForwardCompatibleArray(ComposerContextRecord),
@@ -578,11 +549,6 @@ export const composerDraftsAtom = Atom.make<Record<string, ComposerDraft>>({}).p
   Atom.withLabel("mobile:composer-drafts"),
 );
 
-/**
- * Whether persisted drafts have merged in. Hydration starts with the app's
- * attachment upload worker; a failed load stays false until the next
- * `ensureComposerDraftsLoaded` caller retries it.
- */
 export const composerDraftsLoadedAtom = Atom.make(false).pipe(
   Atom.keepAlive,
   Atom.withLabel("mobile:composer-drafts-loaded"),
@@ -641,7 +607,6 @@ function attachmentContextRecord(
     mimeType: attachment.mimeType,
     sizeBytes: attachment.sizeBytes,
   };
-  // Document pickers label images as files; promote the record so every client can open them as images.
   return attachment.type === "image" || imageMimeType(attachment) !== null
     ? { ...common, kind: "image" as const }
     : { ...common, kind: "file" as const };
@@ -790,9 +755,7 @@ export function decodePersistedComposerState(value: unknown): {
             now,
           ),
         )
-        // Retain contentless drafts with import receipts to prevent re-importing native shares after restart.
         .filter(([, draft]) => !isEmptyDraft(draft) || (draft.importedShareIds?.length ?? 0) > 0)
-        // Queued-edit sessions are memory-only; persisted drafts would outlive their run association and become unreachable.
         .filter(([key]) => !isQueuedEditDraftKey(key)),
     ),
     stickyModelSelection: parsed.stickyModelSelection ?? null,
@@ -898,14 +861,11 @@ async function writePersistedComposerState(
   }
 }
 
-/** Propagates write failures so callers can decide whether to restart. */
 export async function flushComposerDrafts(): Promise<void> {
-  // Hydrate before writing or partial atom state would clobber persisted drafts.
   ensureComposerDraftsLoaded();
   if (loadPromise !== null) {
     await loadPromise;
   }
-  // Edits during writes schedule more debounces; drain until none remain.
   do {
     while (persistTimer !== null || persistRetryNeeded) {
       if (persistTimer !== null) clearTimeout(persistTimer);
@@ -923,7 +883,6 @@ export async function flushComposerDrafts(): Promise<void> {
         throw error;
       }
     }
-    // Draining includes fired debounce writes still awaiting hydration inside the queue.
     await persistenceQueue.run(() => Promise.resolve());
   } while (persistTimer !== null || persistRetryNeeded);
 }
@@ -1016,11 +975,9 @@ export async function releaseUnusedComposerAttachmentFiles(
     return;
   }
 
-  // Hydrate before scanning references; cold-start atoms would otherwise mark owned files unused.
   await waitForComposerDraftsLoaded();
   await flushComposerDrafts();
   if (!(await threadOutboxManager.load())) {
-    // Unreadable outbox stores may still own files; do not treat them as empty.
     return;
   }
   await flushThreadOutbox();
@@ -1055,7 +1012,6 @@ export async function releaseUnusedComposerAttachmentFiles(
 
   const { removePersistedComposerAttachmentFile } = await import("../lib/composerImages");
   for (const fileUri of candidates) {
-    // Re-check immediately before deletion; restores or edits can acquire ownership after scanning.
     if (
       isComposerAttachmentFileReferenced(fileUri) ||
       incomingShareFileUris.has(composerAttachmentFileReferenceKey(fileUri))
@@ -1075,7 +1031,6 @@ export async function releaseUnusedComposerAttachmentFiles(
         try {
           await releasePendingAttachmentUploads(environmentId, [attachmentId]);
         } catch (error) {
-          // The server expires pending uploads; local discard must survive disconnection or deletion failure.
           console.warn("[composer-attachments] could not remove pending upload", {
             environmentId,
             attachmentId,
@@ -1113,7 +1068,6 @@ export function schedulePersistComposerState(): void {
   }
   persistTimer = setTimeout(() => {
     persistTimer = null;
-    // Enqueue before awaiting hydration so flushComposerDrafts cannot drain ahead of this write.
     void persistenceQueue.run(async () => {
       try {
         await waitForComposerDraftsLoaded();
@@ -1123,7 +1077,6 @@ export function schedulePersistComposerState(): void {
         );
         persistRetryNeeded = false;
       } catch (error) {
-        // Failed debounces leave no timer; final flush must retry after reading persisted ownership.
         persistRetryNeeded = true;
         console.warn("[composer-drafts] failed to persist drafts", error);
       }
@@ -1226,7 +1179,6 @@ export async function archiveCloudComposerDrafts(
   }
   appAtomRegistry.set(composerDraftsAtom, remaining);
   appAtomRegistry.set(composerCloudDraftsAtom, {
-    // Retain the owner through removal so cold-start cleanup can retry before another account activates.
     accountId: owner,
     signedOut: {
       ...cloud.signedOut,
@@ -1247,7 +1199,6 @@ function sameDraftAttachmentIds(
   );
 }
 
-/** An in-flight delivery can finish after sign-out took its snapshot. */
 export async function removeDeliveredCloudQueuedMessage(
   message: QueuedThreadMessage,
 ): Promise<void> {
@@ -1321,7 +1272,6 @@ export async function removeDeliveredCloudQueuedMessage(
   try {
     await flushComposerDrafts();
   } catch (error) {
-    // Keep archive updates pending after failure; live outbox removal can still require a later successful flush.
     schedulePersistComposerState();
     throw error;
   }
@@ -1357,7 +1307,6 @@ export async function restoreCloudComposerDrafts(accountId: string): Promise<voi
                 draft.context,
                 existing.context,
               ),
-              // A concurrent import must not lose files, even above the send limit.
               attachments: [
                 ...existing.attachments,
                 ...draft.attachments.filter((attachment) => !attachmentIds.has(attachment.id)),
@@ -1436,7 +1385,6 @@ export function appendComposerDraftText(draftKey: string, value: string): void {
   });
 }
 
-// Pasted images all share one name, so an image's bytes decide whether it is a repeat.
 function isSameAttachment(a: DraftComposerAttachment, b: DraftComposerAttachment): boolean {
   if (a.mimeType !== b.mimeType || a.sizeBytes !== b.sizeBytes || a.name !== b.name) return false;
   if (a.type !== "image" || b.type !== "image") return true;
@@ -1446,10 +1394,6 @@ function isSameAttachment(a: DraftComposerAttachment, b: DraftComposerAttachment
   return a.dataUrl === b.dataUrl && a.fileUri === b.fileUri;
 }
 
-/**
- * Restore puts back attachments after failed sends, so it skips the duplicate check and the caps.
- * Returns how many attachments the caps rejected.
- */
 export function appendComposerDraftAttachments(
   draftKey: string,
   incoming: ReadonlyArray<DraftComposerAttachment>,
@@ -1558,7 +1502,6 @@ export function replaceComposerDraftAttachments(
   );
 }
 
-/** Keep the chip and attachment position. A new file ID prevents reuse of the old upload. */
 export function replaceComposerDraftImage(
   draftKey: string,
   original: DraftComposerAttachment,
@@ -1661,14 +1604,12 @@ export function updateComposerDraftSettings(
   });
 }
 
-/** Lets the thread's model show again once the server accepted this exact pick. */
 export function releaseComposerDraftModelSelection(
   draftKey: string,
   modelSelection: ModelSelection,
 ): void {
   updateComposerDrafts((current) => {
     const existing = current[draftKey];
-    // A newer pick, even of the same model, is still waiting for its own reply.
     if (existing?.modelSelection !== modelSelection) return current;
     const { modelSelection: _modelSelection, ...draft } = existing;
     return withComposerDraft(current, draftKey, draft);
@@ -1711,9 +1652,7 @@ export function subscribeComposerDraftModelReconciliation(input: {
       const thread = get(input.threadShellAtom(ref));
       if (!thread || !draftModelPickMatchesThread(draft.modelSelection, thread.modelSelection))
         continue;
-      // The pick can match an old model while an earlier pick in flight still replaces it.
       if (get(input.pendingThreadIdsAtom(ref.environmentId)).has(ref.threadId)) continue;
-      // Status and selection must come from the same emission; derived atoms can update apart.
       const shell = AsyncResult.getOrElse(get(input.shellStateAtom(ref.environmentId)), () => null);
       if (shell?.status !== "live") continue;
       const authoritativeThread = Option.getOrNull(shell.snapshot)?.threads.find(
@@ -1871,10 +1810,6 @@ export function mergeComposerDraftContentState(
   }
   return {
     ...current,
-    // The composer shows non-image files only as inline chips, so a shared file
-    // merged without one would be attached but invisible until sent. Other
-    // merges carry their own text, and appending chips to it would defeat
-    // mergeComposerDraftText's duplicate check on a retried merge.
     [draftKey]: restoreMissingComposerFileReferences(
       {
         ...existing,
@@ -1888,7 +1823,6 @@ export function mergeComposerDraftContentState(
   };
 }
 
-/** Persists before the share inbox item can be acknowledged. */
 export async function mergeComposerDraftContent(
   draftKey: string,
   content: ComposerDraftContent,
@@ -1913,7 +1847,6 @@ export async function mergeComposerDraftContent(
     (attachment) =>
       !currentAttachmentIds.has(attachment.id) && !nextAttachmentIds.has(attachment.id),
   ).length;
-  // Publish content and receipt before awaiting disk; concurrent typing then preserves the receipt in later serialized writes.
   if (next !== current) {
     appAtomRegistry.set(composerDraftsAtom, next);
   }
@@ -1937,7 +1870,6 @@ export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): bool
   );
 }
 
-/** Restore untouched drafts exactly; after concurrent edits, remove only merged text and attachments. */
 export function undoComposerDraftMergeState(
   current: Record<string, ComposerDraft>,
   draftKey: string,
@@ -2019,7 +1951,6 @@ export function clearComposerDraftContent(
   options?: {
     readonly clearModelSelection?: boolean;
     readonly clearWorkspaceSelection?: boolean;
-    // Defer sweeping during enqueue; rollback can briefly remove ownership before restoring attachments.
     readonly deferAttachmentCleanup?: boolean;
   },
 ): void {
@@ -2097,12 +2028,10 @@ export function retargetNewTaskDraft(
       };
     }
     const { workspaceSelection, ...retained } = normalizeDraft(existing);
-    // The PR checkout is recreated on the target machine, so only the old local path is dropped.
     const keptWorkspaceSelection =
       options?.keepPullRequestWorkspace && workspaceSelection?.pullRequestReference !== undefined
         ? { ...workspaceSelection, worktreePath: null }
         : undefined;
-    // Keep bytes across environment moves but drop server-specific upload stamps.
     const attachments = retained.attachments.map((attachment) =>
       attachment.uploadEnvironmentId !== undefined &&
       attachment.uploadEnvironmentId !== project.environmentId
@@ -2124,7 +2053,6 @@ export function retargetNewTaskDraft(
   });
 }
 
-/** Retargets a saved draft after loading. Returns false if absent or cancelled before the write. */
 export async function retargetSavedNewTaskDraft(
   draftKey: string,
   project: DraftProjectTarget,
@@ -2165,7 +2093,6 @@ export async function clearComposerDraftsEnvironment(environmentId: EnvironmentI
   const removedAttachments = Object.entries(current)
     .filter(([draftKey]) => next[draftKey] === undefined)
     .flatMap(([, draft]) => draft.attachments);
-  // Keys with no stored draft yet (an empty thread composer) can still have a pick running.
   const environmentPrefix = `${environmentId}:`;
   abortComposerDraftOperationsWhere(
     (draftKey) =>

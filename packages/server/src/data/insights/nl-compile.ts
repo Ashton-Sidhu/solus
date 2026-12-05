@@ -1,13 +1,9 @@
 import type { MetricsNlCompileResult, MetricsSqlValidation } from '@solus/contracts/observability-types'
 import { schemaForPrompt } from './field-registry'
 
-// ─── NL → SQL compile ───
-//
-// Compiles a user question to SQLite SQL over the generated views — an existing,
-// deeply-trained language, never a bespoke grammar. Generation runs as an
-// ephemeral agent (service solus.insights) supplied by the caller; this module
-// owns the prompt, the fence stripping, and the execute-and-retry loop. The
-// result lands in the SQL editor visible and editable — not behind a curtain.
+
+
+
 
 const MAX_ATTEMPTS = 3
 
@@ -53,12 +49,10 @@ Schema:
 `
 
 export interface NlCompileDeps {
-  /** One ephemeral agent generation; receives the full prompt for the attempt. */
   generate(prompt: string): Promise<string>
   validate(sql: string): MetricsSqlValidation
 }
 
-/** Strips markdown fences and surrounding prose the model may still emit. */
 export function extractSql(output: string): string {
   const fenced = output.match(/```(?:sql)?\s*\n([\s\S]*?)```/i)
   return (fenced ? fenced[1] : output).trim()
@@ -74,7 +68,6 @@ export function nlCompileSystemPrompt(): string {
   return NL_COMPILE_SYSTEM_PROMPT + schemaForPrompt()
 }
 
-/** Generate → validate → on SQLite error, retry with the error text (bounded). */
 export async function compileNlToSql(question: string, deps: NlCompileDeps): Promise<MetricsNlCompileResult> {
   let sql = ''
   let error = ''

@@ -74,20 +74,15 @@ function Picker({
   const modelId = queuedModel ? queuedModel.modelConfig.modelId : meta.run.model;
   const draft = useComposerDraft(params.draftKey);
   const { controller } = store;
-  // The project folder names the provider settings. The path of a task folder names no project (docs/plans/codebases.md §7).
   const cwd = isTaskFolderPath(meta.run.workingDirectory)
     ? meta.run.projectRoot
     : meta.run.workingDirectory;
   const host = useModelPickerHost(params.environmentId, cwd);
-  // A phone offers what it can use: an agent missing for any reason other than
-  // this person's connection is left out, unless the session already runs it.
   const agents = (host.agents ?? meta.runOptions.agents ?? []).filter(
     (agent) =>
       isModelPickerAgentVisible(agent.id, __DEV__) && !controller.policy.providerDenial(agent.id) &&
       (agent.available !== false || needsOnlyConnection(agent) || agent.id === provider),
   );
-  // Not connected here: its models stay selectable, and the section offers the
-  // seat sign-in `/login` runs, shown in the conversation (design E2).
   const connectAction = (agentId: string) => {
     const seat = seatProviderSchema.safeParse(agentId);
     if (!seat.success || !controller.mayDrive) return undefined;

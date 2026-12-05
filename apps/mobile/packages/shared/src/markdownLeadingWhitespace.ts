@@ -20,13 +20,11 @@ interface MarkdownNode {
 type Container =
   | { readonly kind: "quote" }
   | { readonly kind: "item"; readonly node: MarkdownNode; indent?: number | null }
-  // Recovered list content starts past the item's indentation, so its lines measure from there.
   | { readonly kind: "indent"; readonly indent: number };
 
 interface Cursor {
   offset: number;
   column: number;
-  /** The character at `offset` is a tab whose first columns are already taken. */
   insideTab: boolean;
 }
 
@@ -36,7 +34,6 @@ interface Source {
 }
 
 const LINE_ENDING = /\r\n|\r|\n/g;
-// Whitespace at a line start, or past a quote marker and its one optional space.
 const MAY_KEEP_WHITESPACE = /(?:^|[\r\n])[ \t]|>(?:\t|[ \t]{2})/;
 const LIST_MARKER = /[-*+]|\d{1,9}[.)]/y;
 const INLINE_CONTAINERS = new Set(["emphasis", "strong", "delete", "link", "linkReference"]);
@@ -51,7 +48,6 @@ function columnAt(source: Source, line: number, offset: number): number {
   return column;
 }
 
-/** Moves `width` columns through spaces and tabs, splitting a tab where it must. */
 function skipColumns(source: Source, cursor: Cursor, width: number): boolean {
   let left = width;
   while (left > 0) {
@@ -71,10 +67,6 @@ function skipColumns(source: Source, cursor: Cursor, width: number): boolean {
   return true;
 }
 
-/**
- * Where the item's content starts on its own first line, and its column, measured from the marker
- * as CommonMark does. A task's checkbox is content, whatever GFM makes the paragraph's position.
- */
 function itemContent(source: Source, item: MarkdownNode): Cursor | undefined {
   const start = item.position?.start;
   if (start?.offset === undefined) return undefined;
@@ -95,13 +87,11 @@ function itemContent(source: Source, item: MarkdownNode): Cursor | undefined {
   }
   const blankLine = offset >= source.text.length || /[\r\n]/.test(source.text[offset]!);
   if (!blankLine && column - cursor.column <= 4) return { offset, column, insideTab: false };
-  // A blank first line, or code after five or more columns, starts one column past the marker.
   if (blankLine) return { ...cursor, column: cursor.column + 1 };
   skipColumns(source, cursor, 1);
   return cursor;
 }
 
-/** The end of the container markers and indentation on `line`, or nothing for a lazy line. */
 function containerEnd(
   source: Source,
   line: number,
@@ -112,7 +102,6 @@ function containerEnd(
   for (let index = 0; index < depth; index++) {
     const container = chain[index]!;
     if (container.kind === "quote") {
-      // Up to three columns of indentation, the marker, then one optional space.
       const indentation = { ...cursor };
       while (isBlank(source.text[cursor.offset]) && skipColumns(source, cursor, 1)) {
         if (cursor.column - indentation.column > 3) return undefined;
@@ -136,7 +125,6 @@ function containerEnd(
   return cursor;
 }
 
-/** The columns an item's continuation lines need past its parent's own markers. */
 function itemIndent(
   source: Source,
   chain: readonly Container[],
@@ -153,7 +141,6 @@ function itemIndent(
   return item.indent ?? undefined;
 }
 
-/** The spaces and tabs typed on `line` that CommonMark drops, past what is structure. */
 function typedWhitespace(
   source: Source,
   line: number,
@@ -168,7 +155,6 @@ function typedWhitespace(
   else while (isBlank(source.text[end])) end++;
   const typed = source.text.slice(cursor.offset, end);
   if (end <= cursor.offset || !/^[ \t]+$/.test(typed)) return "";
-  // A tab split by the container keeps the columns left of it, as spaces.
   return cursor.insideTab
     ? " ".repeat(nextTabStop(cursor.column) - cursor.column) + typed.slice(1)
     : typed;
@@ -178,8 +164,6 @@ function whitespaceNode(value: string): MarkdownNode {
   return {
     type: "text",
     value,
-    // Converting to HTML trims a whitespace-only text, and the first text after a line break;
-    // the empty text takes that trim.
     data: {
       hName: "span",
       hProperties: { dataLeadingWhitespace: "" },
@@ -191,25 +175,21 @@ function whitespaceNode(value: string): MarkdownNode {
   };
 }
 
-/** Whether `node` starts with a space, tab or line ending, which a line start drops or hides. */
 function startsBlank(node: MarkdownNode): boolean {
   if (typeof node.value === "string") return /^[ \t\r\n]/.test(node.value);
   const first = node.children?.[0];
   return first !== undefined && startsBlank(first);
 }
 
-// Split or trimmed texts drop their position: nothing later reads a text node's.
 function withValue({ position: _position, ...text }: MarkdownNode, value: string): MarkdownNode {
   return { ...text, value };
 }
 
-/** `node` with the start trim that converting to HTML gives whatever follows a line break. */
 function trimmedAfterBreak(node: MarkdownNode): MarkdownNode {
   const value = node.value ?? "";
   if (node.type === "text" && /^[ \t]/.test(value)) {
     return withValue(node, value.replace(/^[ \t]+/, ""));
   }
-  // Code turns its line endings into spaces first.
   if (node.type === "inlineCode" && /^[ \t\r\n]/.test(value)) {
     return { ...node, value: value.replace(/^(?:[ \t]|\r?\n|\r)+/, "") };
   }
@@ -220,11 +200,6 @@ function trimmedAfterBreak(node: MarkdownNode): MarkdownNode {
   return node;
 }
 
-/**
- * Converting to HTML trims the start of the node after a line break, and the span now takes that
- * place, so the node after the span gets the same trim. A line whose content still starts with
- * whitespace, which the browser hides at a line start, keeps no span, so it shows as without one.
- */
 function settle(children: MarkdownNode[], at: number, afterBreak: boolean): void {
   if (afterBreak && children[at + 1]) children[at + 1] = trimmedAfterBreak(children[at + 1]!);
   let index = at + 1;
@@ -248,13 +223,11 @@ function restoreParagraph(
     inserted.add(node);
     return node;
   };
-  // Nodes a plugin made without a position follow on from their siblings.
   let line = start.line;
 
   const split = (text: MarkdownNode): MarkdownNode[] => {
     const value = text.value ?? "";
     const endings = [...value.matchAll(LINE_ENDING)];
-    // A character reference such as `&#10;` adds a line ending the source does not have.
     if (
       endings.length === 0 ||
       (text.position && text.position.end.line - text.position.start.line !== endings.length)
@@ -294,7 +267,6 @@ function restoreParagraph(
       }
       line = child.position?.end.line ?? line;
     }
-    // From the end, so settling one span leaves the earlier ones' places as they are.
     for (let index = children.length - 1; index >= 0; index--) {
       if (inserted.has(children[index]!)) settle(children, index, true);
     }
@@ -309,7 +281,6 @@ function restoreParagraph(
   }
 }
 
-// The alert plugin reads the marker from the first text, and drops the marker's line.
 function startsWithAlertMarker(paragraph: MarkdownNode): boolean {
   const first = paragraph.children?.[0];
   return first?.type === "text" && GITHUB_ALERT_MARKER.test(first.value ?? "");
@@ -325,7 +296,6 @@ function visit(
     restoreParagraph(source, node, chain, firstInQuote && startsWithAlertMarker(node));
     return;
   }
-  // Other containers, such as footnote definitions, keep CommonMark's reading.
   const inner =
     node.type === "root" || node.type === "list"
       ? chain
@@ -340,12 +310,6 @@ function visit(
   );
 }
 
-/**
- * CommonMark drops the spaces and tabs at the start of each line of a paragraph. This puts back
- * what was typed past the structure CommonMark reads, such as a list item's indentation or a
- * quote's marker, in spans the stylesheet keeps whitespace in. `source` is the text the node's
- * offsets point into; `indent` is how far its lines are already indented.
- */
 export function keepLeadingWhitespace(
   node: { readonly type: string; readonly children?: readonly object[] | undefined },
   source: string,
@@ -361,10 +325,6 @@ export function keepLeadingWhitespace(
 
 const enabledProcessors = new WeakSet<object>();
 
-/**
- * Opts a processor in. User messages use it so the sent bubble shows each line as it was typed
- * and the agent received it; agent replies and files keep CommonMark's reading.
- */
 export function remarkEnableLeadingWhitespace(this: object): undefined {
   enabledProcessors.add(this);
 }
@@ -373,7 +333,6 @@ export function keepsLeadingWhitespace(processor: object): boolean {
   return enabledProcessors.has(processor);
 }
 
-/** Sits before plugins that split text without positions, and before list recovery. */
 export function remarkKeepLeadingWhitespace(this: object): Transformer<Root> {
   return (tree, file) => {
     if (enabledProcessors.has(this)) keepLeadingWhitespace(tree, String(file));

@@ -1,7 +1,6 @@
 import type { ContinueBlock } from "@solus-mobile/features/conversation/lib/session-continuation";
 import type { useGT } from "gt-react-native";
 
-/** Why the session cannot continue on another host now, in words. */
 export function continueBlockText(block: ContinueBlock, gt: ReturnType<typeof useGT>): string {
   switch (block.kind) {
     case "pending":
@@ -15,7 +14,6 @@ export function continueBlockText(block: ContinueBlock, gt: ReturnType<typeof us
   }
 }
 
-/** The note under the hosts when the session works in a shared checkout: its other changed files stay on its host. Null when none stay. */
 export function stayingChangedFilesText(count: number, gt: ReturnType<typeof useGT>): string | null {
   if (count <= 0) return null;
   return count === 1 ? gt("1 other changed file stays here.") : gt("{count} other changed files stay here.", { count });

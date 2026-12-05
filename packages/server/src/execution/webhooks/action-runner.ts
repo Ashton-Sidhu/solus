@@ -14,42 +14,26 @@ import { emitWebhookDelivery } from './webhook-events'
 
 const log = createLogger('webhooks', 'action-runner.ts')
 
-/**
- * The actions of one delivery (docs/plans/webhooks.md §3.1, §3.2): each action
- * tests its own filters, renders its own template, and runs in parallel with the
- * others. One failed action does not stop the others. Every action runs as the
- * webhook's owner; the sender is not a person in Solus.
- */
 
 export type SessionState = 'active' | 'archived' | 'missing'
 
 export interface WebhookActionDeps {
-  /** The person the webhook runs as. Throws when the owner cannot work unattended (a guest). */
   actorFor(webhook: WebhookRecord): Actor
-  /** `start_session`: a new unattended session (`PromptDispatch.startUnattendedSession`). */
   startSession(request: {
     prompt: string
     action: Extract<WebhookAction, { type: 'start_session' }>
     actor: Actor
-    /** The webhook and the delivery that start the session, which its record names. */
     webhookId: string
     deliveryId: string
-    /** The webhook's organization: its policies govern the session (plans/030). */
     organizationId: string
   }): Promise<{ sessionId: string }>
-  /** `send_to_session`: `PromptDispatch.promptSession(…, 'queue', { actor })`. */
   sendToSession(sessionId: string, prompt: string, actor: Actor): Promise<{ disposition: 'started' | 'steered' | 'queued' | 'duplicate' }>
-  /** Whether a `send_to_session` target can take a prompt: it exists, and the owner did not archive it. */
   sessionState(sessionId: string, webhook: WebhookRecord): Promise<SessionState>
-  /** `run_automation`: `triggerAutomationRun(automation, { context })`; `busy` while a run is active (§3.2). */
   runAutomation(automationId: string, context: string, actor: Actor): Promise<{ status: 'started'; runId: string } | { status: 'busy' }>
-  /** `call_app`: one call of an app's mutation with the request as its input (docs/plans/apps.md §8). */
   callApp(request: { appId: string; operation: string; data: WebhookRequestData; webhookId: string }): Promise<void>
-  /** An organization admin paused this webhook: Replay refuses it (§3.3). */
   isPausedByAdmin(webhookId: string): boolean
 }
 
-/** One action's filter results and prompt, before it runs. */
 function planAction(action: WebhookAction, data: WebhookRequestData, tag: string, onlyActionId: string | undefined): WebhookActionResult {
   const { matched, results } = evaluateFilters(data, action.filters)
   const result: WebhookActionResult = { actionId: action.id, type: action.type, status: 'skipped', filters: results, missing: [] }
@@ -60,7 +44,6 @@ function planAction(action: WebhookAction, data: WebhookRequestData, tag: string
   return { ...result, status: 'matched', prompt: rendered.text, missing: rendered.missing }
 }
 
-/** The text an agent reads: what the tags mean, which webhook sent it, then the rendered template. */
 function promptFor(webhook: WebhookRecord, deliveryId: string, tag: string, rendered: string): string {
   return `${promptPreamble(tag)}\nWebhook: ${webhook.name} (delivery ${deliveryId})\n\n${rendered}`
 }
@@ -70,7 +53,6 @@ export interface DeliveryVerdict {
   reason: string | null
 }
 
-/** The outcome of a delivery from its action results (plan §3.3). */
 export function deliveryOutcome(results: WebhookActionResult[]): DeliveryVerdict {
   const ran = results.filter((result) => result.status !== 'skipped')
   if (!ran.length) return { outcome: 'filtered', reason: 'No action matched.' }
@@ -105,7 +87,6 @@ export function createWebhookActionRunner(deps: WebhookActionDeps) {
     }
   }
 
-  /** Runs the actions of a logged delivery and records their results. Never throws. */
   async function runDelivery(delivery: AcceptedDelivery, onlyActionId?: string): Promise<WebhookActionResult[]> {
     const { webhook, deliveryId, data } = delivery
     const tag = deliveryTag()
@@ -143,11 +124,6 @@ export function createWebhookActionRunner(deps: WebhookActionDeps) {
     return results
   }
 
-  /**
-   * Runs a stored delivery again (plan §3.3), for all actions or for one. It skips
-   * verification and both duplicate checks, and the log marks it as a replay. A
-   * paused webhook refuses it.
-   */
   async function replay(webhook: WebhookRecord, deliveryId: string, actionId?: string): Promise<WebhookDeliverySummary> {
     if (!webhook.enabled || deps.isPausedByAdmin(webhook.id)) throw new Error('This webhook is paused. Resume it to replay a delivery.')
     const original = await readDelivery(deliveryId)
@@ -175,7 +151,6 @@ export function createWebhookActionRunner(deps: WebhookActionDeps) {
     return summaryOf(replayed)
   }
 
-  /** A dry run (plan §3.3): filter results and rendered prompts. It starts nothing and stores nothing. */
   function dryRun(actions: WebhookAction[], data: WebhookRequestData): WebhookActionResult[] {
     const tag = deliveryTag()
     return actions.map((action) => planAction(action, data, tag, undefined))

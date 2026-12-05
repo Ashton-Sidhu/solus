@@ -6,7 +6,6 @@ import type {
 
 type Route = StackNavigationState<ParamListBase>["routes"][number];
 
-/** Keep the presenting history mounted while modal routes cover the whole workspace. */
 export function projectStackPresentation(
   state: StackNavigationState<ParamListBase>,
   isOverlay: (route: Route) => boolean,
@@ -18,21 +17,18 @@ export function projectStackPresentation(
   };
 }
 
-/** Project one router history into native columns and a modal presentation stack. */
 export function projectWorkspaceStack(
   state: StackNavigationState<ParamListBase>,
   isOverlay: (route: Route) => boolean,
 ) {
   const { workspace: workspaceRoutes, overlays } = projectStackPresentation(state, isOverlay);
   const primary = workspaceRoutes.find((route) => route.name === "Home");
-  // The Settings tab's route only selects what Home shows; its pages are the detail.
   const detail = workspaceRoutes.filter(
     (route) => route.name !== "Home" && route.name !== "Settings",
   );
   return { primary, detail, overlays };
 }
 
-/** Native callbacks can arrive after a JS pop or replace; those must not pop the next screen. */
 export function nativeWorkspacePopCount(
   state: Pick<NavigationState, "index" | "routes">,
   dismissedKey: string,
@@ -41,7 +37,6 @@ export function nativeWorkspacePopCount(
   return index <= 0 || index > state.index ? 0 : state.index - index + 1;
 }
 
-/** POP counts backwards from its source, so dismiss a group from the active descendant. */
 export function nativeWorkspacePopAction(
   state: Pick<NavigationState, "key" | "index" | "routes">,
   dismissedKey: string,
@@ -57,7 +52,6 @@ export function nativeWorkspacePopAction(
     : null;
 }
 
-/** A native card pop must preserve pushes made before its completion event reaches JS. */
 export function nativeStackPopAction(
   state: Pick<NavigationState, "key" | "index" | "routes">,
   dismissedKey: string,
@@ -68,7 +62,6 @@ export function nativeStackPopAction(
     destinationKey === undefined
       ? sourceIndex - 1
       : state.routes.findIndex((route) => route.key === destinationKey);
-  // Home's screen draws the Settings list, so going back to it from a Settings page stops there.
   if (destinationIndex >= 0 && state.routes[destinationIndex + 1]?.name === "Settings")
     destinationIndex += 1;
   if (
@@ -87,19 +80,12 @@ export function nativeStackPopAction(
   };
 }
 
-/** The column UIKit shows while a split is collapsed, and the active detail it began removing. */
 export interface CollapsedSplitColumn {
   readonly visible: "primary" | "secondary";
   readonly leaving: string | null;
-  /** Back reveals another screen; a full-screen presentation covers the detail without one. */
   readonly revealed?: boolean;
 }
 
-/**
- * A collapsed split nests the detail column's navigation controller in the list column's. Back
- * from the detail root pops that controller whole, so no screen leaves its own stack or reports a
- * dismissal: the list appearing after the active detail began leaving is the only sign of it.
- */
 export function collapsedSplitTransition(
   column: CollapsedSplitColumn,
   event: {
@@ -114,7 +100,6 @@ export function collapsedSplitTransition(
 } {
   switch (event.type) {
     case "willDisappear":
-      // JS pushes, pops, and presentations have already moved the router past this screen.
       return {
         column:
           state.index > 0 && state.routes[state.index]?.key === event.key
@@ -123,7 +108,6 @@ export function collapsedSplitTransition(
         pop: null,
       };
     case "willAppear":
-      // A cancelled swipe, or an expansion that keeps the detail on screen.
       if (column.leaving === event.key) return { column: { ...column, leaving: null }, pop: null };
       return { column: column.leaving ? { ...column, revealed: true } : column, pop: null };
     case "didDisappear":
@@ -155,7 +139,6 @@ export function partitionStackPresentations<T>(
   return groups;
 }
 
-/** Keep outgoing screens in place until dismissal; Fabric moves enqueue native pop/push operations. */
 export function reconcileStackScreens<T extends { readonly key: string }>(
   previous: readonly T[],
   current: readonly T[],
@@ -171,7 +154,6 @@ export function reconcileStackScreens<T extends { readonly key: string }>(
   return screens;
 }
 
-/** Whether a route is presented over the stack (a sheet or modal) rather than pushed. */
 export function isPresentedRoute(options: { readonly presentation?: string } | undefined) {
   const presentation = options?.presentation;
   return presentation !== undefined && presentation !== "card";

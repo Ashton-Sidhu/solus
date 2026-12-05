@@ -13,7 +13,6 @@
   const thoughts = $derived(message.thoughts ?? []);
   const preview = $derived(thoughtSummary(thoughts.find((text) => text.trim()) ?? ""));
 
-  // No refocus: opening a thought means the user wants to read it.
   function toggle(): void {
     view.expanded = !view.expanded;
   }
@@ -21,8 +20,6 @@
 
 {#snippet previewText()}{preview}{/snippet}
 
-<!-- `activity-host` opts this row out of the transcript's paint containment,
-     which would otherwise clip the row's rounded chassis flat. -->
 <div class="activity-host {skipMotion ? '' : 'animate-msg-in-side'}">
   <ActivityRow
     expanded={view.expanded}

@@ -1,12 +1,6 @@
 <script lang="ts">
   import { machineMatches, tileFill, type FleetMachine, type TileColorMode } from "./lib/fleet-model";
 
-  /** One host as one square, for a zone with more hosts than cards fit. A
-   *  stopped host is an outline, and a problem keeps its color in every mode.
-   *  Every tile is one square: the zone's summary row above the tiles counts each
-   *  state with an icon, and each tile names its state to the pointer and to
-   *  assistive tech, so the state is never in the color alone. A click selects it, a click on the selected tile opens
-   *  it, and Shift-click picks it. */
   interface Props {
     machine: FleetMachine;
     colorMode: TileColorMode;
@@ -15,9 +9,7 @@
     isFocused: boolean;
     isSelected: boolean;
     isPicked: boolean;
-    /** The one host of the map that Tab reaches. */
     isCurrent: boolean;
-    /** While a handle is dragged over it: whether the drop would introduce. */
     dropState: "ok" | "no" | null;
     onPoint: (serverId: string | null) => void;
     onSelect: (serverId: string, isAdding: boolean) => void;

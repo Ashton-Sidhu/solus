@@ -4,16 +4,7 @@
   import type { AutomationRunPoint } from "@solus/contracts/types";
   import { runHealth, type HealthBar } from "./lib/automation-format";
 
-  /**
-   * An automation's recent runs, oldest to newest: one bar per run, its height
-   * the run's duration against the longest in the window, its colour how the
-   * run ended. Hovering a bar names when it ran, for how long, and the outcome.
-   *
-   * `full` is the detail page's graph with the success rate beside it;
-   * `compact` is the list row's glance, bars only.
-   */
   interface Props {
-    /** Newest first, the order the store keeps them in. */
     runs: readonly AutomationRunPoint[];
     variant?: "full" | "compact";
   }
@@ -22,7 +13,6 @@
 
   const health = $derived(runHealth(runs));
 
-  /** The status palette the rest of Solus uses, themed for light and dark. */
   const TONE_FILL = {
     success: "var(--solus-status-complete)",
     error: "var(--failure)",
@@ -64,7 +54,6 @@
             />
           {/each}
         </Svg>
-        <!-- Portalled and kept on screen: a list row clips its own overflow. -->
         <Tooltip.Root
           variant="none"
           portal

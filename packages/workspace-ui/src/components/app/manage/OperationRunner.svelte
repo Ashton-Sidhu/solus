@@ -12,25 +12,12 @@
   import StateIcon from "./StateIcon.svelte";
   import { hasSchema, jsonText, operationInput, runOperation, spanSummary } from "./lib/operations";
 
-  /**
-   * The request console of the Operations section (docs/plans/apps.md §9.2):
-   * one floating card that runs one operation as the app's UI does. The
-   * request column has the JSON input in the code editor, which starts from
-   * the operation's fields, completes them from its input schema, and marks
-   * a field or a value the schema does not take; then what it takes, and its
-   * facts as plain text. The response column, in the same card, has the
-   * state, the time, the value, and what the call waited for. Space, not
-   * rules, separates the groups. ⌘↵ runs it.
-   */
   interface Props {
     serverId: string;
     appId: string;
     operation: AppOperation;
-    /** Why the operation cannot run now; null when it can. */
     refusal: string | null;
-    /** Opens the calls of this operation in Activity; absent where no section can open. */
     onOpenActivity?: () => void;
-    /** What the person chose for agents, by operation. */
     agentSettings: AppOperationAgentSettings;
     agentAccess: boolean;
   }
@@ -41,7 +28,6 @@
   const inputFields = $derived(operationFields(operation.input));
   const outputFields = $derived(operation.output ? operationFields(operation.output) : []);
   const takesInput = $derived(inputFields === null || inputFields.length > 0);
-  // The form starts from the fields of the schema it opened with; another operation re-mounts the console.
   // svelte-ignore state_referenced_locally
   let inputText = $state(operationFields(operation.input)?.length === 0 ? "" : operationInputTemplate(operation.input));
   let isRunning = $state(false);
@@ -71,12 +57,10 @@
     } catch (cause) {
       outcome = { ok: false, error: cause instanceof Error ? cause.message : "The call failed.", durationMs: Date.now() - startedAt, summary: null };
     }
-    // The call log has the run: its own time, and what it waited for. A host that cannot say keeps the time of the round trip.
     try {
       const call = await appsStore.latestUiCall(hostId, id, name, startedAt - 1000);
       if (call) outcome = { ...outcome, durationMs: call.durationMs ?? outcome.durationMs, summary: spanSummary(call.spans) };
     } catch {
-      // The value is the answer; the line under it is extra.
     }
     response = outcome;
     isRunning = false;

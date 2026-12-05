@@ -7,11 +7,9 @@ import type { AcpSessionSetupResult } from './acp-protocol'
 
 const log = createLogger('AcpAgentReport', 'acp-agent-report.ts')
 
-/** A model the agent offers this account: the `model` option of `session/new`. */
 export interface ReportedModel {
   id: string
   label: string
-  /** The efforts the agent offers for the model, least first. Absent: the agent did not say. */
   reasoningLevels?: ReasoningEffort[]
 }
 
@@ -23,15 +21,8 @@ const reportSchema = z.object({
 const selectOptionSchema = z.object({ value: z.string(), name: z.string().optional() })
 const optionGroupSchema = z.object({ options: z.array(selectOptionSchema) })
 
-/** The context window of a model the published list does not know: the provider's default model's. */
 const FALLBACK_CONTEXT_WINDOW = 1_000_000
 
-/**
- * The models a session's `model` option offers; empty when the agent sent no
- * such option. A model's efforts come from `models.availableModels`, which
- * names each as its own id (`gemini-4-neon-low`): the `thought_level` option
- * gives them only for the selected model.
- */
 export function modelsOffered(setup: Pick<AcpSessionSetupResult, 'configOptions' | 'models'>): ReportedModel[] {
   const option = setup.configOptions?.find((candidate) => candidate.id === 'model')
   const variants = setup.models?.availableModels.map((model) => model.modelId)
@@ -46,12 +37,6 @@ export function modelsOffered(setup: Pick<AcpSessionSetupResult, 'configOptions'
   })
 }
 
-/**
- * What an ACP agent reports about itself when a session opens: its commands
- * (`available_commands_update`) and the models it offers the account. agy
- * reports both only then, and starting it to ask costs a 1 GB unpack, so the
- * host keeps the last report in a file.
- */
 export class AcpAgentReport {
   private report: z.infer<typeof reportSchema>
 
@@ -77,12 +62,10 @@ export class AcpAgentReport {
     this.write()
   }
 
-  /** The efforts the agent reported for a model; undefined when it did not report them. */
   reasoningLevelsOf(modelId: string): ReasoningEffort[] | undefined {
     return this.report.models.find((model) => model.id === modelId)?.reasoningLevels
   }
 
-  /** Keeps the models a session offered; true when they changed. */
   keepModels(models: ReportedModel[]): boolean {
     if (models.length === 0 || JSON.stringify(models) === JSON.stringify(this.report.models)) return false
     this.report.models = models
@@ -90,12 +73,6 @@ export class AcpAgentReport {
     return true
   }
 
-  /**
-   * The models the agent offered this account, in its order, each with a profile: the published
-   * one when the list knows the model (its label, legacy flag, and default), else a plain one under
-   * the agent's own label. The efforts are the agent's when it reported them, else the published
-   * ones. Empty until a session has opened.
-   */
   offeredModels(): Array<{ id: string; profile: ModelProfile }> {
     const listed = MODEL_PROFILES[this.agentId] ?? {}
     const fallback = Object.values(listed).find((profile) => profile.isDefault)

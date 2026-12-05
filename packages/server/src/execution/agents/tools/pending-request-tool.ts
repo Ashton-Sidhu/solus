@@ -32,7 +32,6 @@ function invalidFormChoice(questions: PendingQuestion[], answers: Record<string,
   }
 }
 
-/** A question of a session on another host that an agent may answer: the same rule as `isAgentAnswerableQuestion`. */
 function isAnswerableThere(question: QuestionRequest): boolean {
   return !question.kind || question.kind === 'standard' || (question.kind === 'mcp_form' && !!question.agentAnswerableForm)
 }
@@ -42,12 +41,6 @@ interface AnswerableQuestions {
   answer(requestId: string, answers: Record<string, string>): Promise<boolean | undefined>
 }
 
-/**
- * The questions an agent may answer in a session, and the way to answer one.
- * The host that runs the session holds its requests. For a session on another
- * host, this host knows them from the exchanges of the caller, and that host
- * takes the answer.
- */
 function answerableIn(sessionId: string, agent: { sessionId: string; provider: AgentId }, controller: NonNullable<ReturnType<typeof getSessionController>>): AnswerableQuestions {
   const elsewhere = getSessionOrchestration()?.remoteQuestionsOf?.(agent.sessionId, sessionId)
   if (!elsewhere) {

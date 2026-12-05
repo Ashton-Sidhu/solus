@@ -278,7 +278,7 @@ Choices the stages made:
   `last_seen_at` and returns the token it got, so the `/auth/refresh` contract
   does not change. A token not used for 30 days is refused.
 - **S1. Migration.** `0002_host_device` on top of `main`'s chain (§4.4). A fresh
-  database migrates from `0000_baseline` to it (`tests/unit/data-model-baseline.test.ts`).
+  database migrates from `0000_baseline` to it.
 - **S4. One keychain item per token.** The phone keeps each host's token in its
   own `SecretStore` item and the non-secret dial facts (routes, their order, the
   identity key) in device storage, not one item for every credential.

@@ -10,7 +10,6 @@ export function isCommitSha(value: string): boolean {
   return /^[0-9a-f]{7,64}$/i.test(value);
 }
 
-/** Normalize host timestamps to UTC for cross-host string sorting. */
 export function toIsoUtc(value: string): string {
   return Option.match(DateTime.make(value), { onNone: () => value, onSome: DateTime.formatIso });
 }

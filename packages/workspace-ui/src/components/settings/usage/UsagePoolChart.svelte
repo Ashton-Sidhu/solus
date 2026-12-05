@@ -112,9 +112,6 @@
   }
 </script>
 
-<!-- LayerChart proportional multi-account pooled bar: each account occupies its
-     plan-weighted slice of [0, 100], with hatched SVG refill preview, quota fill,
-     even-pace rule, and keyboard-accessible segment controls. -->
 <div class="relative h-10.5 w-full min-w-0">
   <Chart
     data={trackBars}
@@ -197,7 +194,6 @@
     </Svg>
   </Chart>
 
-  <!-- Keyboard-accessible segment triggers aligned to each LayerChart extent. -->
   <div
     role="group"
     aria-label="{providerLabel} {window.label} accounts"

@@ -1,9 +1,6 @@
-// Pull request state shared by every workspace surface.
-//
-// None of these objects belongs to an agent session. They are keyed by host and
-// project, or they describe the one PR surface the client is showing. Keeping
-// the aggregate in app context makes that ownership explicit without turning
-// WorkspaceContext into the home of another domain.
+
+
+
 
 import { createAppContext } from '../app/create-app-context'
 import { PrChecksStore } from './pr-checks.store.svelte'

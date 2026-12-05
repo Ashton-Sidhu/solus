@@ -11,7 +11,6 @@ import { CodeBlockFrame, CodeBlockHeaderButton } from "./CodeBlockFrame";
 import { fencedCodeMarkdown } from "./codeBlockMarkdown";
 import type { NativeMarkdownTextStyle } from "./SelectableMarkdownText.types";
 
-// Header names from enriched-markdown's CodeBlockLanguages.cpp that are not the fence capitalized.
 const FENCE_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   cc: "C++",
   cpp: "C++",
@@ -29,7 +28,6 @@ const FENCE_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   xml: "XML",
 };
 
-// The native block's long-press menu, with its labels and iOS symbols.
 const CODE_MENU_ACTIONS = [
   {
     id: "copy-code",
@@ -39,12 +37,10 @@ const CODE_MENU_ACTIONS = [
   { id: "copy-markdown", title: msg("Copy as Markdown"), image: "doc.text" },
 ];
 
-/** A fence in a language enriched-markdown cannot colour, drawn like its native block. */
 export function HighlightedCodeBlock(props: {
   readonly code: string;
   readonly fence: string;
   readonly language: string;
-  /** False only while the library withholds an unclosed fence (`streamingAnimation`, which T3 never enables, so always true today); highlighting waits for it. */
   readonly complete: boolean;
   readonly scheme: HighlightScheme;
   readonly textStyle: NativeMarkdownTextStyle;
@@ -63,7 +59,6 @@ export function HighlightedCodeBlock(props: {
   const fence = props.fence.toLowerCase();
   let offset = 0;
   const text = (
-    // Not selectable: as in the native block, a long-press opens the copy menu instead.
     <Text
       style={{
         color: codeStyle.color,
@@ -90,7 +85,6 @@ export function HighlightedCodeBlock(props: {
       }) ?? code}
     </Text>
   );
-  // Inside the scroller: on iOS an ancestor JS responder disables a ScrollView's panning.
   const content = (
     <Menu
       shouldOpenOnLongPress
@@ -132,7 +126,6 @@ export function HighlightedCodeBlock(props: {
       ) : (
         <ScrollView
           horizontal
-          // As in the thread feed: with the keyboard open, the first long-press reaches the copy menu.
           keyboardShouldPersistTaps="always"
           contentContainerStyle={{ flexGrow: 1 }}
         >

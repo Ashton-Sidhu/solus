@@ -1,27 +1,16 @@
 import type { DiffFindMatch } from './diff-state.svelte'
 
-// Global registered highlight names. They must match the ::highlight() rules in
-// DIFF_FIND_HIGHLIGHT_CSS (diffTheme.ts), which ride into each diff shadow root
-// via the CodeView `unsafeCSS` option.
+
 const ALL_HIGHLIGHT = 'solus-diff-find'
 const ACTIVE_HIGHLIGHT = 'solus-diff-find-active'
 
-/**
- * The CSS Custom Highlight API is the only way to paint character spans across
- * pierre's virtualized, shadow-rooted diff content without patching its
- * internals. Engines without it (older WebKit) degrade gracefully: the find
- * counter + navigation still work, only the span paint is skipped.
- */
 export const CSS_HIGHLIGHT_SUPPORTED =
   'highlights' in CSS &&
   'Highlight' in globalThis &&
   'Range' in globalThis
 
-// `CSS.highlights` is document-global and keyed by name, but split panes can
-// mount more than one DiffStream at once. Share a single pair of Highlight
-// objects across all instances (ref-counted registration) and let whichever
-// instance last painted matches "own" the visible ranges — only one find bar is
-// ever focused at a time, so the owner is the panel the user is searching in.
+
+
 let registrationCount = 0
 let allHighlight: Highlight | null = null
 let activeHighlight: Highlight | null = null
@@ -69,10 +58,8 @@ function sameMatch(a: DiffFindMatch | null, b: DiffFindMatch | null): boolean {
   )
 }
 
-// Resolve the line element for a match inside a host's shadow root. Split mode
-// has dedicated columns per side; unified packs both into [data-unified], where
-// an old line N (deletion) and a new line N (addition) can collide — so we
-// disambiguate with data-line-type (only pure deletions are "change-deletion").
+
+
 function resolveLineEl(
   shadow: ShadowRoot,
   match: DiffFindMatch,
@@ -93,10 +80,8 @@ function resolveLineEl(
   return candidates.item(0)
 }
 
-// Map a (matchStart, matchLength) character span onto a DOM Range by walking the
-// line's text nodes and accumulating their lengths — the text-node lengths are
-// authoritative (a single match can straddle several tokenized <span>s). Returns
-// null when offsets fall outside the rendered text (stale/cross-recycle state).
+
+
 function buildRange(
   shadow: ShadowRoot,
   match: DiffFindMatch,
@@ -144,11 +129,6 @@ function buildRange(
   }
 }
 
-/**
- * Owns the find highlights for one DiffStream. `repaint` rebuilds ranges from
- * the currently rendered (visible, non-collapsed) hosts; off-screen matches are
- * counted by the panel and become paintable once scrolled/expanded into view.
- */
 export class DiffFindHighlighter {
   private readonly ownerId = ++nextOwnerId
   private matchesByPath = new Map<string, DiffFindMatch[]>()
@@ -174,8 +154,6 @@ export class DiffFindHighlighter {
 
   repaint(renderedItems: RenderedHost[], diffStyle: 'unified' | 'split'): void {
     if (!CSS_HIGHLIGHT_SUPPORTED || !allHighlight || !activeHighlight) return
-    // Background/other-pane streams have no matches: don't touch the shared
-    // highlights so they can't wipe the panel the user is actually searching in.
     if (this.matchesByPath.size === 0 && ownerId !== this.ownerId) return
 
     ownerId = this.ownerId

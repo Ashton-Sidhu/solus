@@ -21,30 +21,10 @@ const AUTHORIZE_URL = 'https://auth.atlassian.com/authorize'
 const TOKEN_URL = 'https://auth.atlassian.com/oauth/token'
 const RESOURCES_URL = 'https://api.atlassian.com/oauth/token/accessible-resources'
 
-/**
- * Atlassian matches a callback URL character for character — no wildcards, no
- * variable port (an app may list up to 30 of them). So Solus binds one fixed
- * loopback port for the duration of a sign-in, which is the ordinary desktop
- * OAuth pattern, and registers that exact URL.
- *
- * A fixed port is the price of the exact-match rule. Nothing listens here
- * except while a sign-in is in flight.
- *
- * The workspace service has no loopback to offer a browser: its app registers
- * `<service origin>/oauth/atlassian/callback` and the sign-in lands on that
- * route instead (cloud-service-model.md §22).
- */
 export const CALLBACK_PORT = 51789
 export const ATLASSIAN_CALLBACK_PATH = '/oauth/atlassian/callback'
 export const REGISTERED_REDIRECT_URI = `http://127.0.0.1:${CALLBACK_PORT}${ATLASSIAN_CALLBACK_PATH}`
 
-/**
- * `offline_access` is what makes the grant survive the first hour. The rest
- * reads and writes Jira issues and identifies the user.
- *
- * Adding a scope invalidates nothing, but an existing grant does not gain it:
- * the user has to sign in again, and the app registration has to offer it.
- */
 const OAUTH_SCOPES = [
   'read:jira-work',
   'write:jira-work',
@@ -54,7 +34,6 @@ const OAUTH_SCOPES = [
 ]
 
 const PENDING_FLOW_TTL_MS = 5 * 60_000
-/** Refresh this far before expiry so a call never races the clock. */
 const REFRESH_MARGIN_MS = 60_000
 
 const tokenResponseSchema = z.object({
@@ -74,15 +53,11 @@ const accessibleResourceSchema = z.object({
 interface PendingFlow {
   verifier: string
   expiresAt: number
-  /** The exact URI the authorize request named; the exchange must repeat it. */
   redirectUri: string
-  /** Whose connection this becomes: the callback carries no principal, so the flow remembers its scope (§22). */
   scope: ActingScope
   timer: ReturnType<typeof setTimeout>
 }
 
-/** Keyed by the state nonce. In memory only: a flow that does not complete
- *  within the TTL is meant to be lost. */
 const pendingFlows = new Map<string, PendingFlow>()
 
 export class AtlassianOAuthUnconfiguredError extends Error {
@@ -115,14 +90,7 @@ interface AtlassianOAuthStartResult {
 }
 
 interface AtlassianOAuthFlowOptions {
-  /** Test seam for the fixed-port listener. Production always uses the real
-   * loopback listener; unit tests can exercise flow state without binding it. */
   listenForCallback?: () => Promise<void>
-  /**
-   * Route mode: the sign-in lands on `GET /oauth/atlassian/callback` at this
-   * origin instead of the loopback listener. The workspace service passes the
-   * origin the client reached it by; the app registration must name it.
-   */
   callbackBaseUrl?: string
 }
 
@@ -139,14 +107,6 @@ function routeRedirectUri(callbackBaseUrl: string): string {
   return `${url.protocol}//${url.host}${ATLASSIAN_CALLBACK_PATH}`
 }
 
-/**
- * Opens a sign-in: mints PKCE material and starts listening on the one
- * registered loopback port for the single callback that ends it.
- *
- * Returns as soon as the URL is ready. The grant lands later, on the listener,
- * and is announced through `setOAuthCompletedListener` — so nothing waits on a
- * promise the user may never resolve.
- */
 export async function startOAuthFlow(
   options: AtlassianOAuthFlowOptions = {},
 ): Promise<AtlassianOAuthStartResult> {
@@ -156,11 +116,8 @@ export async function startOAuthFlow(
   const scope = requireActingScope('an Atlassian connection')
   const routeMode = options.callbackBaseUrl !== undefined
   if (routeMode) {
-    // The service serves many people at once; only this person's earlier attempt is superseded.
     cancelOAuthFlow()
   } else {
-    // One listener represents one browser flow. Once a new attempt takes its
-    // place, no callback from an older tab may spend the new listener.
     stopListening()
     for (const state of pendingFlows.keys()) dropFlow(state)
   }
@@ -204,7 +161,6 @@ type OAuthCompletedListener = (event: AtlassianOAuthCompleted) => void
 let onCompleted: OAuthCompletedListener | null = null
 let activeCallbackServer: Server | null = null
 
-/** Wired once at startup so a finished sign-in reaches every mounted client. */
 export function setOAuthCompletedListener(listener: OAuthCompletedListener): void {
   onCompleted = listener
 }
@@ -214,11 +170,6 @@ function stopListening(): void {
   activeCallbackServer = null
 }
 
-/**
- * Binds the one registered port until a callback arrives, the flow expires, or
- * a new sign-in supersedes this one. Bound only while a sign-in is in flight,
- * so Solus does not hold a fixed port for its whole lifetime.
- */
 function listenForCallback(): Promise<void> {
   return new Promise((resolve, reject) => {
     const server = createServer((request, response) => {
@@ -237,7 +188,6 @@ function listenForCallback(): Promise<void> {
       activeCallbackServer = null
       reject(error.code === 'EADDRINUSE' ? new AtlassianCallbackPortBusyError() : error)
     })
-    // Loopback only: this port must never be reachable from the network.
     server.listen(CALLBACK_PORT, '127.0.0.1', () => {
       activeCallbackServer = server
       resolve()
@@ -245,7 +195,6 @@ function listenForCallback(): Promise<void> {
   })
 }
 
-/** Abandons the caller's in-flight sign-in and frees the port. */
 export function cancelOAuthFlow(): void {
   stopListening()
   const personKey = currentPersonKey()
@@ -300,7 +249,6 @@ export async function completeOAuthCallback(params: URLSearchParams): Promise<At
       scopes: granted,
     }
     if (site.name) credential.siteName = site.name
-    // The browser's request names nobody; the flow does.
     await withActingScope(flow.scope, () => persistCredential(credential))
     return { kind: 'connected', siteUrl: site.url, products: credential.products }
   } catch (err) {
@@ -310,11 +258,6 @@ export async function completeOAuthCallback(params: URLSearchParams): Promise<At
   }
 }
 
-/**
- * The page the browser lands on, once the callback is spent and every mounted
- * client has heard the outcome. The loopback listener and the service's route
- * both answer through this.
- */
 export async function answerOAuthCallback(params: URLSearchParams): Promise<AtlassianOAuthResultPage> {
   const outcome = await completeOAuthCallback(params)
   const page = renderOAuthResult(outcome)
@@ -330,10 +273,6 @@ interface AtlassianOAuthResultPage {
   html: string
 }
 
-/**
- * The page the browser lands on. Every arm names what to do next, because this
- * tab is the last thing the user sees before they go back to Solus.
- */
 interface OAuthResultCopy {
   status: 200 | 400
   title: string
@@ -393,11 +332,6 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;')
 }
 
-/**
- * Which products the grant can actually reach. Derived from granted scopes
- * rather than probed, because the authorization server has already decided —
- * a scope the user declined is a product Solus must not offer.
- */
 function productsFromScopes(scopes: string[]): Array<'jira'> {
   return scopes.some((scope) => scope.includes('jira')) ? ['jira'] : []
 }
@@ -418,16 +352,11 @@ interface RefreshTokenExchange {
   refresh_token: string
 }
 
-/** Atlassian names the reason a grant was refused (`invalid_grant`,
- *  `invalid_client`, …). Without it a 400 is undiagnosable — an expired refresh
- *  token and a mismatched client secret look identical. */
 const tokenErrorSchema = z.object({
   error: z.string().optional(),
   error_description: z.string().optional(),
 })
 
-/** A refusal from the token endpoint, carrying enough to decide whether the
- *  grant is dead (4xx) or the network merely failed (anything else). */
 class AtlassianTokenRejectedError extends Error {
   constructor(readonly status: number, reason: string) {
     super(reason)
@@ -472,36 +401,15 @@ async function resolvePrimarySite(accessToken: string): Promise<AtlassianSite | 
   })
   if (!response.ok) throw new Error(`Could not list Atlassian sites (HTTP ${response.status}).`)
   const sites = z.array(accessibleResourceSchema).parse(await response.json())
-  // One account, one site (see the plan). A second site is a second connection,
-  // which the cloudId-keyed external keys already allow.
   return sites[0] ?? null
 }
 
-/**
- * The refresh in flight, shared by every caller that arrives while it runs —
- * one per person, since each person's grant is their own (§22).
- *
- * Atlassian rotates the refresh token on every use and invalidates the previous
- * one immediately. Two concurrent refreshes therefore spend the same token
- * twice: the first succeeds, the second is answered `invalid_grant` — a 4xx,
- * which this module treats as a dead grant and discards. A single expired token
- * plus a burst of parallel calls could that way cost the user the whole
- * connection. One in-flight refresh, shared, is the only safe number.
- */
 const refreshInFlight = new Map<string, Promise<AtlassianStoredCredential | null>>()
 
-/**
- * Returns a credential whose access token is valid now, refreshing and
- * persisting first if it is not.
- *
- * Every consumer must load through this rather than `loadCredential`, or it will
- * eventually use an expired token.
- */
 export async function currentCredential(): Promise<AtlassianStoredCredential | null> {
   if (usesAccountIntegration()) return loadCredential()
   const credential = await loadCredential()
   if (!credential) return null
-  // A pasted API token has no expiry Solus manages.
   if (credential.kind === 'apiToken') return credential
   if (credential.expiresAt - REFRESH_MARGIN_MS > Date.now()) return credential
 
@@ -528,8 +436,6 @@ async function refreshCredential(
     const refreshed: AtlassianOAuthCredential = {
       ...credential,
       accessToken: token.access_token,
-      // Atlassian rotates the refresh token on every use and invalidates the
-      // old one. Failing to store the new one loses the grant silently.
       refreshToken: token.refresh_token ?? credential.refreshToken,
       expiresAt: Date.now() + (token.expires_in ?? 3600) * 1000,
     }
@@ -537,15 +443,6 @@ async function refreshCredential(
     return refreshed
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)
-    // A grant Atlassian has refused outright will never work again: the refresh
-    // token rotates on every use, so a rejected one cannot be retried. Keeping
-    // it would leave every surface reporting a connection that cannot make a
-    // single call — which is exactly how an empty Jira project list came to read
-    // as "no projects on the connected site". Drop it, so the UI offers the one
-    // thing that helps: signing in again.
-    //
-    // A network failure or a 5xx is not that, and must not cost the user their
-    // connection.
     const rejected = err instanceof AtlassianTokenRejectedError && err.status >= 400 && err.status < 500
     if (rejected) await clearCredential()
     log.warn('atlassian_token_refresh_failed', { error, discardedGrant: rejected })

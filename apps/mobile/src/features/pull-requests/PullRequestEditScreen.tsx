@@ -24,7 +24,6 @@ export type PullRequestEditParams = PullRequestParams &
     | { readonly field: "title" | "body" }
     | {
         readonly field: "comment";
-        /** Carried along because a reply loaded page by page is not in the cached activity. */
         readonly comment: Pick<PullRequestComment, "id" | "body" | "author" | "canEdit"> & {
           readonly kind: "issue-comment" | "review-comment";
         };
@@ -69,7 +68,6 @@ export function PullRequestEditScreen({ route }: StaticScreenProps<PullRequestEd
   const canWritePr = useAtomValue(composerPullRequests.update.permissionAtom(target.environmentId));
   const canWriteComment = useAtomValue(composerPullRequests.updateComment.permissionAtom(target.environmentId));
   const canWrite = params.field === "comment" ? canWriteComment : canWritePr;
-  // Name the first thing in the way, so the notice says what would actually fix it.
   const readOnlyReason =
     !pr || allowed
       ? null
@@ -119,7 +117,6 @@ export function PullRequestEditScreen({ route }: StaticScreenProps<PullRequestEd
       );
       return;
     }
-    // updateComment refreshes the activity on its own; a title or body lives on the detail.
     if (params.field !== "comment") detail.refresh();
     if (navigation.isFocused()) navigation.goBack();
   };

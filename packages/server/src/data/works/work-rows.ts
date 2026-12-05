@@ -12,11 +12,6 @@ import './database-work-storage'
 import { initializeWorkStorage, storageForWork } from './work-storage'
 import { agentIdSchema } from '@solus/contracts/types'
 
-/**
- * The storage rows of one work and its revisions, shared by `Work` (one work's
- * mutations) and `works.ts` (collection reads, creation, and transfer). Nothing
- * here is exported past the works domain.
- */
 
 export const workTypeSchema = z.enum(['doc', 'slides', 'artifact'])
 const memberSessionIdsSchema = z.array(z.string())
@@ -40,11 +35,9 @@ export const workRowSchema = z.object({
   content_hash: z.string(),
   content_author: z.string().nullable(),
   previous_revision_id: z.number().nullable(),
-  /** The sessions the work is a member of, as a JSON array (`memberSessionIdsColumn`). */
   member_session_ids: z.string().nullable(),
 })
 export type WorkRow = z.infer<typeof workRowSchema>
-/** A work row without its body: what a list reads (plan 029 P2). */
 export const workMetaRowSchema = workRowSchema.omit({ content: true })
 export type WorkMetaRow = z.infer<typeof workMetaRowSchema>
 
@@ -59,16 +52,9 @@ export const revisionRowSchema = z.object({
   content_hash: z.string(),
 })
 export type RevisionRow = z.infer<typeof revisionRowSchema>
-/** A revision row without its body: what the history list reads. */
 export const revisionSummaryRowSchema = revisionRowSchema.omit({ content: true })
 export type RevisionSummaryRow = z.infer<typeof revisionSummaryRowSchema>
 
-/**
- * The sessions a work is a member of (`resource_links`, relation `member`),
- * oldest membership first, as one JSON array column `member_session_ids` of a
- * read `FROM works`. Membership is the one work fact outside the row, and a list
- * reads it in the same statement rather than once per work.
- */
 export function memberSessionIdsColumn(engine: Db['engine']): SQL {
   const members = sql`FROM ${resourceLinks} AS member
     WHERE member.source_kind = 'session' AND member.target_kind = 'work' AND member.relation = 'member'
@@ -79,7 +65,6 @@ export function memberSessionIdsColumn(engine: Db['engine']): SQL {
 }
 
 const WORK_META_COLUMN_LIST = sql`id, organization_id, title, preview, type, session_id, agent_provider, cwd, pinned, created_at, updated_at, content_version, content_hash, content_author, previous_revision_id`
-/** A work row without its body: what a list reads (plan 029 P2). */
 export function workMetaColumns(engine: Db['engine']): SQL {
   return sql`${WORK_META_COLUMN_LIST}, ${memberSessionIdsColumn(engine)}`
 }
@@ -131,9 +116,6 @@ export function workFromRow(row: WorkRow): WorkRecord {
   }
 }
 
-/** `lock` holds the row for the rest of the transaction on Postgres; SQLite's
- * write transaction already serializes. A shared work is not here: its row
- * holds only where it went (`workLocation`). */
 export async function workRow(db: Db, scope: RecordScope, id: string, lock = false): Promise<WorkRow | undefined> {
   const row = workRowSchema.nullish().parse(await db.get(sql`
     SELECT ${workColumns(db.engine)}
@@ -145,11 +127,9 @@ export async function workRow(db: Db, scope: RecordScope, id: string, lock = fal
   return row
 }
 
-/** Where a shared work is now (cloud-sharing.md §3a). */
 export const workLocationSchema = z.strictObject({ organizationId: z.string().min(1) })
 export type WorkLocation = z.infer<typeof workLocationSchema>
 
-/** The location of a work that left this host, or null when it is here or unknown. */
 export async function workLocation(db: Db, scope: RecordScope, id: string): Promise<WorkLocation | null> {
   const row = z.object({ location: z.string().nullable() }).nullish().parse(await db.get(sql`
     SELECT location FROM ${works} WHERE id = ${id} AND ${scopeClause(scope)}
@@ -157,7 +137,6 @@ export async function workLocation(db: Db, scope: RecordScope, id: string): Prom
   return row?.location ? workLocationSchema.parse(JSON.parse(row.location)) : null
 }
 
-/** The body, version, author, and hash a new or imported work starts with. */
 export interface WorkBody {
   content: string
   contentVersion: number
@@ -165,7 +144,6 @@ export interface WorkBody {
   contentAuthor: Attribution | null
 }
 
-/** `ownerKey` is the person the new work belongs to (docs/plans/access-model.md §2.2). */
 export async function insertWorkRow(db: Db, organizationId: string, ownerKey: string, id: string, meta: WorkMeta, body: WorkBody, previousRevisionId: number | null = null): Promise<void> {
   await initializeWorkStorage(db, organizationId, id)
   await db.run(sql`
@@ -192,9 +170,6 @@ export interface NewRevision {
   contentHash: string
 }
 
-/** Appends one immutable checkpoint and answers its `rev`. A revision is never
- * updated after this insert; the caller holds the work row, so the next `rev`
- * cannot race. */
 export async function insertRevision(db: Db, organizationId: string, workId: string, revision: NewRevision): Promise<number> {
   const next = z.object({ rev: z.number() }).parse(await db.get(sql`
     SELECT COALESCE(MAX(rev), 0) + 1 AS rev FROM ${workRevisions} WHERE work_id = ${workId}
@@ -210,8 +185,6 @@ export async function insertRevision(db: Db, organizationId: string, workId: str
   return next
 }
 
-/** An imported checkpoint, under the identity and capture time it has at its
- * source. Like every revision, it is written once and never updated. */
 export async function copyRevision(db: Db, organizationId: string, revision: WorkRevision): Promise<void> {
   await db.run(sql`
     INSERT INTO ${workRevisions} (work_id, rev, content, updated_at, organization_id, source_content_version, author, reason, content_hash)
@@ -247,7 +220,6 @@ export async function readRevisionBody(db: Db, organizationId: string, row: Revi
   return (await storageForWork(db, organizationId, row.work_id)).read(db, { organizationId, workId: row.work_id, contentHash: row.content_hash, revisionId: row.rev }, row.content)
 }
 
-/** A new work's first history row: its initial body. */
 export async function insertBaseline(db: Db, organizationId: string, workId: string, body: WorkBody, capturedAt: number): Promise<number> {
   return insertRevision(db, organizationId, workId, {
     content: body.content,

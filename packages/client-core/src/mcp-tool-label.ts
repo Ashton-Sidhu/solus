@@ -1,12 +1,5 @@
 import { z } from 'zod'
 
-/**
- * An MCP tool as the person reads it, server then tool, as the MCP task and
- * app rows name it: `mcp__solus__linear__export_issues` (an MCP server of
- * Solus) and `mcp__linear__export_issues` (one the agent loads itself) →
- * "linear · export_issues". Null for a tool of another kind. Desktop, web,
- * and mobile share it.
- */
 export function mcpToolLabel(name: string): string | null {
   const rest = name.startsWith('mcp__solus__') ? name.slice('mcp__solus__'.length) : name.startsWith('mcp__') ? name.slice('mcp__'.length) : null
   if (!rest) return null
@@ -28,7 +21,6 @@ const integrationInputSchema = z.object({
 
 const scopeSchema = z.enum(['project', 'all_projects'])
 
-/** `read_mcp_servers` and `update_mcp_server`: `scope` says where; `server` is the change, not a server name. */
 const mcpServerInputSchema = z.object({
   name: z.string().optional(),
   scope: scopeSchema.optional(),
@@ -43,15 +35,10 @@ function mcpServerInput(input: string | null | undefined): z.infer<typeof mcpSer
   }
 }
 
-/** "Read the MCP servers of the project", "Read the MCP servers of all projects". */
 function readServersLabel(input: string | null | undefined): string {
   return mcpServerInput(input).scope === 'all_projects' ? 'Read the MCP servers of all projects' : 'Read the MCP servers of the project'
 }
 
-/**
- * "Remove docs from all projects", "Turn docs off in the project", "Make docs
- * available in all projects", "Limit docs to the project", "Set docs for the project".
- */
 function updateServerLabel(input: string | null | undefined): string {
   const { name, scope, server } = mcpServerInput(input)
   const where = scope === 'all_projects' ? 'all projects' : 'the project'
@@ -71,14 +58,6 @@ function integrationInput(input: string | null | undefined): z.infer<typeof inte
   }
 }
 
-/**
- * A Solus agent tool of the MCP program as the person reads it, server first
- * as the other MCP rows: "linear · read issue://ENG-412", "linear · list
- * resources", "linear · watch issue://ENG-412", "Connect Notion", "Add opensearch
- * for every agent". Without its
- * input (a running call has none yet) it names the action alone. Null for any
- * other tool. Desktop, web, and mobile share it.
- */
 export function integrationAgentToolLabel(name: string, input?: string | null): string | null {
   const bare = name.startsWith('mcp__solus__') ? name.slice('mcp__solus__'.length) : name
   if (!INTEGRATION_AGENT_TOOLS.has(bare)) return null
@@ -102,7 +81,6 @@ export function integrationAgentToolLabel(name: string, input?: string | null): 
   }
 }
 
-/** The MCP server a call went to, as the outputs strip names it: "elevenlabs". Null when no server is known. */
 export function toolServerName(name: string, input?: string | null): string | null {
   if (integrationAgentToolLabel(name)) return integrationInput(input).server ?? null
   const label = mcpToolLabel(name)

@@ -94,7 +94,6 @@ export type ThreadGitMenuProps = {
   readonly hasThread?: boolean;
   readonly canWriteGit?: boolean;
   readonly confirmDefaultBranchAction?: (input: GitActionRequestInput, branchName: string) => void;
-  /** The project tracks repositories besides its folder, which then need not be one itself. */
   readonly tracksRepositories?: boolean;
   readonly checkoutIsRepo?: boolean;
   readonly gitStatus: VcsStatusResult | null;
@@ -356,12 +355,10 @@ export function threadTerminalMenu(
   };
 }
 
-/** The thread's git menu, shared by the thread bar and Review. */
 export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMenu | null {
   const model = useThreadGitControlModel(props);
   const gt = useGT();
   const messages = useMessages();
-  // A plain folder that tracks repositories has no branch of its own; its turns still have diffs.
   const repositoriesOnly = !model.isRepo && props.tracksRepositories === true;
   return {
     title: gt("Git controls"),
@@ -369,7 +366,7 @@ export function useThreadGitMenuDefinition(props: ThreadGitMenuProps): AppBarMen
     separateBackground: false,
     items: [
       ...(repositoriesOnly
-        ? // A worktree thread of such a folder still has a branch: its repositories are on it.
+        ?
           props.currentBranch === null
           ? []
           : [

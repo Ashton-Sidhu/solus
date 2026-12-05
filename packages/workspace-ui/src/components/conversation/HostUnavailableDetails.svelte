@@ -6,7 +6,6 @@
   import { copyText } from "../../lib/toasts";
   import { Button } from "../ui/button";
 
-  /** A failed host's details. Its own chunk: most launches never open it. */
   interface Props {
     serverId: string;
     now: number;

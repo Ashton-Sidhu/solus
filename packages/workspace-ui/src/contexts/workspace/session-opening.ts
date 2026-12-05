@@ -42,7 +42,6 @@ import type { OpenTarget } from './routing/location'
 import type { SessionDraft } from './session-draft.svelte'
 import { adoptGit, checkoutGit, checkoutPlace, chooseCodebase, chooseStart, codebaseOf, dispatchTo, folderLocation, newChatLocation, projectHome, refusesCodebase, runHost, startsWorktree, workInStandIn, workingPlace } from './run-location'
 
-/** The workspace members this controller reads or calls, and no others. */
 type SessionOpeningWorkspace = Pick<WorkspaceContext,
   | 'activeSession'
   | 'offerSignInAgain'
@@ -85,41 +84,24 @@ type SessionOpeningWorkspace = Pick<WorkspaceContext,
   | 'ui'
 > & SurfaceContext & SessionEnvironmentWorkspace
 
-/**
- * Whether a listed session opens in a tab that reads its copy in Solus Cloud:
- * a session only the cloud lists, or an organization session whose machine is
- * not connected. The mirror holds each published organization session, so no
- * fact of its session repository is needed. A turn that runs now is on a
- * machine this client cannot connect to; the record page shows its rows as
- * they arrive.
- */
 function opensFromCloudCopy(listed: ListedSession): boolean {
   return !!listed.cloudOnly || (listed.runnerOffline && listed.status !== 'running')
 }
 
-/** The machine that ran a listed session, when this client keeps it: the session repository names it, else the record. */
 function machineOf(listed: ListedSession): string | null {
   if (!isSolusApiId(listed.serverId)) return listed.serverId
   return sessionListStore.cloud.headFor(listed.sessionId)?.lastRunServerId ?? listed.awayRunnerServerId ?? null
 }
 
-/**
- * Conversations that start from another one: a saved session resumed from
- * disk or another host, a fork, a question asked in a fresh session, and a
- * conversation continued in its own worktree. Each creates the session and
- * then asks the workspace to show it.
- */
-/** What a session's first history page is read with: its metadata, or the
- *  same facts a sidebar row already holds. */
+
+
 type FirstPageFacts = Pick<SessionMeta, 'sessionId' | 'serverId' | 'provider' | 'projectPath' | 'cwd'>
 
-/** How long reads made before an open may serve it, and whether they still show the session as it is. */
 export interface OpeningPrefetchLife {
   maxAgeMs: number
   isCurrent?: () => boolean
 }
 
-/** Bounded hover/press description prefetches kept per SessionOpening instance. */
 const MAX_PREFETCHED_DESCRIPTIONS = 16
 
 function descriptionKey(serverId: string, sessionId: string): string {
@@ -134,21 +116,16 @@ interface PrefetchedDescription {
   result: Promise<SessionDescription>
 }
 
-/** Which thread a resume reads and the facts it opens with. */
 interface Opening {
   meta: SessionMeta
   handoff: SessionDescription['lineage']
   activeProviderSessionId: string | null
 }
 
-/** The caller's facts, before the description answers: the session's own
- *  thread, as the listed record names it. */
 function guessedOpening(meta: SessionMeta): Opening {
   return { meta, handoff: null, activeProviderSessionId: meta.sessionId }
 }
 
-/** The thread the description names: after a provider handoff it is another
- *  provider's thread, or none yet while the handoff is pending. */
 function describedOpening(meta: SessionMeta, { lineage: handoff, meta: describedMeta }: SessionDescription): Opening {
   const activeMember = handoff?.active
   if (activeMember?.providerSessionId) {
@@ -170,17 +147,11 @@ function sessionTitleOf(meta: SessionMeta): string {
   return meta.slug || 'Resumed'
 }
 
-/** The folders a session opens in: the one its transcript and Git read, and
- *  its project's folder (the record names it for a session in a task folder). */
 function openingFolders(meta: SessionMeta) {
   const defaultDir = meta.cwd || hosts.get(meta.serverId)?.machineInfo?.homePath || '~'
   return { defaultDir, workingDirectory: sessionProjectRoot({ cwd: defaultDir, projectRoot: meta.projectRoot }) }
 }
 
-/** The description changes a tab opened on the guess in place: the thread it
- *  names (a provider thread id, or a handoff), and the folder that thread
- *  works in. The rows do not change: the host reads every thread of the
- *  lineage from the session id. */
 function applyDescribedOpening(session: Session, described: Opening, workingDirectory: string, run: Partial<RunConfig>): void {
   const meta = described.meta
   session.threadProvider = run.provider ?? session.threadProvider
@@ -193,70 +164,44 @@ function applyDescribedOpening(session: Session, described: Opening, workingDire
   session.title = sessionTitleOf(meta)
   session.titleCustom = !!meta.customTitle
   session.startedBy = meta.startedBy
-  // A refresh keeps the parent the tab was opened under.
   session.parentSessionId = parentSessionIdOf(meta) ?? session.parentSessionId
   session.organizationId = meta.organizationId ?? null
   Object.assign(session.run, run)
   adoptRecordCodebase(session, meta)
 }
 
-/** The codebase of a session is a fact of its record (docs/plans/codebases.md
- *  decision 5): the run names it for the views and for each later turn. */
 function adoptRecordCodebase(session: Session | undefined, meta: SessionMeta): void {
   if (session) session.run.location = chooseCodebase(session.run.location, meta.codebaseId ?? null)
 }
 
 export class SessionOpening {
-  /** Counts task opens. A slow open checks it after each wait, so a task the
-   *  reader clicked past cannot take the screen back when its reads land. */
   private taskOpenCount = 0
-  /** Descriptions that rests or presses on rows asked for. Opening one of those
-   *  sessions takes its read without waiting a round trip for it. */
   private prefetchedDescriptions = new Map<string, PrefetchedDescription>()
 
   constructor(private readonly workspace: SessionOpeningWorkspace) {}
 
-  /**
-   * Open a new tab set to materialize a fresh worktree on its first prompt.
-   * Mirrors how worktrees are created everywhere else in Solus (lazy, with an
-   * AI-generated branch name) rather than creating one on disk immediately.
-   */
   async createWorktreeTab(): Promise<void> {
     const src = this.workspace.activeSession
     const sourceFolder = checkoutPlace(src?.run)?.path
     const projectRoot = checkoutGit(src?.run)?.repoRoot
       ?? (sourceFolder && sourceFolder !== '~' ? worktreeProjectRoot(sourceFolder) : undefined)
     const draft = this.workspace.drafts.openSessionDraft({ worktreeRequested: true }, projectRoot)
-    // Always branch off the project root, even when the source was itself inside
-    // a worktree whose checkout the draft would otherwise inherit.
-    // A new chat has no repository to branch.
     const place = checkoutPlace(draft.run)
     if (!place) return
     draft.moveTo(folderLocation(place, {
       newWorktree: { baseBranch: null },
       project: projectHome(draft.run) ?? undefined,
     }))
-    // The move reads the checkout; wait for it as the old explicit read did.
     await this.workspace.config.pendingSessionStartTarget(draft.id)
   }
 
-  /** Fork a session into a new tab. The fork inherits the transcript through the
-   *  source's last settled turn, resumes on first prompt, and joins the exact
-   *  task the source is working. */
   async forkTab(sourceTabId: string, options: ForkTabOptions = {}): Promise<string | null> {
     const sourceSession = this.workspace.sessionFor(sourceTabId)
     if (!sourceSession?.agentSessionId) return null
 
-    // The fork's own session is watched when it is first prompted, so nothing
-    // needs to reach the host here.
     const tabId = uuid()
 
     const originalTitle = sourceSession.title || 'session'
-    // Forking mid-turn branches from the last settled point, not from the turn
-    // still being written: its messages are half-formed (tools still spinning)
-    // and the fork's own first prompt lands later anyway. Cut the in-flight turn
-    // out of the copy. The host records the fork when it forks the provider
-    // thread, on the first prompt, and its activity row draws the divider.
     const sourceIsRunning = sourceSession.status === 'running' || sourceSession.status === 'connecting'
     const inFlightFrom = sourceIsRunning ? findLastUserIndex(sourceSession.messages) : -1
     const settledMessages = inFlightFrom === -1
@@ -272,19 +217,14 @@ export class SessionOpening {
       agentSessionId: sourceSession.agentSessionId,
       forked: true,
       forkExcludeLatestTurn: sourceIsRunning && inFlightFrom !== -1,
-      // Source provenance lives on the fork's activity. It is not an identity
-      // alias: this fork and its source remain separate sessions.
       forkedFromSessionId: null,
       messages: copiedMessages,
-      // A fork runs where its source does until the person picks another
-      // host in Run on; that host syncs the source first (plan §10).
       run: {
         ...sourceSession.run,
         modelConfig: { ...sourceSession.run.modelConfig },
         sessionSkills: [...sourceSession.run.sessionSkills],
       },
       pluginCommands: this.workspace.pluginCommands,
-      // Both entry points keep the exact source task.
       task: options.task ?? forkTask,
     })
 
@@ -304,10 +244,6 @@ export class SessionOpening {
     return tabId
   }
 
-  /**
-   * Branch selected transcript text into a contextual session beside its source.
-   * The provider fork remains lazy until the user sends the targeted question.
-   */
   async askInNewSession(sourceTabId: string, selectedText: string): Promise<void> {
     const draft = quotedReplyDraft(selectedText)
     const sourceSession = this.workspace.sessionFor(sourceTabId)
@@ -328,10 +264,6 @@ export class SessionOpening {
     requestInputFocus({ tabId: forkTabId })
   }
 
-  /** Move a live session into a fresh git worktree. Creates the worktree now (so
-   *  the branch name and git panel update immediately); the host continues the
-   *  active thread in the new checkout on the next prompt (resuming in place
-   *  when the backend can, else forking). Same tab, same history. */
   async continueInWorktree(tabId: string, via: Via = 'click'): Promise<void> {
     void via
     const session = this.workspace.sessionFor(tabId)
@@ -341,10 +273,6 @@ export class SessionOpening {
     const namePrompt = firstUser?.content.slice(0, 200) ?? ''
 
     this.workspace.ui.beginContinueInWorktree(tabId)
-    // Live status card while the (eager, ~1-2s) `git worktree add` runs,
-    // mirroring the backend's new-session card so the wait shows progress
-    // instead of a bare "Creating Worktree…" label. The host names the branch
-    // afterwards and sends the new name as a `git_context` event.
     session.statusCard = {
       id: `continue-worktree-${tabId}`,
       title: 'Moving into a new worktree…',
@@ -368,29 +296,18 @@ export class SessionOpening {
         branch: result.gitContext.branch ?? '',
         git: result.gitContext,
       })
-      // The session moved to a different checkout after its initial environment
-      // refresh. Refresh the whole session target so the new cwd, generated
-      // worktree name, Git status, refs, and host registration move together.
       void this.workspace.environment.refreshEnvironment(this.workspace, {
         sourceId: tabId,
         level: 'full',
         force: true,
       }).catch(() => null)
-      // The host recorded the move; its activity row draws the divider, and
-      // SessionCheckouts.continueInMovedCheckout resumes or forks on the next turn.
       requestInputFocus()
     } finally {
-      // Clear the setup card whether we succeeded (the host's "moved this
-      // session" activity now marks completion) or failed (toast already shown). Nothing
-      // runs here, so no status_change will clear it for us.
       if (session.statusCard?.id === `continue-worktree-${tabId}`) session.statusCard = null
       this.workspace.ui.endContinueInWorktree(tabId)
     }
   }
 
-  /** Answer the card that offers to move this session into the worktree the
-   *  agent works in. The host records the answer and moves the session; the
-   *  card and the checkout follow its events. */
   async decideWorktreeOffer(tabId: string, offerId: string, decision: 'switch' | 'keep'): Promise<void> {
     const session = this.workspace.sessionFor(tabId)
     if (!session) return
@@ -410,7 +327,6 @@ export class SessionOpening {
     requestInputFocus()
   }
 
-  /** The first history page `resumeSession` reads for this metadata. */
   private firstPageRequest(meta: FirstPageFacts): SessionHistoryPageRequest & { projectPath: string } {
     const defaultDir = meta.cwd || hosts.get(meta.serverId)?.machineInfo?.homePath || '~'
     return {
@@ -424,12 +340,6 @@ export class SessionOpening {
     }
   }
 
-  /** Ask the host for what opening a session waits for, before its tab exists:
-   *  the first history page, the session's description, and the saved
-   *  automations and artifact HTML the page's rows name. `resumeSession` for
-   *  the same session takes these reads, so they travel while the tab is
-   *  created, or while the pointer rests on the row. `life` bounds how long
-   *  the reads may serve an open; without it they serve the press's open. */
   prefetchOpening(meta: FirstPageFacts, life: OpeningPrefetchLife = { maxAgeMs: 30_000 }): void {
     const { serverId } = meta
     if (!serverId || !hosts.hasExecution(serverId)) return
@@ -460,11 +370,6 @@ export class SessionOpening {
     }
   }
 
-  /**
-   * Paint a resting session immediately from L1 memory cache (synchronous) or
-   * L2 IndexedDB cache (async, before a remote host answers) while the host
-   * validates its description, watch, and block manifest in parallel.
-   */
   private seedCachedTranscript(
     tabId: string,
     serverId: string,
@@ -492,7 +397,6 @@ export class SessionOpening {
     return !!held && held.expiresAt > Date.now() && (held.isCurrent?.() ?? true)
   }
 
-  /** The prefetched description of this session, once; else a new read. */
   private describe(serverId: string, sessionId: string): Promise<SessionDescription> {
     const key = descriptionKey(serverId, sessionId)
     const held = this.servesDescription(serverId, sessionId) ? this.prefetchedDescriptions.get(key)!.result : null
@@ -505,21 +409,15 @@ export class SessionOpening {
     opts?: {
       background?: boolean
       intoTabId?: string
-      /** False once the reader has moved on; the resume then stops before it opens a tab. */
       stillWanted?: () => boolean
-      /** The session the tab nests under when the host names none. */
       parentSessionId?: string
     },
   ): Promise<string> {
     const openedAt = performance.now()
-    // A session ref crossing the client names its host — there is no probe.
     if (!meta.serverId) throw new Error(`Session ${meta.sessionId} names no host`)
-    // Every way into a session without a tab comes here: a shared one is no longer new.
     sessionListStore.markOpened({ serverId: meta.serverId, sessionId: meta.sessionId, organizationId: meta.organizationId, publication: meta.publication })
     if (!hosts.hasExecution(meta.serverId)) return this.openFromRecordHome(meta.sessionId, meta.serverId)
     const selectedServerId = meta.serverId
-    // `meta.sessionId` is the session id; its lineage names the thread to read
-    // (docs/plans/session-identity.md).
     const resumedSessionId = meta.sessionId
     const background = opts?.background ?? false
     const intoTabId = opts?.intoTabId
@@ -545,8 +443,6 @@ export class SessionOpening {
       }
     }
     const wasPrefetched = !intoTabId && this.servesDescription(selectedServerId, resumedSessionId)
-    // A non-prefetched open uses one combined `openSession: true` RPC returning
-    // the history page, session description, and live watch in one round trip.
     let combinedHistory: Promise<SessionHistoryPage> | null = null
     let combinedDescription: SessionDescription | undefined
     let combinedWatch: WatchSessionResult | undefined
@@ -582,12 +478,7 @@ export class SessionOpening {
         return description
       })
     }
-    // A resume that stops early never reads the description.
     describing.catch(() => {})
-    // A new tab opens on the facts the caller holds, and the description
-    // answers beside the history page: waiting for it first cost a round trip
-    // before the tab existed. The tab then takes the description in place. A
-    // tab taken over already shows something, so it waits for the description.
     const isGuessed = !opts?.intoTabId
     const guessedFrom = meta
     const opening = isGuessed ? guessedOpening(meta) : describedOpening(meta, await describing)
@@ -611,8 +502,6 @@ export class SessionOpening {
       if (openTabId) {
         if (!background) {
           if (openTabId === this.workspace.activeTabId) {
-            // Already the active tab, so nothing switches — but a draft or page
-            // may still be sitting over the conversation being asked for.
             this.workspace.revealConversation()
           } else this.workspace.selectTab(openTabId, 'click')
         }
@@ -620,7 +509,6 @@ export class SessionOpening {
       }
     }
     let { defaultDir, workingDirectory } = openingFolders(meta)
-    // The same request the click's prefetch made, so the read below takes it.
     const firstPage = this.firstPageRequest({ ...meta, provider })
     const title = sessionTitleOf(meta)
 
@@ -628,8 +516,6 @@ export class SessionOpening {
     let tabId = intoTabId ?? this.workspace.activeTabId
     const targetTab = intoTabId ? this.workspace.tabs[intoTabId] : this.workspace.activeTab
     const targetSession = intoTabId ? this.workspace.sessionFor(intoTabId) : this.workspace.activeSession
-    // A tab that already names this session and shows none of it (it opened
-    // from the cloud before a host had it) takes the resume too.
     const canTakeOver = targetTab && targetSession
       && (!targetSession.agentSessionId || (!!intoTabId && targetSession.id === resumedSessionId))
       && targetSession.status !== 'connecting' && targetSession.status !== 'running'
@@ -644,13 +530,9 @@ export class SessionOpening {
       tabId = await this.workspace.createTab(workingDirectory, {
         activate: shouldActivate,
         gitContext: null,
-        // This path reads identity, registers the checkout, and reads the
-        // directory's commands itself below; the tab must not do it too.
         gitInitialization: 'skip',
         skipPluginCommands: true,
         worktreeRequested: false,
-        // A session never moves between machines: resuming one the picker found
-        // on another host has to open against that host, not this client's.
         serverId: meta.serverId,
         thread,
       })
@@ -678,11 +560,7 @@ export class SessionOpening {
       session.threadProvider = provider
       session.agentSessionId = activeProviderSessionId
       session.handoffPending = !!handoff && !activeProviderSessionId
-      // Taking over an empty tab moves it to the session's host. Safe only
-      // because takeover already requires a tab that has started nothing.
-      // The session's folder is its own project there, not the tab's old one.
       session.run.location = folderLocation({ serverId: meta.serverId ?? runHost(session.run), path: workingDirectory })
-      // The empty tab's draft model is not the session's.
       Object.assign(session.run, this.workspace.config.threadRunFor(thread, session.run))
       session.messages.splice(0, session.messages.length)
       this.workspace.eventReducer.rebuildAgentConversations(session)
@@ -708,27 +586,13 @@ export class SessionOpening {
       : { page: null }
     if (seeded.page) measureOpenStep('cachedTranscriptApplied', openedAt, { sessionId: resumedSessionId, tabId })
     if (!background && !intoTabId) this.workspace.revealConversation()
-    // A host that is behind gets ready before the person sends (portable-sessions §10).
     sessionListStore.noteSessionMeta(selectedServerId, meta)
     if (meta.execution) this.workspace.sessions.adoptExecution(selectedServerId, resumedSessionId, meta.execution)
     this.workspace.runHosts.opened(tabId)
-    // Start turn snapshots alongside the history read so ConversationArrival does not wait on them after paint.
     if (this.workspace.settings.showDiffSummaryAfterTurn && activeProviderSessionId) {
       void this.workspace.lifecycle.refreshTurnSnapshots(resumedSessionId)
     }
 
-    // The watch also attaches to the live runtime, which is what a separate
-    // bind used to do after it.
-    //
-    // The watch replays a running turn at once, and its events wait for the
-    // page. A page that leaves out a running turn waits for the watch, so the
-    // two paint together (docs/plans/running-turn-open.md). For any other page
-    // the watch supplies only chrome around the conversation — status, rate
-    // limits, queued prompts — and is awaited at the end of the resume, once the
-    // conversation is on screen. Settled rather than left to reject on its own:
-    // the join point is several awaits away, so a failure before then would
-    // otherwise surface as an unhandled rejection. It is carried and re-thrown
-    // at the join instead.
     if (!usesCombinedOpen) this.workspace.eventReducer.holdEvents(resumedSessionId)
     let watchedTurn: number | undefined
     const watchPromise = combinedHistory
@@ -744,18 +608,12 @@ export class SessionOpening {
           if (opened) this.workspace.applyWatchReply(opened, watched)
           return null
         },
-        // With no runtime to attach, a failed watch is not worth failing the
-        // resume over.
         (error: unknown) => activeProviderSessionId
           ? (error instanceof Error ? error : new Error(String(error)))
           : null,
       )
 
-    // Transcript display does not wait for git or task metadata. Each background
-    // result checks that this tab still owns the session before applying it.
     const resumingSession = this.workspace.sessionFor(tabId)
-    // Re-read the tab's session before applying anything: a concurrent resume
-    // could have taken over this tab while our IPC was in flight.
     const currentResumeTarget = (): Session | null => {
       const s = this.workspace.sessionFor(tabId)
       return s && s === resumingSession ? s : null
@@ -763,7 +621,6 @@ export class SessionOpening {
 
     try {
       const api = this.workspace.apiFor(tabId)
-      // The page travels while the description answers. It takes the combined open or the click's prefetch.
       const history = combinedHistory ?? sessionHistoryReader.consumeOrLoad(api, selectedServerId, firstPage)
       history.catch(() => {})
       void this.workspace.issuesStore.ensureSessionBinding(resumedSessionId, projectHome(this.workspace.runFor(tabId))?.serverId).catch(() => null)
@@ -790,27 +647,16 @@ export class SessionOpening {
       const identityPending = api.gitIdentity
         ? api.gitIdentity(defaultDir).catch(() => null)
         : Promise.resolve(null)
-      // The working directory of a task folder is a worktree only when its working member is a repository.
       const taskFolderPending = isTaskFolderPath(defaultDir) ? api.taskFolderOf(defaultDir).catch(() => null) : Promise.resolve(null)
       const transcriptArgs = { sessionId: resumedSessionId, loadPath: firstPage.projectPath, displayCwd: workingDirectory,
         provider: threadProvider, ctx: this.workspace.ctxFor(tabId), turnLimit: INITIAL_HISTORY_TURNS }
       const transcript = await loadSessionTranscript(this.workspace, { ...transcriptArgs, history })
-      // A page that leaves out a running turn waits for the watch that replays
-      // it, and the two paint together: the conversation opens once, at its
-      // end, with that turn. A page with no running turn paints at once
-      // (docs/plans/running-turn-open.md).
       const loadedPage = await history
       const pageTurn = loadedPage.runningTurnStartedAt
       const earlyAttachFailure = pageTurn === undefined ? undefined : await runtimeAttach
 
       const session = currentResumeTarget()
       if (session) {
-        // Paint before registering the environment: the transcript is in hand,
-        // and nothing below changes what the conversation renders. Clearing the
-        // spinner here rather than in the `finally` keeps a round trip the reader
-        // cannot see off the front of the first frame. When the cache already
-        // painted the exact same resting page, skip the redundant splice so the
-        // mounted DOM and scroll position stay untouched.
         const alreadyPaintedSame = canReusePaintedPage(seeded.page, loadedPage, pageTurn)
         if (!alreadyPaintedSame) {
           session.messages.splice(0, session.messages.length, ...transcript.messages)
@@ -829,10 +675,8 @@ export class SessionOpening {
           const [identity, taskFolder] = await Promise.all([identityPending, taskFolderPending])
           const restoredSession = currentResumeTarget()
           if (!restoredSession) return
-          // A plain working member has no checkout: its session works through the member, and nothing is missing.
           const standsInForPlainMember = !!taskFolder && !taskFolder.primaryIsWorktree
           const worktreePath = isSolusWorktreePath(defaultDir) && !standsInForPlainMember ? defaultDir : undefined
-          // Its files are in the folder that stands in for the member: reads use that folder, and the project stays the member.
           if (taskFolder && standsInForPlainMember) restoredSession.run.location = workInStandIn(restoredSession.run.location, taskFolder.primaryPath)
           this.workspace.lifecycle.recomputeChangedFiles(tabId)
           const gitContext = gitCheckoutFromState(identity, worktreePath)
@@ -842,8 +686,6 @@ export class SessionOpening {
           await this.workspace.environment.registerEnvironment(this.workspace, tabId, worktreePath ?? workingDirectory, gitContext)
           if (!currentResumeTarget()) return
           let environmentRefresh: Promise<GitRefreshResult> | null = null
-          // The identity read above already answers whether a worktree is still
-          // there: a checkout means it is, null means its branch is gone.
           if (worktreePath && !gitContext) {
             if (restoredPlace) restoredSession.run.location = adoptGit(restoredSession.run.location, restoredPlace, null)
             restoredSession.readOnlyReason = 'This session is read-only because its worktree no longer exists.'
@@ -861,10 +703,6 @@ export class SessionOpening {
         })().catch((error) => console.warn("Session environment refresh failed", error))
       }
 
-      // Joined here rather than beside the transcript: the conversation is
-      // already on screen, so this only settles the chrome around it. A failed
-      // bind still surfaces to the caller, but it can no longer discard a
-      // transcript that loaded successfully.
       const attachFailure = earlyAttachFailure !== undefined ? earlyAttachFailure : await runtimeAttach
       await fitTranscriptToWatch(this.workspace, tabId, currentResumeTarget(), { pageTurn, watchedTurn }, { ...firstPage, provider: threadProvider }, transcriptArgs)
       if (attachFailure) throw attachFailure
@@ -879,14 +717,6 @@ export class SessionOpening {
     return tabId
   }
 
-  /**
-   * The worktree setup of a session ended, and its run has no checkout: its
-   * working folder has no repository. A codebase session of such a folder
-   * works in the folder of a task folder that stands in for it
-   * (docs/plans/codebases.md §7). No `git_context` event names that folder, so
-   * the record of the session does: the run moves there, and the project
-   * stays the folder that it stands in for.
-   */
   async settleStandIn(sessionId: string): Promise<void> {
     const session = this.workspace.sessions.byId[sessionId]
     if (!session || !startsWorktree(session.run) || checkoutGit(session.run) || !codebaseOf(session.run)) return
@@ -894,18 +724,10 @@ export class SessionOpening {
     const record = (await api.describeSession(sessionId).catch(() => null))?.meta
     if (!record?.cwd || !isTaskFolderPath(record.cwd)) return
     const taskFolder = await api.taskFolderOf(record.cwd).catch(() => null)
-    // The session can end, or get a checkout, while the host answers.
     if (!taskFolder || taskFolder.primaryIsWorktree || this.workspace.sessions.byId[sessionId] !== session || checkoutGit(session.run)) return
     session.run.location = workInStandIn(session.run.location, taskFolder.primaryPath)
   }
 
-  /**
-   * Open a session from a home that keeps its record and runs nothing (the
-   * Solus API). A session with no host online opens in a tab that shows its
-   * copy in Solus Cloud. The record page is for the rest: a turn that runs on
-   * a machine this client cannot connect to, a session that is not in this
-   * person's list (a link), and a client with no machine for a tab.
-   */
   private async openFromRecordHome(sessionId: string, serverId: string): Promise<string> {
     const tabId = await this.openCloudSession(sessionId)
     if (tabId) return tabId
@@ -913,19 +735,6 @@ export class SessionOpening {
     return ''
   }
 
-  /**
-   * Open a session that no connected host shows, in a tab that reads its copy
-   * in Solus Cloud (portable-sessions-cloud §5.5, "The mirror for readers"): a
-   * session only the cloud lists, or an organization session whose machine is
-   * not connected. The tab opens with no conversation, on the machine that ran
-   * the session when this client keeps it (the composer then says that host is
-   * offline), else on the Run on host. For a session only the cloud lists, the
-   * person can type at once and pick a host in Run on; the host syncs from the
-   * cloud, and the conversation shows when it is current. An organization
-   * session on a host that is not its machine is read only.
-   *
-   * Null when no tab opens: the caller shows the session record.
-   */
   async openCloudSession(sessionId: string): Promise<string | null> {
     const listed = sessionListStore.listed(sessionId)
     if (!listed || !opensFromCloudCopy(listed)) return null
@@ -956,29 +765,15 @@ export class SessionOpening {
     session.agentSessionId = sessionId
     session.title = listed.title ?? 'Session'
     session.organizationId = listed.cloudOnly ? null : listed.organizationId ?? null
-    // The reader's role came with the record of the Solus API; the composer asks it of the tab's host.
     if (listed.role) rememberRoles(serverId, [{ kind: 'session', id: sessionId, role: listed.role }])
     this.workspace.adoptSessionId(tabId, sessionId)
     this.workspace.revealConversation()
-    // A host that is not the session's machine has no copy of an organization
-    // session and syncs none: the tab reads, and asks that host for nothing.
     if (!listed.cloudOnly && !machineServerId) session.readOnlyReason = RUNNER_NOT_HERE_READ_ONLY_REASON
     else this.workspace.runHosts.opened(tabId)
     requestInputFocus({ tabId })
     return tabId
   }
 
-  /**
-   * Compose a fresh session bound to a task. The task target belongs to the
-   * draft until Send creates the session, so leaving the composer does not
-   * leave an empty tab behind.
-   *
-   * A task belongs to no project, so the draft opens in a guess
-   * (`guessTaskProject`): the checkout of a GitHub issue's repository on a
-   * connected host, else the project of the input bar. The person can change
-   * the project on the draft before Send. With no guess, the draft opens with
-   * no folder.
-   */
   async openTaskSession(task: Issue): Promise<void> {
     this.taskOpenCount++
     const model = this.workspace.issuesStore.get(task.id)
@@ -992,8 +787,6 @@ export class SessionOpening {
       inputBarProjectKey,
     )
     if (projectKey && taskServerId) {
-      // The input bar's project runs where the input bar is; a repository runs
-      // where the run-on rule finds its checkout.
       const preferredServerId = projectKey === inputBarProjectKey ? inputBar?.serverId : undefined
       this.openRepositoryDraft(projectKey, { taskId: task.id, taskServerId }, preferredServerId)
     } else {
@@ -1011,13 +804,9 @@ export class SessionOpening {
     }))
   }
 
-  /** Point a new run at another online checkout of its project, when the
-   *  run-on rule finds one. A cloud host with no checkout is left to the run
-   *  picker: moving there is a dispatch the person confirms on Send. */
   moveToRunOnHost(run: RunConfig): void {
     const place = checkoutPlace(run)
     const directory = place && (checkoutGit(run)?.repoRoot ?? place.path)
-    // A chat has no checkout to follow: any host that is up can run it.
     if (!place || isChat(directory)) {
       const host = this.runOnHosts.find((candidate) => candidate.online)
       if (!host) return
@@ -1030,34 +819,13 @@ export class SessionOpening {
       this.runOnHosts,
     )
     if (!choice?.path) return
-    // A codebase is on every host, so the run keeps it on the host it moves to.
     run.location = folderLocation({ serverId: choice.serverId, path: choice.path }, { codebaseId: codebaseOf(run), noCodebase: refusesCodebase(run) || undefined })
   }
 
-  /**
-   * Where work in a repository runs (docs/plans/project-model.md §6): its most
-   * recently used checkout on a host that is up, else the organization's
-   * cloud host, which has no checkout yet (`path: null`). A
-   * `preferredServerId` — the machine cloud onboarding chose — is asked first.
-   */
   repositoryRunOn(repositoryKey: string, preferredServerId?: string): RunOnChoice | null {
     return chooseRunOnHost(projectsStore.checkoutsOf(repositoryKey), this.runOnHosts, preferredServerId)
   }
 
-  /**
-   * A draft for work in a repository no machine was named for — a task whose
-   * home is the workspace service, which runs nothing, or the project cloud
-   * onboarding ends in (docs/plans/project-model.md §6): it runs in the
-   * project's most recently used checkout on a host that is up — in its own
-   * worktree only on a shared host (§7) — or, with every checkout off, on the
-   * organization's managed host, started if needed, which clones the
-   * repository on Send. With neither, the draft names no machine and the run
-   * picker says why. A `preferredServerId` — the machine cloud onboarding just
-   * chose — is asked first, so a stale checkout elsewhere does not outrank it.
-   *
-   * `target` is the pane the draft opens in, the leading pane by default; null
-   * mints the draft without pointing any pane at it.
-   */
   openRepositoryDraft(
     projectKey: string | null,
     task?: { taskId: string; taskServerId: string },
@@ -1076,9 +844,6 @@ export class SessionOpening {
     return draft
   }
 
-  /** Jump back to the work happening on a task: the most-recently-linked
-   *  session — focused if it's open, else resumed from history. The back-link
-   *  counterpart to openTaskSession; a task nothing has run on gets a draft. */
   async openTaskLinkedSession(task: Issue): Promise<void> {
     const opening = ++this.taskOpenCount
     const stillWanted = () => opening === this.taskOpenCount
@@ -1102,10 +867,6 @@ export class SessionOpening {
     )
     if (openTab) this.workspace.selectTab(openTab, 'click')
     else {
-      // The task link stores a session id, not its agent backend. Resolve the
-      // indexed record before resuming instead of assigning whichever provider
-      // happens to be selected now; loading a Claude transcript through Codex
-      // (or vice versa) returns an empty conversation.
       const meta = await readSessionMeta(sessionServerId, link.sessionId)
       if (!meta || !stillWanted()) return
       await this.resumeSession(meta, { stillWanted })

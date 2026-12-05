@@ -14,7 +14,7 @@ import type { BackgroundTask, BackgroundTaskKind, ContextCompaction, PermissionO
 import type { HistoryFindWindow, SessionHistoryPage, WireSessionLoadMessage } from '@solus/contracts/session-history'
 import { planKey } from '@solus/contracts/types'
 import { settleSetupCard } from '@solus/contracts/setup-card'
-import { AgentCards, isAgentConversationTool, type AgentItem, type UpdateLineNotice } from './agent-cards'
+import { AgentCards, isAgentConversationTool, type AgentItem } from './agent-cards'
 import { promptImageAttachments, splitAttachedFiles, type MessageAttachment } from './message-attachments'
 import { AgentPlans } from './agent-plans'
 import { artifactFromCreated, artifactFromHistory, type ArtifactRender } from './artifacts'
@@ -25,36 +25,22 @@ import { ToolRowIndex, type ToolItem } from './tool-item'
 export type { PendingPermission, PendingQuestion, QueuedPrompt } from './pending-requests'
 export type { ToolItem } from './tool-item'
 
-/**
- * One conversation's transcript as the native client shows it (plan 017
- * stage 3). It follows the Svelte reducer's rules (`session-event-reducer`,
- * `session-transcript`) for the rows this client renders, and keeps each item
- * an immutable object in a map: a streamed token replaces one item, so only
- * that row re-renders, and the order array changes only when a row is added.
- */
 
-// A live edit replaces its item. Only the unchanged saved item can reuse its host body.
 export const savedTurnItems = new WeakMap<TranscriptItem, NonNullable<WireSessionLoadMessage['turnItem']>>()
 
 export type Delivery = 'sending' | 'queued' | 'sent' | 'failed'
 
 export type TranscriptItem =
-  /** `suggestedBy`: the person whose suggestion this prompt is; `text` is their words (docs/plans/custom-roles.md §7).
-   *  `author`: the person who asked for the turn, from the host's record. */
   | { kind: 'user'; id: string; text: string; sender?: PromptSender; author?: User; suggestedBy?: User; via?: PromptVia; timestamp?: number; sourceSessionId?: string; delivery: Delivery; waitsForTurn?: boolean; error: string | null; attachments: readonly MessageAttachment[]; backgroundCommand?: BackgroundCommandWake }
   | { kind: 'assistant'; id: string; text: string; replyHtmlLayout?: import('@solus/contracts/session-history').ReplyHtmlLayout[]; streaming?: boolean; timestamp?: number; sourceSessionId?: string; forkPointId?: string }
   | { kind: 'browser_recording'; id: string; recording: BrowserRecordingRef }
   | { kind: 'browser_snapshot'; id: string; snapshot: BrowserSnapshotRef }
   | { kind: 'image'; id: string; path: string }
   | ToolItem
-  /** `answers` is set on an answered `continue-host` card: it stays as one line (T3 #44775). */
   | { kind: 'host_question'; id: string; question: PendingQuestion; answers?: Readonly<Record<string, string>> }
-  /** Another Solus session this conversation sent work to (`agent-cards.ts`). */
   | AgentItem
   | { kind: 'notice'; id: string; text: string; tone: 'error' | 'info' }
-  /** An HTML render the agent showed (`artifacts.ts`). */
   | ({ kind: 'artifact'; id: string } & ArtifactRender)
-  /** A context compaction: running from its start event, settled by its stop. */
   | { kind: 'compaction'; id: string; compaction: ContextCompaction }
   | {
       kind: 'plan'
@@ -65,28 +51,21 @@ export type TranscriptItem =
       filePath: string | null
       questionId: string | null
       options: PermissionOption[]
-      /** `earlier`: read from history, where this client does not know the decision. */
       decision: 'pending' | 'accepted' | 'rejected' | 'earlier'
     }
-  /** The agent works in a worktree the session is not bound to. The host
-   *  records the offer and its answer as activity (docs/worktree-names.md). */
   | {
       kind: 'worktree_offer'
       id: string
       offerId: string
       path: string
       branch: string | null
-      /** Null while the user has not answered. */
       resolution: WorktreeOfferResolution | null
     }
-  /** The host handed the session's thread to another provider (plans/021). */
   | { kind: 'handoff'; id: string; activity: AgentSwitch }
   | { kind: 'fork'; id: string; activity: Extract<Activity, { kind: 'forked' }> }
   | { kind: 'setup'; id: string; card: StatusCardState }
-  /** `sessionId` is the session the app's activity belongs to: the app is read through it. */
   | { kind: 'mcp_app'; id: string; activityId: string; sessionId: string; app: McpAppReference }
 
-/** What changed since the last read: rows replaced, rows added, or the chrome around them. */
 export interface TranscriptChanges {
   items: string[]
   order: boolean
@@ -98,7 +77,6 @@ type PermissionDecision = Extract<WireNormalizedEvent, { type: 'permission_resol
 export class TranscriptModel {
   order: readonly string[] = []
   readonly items = new Map<string, TranscriptItem>()
-  /** Item ids changed since the last `takeChanges`; `orderChanged` when rows were added. */
   private changedItems = new Set<string>()
   private orderChanged = false
   private metaChanged = false
@@ -112,18 +90,14 @@ export class TranscriptModel {
     this.providerStartup = startup
     this.metaChanged = true
   }
-  /** Background work of the session runs on its host, held or not (`background_work`). */
   backgroundWorkRunning = false
-  /** The running tasks. `kind` is set when the host named the task; an older host does not. */
   backgroundTasks: readonly { taskId: string; kind?: BackgroundTaskKind; description?: string }[] = []
-  /** The folders the session works in besides its working directory, as its host last reported them (`session_folders`). */
   sessionFolders: readonly SessionFolder[] = []
   agentRows: readonly (AgentItem | ToolItem)[] = []
 
   readonly agentTurnIds = new Map<string, string | null>()
   latestPromptId: string | null = null
 
-  /** The person who asked for the latest turn; null when no person did (the host's own work). */
   get latestTurnAuthor(): User | null {
     const prompt = this.latestPromptId ? this.items.get(this.latestPromptId) : undefined
     return prompt?.kind === 'user' ? prompt.author ?? null : null
@@ -160,17 +134,12 @@ export class TranscriptModel {
     this.metaChanged = true
   }
 
-  /** What the agent does now, by the host's rules (`session-activity.ts`). A
-   *  provider sub-agent's own transcript is where the client reads it: the
-   *  host sends `session.activityChanged` only for top-level work. Live only. */
   activity: AgentActivity | null = null
   permissions: readonly PendingPermission[] = []
   questions: readonly PendingQuestion[] = []
   rateLimit: RateLimitInfo | null = null
   queued: readonly QueuedPrompt[] = []
-  /** Plans of sessions this conversation sent work to. */
   readonly agentPlans = new AgentPlans()
-  /** Cursor for the next older page; null when the start of history is loaded. */
   history: ThreadHistoryMeta = EMPTY_THREAD_HISTORY_META
   get olderCursor(): string | null { return this.history.historyCursor }
   private detached: { window: HistoryFindWindow; rows: WireSessionLoadMessage[]; model: TranscriptModel } | null = null
@@ -209,14 +178,9 @@ export class TranscriptModel {
   }
 
   private nextId = 0
-  /** Orchestration calls a card stands for: kept out of the feed unless they fail. */
   private readonly heldTools = new Set<string>()
-  /** Providers normally give each tool a unique id. A repeated id uses timeline order. */
   private readonly toolRows = new ToolRowIndex()
-  /** While a history page is read, the ids it places, in order. */
   private collecting: string[] | null = null
-  /** History rows whose call an older page holds: a tool result or a child
-   *  agent's row, when a long turn's page starts after its call. */
   private unresolvedRows: WireSessionLoadMessage[] = []
   private readonly agentCards = new AgentCards({
     get: (id) => {
@@ -227,20 +191,16 @@ export class TranscriptModel {
     update: (item) => this.replace(item),
   })
   private streamTarget: string | null = null
-  /** The compaction that started and has not stopped. */
   get isCompacting(): boolean { return this.runningCompactionId !== null }
   private runningCompactionId: string | null = null
   private proseSinceUser = false
   private lastResponseId: string | null = null
   private readonly settledTurns = new Set<string>()
-  /** The newest saved revision applied per artifact work, so a repeated update adds no card. */
   private readonly artifactUpdates = new Map<string, string>()
 
   constructor(readonly sessionId: string, private readonly idPrefix = '') {}
 
-  // ─── History ───
 
-  /** The first page. Rows of the page replace nothing: this is a fresh model. */
   static fromHistory(sessionId: string, page: SessionHistoryPage, idPrefix?: string): TranscriptModel {
     const model = new TranscriptModel(sessionId, idPrefix)
     model.order = model.rowsToItems(page)
@@ -251,11 +211,9 @@ export class TranscriptModel {
     return model
   }
 
-  /** An older page goes before everything already shown. */
   prependHistory(page: SessionHistoryPage): void {
     const older = this.rowsToItems(page)
     const latest = this.latestPromptId
-    // An earlier page can supply the missing prompt for the first agents already shown.
     const unassigned = [...this.agentTurnIds].filter(([, prompt]) => prompt === null)
     this.latestPromptId = null
     this.indexPageTurns(older)
@@ -267,13 +225,9 @@ export class TranscriptModel {
     this.metaChanged = true
   }
 
-  /** A page's rows, then the rows earlier pages kept for their calls. While
-   *  older pages remain, a row whose call is not read yet waits for them. */
   private rowsToItems(page: SessionHistoryPage): string[] {
     const rows = this.unresolvedRows.length ? page.messages.concat(this.unresolvedRows) : page.messages
     this.unresolvedRows = []
-    // Claude stores a call and its result as separate rows. Read the exchange
-    // facts at the call so cards retain their turn, just as for inline results.
     const resultsByTool = new Map(rows.flatMap((row) =>
       row.role === 'tool_result' && row.toolResultForId
         ? [[row.toolResultForId, row.agentConversationResults] as const]
@@ -312,12 +266,6 @@ export class TranscriptModel {
     return ids
   }
 
-  /** What sessions this one started did, each as T3's info notice (docs/plans/meta-thread.md). */
-  private placeUpdateLines(lines: readonly UpdateLineNotice[]): void {
-    for (const line of lines) this.place({ kind: 'notice', id: line.id, text: line.text, tone: 'info' })
-  }
-
-  /** A row added now: at the end of the feed, or in the history page being read. */
   private place(item: TranscriptItem): void {
     if (this.collecting) {
       this.items.set(item.id, item)
@@ -328,8 +276,6 @@ export class TranscriptModel {
     }
   }
 
-  /** One history row as an item; null for rows this client does not render yet
-   *  (reasoning, most activity). */
   private historyItem(row: WireSessionLoadMessage): string | null {
     const body = row.turnItem
     if (body?.type === 'user_message' || body?.type === 'assistant_message') row = { ...row, content: body.text }
@@ -349,14 +295,7 @@ export class TranscriptModel {
     }
     if (row.role === 'user') {
       const backgroundCommand = row.attachedFilePaths ? null : backgroundCommandWake(row.content)
-      // A [session report] or notice is the orchestrator's, not the person's: it
-      // settles a card and never shows. In its place is the line each session
-      // wrote for the person; the parent's reply says the rest.
-      const updateLines = !row.attachedFilePaths && !backgroundCommand ? this.agentCards.applyUserRow(row.content, row.timestamp) : null
-      if (updateLines) {
-        this.placeUpdateLines(updateLines)
-        return null
-      }
+      if (!row.attachedFilePaths && !backgroundCommand && this.agentCards.applyUserRow(row.content, row.timestamp)) return null
       this.agentCards.closeTurn()
       if (backgroundCommand) {
         this.items.set(id, { kind: 'user', id, sender: row.sender, text: row.content, timestamp: row.timestamp, sourceSessionId: row.sourceSessionId, delivery: 'sent', error: null, attachments: [], backgroundCommand })
@@ -389,7 +328,7 @@ export class TranscriptModel {
         secretOutcomes: row.secretOutcomes,
       })
       if (!isAgentConversationTool(toolName)) return id
-      this.placeUpdateLines(this.agentCards.applyToolRow(toolName, row.toolInput, row.agentConversationResults ?? [], row.timestamp))
+      this.agentCards.applyToolRow(toolName, row.toolInput, row.agentConversationResults ?? [], row.timestamp)
       if (status === 'error') return id
       this.heldTools.add(id)
       return null
@@ -401,7 +340,6 @@ export class TranscriptModel {
         filePath: row.planFilePath ?? null,
         questionId: null,
         options: [],
-        // A plan read from history is no longer awaiting this client.
         decision: 'earlier',
       }, false)
     }
@@ -429,7 +367,6 @@ export class TranscriptModel {
     }))
   }
 
-  // ─── Live events ───
 
   apply(event: WireNormalizedEvent): void {
     if (this.status === 'interrupted' && DROPPED_WHILE_INTERRUPTED.has(event.type)) return
@@ -440,7 +377,6 @@ export class TranscriptModel {
     }
     this.setProviderStartup(providerStartupAfter(this.providerStartup, event) ?? null)
     this.trackActivity(event)
-    // The sub-agent's last tool goes on its call; the turn's task list below reads the same event.
     if (event.type === 'background_task_progress') this.applyBackgroundProgress(event)
     if (event.type === 'browser_snapshot_captured') {
       this.finishStream()
@@ -452,7 +388,6 @@ export class TranscriptModel {
       this.append({ kind: 'browser_recording', id: this.mintId('recording'), recording: event.recording })
       return
     }
-    // Each group answers whether it owned the event; anything else is not shown yet.
     if (this.applyStream(event) || this.applyArtifact(event) || this.applyTurn(event) || this.applyRequest(event)) return
     this.applyQueue(event)
   }
@@ -466,13 +401,10 @@ export class TranscriptModel {
         this.streamText(event.text)
         return true
       case 'assistant_message':
-        // The final text of prose that already streamed is a boundary, not new text.
         this.addProseOnce(event.text)
         return true
       case 'tool_call': {
         this.finishStream()
-        // A client that joins a running turn reads its history, then the host
-        // replays the turn: a call history holds is the same row, live again.
         const loadedId = this.toolRows.find(this, event.toolId)
         const loaded = loadedId ? this.items.get(loadedId) : undefined
         if (loadedId && loaded?.kind === 'tool' && this.order.indexOf(loadedId) > this.order.indexOf(this.latestPromptId ?? '')) {
@@ -487,7 +419,6 @@ export class TranscriptModel {
         }
         this.toolRows.add(event.toolId, item.id)
         if (isAgentConversationTool(event.toolName)) {
-          // The host's dispatch update draws the card; the call shows only if it fails.
           this.items.set(item.id, item)
           this.heldTools.add(item.id)
         } else {
@@ -568,7 +499,6 @@ export class TranscriptModel {
         const item: TranscriptItem = { kind: 'setup', id, card: event.card }
         if (this.items.has(id)) this.replace(item)
         else this.append(item)
-        // The status pill names the setup step that runs now.
         this.metaChanged = true
         return true
       }
@@ -614,8 +544,6 @@ export class TranscriptModel {
         this.clearRequests()
         return true
       case 'turn_started':
-        // A new turn's prose is a new reply, even when its user message never
-        // came (docs/plans/turn-request.md decision 8).
         this.finishStream()
         this.proseSinceUser = false
         this.lastResponseId = null
@@ -656,7 +584,6 @@ export class TranscriptModel {
     }
   }
 
-  /** Keep open host questions at their event positions when the host resends its pending list. */
   private setQuestions(next: readonly PendingQuestion[]): void {
     for (const question of this.questions) {
       if (!hasOwnCard(question) || next.some(q => q.questionId === question.questionId && hasOwnCard(q))) continue
@@ -697,7 +624,6 @@ export class TranscriptModel {
         this.metaChanged = true
         return true
       case 'permission_resolved':
-        // Nobody answered: the card stays, without its controls, to say why.
         if (event.expired) this.expireRequest(event.questionId, event.expired)
         else this.resolveRequest(event.questionId, event.decision)
         return true
@@ -713,15 +639,9 @@ export class TranscriptModel {
       case 'agent_conversation_update':
         this.agentPlans.apply(event.update)
         this.agentCards.apply(event.update)
-        if (event.update.phase === 'settled') {
-          const line = this.agentCards.updateLine(event.update.sessionId, event.update.messageId, event.update.updateLine ?? null)
-          if (line) this.placeUpdateLines([line])
-        }
         this.metaChanged = true
         return true
       case 'pending_input_sync':
-        // The host's list of open requests replaces this client's. A message-mode
-        // question is not in that list: it outlives its turn, so it stays.
         this.permissions = []
         const questions = this.questions.filter(question => question.responseMode === 'message')
         for (const pending of event.pendingInputEvents) {
@@ -776,7 +696,6 @@ export class TranscriptModel {
     this.proseSinceUser = true
   }
 
-  /** Final text adds a row only when no prose streamed since the person spoke. */
   private addProseOnce(text: string): void {
     if (!this.proseSinceUser && text.trim()) {
       const id = this.mintId('a')
@@ -787,8 +706,6 @@ export class TranscriptModel {
     this.finishStream()
   }
 
-  /** A saved revision of an artifact work is a new render. The host can report
-   *  a cloud-owned save as `doc`, so an earlier render of the work also counts. */
   private applyWorkUpdate(event: Extract<WireNormalizedEvent, { type: 'work_updated' }>): void {
     let earlier: Extract<TranscriptItem, { kind: 'artifact' }> | undefined
     for (const item of this.items.values()) {
@@ -813,7 +730,6 @@ export class TranscriptModel {
     this.patchToolById(toolId, true, (tool) => ({ ...tool, input }))
   }
 
-  /** The call's own card, or the card inside the provider sub-agent that ran it. Only a running card takes progress. */
   private applyToolProgress(event: Extract<WireNormalizedEvent, { type: 'tool_progress' }>): void {
     if (this.hasRunningTool(event.toolUseId)) {
       const progress: ToolProgress = { progress: event.progress }
@@ -834,7 +750,6 @@ export class TranscriptModel {
     if (event.type === 'thinking') {
       if (event.state !== 'stop') this.activity = 'think'
     } else if (event.type === 'tool_call') {
-      // A question tool is the Input state, not an activity: it changes nothing.
       this.activity = agentActivityOfTool(event.toolName) ?? this.activity
     } else if (event.type === 'text_chunk') {
       this.activity = 'reply'
@@ -843,7 +758,6 @@ export class TranscriptModel {
     }
   }
 
-  /** A background sub-agent reports its last tool on the call that started it. */
   private applyBackgroundProgress(event: Extract<WireNormalizedEvent, { type: 'background_task_progress' }>): void {
     const { toolUseId, lastToolName } = event
     if (!toolUseId || !lastToolName) return
@@ -858,10 +772,7 @@ export class TranscriptModel {
   }
 
   private completeTool(event: Extract<WireNormalizedEvent, { type: 'tool_call_complete' }>): void {
-    // Claude's input arrives whole when it finishes streaming: a sub-agent's name is in it.
     this.updateToolInput(event.toolId, event.toolInput)
-    // Without an outcome Claude only finished streaming the input; the
-    // result is the later execution boundary.
     if (!event.outcome && event.completedAtMs === undefined) return
     const failed = !!event.outcome?.error || (event.outcome?.exitCode ?? 0) !== 0
     this.patchToolById(event.toolId, true, (tool) => ({ ...tool, status: failed ? 'error' : 'completed', errorHead: event.outcome?.error ?? tool.errorHead }))
@@ -880,9 +791,7 @@ export class TranscriptModel {
     }, true)
   }
 
-  // ─── Local state the client owns ───
 
-  /** A prompt the user just sent, shown before the host echoes it. */
   addOptimisticUser(clientPromptId: string, text: string, delivery: Delivery = 'sending', attachments: readonly MessageAttachment[] = [], waitsForTurn = false, timestamp?: number): void {
     if (this.items.has(clientPromptId)) return
     this.append({ kind: 'user', id: clientPromptId, text, timestamp, delivery, error: null, attachments, ...(waitsForTurn && { waitsForTurn }) })
@@ -894,14 +803,12 @@ export class TranscriptModel {
     }
   }
 
-  /** The files of a sent prompt, once the uploads it waited for land. */
   setOptimisticAttachments(clientPromptId: string, attachments: readonly MessageAttachment[]): void {
     const item = this.items.get(clientPromptId)
     if (item?.kind !== 'user') return
     this.replace({ ...item, attachments })
   }
 
-  /** A prompt that never left this device: it goes back to the composer. */
   dropOptimisticUser(clientPromptId: string): void {
     const item = this.items.get(clientPromptId)
     if (item?.kind !== 'user' || item.delivery !== 'sending') return
@@ -938,9 +845,7 @@ export class TranscriptModel {
     if (status === 'idle' || status === 'interrupted') this.finishStream()
     if (status === 'idle') this.clearRequests()
     if (status === 'interrupted') this.settleInterruptedTools()
-    // A running divider must not stay after the work stops.
     if (status !== 'running' && status !== 'connecting') this.dropRunningCompaction()
-    // A new turn: cards closed before it have said why; they leave.
     if (status === 'running' || status === 'connecting') {
       this.permissions = this.permissions.filter((request) => !request.expired)
       this.setQuestions(this.questions.filter((question) => !question.expired))
@@ -948,13 +853,6 @@ export class TranscriptModel {
     this.metaChanged = true
   }
 
-  /**
-   * The same divider rules as the desktop reducer (`session-event-reducer`): a
-   * start draws a running divider, its stop settles it in place, and a failed
-   * compaction leaves none. Claude settles one compaction twice, so a stop with
-   * no running divider updates the divider just drawn; the record's token
-   * counts win.
-   */
   private applyCompaction(event: Extract<WireNormalizedEvent, { type: 'context_compaction' }>): void {
     if (event.state === 'start') {
       if (this.runningCompactionId) return
@@ -1022,15 +920,12 @@ export class TranscriptModel {
     }
   }
 
-  /** The answer to a worktree offer, from the host's activity or its reply. */
   setWorktreeOfferResolution(offerId: string, resolution: WorktreeOfferResolution): void {
     for (const [id, item] of this.items) {
       if (item.kind === 'worktree_offer' && item.offerId === offerId) this.replace({ ...item, resolution }, id)
     }
   }
 
-  /** The open plan awaiting this session's decision, if any. */
-  /** The setup card that runs now, newest first. */
   activeSetupCard(): StatusCardState | null {
     for (let index = this.order.length - 1; index >= 0; index -= 1) {
       const item = this.items.get(this.order[index] ?? '')
@@ -1047,7 +942,6 @@ export class TranscriptModel {
     return null
   }
 
-  /** What changed since the last call: the store notifies exactly these. */
   takeChanges(): TranscriptChanges {
     const changes = { items: [...this.changedItems], order: this.orderChanged, meta: this.metaChanged }
     this.changedItems.clear()
@@ -1056,11 +950,8 @@ export class TranscriptModel {
     return changes
   }
 
-  // ─── Internals ───
 
   private applyUserMessage(event: Extract<WireNormalizedEvent, { type: 'user_message' }>): void {
-    // A sub-agent's report and a question answer are not the person's prompt:
-    // they show nothing, and the parent's reply tells the person.
     if (event.via === 'session-report' || event.via === 'question-answer') return
     this.agentCards.closeTurn()
     this.finishStream()
@@ -1092,11 +983,9 @@ export class TranscriptModel {
   }
 
   private addPlanItem(id: string, plan: Omit<Extract<TranscriptItem, { kind: 'plan' }>, 'kind' | 'id' | 'planId'>, append: boolean): string {
-    // A plan is named by its session, not by the provider thread (docs/plans/session-identity.md).
     const planId = planKey(this.sessionId, plan.planToolUseId)
     for (const [existingId, item] of this.items) {
       if (item.kind === 'plan' && item.planId === planId) {
-        // A live plan event for a plan history already showed makes it pending again.
         this.replace({ ...item, ...plan, decision: item.decision === 'pending' || item.decision === 'earlier' ? plan.decision : item.decision }, existingId)
         return existingId
       }
@@ -1107,7 +996,6 @@ export class TranscriptModel {
     return id
   }
 
-  /** The offer's row id, or null when the row is already shown. */
   private addWorktreeOffer(activity: Extract<Activity, { kind: 'worktree_offered' }>, append: boolean): string | null {
     const id = `activity:${activity.id}`
     if (this.items.has(id)) return null
@@ -1121,7 +1009,6 @@ export class TranscriptModel {
     return id
   }
 
-  /** Live dividers go before the prompt that caused them, as in saved history. */
   private addDivider(activity: AgentSwitch | Extract<Activity, { kind: 'forked' }>, live: boolean): string | null {
     const id = `activity:${activity.id}`
     if (this.items.has(id)) return null
@@ -1144,7 +1031,6 @@ export class TranscriptModel {
     return id
   }
 
-  /** An answered `continue-host` card stays where it was, collapsed to its answer. */
   private keepAnsweredCard(questionId: string, answers: Readonly<Record<string, string>>): void {
     const id = `host-question:${questionId}`
     const item = this.items.get(id)
@@ -1158,13 +1044,10 @@ export class TranscriptModel {
     if (this.permissions.length + this.questions.length !== before) this.metaChanged = true
     for (const [id, item] of this.items) {
       if (item.kind !== 'plan' || item.questionId !== questionId || item.decision !== 'pending') continue
-      // Decided here or on another client: the host's resolution is the answer.
       this.replace({ ...item, decision: decision === 'denied' ? 'rejected' : 'accepted' }, id)
     }
   }
 
-  /** The host no longer holds this request. A message-mode question is answered
-   *  by a new message, so it never expires. */
   expireRequest(questionId: string, expiry: RequestExpiry): void {
     const permissions = this.permissions.map((request) => request.questionId === questionId ? { ...request, expired: expiry } : request)
     const questions = this.questions.map((question) =>
@@ -1175,8 +1058,6 @@ export class TranscriptModel {
     this.setQuestions(questions)
   }
 
-  /** Stop ends every tool and sub-agent the turn started, and none sends a
-   *  result after it (the desktop reducer's `settleInterruptedTools`). */
   private settleInterruptedTools(): void {
     for (const [id, item] of this.items) {
       if (item.kind !== 'tool' || item.status !== 'running') continue
@@ -1187,7 +1068,6 @@ export class TranscriptModel {
   private clearRequests(): void {
     if (this.permissions.length === 0 && this.questions.every((question) => question.responseMode === 'message')) return
     this.permissions = []
-    // A message-mode question is answered by a later prompt, so it outlives the turn.
     this.setQuestions(this.questions.filter((question) => question.responseMode === 'message'))
     this.metaChanged = true
   }
@@ -1200,7 +1080,6 @@ export class TranscriptModel {
     const body = savedTurnItems.get(item)
     if (body && next.input === item.input && next.toolName === item.toolName) savedTurnItems.set(next, body)
     this.replace(next, id)
-    // A failed orchestration call made no card: it shows after all.
     if (next.status === 'error' && this.heldTools.delete(id)) {
       if (this.collecting) this.collecting.push(id)
       else {
@@ -1210,7 +1089,6 @@ export class TranscriptModel {
     }
   }
 
-  /** Setup ends when the session leaves `connecting`: no stage stays active. */
   private settleSetupCards(status: SessionStatus): void {
     for (const [id, item] of this.items) {
       if (item.kind !== 'setup' || item.card.status !== 'active') continue
@@ -1218,8 +1096,6 @@ export class TranscriptModel {
     }
   }
 
-  /** A provider subagent's rows go to its own transcript on the call that
-   *  started it, never into the parent feed. */
   private childTranscript(toolId: string, apply: (child: TranscriptModel) => void): void {
     this.patchToolById(toolId, false, (tool) => {
       const children = tool.children ?? new TranscriptModel(`${this.sessionId}:${toolId}`)
@@ -1228,7 +1104,6 @@ export class TranscriptModel {
     })
   }
 
-  /** A live activity of a kind the feed shows. */
   private applyActivity(activity: Activity): void {
     if (activity.kind === 'mcp_app') this.addMcpApp(activity, true)
     else if (activity.kind === 'browser_captured' || activity.kind === 'browser_recorded') this.addBrowserCapture(activity, true)
@@ -1238,7 +1113,6 @@ export class TranscriptModel {
     else if (activity.kind === 'stopped' || activity.kind === 'claude_auto_fallback') this.addSessionEvent(activity, true)
   }
 
-  /** Host notices use the same row in a live turn and in history. */
   private addSessionEvent(activity: Extract<Activity, { kind: 'stopped' | 'claude_auto_fallback' }>, append: boolean): string | null {
     const id = `activity:${activity.id}`
     if (this.items.has(id)) return null
@@ -1256,7 +1130,6 @@ export class TranscriptModel {
     return id
   }
 
-  /** A browser capture the host kept: the same card live and in history. */
   private addBrowserCapture(activity: Extract<Activity, { kind: 'browser_captured' | 'browser_recorded' }>, append: boolean): string | null {
     const id = `activity:${activity.id}`
     if (this.items.has(id)) return null
@@ -1286,7 +1159,6 @@ export class TranscriptModel {
   }
 
   private append(item: TranscriptItem): void {
-    // Live messages arrive without a stored time. Keep their arrival time through later text updates.
     if ((item.kind === 'user' || item.kind === 'assistant' || item.kind === 'tool') && item.timestamp === undefined) item.timestamp = Date.now()
     this.items.set(item.id, item)
     this.trackAgent(item)
@@ -1312,13 +1184,10 @@ function pendingQuestion(event: Extract<WireNormalizedEvent, { type: 'question_r
   return question
 }
 
-/** Output of a turn the user stopped; the host may still flush some of it. */
 const DROPPED_WHILE_INTERRUPTED = new Set<WireNormalizedEvent['type']>([
   'text_chunk', 'assistant_message', 'thinking', 'tool_call', 'tool_call_update', 'tool_call_complete', 'tool_progress', 'plan',
 ])
 
-/** Provider subagent calls the host names without the live flag (history, older hosts),
- *  as the desktop transcript reads them. */
 function subagentFromToolName(toolName: string): string | null {
   if (toolName === 'Task' || toolName === 'Agent') return 'claude'
   if (toolName === 'mcp__solus__codex_subagent') return 'codex'

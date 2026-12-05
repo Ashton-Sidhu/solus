@@ -47,7 +47,6 @@ function prStateKey(state: ThreadPr["state"] | "draft" | null) {
   return state ?? "pending";
 }
 
-/** Render callers pass `useMessages()` so the label follows a language switch. */
 export function presentThreadPr(
   pr: ThreadPr,
   provider: VcsStatusResult["sourceControlProvider"] | null | undefined,
@@ -154,7 +153,6 @@ export function presentThreadLinkedPullRequests(
 
 export function resolveThreadPrSource(
   thread: Pick<EnvironmentThreadShell, "pullRequests" | "linkedPullRequest" | "branchPullRequest">,
-  /** False until the server config loads; the stored references serve until then. */
   supportsSnapshots: boolean,
   resolve: MessageResolver = m,
 ) {
@@ -182,7 +180,6 @@ export function resolveThreadPrBadgeAction(pr: ThreadPrPresentation, resolve: Me
       };
 }
 
-/** Records `value` as the newest entry, evicting the least recently answered beyond `limit`. */
 export function rememberBounded<V>(
   current: ReadonlyMap<string, V>,
   key: string,
@@ -199,7 +196,6 @@ export function rememberBounded<V>(
   return next;
 }
 
-/** The newest summary held for `pullRequest`, matched strictly by host, repository and number. */
 export function knownPullRequestSummary(
   pullRequest: ThreadPullRequestKey,
   threads: Iterable<Pick<EnvironmentThreadShell, "projectId" | "pullRequests">>,
@@ -209,7 +205,6 @@ export function knownPullRequestSummary(
   let newest:
     | { readonly summary: PullRequestSummary; readonly updatedAt: number; readonly readAt: number }
     | undefined;
-  // Checks and reviews change without moving `updatedAt`, so equal versions prefer the later read.
   const consider = (summary: PullRequestSummary, readAt = Number.NEGATIVE_INFINITY) => {
     const updatedAt = Date.parse(summary.updatedAt);
     if (

@@ -74,7 +74,6 @@ internal class PcmPipe private constructor(
       var retained = false
       try {
         Os.fcntlInt(ends[1].fileDescriptor, OsConstants.F_SETFL, OsConstants.O_NONBLOCK)
-        // The SDK closes its descriptor; verification must retain a separate read end.
         sdkReader = ends[0].dup()
         val pipe = PcmPipe(
           AudioSource.fromPfd(sdkReader, AudioSource.Mode.STREAMING),

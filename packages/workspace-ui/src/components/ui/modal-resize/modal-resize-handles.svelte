@@ -2,21 +2,13 @@
   import { clampModalSize, hasTopHandles, measureModal, resizeModal, type ModalBox, type ModalEdge, type ModalSize } from "./modal-size";
   import type { ResizableModal } from "./modal-size.svelte";
 
-  /** The resize handles of one modal card. Put them as the last children of the
-   *  card, which must be positioned (`relative` or `fixed`). Every edge and
-   *  corner drags, except the top ones of a modal pinned near the top. The
-   *  bottom-right corner also takes focus, and the arrow keys resize from it
-   *  (Shift for bigger steps). Home or a double-click on any
-   *  handle goes back to the default size. A touch screen gets no handles. */
   let { modal, label }: {
     modal: ResizableModal;
-    /** Names the modal for a screen reader: "Resize settings". */
     label: string;
   } = $props();
 
   let drag: { edge: ModalEdge; startX: number; startY: number; start: ModalSize; max: ModalSize; focused: Element | null } | null = null;
 
-  /** The card is the handle's parent. */
   function cardBox(handle: HTMLElement): ModalBox {
     const card = (handle.parentElement ?? handle).getBoundingClientRect();
     return measureModal(card, { width: window.innerWidth, height: window.innerHeight }, modal.anchor);
@@ -27,14 +19,11 @@
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     const box = cardBox(event.currentTarget);
-    // The press can move focus to the card; the drag gives it back, so the
-    // reader keeps typing where they were.
     drag = { edge, startX: event.clientX, startY: event.clientY, start: box.size, max: box.max, focused: document.activeElement };
   }
 
   function onPointerMove(event: PointerEvent) {
     if (!drag) return;
-    // No button is down: the release was lost, so the drag ends here.
     if (event.buttons === 0) {
       onPointerUp();
       return;
@@ -61,7 +50,6 @@
     const dx = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
     const dy = event.key === "ArrowDown" ? step : event.key === "ArrowUp" ? -step : 0;
     if (dx === 0 && dy === 0) return;
-    // The modal's own keys (a picker's arrow rows) must not also move.
     event.preventDefault();
     event.stopPropagation();
     const box = cardBox(event.currentTarget);
@@ -81,8 +69,6 @@
   }
 </script>
 
-<!-- The edges are thin, so a scroller's thumb beside them stays grabbable; the
-     corners are the main grips. -->
 {#if hasTopHandles(modal.anchor)}
   <div
     class="group absolute inset-x-4 top-0 z-40 h-1 cursor-ns-resize touch-none select-none pointer-coarse:hidden"
@@ -128,8 +114,6 @@
   aria-hidden="true"
   {...handlers("bottom-left")}
 ></div>
-<!-- The one corner the keyboard reaches. A focusable separator is the ARIA
-     splitter pattern; Svelte counts every separator as static. -->
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
   class="absolute right-0 bottom-0 z-40 size-4 cursor-nwse-resize touch-none select-none rounded-br-[inherit] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--solus-accent-border) pointer-coarse:hidden"

@@ -11,8 +11,6 @@ export interface VoiceStreamApi {
 const MAX_FEED_SAMPLES = 16_000
 const MAX_QUEUED_SAMPLES = 160_000
 
-/** Serial feeds with bounded buffering. Losing a stream never loses the
- * recorder's separate full clip, which remains available for an offline retry. */
 export class VoiceStreamSession {
   #streamId: string | null = null
   #queued: Float32Array[] = []
@@ -35,8 +33,6 @@ export class VoiceStreamSession {
 
   feed(samples: Float32Array): void {
     if (this.#cancelled || this.#failed || this.#finished || this.#finishing) return
-    // AudioWorklet capture emits 40 ms packets. Bound startup/slow-device
-    // backlog to ten seconds instead of retaining unbounded RPC promises.
     if (samples.length > MAX_FEED_SAMPLES || this.#queuedSamples + samples.length > MAX_QUEUED_SAMPLES) {
       this.#fail(new Error('Voice streaming could not keep up with recording'))
       return
@@ -75,13 +71,10 @@ export class VoiceStreamSession {
       while (this.#queued.length && !this.#cancelled && !this.#failed) {
         const samples = this.#takeBatch()
         const partial = await this.api.voiceStreamFeed({ streamId: this.#streamId!, samples: Array.from(samples) })
-        // A late reply must not restore text after cancellation or failure.
         if (!this.#cancelled && !this.#failed) this.#publishPartial(partial)
       }
     })().catch(error => { this.#fail(error instanceof Error ? error : new Error(String(error))) }).finally(() => {
       this.#draining = null
-      // Capture can enqueue after the loop exits but before this promise
-      // settles. Resume that audio, including when finish is waiting for it.
       if (this.#queued.length && !this.#cancelled && !this.#failed) this.#drain()
     })
   }

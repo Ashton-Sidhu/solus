@@ -149,7 +149,7 @@ function Picker({
         const model = option.selection.model;
         const run = model
           ? selectModel(agent.id, model, defaults, agent)
-          : newSessionModel(agent.id, defaults, agent, false);
+          : newSessionModel(agent.id, defaults, agent);
         onUpdate({
           provider: agent.id,
           model,

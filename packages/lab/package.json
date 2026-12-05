@@ -6,6 +6,7 @@
   "exports": { "./*": "./src/*.ts" },
   "scripts": { "check": "tsc --noEmit -p tsconfig.json" },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.29.0",
     "@solus/contracts": "workspace:*",
     "postgres": "^3.4.9",
     "@solus/client-core": "workspace:*",

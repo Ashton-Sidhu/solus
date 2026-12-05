@@ -39,7 +39,7 @@ Through an address that comes through a proxy (the Solus tunnel, Tailscale Serve
 
 Apps that run in the cloud need an address that the internet reaches. Before an app's code shows, Solus checks that the host has one, and tests it.
 
-- **No address.** The address card at the top of the page shows **Cloud apps can't reach {host} yet**, with three ways: **Tailscale Funnel** (**Turn on Funnel**, only for a local owner), **Solus Cloud** (**Sign in and link**), and **Your own address** (**Add address**, then **Save and test** or **Cancel**). The cloud apps show **Needs address**, and a connected cloud app shows **Can't reach Solus**. See [Give the host an address](#give-the-host-an-address).
+- **No address.** The address card at the top of the page shows **Cloud apps can't reach {host} yet**, with two ways for personal hosts: **Tailscale Funnel** (**Turn on Funnel**, only for a local owner), and **Your own address** (**Add address**, then **Save and test** or **Cancel**). The cloud apps show **Needs address**, and a connected cloud app shows **Can't reach Solus**. See [Give the host an address](#give-the-host-an-address).
 - **The test.** Solus tests the chosen address before the code shows: the host asks its own address, as an app does. When the test fails, Solus shows the reason and **Check again**. When the host cannot reach its own address (see [the test](#test-an-address)), Solus also shows **Go on anyway**.
 
 An app on the host's own computer, such as Claude Code or Codex next to the desktop app, uses `http://localhost:<port>/mcp` and needs no other address. An app on another computer of yours can also use the Tailscale Serve address.
@@ -63,31 +63,31 @@ On the host, `solus mcp` prints the MCP addresses, each with its source, and the
 
 ## Give the host an address
 
-A host does not have to be linked to a Solus account for outside apps. The host serves `/mcp` and its own sign-in at every address that reaches it. There are three ways to give it an address: a Solus account, Tailscale (Serve, and Funnel on top of it), and your own address.
+The host serves `/mcp` and its sign-in at each address that reaches it. Use Tailscale or set your own address for a personal host. Organization cloud machines get an address during enrollment.
 
 | Way | Who can reach it | Who sets it up |
 |---|---|---|
-| Link the host to a Solus account | The internet | The owner, on the host's own computer |
+| Organization cloud machine address | The internet | Solus Cloud or the machine operator |
 | Tailscale Funnel | The internet | A local owner, on desktop or web (not on a phone) |
 | Tailscale Serve | Only the devices on your tailnet | A local owner, on desktop or web (not on a phone) |
 | Your own https address | The internet, or what your proxy allows | A host administrator (`host.admin`), on desktop, web, or phone |
 
-**Where apps reach this host** is at the top of **Settings → Sharing & access**, above the apps, as one of the app's callouts. A **Note** says how cloud apps and your devices reach the host ("Cloud apps and your devices reach {host} through Tailscale Funnel."), then the address and the local address that apps on the host use, each with a copy icon, and **Change**. When the host's test of the address fails, it is a **Warning** with the reason and **Check again**. When the host has only a Tailscale Serve address, the Note says that only your devices reach it. With no address, it is **Important**: cloud apps can't reach the host yet. **Change**, and a host with no address, show the ways under the callout: Tailscale Funnel, Solus Cloud, and Your own address, each with its one action, and the way in use marked **In use**. **Done** closes them. Under it, **Devices** lists the phones and computers that use the host (the first five, then **Show more**), with **Revoke**, **Pair a device**, and the machines that ask to pair.
+**Where apps reach this host** is at the top of **Settings → Sharing & access**, above the apps, as one of the app's callouts. A **Note** says how cloud apps and your devices reach the host ("Cloud apps and your devices reach {host} through Tailscale Funnel."), then the address and the local address that apps on the host use, each with a copy icon, and **Change**. When the host's test of the address fails, it is a **Warning** with the reason and **Check again**. When the host has only a Tailscale Serve address, the Note says that only your devices reach it. With no address, it is **Important**: cloud apps can't reach the host yet. **Change**, and a host with no address, show the ways under the callout: Tailscale Funnel and Your own address, each with its one action, and the way in use marked **In use**. **Done** closes them. Under it, **Devices** lists the phones and computers that use the host (the first five, then **Show more**), with **Revoke**, **Pair a device**, and the machines that ask to pair.
 
 ### The order of the addresses
 
 `connectionsAppEndpoint` gives the addresses in this order:
 
-1. the Solus account link (internet);
+1. the organization cloud machine address (internet);
 2. Tailscale Funnel (internet);
 3. your own address (internet);
 4. Tailscale Serve without Funnel (tailnet only).
 
 A cloud app uses the first internet address. An app on a computer can also use the Tailscale Serve address. With Funnel on, the Serve address is the Funnel address, so Solus lists it once, as Funnel. The host keeps one list of its addresses (`HostAddresses`). Webhooks take URLs at the same addresses, and also at the host's tailnet IP, local network, and localhost: see [Webhook addresses](webhooks.md).
 
-### Solus account
+### Cloud machines
 
-Link the host to a Solus account: **Turn on** on the host's own computer, or `solus connect` on a host with no screen. Solus waits up to 90 seconds for the address.
+Organization cloud machines get an address during enrollment. You can use that address to connect outside apps.
 
 ### Tailscale Serve and Funnel
 

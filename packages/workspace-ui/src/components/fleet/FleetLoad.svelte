@@ -4,16 +4,9 @@
   import { loadGroups } from "./lib/fleet-load";
   import { highCount, loadPoints, typicalLoad, type FleetMachine } from "./lib/fleet-model";
 
-  /** The load of the fleet: every host that answers
-   *  as one dot, CPU across and memory up. The bands are the levels (medium from
-   *  60%, high from 80%, on either reading); a terracotta dot runs sessions, and
-   *  a bigger one runs more. Hosts whose dots would overlap are one counted mark
-   *  that opens a menu of them. The busiest are named where the names fit. Each dot opens its host.
-   *  Above the map, in place of the summary cells. */
   interface Props {
     machines: FleetMachine[];
     onOpen: (serverId: string) => void;
-    /** Shows every host with its numbers, in the List view. */
     onShowAll: () => void;
   }
 
@@ -21,14 +14,12 @@
   const points = $derived(loadPoints(machines));
   let plotWidth = $state(0);
   let plotHeight = $state(0);
-  /** Dots that would overlap at the plot's size are one group with a count. */
   const groups = $derived(loadGroups(points, plotWidth, plotHeight));
   const typicalCpu = $derived(typicalLoad(points.map((point) => point.machine), "cpu"));
   const typicalMemory = $derived(typicalLoad(points.map((point) => point.machine), "memory"));
   const high = $derived(highCount(points));
   const sessions = $derived(machines.reduce((sum, machine) => sum + machine.sessions, 0));
   const busyHosts = $derived(machines.filter((machine) => machine.sessions > 0).length);
-  /** Hosts that answer: until their first readings come back, the plot says it is reading, at its full height, so nothing below it moves. */
   const answering = $derived(machines.filter((machine) => machine.state === "running" || machine.state === "idle").length);
 </script>
 
@@ -48,7 +39,6 @@
       {/each}
     </div>
     <div class="relative h-56 rounded-md border border-border/60" bind:clientWidth={plotWidth} bind:clientHeight={plotHeight}>
-      <!-- The levels on either reading: medium from 60%, high from 80%. Grid lines at each quarter. -->
       <div class="absolute inset-0 overflow-hidden rounded-md" aria-hidden="true">
         <div class="absolute inset-y-0 right-0 left-[60%] bg-(--warning)/7"></div>
         <div class="absolute inset-x-0 top-0 h-[40%] bg-(--warning)/7"></div>
@@ -64,7 +54,6 @@
           {answering ? `Reading the load of ${answering} ${answering === 1 ? "host" : "hosts"}…` : "No host answers now."}
         </p>
       {/if}
-      <!-- The quietest first, so a busy host's mark is on top. A group is the hosts whose dots would overlap: its count, and a menu of them. -->
       {#each [...groups].reverse() as group (group.key)}
         {#if group.points.length === 1}
           <Tooltip.Root delayDuration={100}>

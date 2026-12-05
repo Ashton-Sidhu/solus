@@ -27,7 +27,6 @@ export function browserCaptureChatRef(
   }
 }
 
-/** The RPC gate has already checked drive.attach for the requested session. */
 export async function stageBrowserCapture(
   sessionId: string,
   assetId: string,
@@ -54,8 +53,6 @@ export async function stageBrowserCapture(
     const stat = await file.stat()
     if (!stat.isFile() || stat.size <= 0) throw new Error('The saved capture is no longer available.')
     if (stat.size > limit) throw new Error(`This capture exceeds the ${limit / 1024 / 1024} MiB attachment limit.`)
-    // Read a bounded amount through the same open file. The digest proves that
-    // these are the captured bytes even if the file was replaced or edited.
     bytes = Buffer.allocUnsafe(stat.size)
     let offset = 0
     while (offset < bytes.length) {

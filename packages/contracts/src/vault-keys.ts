@@ -1,8 +1,7 @@
 import { z } from 'zod'
-import { linearRefSchema, typesafeRefSchema } from './vault'
+import { linearRefSchema } from './vault'
 
-/** Key connections that the host can keep for its user before account sign-in. */
-export const vaultKeyRefSchema = z.union([linearRefSchema, typesafeRefSchema])
+export const vaultKeyRefSchema = linearRefSchema
 export type VaultKeyRef = z.infer<typeof vaultKeyRefSchema>
 export const vaultKeySaveSchema = z.object({
   ref: vaultKeyRefSchema,
@@ -10,7 +9,6 @@ export const vaultKeySaveSchema = z.object({
 }).strict()
 export type VaultKeySave = z.infer<typeof vaultKeySaveSchema>
 
-/** Account credentials are managed by the client through the account vault. */
 export type VaultKeyStatus =
   | { kind: 'host'; connected: boolean }
   | { kind: 'account' }

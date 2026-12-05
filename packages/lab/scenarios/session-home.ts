@@ -7,13 +7,6 @@ import { ORGANIZATION_ID, PERSONAS, personaForHost } from '../src/personas'
 import { expectOk, expectRefused, scenario, type ScenarioContext } from '../src/scenario'
 import { bootLabSolusApi } from '../src/solus-api'
 
-/**
- * A session's home keeps its place in each person's list (docs/plans/session-archive.md):
- * each person's own settle, archive, and snooze, and its pull requests, as
- * `/v1` resources. An organization session's home is its Solus API; a personal
- * session's home is its machine. A runner, the cloud machine that runs an organization
- * session, tells the home about each prompt and each pull request its agent links.
- */
 
 const RUNNER_HOST_ID = 'labrunnersessionhome'
 const MANUAL_PR = 'https://github.com/lab/solus/pull/9'
@@ -30,13 +23,10 @@ async function until<T>(read: () => Promise<T>, accept: (value: T) => boolean, t
   return last
 }
 
-/** The renderer's prompt context for a session in the Lab's working directory; an
- *  organization session names its organization (plans/034-one-cloud-machine-kind.md §2). */
 function promptContext(ctx: ScenarioContext, sessionId: string, organizationId: string | null): IpcContext {
   const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId: null, status: 'idle', workingDirectory: ctx.cwd, projectPath: ctx.cwd, gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access', preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null, organizationId: organizationId ?? undefined }
   const settings: Partial<SettingsCtx> = { activeAgent: 'claude-code', executionPreferences: { rateLimitBehavior: 'queue' } }
   const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
-  // SAFETY: the host reads only the fields named here (run-input.ts), as the seats scenario relies on too.
   return { session, settings, statusBar } as IpcContext
 }
 
@@ -45,13 +35,11 @@ async function prompt(client: LabClient, ctx: ScenarioContext, sessionId: string
   return client.rpc('prompt', promptContext(ctx, sessionId, organizationId), { prompt: text, clientPromptId: `${sessionId}-${randomUUID()}` })
 }
 
-/** One session as a person's list shows it, or undefined when it is not in the list. */
 async function listed(client: LabClient, sessionId: string): Promise<SessionRecord | undefined> {
   const { records } = await client.records.sessionRecordList()
   return records.find((record) => record.sessionId === sessionId)
 }
 
-/** One session as the full list shows it, archived or not. */
 async function anyListing(client: LabClient, sessionId: string): Promise<SessionRecord | undefined> {
   const { records } = await client.records.sessionRecordList({ scope: 'all' })
   return records.find((record) => record.sessionId === sessionId)
@@ -59,7 +47,6 @@ async function anyListing(client: LabClient, sessionId: string): Promise<Session
 
 const urlsOf = (links: Array<{ url: string }> | undefined) => JSON.stringify((links ?? []).map((link) => link.url))
 
-/** The pull request resource: PUT links, GET reads, DELETE removes, seen by `reader`. */
 async function pullRequestResource(ctx: ScenarioContext, tag: string, writer: LabClient, reader: LabClient, sessionId: string): Promise<void> {
   ctx.step(`${tag} the pull request resource: PUT, GET, DELETE`)
   await expectOk(ctx, `${tag} PUT links the pull request`, writer.records.sessionPullRequestPut(sessionId, MANUAL_PR))
@@ -73,13 +60,10 @@ async function pullRequestResource(ctx: ScenarioContext, tag: string, writer: La
   ctx.check(`${tag} the removed link is gone`, after?.every((link) => link.url !== MANUAL_PR) === true, urlsOf(after))
 }
 
-/** The personal home: a machine keeps its own sessions' list state. */
 async function personalHome(ctx: ScenarioContext): Promise<void> {
-  // A personal session is Local work on a person's own machine: alice has one here that
-  // she shared with nobody.
   const machine = await bootLabHost({ flavor: 'personal', issuer: ctx.issuer })
   const owner = PERSONAS.alice
-  const alice = new LabClient({ persona: personaForHost('alice', 'personal'), hostUrl: machine.tunnelUrl, issuer: ctx.issuer, hostId: machine.hostId, hostKind: 'personal', hostOwnerUserId: owner.kind === 'org-member' ? owner.userId : undefined })
+  const alice = new LabClient({ persona: personaForHost('alice', 'personal'), hostUrl: machine.localUrl, issuer: ctx.issuer, hostId: machine.hostId, hostKind: 'personal', hostOwnerUserId: owner.kind === 'org-member' ? owner.userId : undefined })
   try {
     await provePersonalHome(ctx, alice)
   } finally {
@@ -100,7 +84,6 @@ async function provePersonalHome(ctx: ScenarioContext, alice: LabClient): Promis
   await archivePersonal(ctx, alice, sessionId)
 }
 
-/** An archive takes the session out of her list, and a prompt brings it back. */
 async function archivePersonal(ctx: ScenarioContext, alice: LabClient, sessionId: string): Promise<void> {
   const tag = '[machine]'
   ctx.step(`${tag} alice archives it: it leaves her list, and the full list still has it`)
@@ -118,7 +101,6 @@ async function archivePersonal(ctx: ScenarioContext, alice: LabClient, sessionId
   await shelvePersonal(ctx, alice, sessionId)
 }
 
-/** Settle, snooze, and the pull request resource on the machine. */
 async function shelvePersonal(ctx: ScenarioContext, alice: LabClient, sessionId: string): Promise<void> {
   const tag = '[machine]'
   ctx.step(`${tag} settle, snooze, and the pull request resource`)
@@ -144,7 +126,6 @@ function serviceClient(proof: OrganizationProof, url: string, personaId: string)
   return client
 }
 
-/** Per-person views and the shared settle, seen from the other member's side. */
 async function peopleStep(proof: OrganizationProof, alice: LabClient, bob: LabClient, sessionId: string): Promise<number> {
   const { ctx } = proof
   const tag = '[solus api]'
@@ -167,7 +148,6 @@ async function peopleStep(proof: OrganizationProof, alice: LabClient, bob: LabCl
   await expectOk(ctx, `${tag} alice hears her settle`, alice.waitForEvent('session.viewChanged', (event) => event.payload.sessionId === sessionId && event.payload.view.settledAt != null))
   const bobSaw = await anyListing(bob, sessionId)
   ctx.check(`${tag} bob reads it active`, bobSaw?.state?.settledAt == null && bobSaw?.view?.settledAt == null, JSON.stringify({ state: bobSaw?.state, view: bobSaw?.view }))
-  // Alice's settle came after both view changes on the same sockets: each person heard only their own view.
   ctx.check(`${tag} bob never heard alice's view change`, bob.received('session.viewChanged').every((event) => event.payload.view.archivedAt == null && event.payload.view.settledAt == null), JSON.stringify(bob.received('session.viewChanged')))
   await new Promise((resolve) => setTimeout(resolve, SHORT_WAIT_MS))
   ctx.check(`${tag} alice never heard bob's snooze`, alice.received('session.viewChanged').every((event) => event.payload.view.snoozedUntil == null), JSON.stringify(alice.received('session.viewChanged')))
@@ -175,7 +155,6 @@ async function peopleStep(proof: OrganizationProof, alice: LabClient, bob: LabCl
   return wake
 }
 
-/** The runner tells the home: a prompt returns the session to its person's list, and an agent's link arrives. `member` is alice on the runner. */
 async function runnerStep(proof: OrganizationProof, member: LabClient, alice: LabClient, bob: LabClient, sessionId: string, bobWake: number): Promise<void> {
   const { ctx } = proof
   const tag = '[solus api]'
@@ -193,7 +172,6 @@ async function runnerStep(proof: OrganizationProof, member: LabClient, alice: La
   await expectRefused(ctx, `${tag} alice cannot post a turn with her own token`, alice.api.request('admitSessionTurn', { id: sessionId, body: {} }))
 }
 
-/** The organization home: the Solus API keeps the list state, whichever cloud machine runs the session. */
 async function organizationHome(ctx: ScenarioContext): Promise<void> {
   const service = await bootLabSolusApi({ issuer: ctx.issuer, engine: 'sqlite' })
   const previousRoute = ctx.issuer.workspaceRoute
@@ -204,7 +182,6 @@ async function organizationHome(ctx: ScenarioContext): Promise<void> {
     const tag = '[solus api]'
     ctx.step(`${tag} alice starts an organization session on a runner, a cloud machine of the organization`)
     runner = await bootLabHost({ flavor: 'cloud', issuer: ctx.issuer, hostId: RUNNER_HOST_ID, operatedFor: ORGANIZATION_ID })
-    // Nobody owns a cloud machine: alice reaches it as a member and runs on her own seat.
     const member = new LabClient({ persona: personaForHost('alice', 'cloud'), hostUrl: runner.tunnelUrl, issuer: ctx.issuer, hostId: runner.hostId, hostKind: 'cloud' })
     proof.clients.push(member)
     ctx.check(`${tag} alice reaches the runner as a member`, (await member.connect()).ok)
@@ -218,7 +195,6 @@ async function organizationHome(ctx: ScenarioContext): Promise<void> {
     const first = await until(() => listed(alice, sessionId), (record) => !!record, 15_000)
     ctx.check(`${tag} the API lists the session for its owner with listed, state, view, and pull requests`, first?.listed === true && first.state !== undefined && first.view !== undefined && Array.isArray(first.pullRequests), JSON.stringify({ listed: first?.listed, state: first?.state, view: first?.view, pullRequests: first?.pullRequests }))
 
-    // Bob can read every session of the organization; his list holds his own.
     const bobReads = await anyListing(bob, sessionId)
     ctx.check(`${tag} bob reads alice's session, and it is not in his list`, bobReads?.listed === false && !(await listed(bob, sessionId)), JSON.stringify({ listed: bobReads?.listed, ownerKey: bobReads?.ownerKey }))
 

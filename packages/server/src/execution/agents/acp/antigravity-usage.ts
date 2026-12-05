@@ -49,7 +49,6 @@ export function parseAntigravityUsage(stdout: string): AgentUsageModelGroup[] {
       const reset = Date.parse(bucket.reset_time ?? '')
       const window = {
         usedPercent: (1 - bucket.remaining_fraction) * 100,
-        // A full bucket can report an epoch or a reset that moves on each read.
         resetsAt: bucket.remaining_fraction < 1 && reset > 0 ? reset : null,
         resetsLabel: null,
       }
@@ -62,16 +61,13 @@ export function parseAntigravityUsage(stdout: string): AgentUsageModelGroup[] {
   return [...groups.values()]
 }
 
-/** Read quota only for a host login that uses the OS keyring. */
 export async function readAntigravityUsageLimits(seat?: TurnSeat): Promise<AgentUsageLimits | null> {
-  // The CLI and ACP have separate file stores. A member must never read the host keyring.
   if (seat?.seat.kind === 'user') return null
   const profile = seat?.home ?? hostAntigravityProfile()
   const auth = antigravityAuthOf(profile)
   const snapshot = { provider: 'antigravity', fiveHour: null, weekly: null, planType: null, fetchedAt: Date.now(), stale: false } as const
   if (auth.method === 'gemini-api-key' || auth.method === 'agent-platform') return { ...snapshot, usageMode: 'api' }
 
-  // Use the managed release so we know the CLI supports the usage subcommand.
   const binary = agentExecutables.agy.binary
   const version = agentExecutables.agy.selection?.version
   if (!binary || !version || compareVersions(version, '1.5.22') < 0 || auth.method !== 'oauth-personal') return null
@@ -90,8 +86,6 @@ export async function readAntigravityUsageLimits(seat?: TurnSeat): Promise<Agent
 async function queryAntigravityUsage(binary: string, base: NodeJS.ProcessEnv, auth: AntigravityAuth): Promise<AgentUsageModelGroup[] | null> {
   const directory = await mkdtemp(join(tmpdir(), 'solus-agy-usage-'))
   try {
-    // Give the usage command no file login or workspace config. Its only
-    // sign-in source is the host user's keyring.
     const env = antigravityEnvironment(base, join(directory, 'profile'), auth)
     delete env.SSH_CONNECTION
     delete env.SSH_CLIENT

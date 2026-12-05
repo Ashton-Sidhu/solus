@@ -61,23 +61,19 @@ import { SyncSettingsChoice } from "../../solus/SyncSettingsRows";
 import { nearbyUrl } from "../../solus/discovery";
 import { nearby, solus, useSolusWorkspace } from "../../solus/runtime";
 
-// Adapted from T3 Code's link request card: the same card, machine sheet, and
-// step rail, answering a Solus Add machine card (`host-link`,
-// docs/plans/add-machine-card.md). A code or a password lives only in this
-// card's state and the one host call that uses it.
+
+
 
 const NO_ASK: AddMachineAsk = { reason: "" };
 const MACHINE_SYMBOL: AppSymbolName = "desktopcomputer";
 
 const failedAttempt = (message: string): AddMachineAttempt => ({ kind: "failed", message });
 
-/** A host this phone is connected to, to make a code there. */
 const readyApi = (serverId: string) =>
   solus.connections.state(serverId)?.readiness === "ready"
     ? (solus.connections.connection(serverId)?.api ?? null)
     : null;
 
-/** One attempt on the session's host, which runs SSH and pairs. `fixKey` first lets only its owner read the key. */
 function attemptOnSessionHost(
   sessionHostId: string,
   step: AddMachineStep,
@@ -91,7 +87,6 @@ function attemptOnSessionHost(
   return fixKey ? fixKeyThenAdd(deps, step, input) : attemptAddMachine(deps, step, input);
 }
 
-/** The values one attempt sends: a code for the code way, a key and a password for SSH. */
 function attemptInput(
   step: AddMachineStep,
   typed: { requestId: string; checkCode?: string; code: string; password: string; identityFile: string },
@@ -105,7 +100,6 @@ function attemptInput(
   return input;
 }
 
-/** The add that runs, or the last one sent: what its setup steps show. */
 interface SentAttempt {
   readonly id: string;
   readonly way: AddMachineWay;
@@ -116,7 +110,6 @@ interface SentAttempt {
 const wayOfStep = (step: AddMachineStep): AddMachineWay =>
   step.kind === "ssh" ? "ssh" : step.kind === "approve" ? "approve" : "code";
 
-/** An approval request in progress: the card shows its check code until the target answers. */
 interface WaitingApproval {
   readonly checkCode: string;
   readonly expiresAt: number;
@@ -127,9 +120,7 @@ export function LinkRequestCard(props: {
   readonly question: PendingQuestion;
   readonly sessionHostId: string;
   readonly responding: boolean;
-  /** False for a reader who may only view the session: an editor answers. */
   readonly mayDrive: boolean;
-  /** Sends the card's answers to the host with `respondQuestion`. */
   readonly onAnswer: (answers: Record<string, string>) => Promise<void>;
 }) {
   const ask = props.question.hostLink ?? NO_ASK;
@@ -190,7 +181,6 @@ export function LinkRequestCard(props: {
   );
 }
 
-/** The check code and the time left of an approval request, on the card and in the sheet. */
 function ApprovalWait(props: { readonly waiting: WaitingApproval }) {
   const [now, setNow] = useState(() => Date.now());
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a one-second countdown that stops when the request ends
@@ -217,7 +207,6 @@ function ApprovalWait(props: { readonly waiting: WaitingApproval }) {
   );
 }
 
-/** The machines the card offers: this phone's hosts, the session host's SSH targets, and nearby servers. */
 function useCandidates(ask: AddMachineAsk, sessionHostId: string, isOpen: boolean) {
   const { environments } = useSolusWorkspace();
   const found = useSyncExternalStore(nearby.changes.subscribe, nearby.snapshot);
@@ -230,7 +219,6 @@ function useCandidates(ask: AddMachineAsk, sessionHostId: string, isOpen: boolea
       .connection(sessionHostId)
       ?.api.hostsListSshConfigHosts()
       .then((targets) => current && setSsh(targets))
-      // A host without SSH, or one that refuses this phone, offers no SSH rows.
       .catch(() => {});
     return () => {
       current = false;
@@ -252,11 +240,9 @@ function useCandidates(ask: AddMachineAsk, sessionHostId: string, isOpen: boolea
         .filter((host) => host.installationId !== sessionHostId)
         .map((host) => ({ label: host.name, url: nearbyUrl(host), os: host.os })),
     });
-    // `environments` changes with the hosts and their connections.
   }, [ask, sessionHostId, ssh, found.hosts, environments]);
 }
 
-/** The step of the selected row: a ranked machine, or what the person typed on "Other machine…". */
 function selectedStep(
   selectedKey: string,
   candidate: AddMachineCandidate | null,
@@ -267,7 +253,6 @@ function selectedStep(
     : stepFor(candidate, { ...options, address: "" });
 }
 
-/** The state of one card: the selected row, the typed values, and the attempt in progress. */
 function useAddMachine(
   ask: AddMachineAsk,
   sessionHostId: string,
@@ -277,18 +262,14 @@ function useAddMachine(
   const [isOpen, setIsOpen] = useState(false);
   const candidates = useCandidates(ask, sessionHostId, isOpen);
   const [choice, setChoice] = useState<string | null>(null);
-  // "Other machine…": an SSH target or a Solus address. The agent's address is already a row.
   const [otherMachine, setOtherMachine] = useState(ask.sshTarget ?? "");
   const [useCode, setUseCode] = useState(false);
-  // An approval request needs somebody at the target: only the person chooses it.
   const [useApproval, setUseApproval] = useState(false);
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [needsAuth, setNeedsAuth] = useState<string | null>(null);
-  // Add on an SSH row opens its details (user, password, identity file); nothing is sent before.
   const [sshDetailsOpen, setSshDetailsOpen] = useState(false);
   const [sshUser, setSshUser] = useState("");
-  // The session host's own user: the SSH user starts with it, as `ssh host` would.
   const [hostUser, setHostUser] = useState("");
   const [mintRefused, setMintRefused] = useState<ReadonlySet<string>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -296,7 +277,6 @@ function useAddMachine(
   const [sshSteps, setSshSteps] = useState<readonly SshAddProgress[]>([]);
   const [sent, setSent] = useState<SentAttempt | null>(null);
   const [waiting, setWaiting] = useState<WaitingApproval | null>(null);
-  // Signed out: the new machine takes this person's server settings (docs/plans/settings-sync-hosts.md).
   const [syncSettings, setSyncSettings] = useState(true);
   const ssh = useSshFields(ask);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- one read of the session host's home folder while the sheet is open
@@ -307,13 +287,11 @@ function useAddMachine(
       .connection(sessionHostId)
       ?.api.start()
       .then((info) => current && setHostUser(userOfHome(info.homePath)))
-      // Without it the field starts empty, and SSH chooses the user.
       .catch(() => {});
     return () => {
       current = false;
     };
   }, [isOpen, sessionHostId]);
-  // Two taps can both run before a re-render; this guard is synchronous.
   const inFlight = useRef(false);
   const mounted = useRef(true);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- an answer that lands after the card closed changes nothing on screen
@@ -327,10 +305,8 @@ function useAddMachine(
   const selectedKey = choice ?? initialChoice(ask, candidates);
   const candidate = candidates.find((row) => row.key === selectedKey) ?? null;
   const listedStep = selectedStep(selectedKey, candidate, { otherMachine, useCode, useApproval, mintRefused });
-  // The SSH details of a row that joins first show its SSH step.
   const step = sshDetailsOpen ? chosenSshStep(listedStep, candidate) : listedStep;
   const codeError = step?.kind === "code" ? typedCodeError(code) : null;
-  // The sent attempt as setup steps, the rows a worktree setup draws, while it runs. A failure shows as a notice.
   const statusCard: StatusCardState | null = useMemo(() => {
     if (!sent || !busy) return null;
     return addMachineStatusCard({
@@ -345,7 +321,6 @@ function useAddMachine(
   }, [sent, sshSteps, busy]);
   const ready =
     step !== null &&
-    // An empty code is a join with no code; a typed one must have the shape of a code.
     (step.kind !== "code" || !code.trim() || typedCodeValue(code) !== null) &&
     (needsAuth === null || password.length > 0);
 
@@ -355,7 +330,6 @@ function useAddMachine(
     setError(null);
   };
 
-  // Back to the list. A typed password is not kept.
   const closeSshDetails = () => {
     setSshDetailsOpen(false);
     setNeedsAuth(null);
@@ -383,14 +357,12 @@ function useAddMachine(
     setBusy(false);
     setWaiting(null);
     if (attempt.kind === "added") return onAdded();
-    // SSH did not connect at all: the machine's Solus address is the way left, with a code if it asks.
     const fallback = attempt.kind === "failed" ? sshFallbackMessage(ranStep, candidate, attempt.message) : null;
     if (fallback) {
       setSshDetailsOpen(false);
       setUseCode(true);
       return setError(fallback);
     }
-    // SSH stopped on something the person gives: its details show, also after a join that SSH followed.
     if (ranStep.kind === "ssh" && !sshDetailsOpen) {
       setSshUser(sshUserOf(ranStep.sshTarget));
       setSshDetailsOpen(true);
@@ -398,7 +370,6 @@ function useAddMachine(
     if (attempt.kind === "needs-auth") return setNeedsAuth(attempt.message);
     if (attempt.kind === "key-permissions") return ssh.setKeyFix(attempt.message);
     if (attempt.field === "identityFile") return ssh.setIdentityError(attempt.message);
-    // The join and SSH did not add the machine: a code is the last way, so its field shows now.
     if (ranStep.kind === "code") setUseCode(true);
     setError(attempt.message);
     const refused = attempt.mintRefused;
@@ -408,7 +379,6 @@ function useAddMachine(
   const add = async (fixKey = false) => {
     if (inFlight.current || !step || !ready) return;
     if (step.kind === "ssh" && !sshDetailsOpen) return openSshDetails(step.sshTarget);
-    // The SSH target with the user the person typed.
     const sentStep: AddMachineStep = step.kind === "ssh" ? { ...step, sshTarget: withSshUser(step.sshTarget, sshUser) } : step;
     inFlight.current = true;
     setBusy(true);
@@ -419,15 +389,12 @@ function useAddMachine(
     const requestId = solus.platform.uuid();
     const checkCode =
       step.kind === "approve" ? makeCheckCode(solus.platform.accountCrypto?.randomBytes) : undefined;
-    // The check code shows at once, so the person can compare it while the target asks.
     if (checkCode) setWaiting({ checkCode, expiresAt: Date.now() + PAIR_APPROVAL_TTL_MS, name: step.name });
     const input = attemptInput(step, { requestId, checkCode, code, password, identityFile: ssh.identityFile });
-    // No value is kept after it is sent.
     setCode("");
     setPassword("");
     let ranStep = sentStep;
     let attempt = await runOnSessionHost(sentStep, input, fixKey);
-    // A refused join tries SSH next, with the session host's own access, as a drop on the host map does.
     const sshStep = sshAfterJoinStep(sentStep, attempt, candidate, { typedCode: Boolean(input.code), useCode, hostUser });
     if (sshStep) {
       ranStep = sshStep;
@@ -441,7 +408,6 @@ function useAddMachine(
     if (mounted.current) finish(attempt, ranStep);
   };
 
-  // One step on the session host, with its setup steps while it runs.
   const runOnSessionHost = async (ranStep: AddMachineStep, input: AddMachineInput, fixKey: boolean) => {
     const requestId = input.requestId ?? solus.platform.uuid();
     setSshSteps([]);
@@ -473,17 +439,14 @@ function useAddMachine(
       setUseCode(value);
       setError(null);
       setSent(null);
-      // A code leaves the SSH details.
       if (value) closeSshDetails();
     },
-    /** On a row that joins first, or after a code: SSH, with its details. */
     useSsh: () => {
       if (!candidate?.sshTarget) return;
       setUseCode(false);
       setSent(null);
       openSshDetails(candidate.sshTarget);
     },
-    // A code is the last way: its field shows once it is the way, or for a typed address.
     showsCode: useCode || selectedKey === OTHER_MACHINE,
     sshDetailsOpen,
     closeSshDetails,
@@ -524,16 +487,13 @@ function AddMachineSheet(props: {
 }) {
   const { flow } = props;
   const insets = useSafeAreaInsets();
-  // The machine list reads the session host's SSH targets only while the sheet is open.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the card that its sheet is open
   useEffect(() => {
     flow.setIsOpen(true);
     return () => flow.setIsOpen(false);
   }, []);
   const step = flow.step;
-  // An SSH add or a code cannot be stopped once it is sent; an approval request waits on the card.
   const mayClose = !props.disabled || flow.waiting !== null;
-  // Add on an SSH row opened its details: they show in place of the list.
   const sshStep = flow.sshDetailsOpen && step?.kind === "ssh" ? step : null;
 
   return (
@@ -563,7 +523,7 @@ function AddMachineSheet(props: {
         {step?.kind === "code" && flow.showsCode ? (
           <CodeSteps flow={flow} step={step} disabled={props.disabled} onClose={props.onClose} />
         ) : null}
-        {/* The SSH details show their own notice; the steps of a running add show here. */}
+        { }
         <AttemptMessages statusCard={flow.statusCard} error={sshStep ? null : flow.error} />
         <SyncSettingsChoice
           value={flow.syncSettings}
@@ -588,7 +548,6 @@ function AddMachineSheet(props: {
   );
 }
 
-/** The ranked machines, then "Other machine…" with its one field. */
 function MachineList(props: { readonly flow: AddMachineFlow; readonly disabled: boolean }) {
   const { flow } = props;
   const typesMachine = flow.selectedKey === OTHER_MACHINE;
@@ -641,16 +600,10 @@ function MachineList(props: { readonly flow: AddMachineFlow; readonly disabled: 
   );
 }
 
-/**
- * The other ways for the selected machine: a code on an SSH row that shares a
- * Solus address, and an approval request, which needs somebody at the target,
- * so only the person chooses it.
- */
 function OtherWays(props: { readonly flow: AddMachineFlow; readonly disabled: boolean }) {
   const { flow } = props;
   const step = flow.step;
   const offersCode = step?.kind === "ssh" && flow.candidate?.url !== undefined;
-  // A row that joins first, or the code after SSH could not connect: SSH is a choice.
   const offersSsh = step?.kind === "code" && flow.useCode && Boolean(flow.candidate?.sshTarget) && !flow.candidate?.minted;
   return (
     <>
@@ -678,7 +631,6 @@ function OtherWays(props: { readonly flow: AddMachineFlow; readonly disabled: bo
   );
 }
 
-/** Where to get a code on the target, a link to make one there when this phone reaches it, and the field. */
 function CodeSteps(props: {
   readonly flow: AddMachineFlow;
   readonly step: Extract<AddMachineStep, { kind: "code" }>;
@@ -739,7 +691,6 @@ function CodeSteps(props: {
   );
 }
 
-/** The steps of the sent add, or why the last attempt failed when nothing was sent. */
 function AttemptMessages(props: { readonly statusCard: StatusCardState | null; readonly error: string | null }) {
   return (
     <>
@@ -749,7 +700,6 @@ function AttemptMessages(props: { readonly statusCard: StatusCardState | null; r
   );
 }
 
-/** One machine in the sheet's list: its name, its address or SSH target, and its way. */
 function MachineRow(props: {
   readonly candidate: AddMachineCandidate;
   readonly selected: boolean;

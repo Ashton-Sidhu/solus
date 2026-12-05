@@ -8,18 +8,11 @@
   import LinuxLogoIcon from "../ui/LinuxLogoIcon.svelte";
   import WindowsLogoIcon from "../ui/WindowsLogoIcon.svelte";
 
-  /**
-   * The mark for a machine you are not sitting at: its operating system's logo,
-   * or a cloud for a cloud machine of an organization (docs/plans/managed-hosts.md),
-   * whose operating system is nobody's concern.
-   */
   interface Props {
     os?: HostOperatingSystem;
-    /** A cloud machine: the cloud, whatever it runs on. */
     cloud?: boolean;
     size?: number;
     class?: string;
-    /** Names the host when the mark stands alone in a row. */
     "aria-label"?: string;
   }
 

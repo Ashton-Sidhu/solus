@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * The actions of a command's process (docs/plans/mcp-first-class.md §7.7) as
-   * icons in its card's header, beside the state they change. Each names its
-   * action in its tooltip and to a screen reader. Stop and Cancel stay on for a
-   * person without `host.admin`; the card says why the others are off.
-   */
   import { tick } from "svelte";
   import { Play, RotateCcw, Square, X } from "@lucide/svelte";
   import type { CommandProcessActionKind } from "@solus/contracts/integrations/command-server";
@@ -30,7 +24,6 @@
 
   async function run(kind: CommandProcessActionKind) {
     await hostState?.processes.run(integration.id, kind);
-    // The next control the person needs takes the focus: the new main action.
     await tick();
     rootEl?.querySelector<HTMLElement>("button:not([disabled])")?.focus();
   }

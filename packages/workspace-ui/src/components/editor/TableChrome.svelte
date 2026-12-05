@@ -29,36 +29,18 @@
 
   interface Props {
     editor: Editor | null;
-    /** Opens the same row/column menu right-click already uses — scoped to the
-     *  grip's own axis — so the grips never grow a second, divergent verb
-     *  list. */
     onMenu: (coords: { x: number; y: number; axis: "row" | "column" }) => void;
   }
 
   let { editor, onMenu }: Props = $props();
 
-  /** Beyond this a table is hairlines and type, exactly as at rest. The
-   *  overlay is portalled, so a pointer leaving the prose for a grip in the
-   *  gutter has to keep the chrome alive across the gap. */
   const REVEAL_RADIUS_PX = 48;
 
-  // The table the chrome belongs to: the one the pointer is near, or the one
-  // the caret is in. A table nobody is editing still offers its grips to a
-  // hand reaching for them.
   let table = $state<HTMLTableElement | null>(null);
   let geometry = $state<TableGripGeometry | null>(null);
-  // The ring belongs to the table the caret is in, never the one under the
-  // pointer: reaching for a second table's grips must not move the selection
-  // the reader made in the first.
   let ring = $state<Box | null>(null);
-  // Read back from the document on every sync, never remembered: the grips and
-  // the selection must not be able to disagree about which band is live.
   let selected = $state<SelectedBand | null>(null);
-  // Typing is not reaching: the grips go quiet until the pointer moves again.
-  // The ring stays, because it marks the cell the typing lands in.
   let quiet = $state(false);
-  // Where the pointer is, in viewport px. The overlay hands it to CSS, and each
-  // grip grades its own ink from its distance to it — no per-grip work here.
   let pointer = $state<{ x: number; y: number } | null>(null);
   let drag = $state<{
     axis: "row" | "column";
@@ -78,14 +60,10 @@
     }));
   }
 
-  /** A header row that can be dropped into the body loses the table its head. */
   const firstMovableRow = $derived(
     table?.rows[0]?.cells[0]?.tagName === "TH" ? 1 : 0,
   );
 
-  // The overlay is portalled to the body, so the pointer moving from the prose
-  // onto a grip *leaves* the editor. Both surfaces therefore report the pointer,
-  // and a leave only counts when it goes to neither of them.
   let overlayEl: HTMLDivElement | null = $state(null);
   let caretTable: HTMLTableElement | null = null;
   let hoverTable: HTMLTableElement | null = null;
@@ -97,8 +75,6 @@
     table = next;
     geometry = measureTableGrips(next);
     ring = measureSelectionRing(caretTable);
-    // A band belongs to the table the caret is in, like the ring: reaching for
-    // a second table's grips must not read as a selection in it.
     selected = next === caretTable ? selectedBandOf(caretTable) : null;
   }
   function scheduleSync() {
@@ -107,10 +83,6 @@
     requestAnimationFrame(syncGeometry);
   }
 
-  // The ring and the selected band belong to a caret the reader can see. When
-  // focus leaves the editor — a click in the chrome, another pane — the
-  // document keeps its selection but the table stops showing it as live;
-  // focus coming back restores it from the same selection.
   function readCaretTable() {
     const ed = editor;
     if (!ed || !ed.isFocused || !ed.isActive("table")) {
@@ -142,7 +114,6 @@
     scheduleSync();
   }
 
-  /** A leave that lands on the other half of the same surface is not a leave. */
   function leaveTowards(e: PointerEvent) {
     if (drag) return;
     const to = e.relatedTarget;
@@ -172,12 +143,9 @@
     ed.on("focus", onEditorChange);
     ed.on("blur", onEditorChange);
     ed.on("update", onUpdate);
-    // Kept for the cleanup: a destroyed editor throws when its view is read.
     const dom = ed.view.dom;
     dom.addEventListener("pointermove", trackPointer);
     dom.addEventListener("pointerleave", leaveTowards);
-    // A table can move without a transaction — the pane resizing, the rail
-    // opening, the document scrolling under it.
     window.addEventListener("resize", scheduleSync);
     window.addEventListener("scroll", scheduleSync, true);
     onEditorChange();
@@ -195,7 +163,6 @@
     };
   });
 
-  /** Position of the cell node itself, not of its content. */
   function cellPos(cell: HTMLTableCellElement): number | null {
     if (!editor) return null;
     try {
@@ -221,9 +188,6 @@
     editor.view.focus();
   }
 
-  // ── Direct manipulation. The band follows the pointer 1:1; its siblings
-  // spring apart to open the slot; the drop settles into the landing place
-  // before the document transaction runs, so the commit is never a jump.
 
   function cellsOf(axis: "row" | "column", index: number): HTMLElement[] {
     if (!table) return [];
@@ -316,8 +280,6 @@
       target.removeEventListener("pointerup", finish);
       target.removeEventListener("pointercancel", finish);
       if (!started) {
-        // A press that never moved is the click: select, and select again for
-        // the menu. One grip, two steps.
         if (selected?.axis === axis && selected.index === index) {
           onMenu({ x: e.clientX, y: e.clientY, axis });
         } else {
@@ -342,8 +304,6 @@
       setTimeout(() => {
         clearDragPaint(settled.axis);
         moveBand(settled.axis, from, to);
-        // The band the reader just moved stays the selected one — as a real
-        // cell selection, so the next click on its grip opens the menu.
         select(settled.axis, to);
       }, DRAG_SETTLE_MS);
     };
@@ -353,13 +313,9 @@
     target.addEventListener("pointercancel", finish);
   }
 
-  /** The insert tabs append at the end, which is where they sit. */
   function insertAtEnd(kind: ChromeKind) {
     if (!editor || !table) return;
     const axis = kind === "insert-row" ? "row" : "column";
-    // The last cell of the last row is where "after" means "at the end" on both
-    // axes, and where the caret has to start for the grow to land in the new
-    // band rather than beside it.
     const lastRow = table.rows[table.rows.length - 1];
     const cell = lastRow?.cells[lastRow.cells.length - 1];
     if (!cell) return;
@@ -380,8 +336,6 @@
     class:doc-table-chrome--dragging={!!drag}
     style="--pointer-x:{pointer?.x ?? 0};--pointer-y:{pointer?.y ?? 0}"
   >
-    <!-- Keep the ring attached to the cells without animation during scrolling
-         or selection changes. Hide it while a band is dragged. -->
     {#if ring && !drag}
       <span
         class="doc-table-selection"
@@ -431,30 +385,14 @@
     position: fixed;
     inset: 0;
     z-index: 9999;
-    /* A layer of bars, not a surface — everything but the bars stays the
-       document's to click. */
     pointer-events: none;
   }
-  /* A 1px terracotta hairline floated off the cell bounds — the ring is drawn
-     here, in the overlay, rather than on the cell, so selecting never changes
-     cell padding and a range gets one ring instead of a border per cell. */
   .doc-table-selection {
     position: fixed;
     border: 0.0625rem solid var(--solus-accent);
     border-radius: 0.3125rem;
     pointer-events: none;
   }
-  /* 4px ink bars in the table's own gutters, and two tabs on the outer border.
-     Every box is positioned and sized from the geometry module, so the chrome
-     never enters layout and the table's box is identical with and without it.
-
-     Ink is graded by distance, in CSS. The overlay carries the pointer as two
-     unitless custom properties and each affordance carries its own box, so
-     the grade is one `hypot()` per element: nothing beyond the reveal radius,
-     a continuous ramp up to the ambient ceiling on approach — there is no
-     moment of appearance — and full ink only under the pointer or on the
-     selected band. The values stay unitless so the arithmetic works in every
-     engine; the box is converted back to px only where it is painted. */
   .doc-table-grip,
   .doc-table-insert {
     --reveal-radius: 48;
@@ -488,16 +426,11 @@
   .doc-table-grip--on {
     opacity: 1;
   }
-  /* Typing is not reaching, and an absent pointer reaches for nothing: the
-     grips fade out and stop taking clicks until the pointer moves again. The
-     ring stays, because it marks the cell the typing lands in. */
   .doc-table-chrome--quiet .doc-table-grip,
   .doc-table-chrome--quiet .doc-table-insert {
     opacity: 0;
     pointer-events: none;
   }
-  /* While a band is in flight it is the only thing lit, so the eye follows
-     the drag rather than the table's furniture. */
   .doc-table-chrome--dragging .doc-table-grip,
   .doc-table-chrome--dragging .doc-table-insert {
     opacity: 0;
@@ -515,10 +448,6 @@
   .doc-table-grip:active {
     cursor: grabbing;
   }
-  /* A 4px bar is a 4px target, so each bar takes the pointer from the empty
-     half of its gutter as well. Only that half: growing it along its own
-     length would blur the boundary with the next bar, and growing the row bars
-     inward would put them back over the block drag handle. */
   .doc-table-grip::before {
     content: "";
     position: absolute;
@@ -530,8 +459,6 @@
   .doc-table-grip--col::before {
     bottom: -0.5rem;
   }
-  /* Selected: terracotta, matching the cell ring — the accent means "this is
-     what the next verb acts on", in the table as everywhere else. */
   .doc-table-grip--on {
     background: var(--solus-accent);
   }

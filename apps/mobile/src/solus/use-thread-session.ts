@@ -68,8 +68,6 @@ export function useThreadSession(params: {
   const isDraft = !!draft;
   const saved = useAtomValue(hostId && !draft ? sessionDetailAtom(hostId, id) : noSession);
   const store = draft ? (session.scope === scope ? session.store : null) : saved;
-  // Existing sessions reuse the navigation watch. A direct link can name a record
-  // outside both directory pages, so read that exact session once after cache restore.
   const lookup = useEnvironmentQuery(
     !draft && !store && hostId && params.threadId && localCacheRead &&
       host?.connectionState === "connected"
@@ -84,7 +82,6 @@ export function useThreadSession(params: {
     setSession({ scope, store: existing });
     return existing ? solus.observeConversation(existing) : undefined;
   }, [scope, hostId, id, isDraft, path]);
-  // Apply the saved choice before the user can send, with the existing draft observation in place.
   useLayoutEffect(() => {
     if (!isDraft || !store || codebaseId === undefined || codebaseId === waitingForCodebase) return;
     const { controller } = store;
@@ -99,8 +96,6 @@ export function useThreadSession(params: {
       ? store.controller.readTurnDiff(index)
       : Promise.resolve(null);
   }, [store, hostId, readScope]);
-  // The first page and the screen mount compete for the same JS thread. Let the
-  // page arrive before mounting the editor and a list with no cells to lay out.
   const waitingForFirstPage = useSyncExternalStore(
     saved?.meta.subscribe ?? subscribeNothing,
     () => !!saved && saved.controller.phase.kind === "loading" &&
@@ -130,7 +125,7 @@ export function useThreadSession(params: {
           localCacheRead,
           connectionState,
           shellStatus: waitingForHostList ? "synchronizing" : "live",
-          shellHasError: false, // The exact detail read can succeed after a list read fails.
+          shellHasError: false,
           detailStatus: lookup.isPending ? "synchronizing" : "empty",
           detailHasError: lookup.error !== null && !lookup.isPending,
         });

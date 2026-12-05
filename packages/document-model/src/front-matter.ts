@@ -1,49 +1,27 @@
 import { Node } from '@tiptap/core'
 import { z } from 'zod'
 
-/**
- * YAML front matter: the `---` fenced block at the very top of a skill, an
- * agent definition, or a static-site page.
- *
- * CommonMark knows nothing of it. Left to marked, the opening fence is a rule,
- * the keys run together into one paragraph, and the closing fence turns that
- * paragraph into a heading — which is what a save would then write back, and
- * the file would stop being readable by whatever owns its front matter. So the
- * block is its own node, and its YAML is kept as written.
- */
 
 const FENCE = /^---[ \t]*\n(?:([\s\S]*?)\n)?---[ \t]*(?:\n|$)/
-/** A top-level `key:` line. A `- item` at column 0 is a list, not a key. */
 const KEY_LINE = /^(?!-(?:\s|$))([^\s#][^:]*?):(?=\s|$)[ \t]*(.*)$/
-/** A line that still belongs to the key above it: indented, a list item, a
- *  comment, or blank. */
 const CONTINUATION_LINE = /^(?:[ \t]|-(?:\s|$)|#|$)/
 
 export interface FrontMatterProperty {
   key: string
-  /** What the reader sees: a one-line scalar without its quotes, or the YAML
-   *  under the key, dedented, for a list, a map, or a block scalar. */
   value: string
-  /** A one-line scalar the list edits in place. Anything richer is shown as
-   *  YAML and changed in the source view, so an edit cannot reshape it. */
   isEditable: boolean
 }
 
 interface Entry extends FrontMatterProperty {
-  /** Index of the entry's `key:` line in the YAML. */
   line: number
-  /** The key as written, up to and including the colon. */
   head: string
   isQuoted: boolean
 }
 
-/** A complete front matter block at the head of `src`. */
 export function frontMatterBlock(src: string): { raw: string; yaml: string } | null {
   const match = FENCE.exec(src)
   if (!match) return null
   const yaml = match[1] ?? ''
-  // A rule, a key-like line, and a rule is also a CommonMark heading under a
-  // rule. Only claim it when every line reads as YAML properties.
   if (!parseEntries(yaml)) return null
   return { raw: match[0], yaml }
 }
@@ -52,8 +30,6 @@ export function frontMatterProperties(yaml: string): FrontMatterProperty[] {
   return (parseEntries(yaml) ?? []).map(({ key, value, isEditable }) => ({ key, value, isEditable }))
 }
 
-/** The YAML with one editable property's value replaced. Every other line —
- *  comments, order, quoting — is left exactly as it was. */
 export function setFrontMatterValue(yaml: string, key: string, value: string): string {
   const entry = parseEntries(yaml)?.find((candidate) => candidate.key === key)
   if (!entry?.isEditable) return yaml
@@ -101,7 +77,6 @@ function parseEntries(yaml: string): Entry[] | null {
       continue
     }
     if (!CONTINUATION_LINE.test(line)) return null
-    // Comments and blank lines before the first key belong to no property.
     if (entries.length === 0 && line.trim() !== '' && !line.startsWith('#')) return null
     continuation.push(line)
   }
@@ -109,9 +84,6 @@ function parseEntries(yaml: string): Entry[] | null {
   return entries
 }
 
-/** The value of a one-line scalar, or null for anything the list should not
- *  rewrite: block scalars, flow collections, anchors, tags, a trailing
- *  comment, or a quoted string with escapes JSON does not share with YAML. */
 function readScalar(text: string): { value: string } | null {
   if (text.startsWith('"')) {
     try {
@@ -129,11 +101,8 @@ function readScalar(text: string): { value: string } | null {
   return { value: text }
 }
 
-/** A value as YAML. Plain when it reads back as the same text; otherwise a
- *  double-quoted string, which JSON's escaping writes correctly. */
 function yamlScalar(value: string, wasQuoted: boolean): string {
   if (value === '') return ''
-  // A leading dash, question mark, or colon is only a marker before a space.
   const opensPlain = /^[^\s\-?:,[\]{}#&*!|>'"%@`]|^[-?:]\S/.test(value)
   const isPlainSafe = opensPlain && !/\s$/.test(value) && !/:(?:\s|$)|\s#|\n/.test(value)
   return !wasQuoted && isPlainSafe ? value : JSON.stringify(value)
@@ -147,10 +116,6 @@ function dedent(lines: string[]): string[] {
   return lines.map((line) => line.slice(indent))
 }
 
-/**
- * The front matter node without its view. The editor's
- * `frontMatterExtension.ts` extends it with the property list.
- */
 export const FrontMatter = Node.create({
   name: 'frontMatter',
   group: 'block',
@@ -165,7 +130,6 @@ export const FrontMatter = Node.create({
   markdownTokenizer: {
     name: 'frontMatter',
     level: 'block',
-    // Never a place to cut a paragraph: front matter only opens a document.
     start: () => -1,
     tokenize(src, tokens) {
       if (tokens.some((token) => token.type !== 'space')) return undefined

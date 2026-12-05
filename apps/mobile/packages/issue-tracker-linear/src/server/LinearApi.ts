@@ -1,8 +1,3 @@
-/**
- * Linear's GraphQL API, signed with the API key saved in Settings. The operations live in
- * `LinearApi.graphql` and their client is generated (`vp run generate`). A rate-limit refusal
- * arrives as HTTP 429 or as a `RATELIMITED` GraphQL error on a 400; both map to `rate-limited`.
- */
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -72,7 +67,6 @@ const decodeTemplateData = Schema.decodeUnknownOption(
   Schema.Union([Schema.fromJsonString(LinearTemplateData), LinearTemplateData]),
 );
 
-/** A template with its data read: Linear sends it as a JSON string, and has sent an object. */
 export interface LinearTemplate extends Omit<Template, "templateData"> {
   readonly templateData: LinearTemplateData;
 }
@@ -80,24 +74,20 @@ export interface LinearTemplate extends Omit<Template, "templateData"> {
 type LinearTeamDetail = T3Team.Result["teams"]["nodes"][number];
 type LinearIssueDetail = NonNullable<T3Issue.Result["issue"]>;
 
-/** The team with the workspace-wide labels that any of its issues may also carry. */
 export interface LinearTeamScope {
   readonly team: Omit<LinearTeamDetail, "templates"> & {
     readonly templates: { readonly nodes: ReadonlyArray<LinearTemplate> };
   };
   readonly workspaceLabels: ReadonlyArray<LinearTeamLabel>;
-  /** Linear had more than one page of something; a missing label or member may still exist. */
   readonly truncated: boolean;
 }
 
 export class LinearApi extends Context.Service<
   LinearApi,
   {
-    /** Who a credential is, and the teams it reaches. Takes the token so it can vet a new one. */
     readonly viewer: (token?: string) => Effect.Effect<
       {
         readonly viewer: LinearUser;
-        /** The workspace's URL key, the first path segment of its issue links. */
         readonly workspace: string;
         readonly teams: ReadonlyArray<{
           readonly id: string;
@@ -116,7 +106,6 @@ export class LinearApi extends Context.Service<
       { readonly nodes: ReadonlyArray<LinearIssue>; readonly nextCursor: string | null },
       IssueTrackerError
     >;
-    /** Null when Linear has no issue by that identifier, or the credential cannot see it. */
     readonly getIssue: (
       identifier: string,
       comments: number,
@@ -144,13 +133,11 @@ export class LinearApi extends Context.Service<
       readonly emoji: string;
     }) => Effect.Effect<void, IssueTrackerError>;
     readonly deleteReaction: (id: string) => Effect.Effect<void, IssueTrackerError>;
-    /** Reactions on an issue (by identifier) or a comment (by id), to find the viewer's own. */
     readonly listReactions: (input: {
       readonly issueId?: string | undefined;
       readonly commentId?: string | undefined;
     }) => Effect.Effect<
       {
-        /** The issue the reactions hang off: the one asked for, or the comment's own. */
         readonly issueId: string | null;
         readonly reactions: ReadonlyArray<LinearReaction>;
       },
@@ -159,7 +146,6 @@ export class LinearApi extends Context.Service<
   }
 >()("@t3tools/issue-tracker-linear/server/LinearApi") {}
 
-/** The API key a call is sent with: the stored one, or a new one being vetted. */
 class LinearToken extends Context.Service<LinearToken, string>()(
   "@t3tools/issue-tracker-linear/server/LinearApi/LinearToken",
 ) {}
@@ -188,13 +174,11 @@ const fail = (
 const hasCode = (errors: ReadonlyArray<GraphQLClientError.GraphQLError>, code: string) =>
   errors.some((error) => error.extensions?.["code"] === code);
 
-/** Linear's reset headers are UTC epoch milliseconds, not the seconds-from-now of `Retry-After`. */
 function resetAtFromHeader(value: string | undefined, now: number): number | undefined {
   const resetAt = /^\d+$/u.test(value?.trim() ?? "") ? Number(value) : Number.NaN;
   return Number.isSafeInteger(resetAt) && resetAt > now ? resetAt : undefined;
 }
 
-/** Linear's answer as the tracker's error. Linear writes its messages for people. */
 const toTrackerError = (
   operation: string,
   error: GraphQLClientError.GraphQLClientError,
@@ -235,7 +219,6 @@ const nextCursor = (pageInfo: {
 }) => (pageInfo.hasNextPage ? pageInfo.endCursor : null);
 
 export const make = Effect.gen(function* () {
-  // Only a default-carrying string: nothing in the environment can make it fail.
   const config = yield* LinearApiConfig.pipe(Effect.orDie);
   const httpClient = yield* HttpClient.HttpClient;
   const host = yield* IssueTrackerHost.IssueTrackerHost;
@@ -248,7 +231,6 @@ export const make = Effect.gen(function* () {
           GraphQLMiddleware.mapRequest((request) =>
             Effect.gen(function* () {
               const token = yield* LinearToken;
-              // A personal API key goes in as-is; `Bearer` is for OAuth tokens, which this is not.
               return { ...request, headers: Headers.set(request.headers, "authorization", token) };
             }),
           ),
@@ -322,7 +304,6 @@ export const make = Effect.gen(function* () {
   const getIssue: LinearApi["Service"]["getIssue"] = (identifier, comments) =>
     call("getIssue", (linear) => linear.T3Issue({ id: identifier, comments })).pipe(
       Effect.map((data) => data.issue),
-      // Linear answers an unknown identifier with an error and no data, not with null.
       Effect.catchIf(
         (error) => error.reason === "failed" && /not found/i.test(error.detail),
         () => Effect.succeed(null),

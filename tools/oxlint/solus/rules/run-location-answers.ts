@@ -3,10 +3,8 @@ import { relative, sep } from 'node:path'
 import { defineRule } from '@oxlint/plugins'
 import type { ESTree } from '@oxlint/plugins'
 
-// Where a run works has one owner (docs/plans/run-location.md): readers ask
-// `run-location.ts` — `runHost`, `workingPlace`, `projectHome` — and changes go
-// through its commands. A reader that opened the value itself is how the
-// branch chip once asked one host about a folder on another.
+
+
 const ownerFile = 'packages/workspace-ui/src/contexts/workspace/run-location.ts'
 const parts = new Set(['checkout', 'project'])
 
@@ -24,7 +22,6 @@ function isCheckedFile(path: string): boolean {
   return path !== ownerFile && checkedRoots.some((root) => path.startsWith(root))
 }
 
-/** `<anything>.location.checkout` or `<anything>.location.project`. */
 function locationPart(node: ESTree.MemberExpression): string | null {
   if (node.computed || node.property.type !== 'Identifier' || !parts.has(node.property.name)) return null
   const owner = node.object
@@ -33,7 +30,6 @@ function locationPart(node: ESTree.MemberExpression): string | null {
   return node.property.name
 }
 
-/** Require readers of a run's location to ask its owner module. */
 export const runLocationAnswersRule = defineRule({
   meta: {
     type: 'problem',

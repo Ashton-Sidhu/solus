@@ -1,8 +1,4 @@
 <script lang="ts">
-  /** The code card of a cloud app's open row: the one-time code that approves
-   *  the app on its sign-in page, for the access chosen. The row makes it when
-   *  it opens and when the access changes; it counts down each second until it
-   *  expires. The app it approves acts as the person who made it (plans/035 §0.3). */
   import { untrack } from "svelte";
   import type { AppAccess } from "@solus/contracts/host-api";
   import { connectionsStore } from "../../../contexts";
@@ -22,7 +18,6 @@
   const connections = connectionsStore;
   let now = $state(Date.now());
   let isCopied = $state(false);
-  // A code for another access level is not this one: the row gets a new code.
   const hostCode = $derived(connections.appPairingCodeFor(serverId));
   const code = $derived(hostCode?.access === access ? hostCode : null);
   const codeError = $derived(connections.appPairingCodeErrorFor(serverId));

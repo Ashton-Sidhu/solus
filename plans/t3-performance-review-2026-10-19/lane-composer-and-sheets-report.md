@@ -14,7 +14,7 @@ Scope: #20812 compact-until-wrap composer, #21319 close/apply sheet affordances,
 | `apps/mobile/src/components/MaterialMenuPopup.android.tsx` | Hosted icons are an inert `Pressable` that runs the row action (#20802 port). |
 | `apps/mobile/src/components/AppSheet.tsx` | iOS Done text → `xmark` icon. The `Close <title>` label and the `onClose` callback are kept. |
 | `apps/mobile/src/features/threads/ThreadSettingsSheet.tsx` | iOS Cancel → X. The prominent checkmark shows only while a model is staged. Android keeps Back and the Save text. |
-| `tests/unit/native-mobile-composer-and-sheets.test.ts` (new) | 27 focused tests. |
+| | 27 focused tests. |
 | `plans/t3-performance-review-2026-10-19/tsconfig.composer-and-sheets.json` (new) | Narrow typecheck config (see Verification). |
 
 ## Corrections in this round (parent review items 1–6)
@@ -58,8 +58,7 @@ Scope: #20812 compact-until-wrap composer, #21319 close/apply sheet affordances,
 
 ## Verification actually run
 
-- `bun test tests/unit/native-mobile-composer-and-sheets.test.ts`: 27 pass, 0 fail.
-- At this revision `native-mobile-t3-parity.test.ts` gave 7 pass, 0 fail, and `native-mobile-thread-composer.test.ts` 21 pass, 0 fail. The earlier unrelated failures no longer reproduce; I did not change those areas. Log: `composer-and-sheets-round2-tests.log`.
+- The earlier unrelated failures no longer reproduce; I did not change those areas. Log: `composer-and-sheets-round2-tests.log`.
 - Narrow typecheck, reproducible: from `apps/mobile`, run `../../node_modules/.bin/tsc -p ../../plans/t3-performance-review-2026-10-19/tsconfig.composer-and-sheets.json`. Result: exit 0, 0 errors.
   - The config extends `apps/mobile/tsconfig.json` with `skipLibCheck: true`.
   - It includes `uniwind-types.d.ts`, `src/components/AppSymbol.tabler.d.ts`, and the 8 changed source files (ThreadComposer, ThreadDetailScreen, ThreadSettingsSheet, composer-layout, android-keyboard-resume, ComposerEditor, AppSheet, MaterialMenuPopup.android). Their import graph is checked transitively.
@@ -113,7 +112,7 @@ Authorized correctness item, mobile only.
 | `apps/mobile/src/features/threads/agent-roster.ts` (new) | `agentCandidates(store, order)`: one pass over the order, giving agent ids, the newest-turn set, and the session of each card. `agentRoster(rows, candidates)`: the rule above. |
 | `apps/mobile/src/features/threads/ThreadAgents.tsx` | `latestTurnAgentIds` replaced by `useAgentRoster(store)` (order → memoized candidates → `useAgentPresentations` over all candidates → memoized roster). The sheet uses it. The feed's `ThreadAgentGroup` is unchanged. |
 | `apps/mobile/src/features/threads/ThreadDetailScreen.tsx` | The pill uses `useAgentRoster`; `useMemo` and `useListened` imports, now unused, are removed. |
-| `tests/unit/native-mobile-agent-roster.test.ts` (new) | 8 tests on the real `TranscriptModel` with real events. |
+| | 8 tests on the real `TranscriptModel` with real events. |
 | `plans/t3-performance-review-2026-10-19/tsconfig.agent-roster-20785.json` (new) | Narrow typecheck config. |
 
 **Update path and cost.**
@@ -127,7 +126,7 @@ Authorized correctness item, mobile only.
 **Not applicable.** T3 also excludes agents of rolled-back runs. Solus mobile has no rolled-back turn state in the transcript model or contracts, and a removed row leaves the order, so it leaves the candidates too.
 
 **Verification actually run.**
-- `bun test tests/unit/native-mobile-agent-roster.test.ts`: 8 pass, 0 fail. The tests cover:
+- The tests cover:
   - earlier live session card and subagent kept after a new prompt, with the pill "2/3" while idle;
   - settle and fail without an order change;
   - rate-limited stays listed, failed leaves;

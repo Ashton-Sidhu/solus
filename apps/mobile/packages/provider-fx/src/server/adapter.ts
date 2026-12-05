@@ -88,7 +88,6 @@ const FxSubagentRequest = Schema.Union([
     model: Schema.optionalKey(Schema.String),
   }),
 ]);
-// fx 0.0.14 wraps the arguments in `request`; later fx sends them flat (vercel-labs/fx@df0878eb).
 const decodeFxSubagentInput = Schema.decodeUnknownOption(
   Schema.Union([FxSubagentRequest, Schema.Struct({ request: FxSubagentRequest })]),
 );
@@ -113,10 +112,6 @@ const decodeFxToolError = Schema.decodeUnknownOption(
   ),
 );
 
-/**
- * fx clips every tool result to 199 bytes, so a long sub-agent reply arrives
- * as cut-off `{"ok":…,"result":"…` JSON. Keeps the readable prefix and marks the cut.
- */
 export function fxSubagentOutcome(
   text: string,
 ): { readonly ok: boolean; readonly result: string | null } | undefined {
@@ -135,7 +130,6 @@ export function fxSubagentOutcome(
   };
 }
 
-/** fx streams no child frames over ACP, so each `subagent` call becomes a child thread holding its task and reply. */
 function extractFxSubagentUpdate(tool: AcpToolCallState): AcpAdapterV2SubagentUpdate | undefined {
   if (tool.data.name !== "subagent") return undefined;
   const input = decodeFxSubagentInput(tool.data.rawInput);
@@ -143,7 +137,6 @@ function extractFxSubagentUpdate(tool: AcpToolCallState): AcpAdapterV2SubagentUp
   const request = "request" in input.value ? input.value.request : input.value;
   const text = Option.getOrUndefined(decodeFxToolContent(tool.data.content))?.[0]?.content.text;
   const outcome = text === undefined ? undefined : fxSubagentOutcome(text);
-  // A failed call carries fx's error envelope, e.g. `Cancelled` after Stop.
   const failure = Option.getOrUndefined(
     text === undefined ? Option.none() : decodeFxToolError(text),
   )?.error;
@@ -179,11 +172,9 @@ export interface FxAdapterV2Options {
   readonly settings: FxSettings;
   readonly environment: NodeJS.ProcessEnv;
   readonly selfInvocation: SelfInvocation;
-  /** The backend and model "Default" runs in a folder, which `fx status` reports there. */
   readonly defaultChoice?: (cwd: string) => Effect.Effect<FxModelChoice | undefined>;
   readonly nativeLogging?: Parameters<typeof makeAcpAdapterV2>[0]["nativeLogging"];
   readonly testHooks?: Parameters<typeof makeAcpAdapterV2>[0]["testHooks"];
-  /** Replaces the `fx acp` launch (replay tests). fx's session setup still applies. */
   readonly makeRuntime?: (
     input: AcpAdapterV2RuntimeInput,
   ) => Effect.Effect<
@@ -203,7 +194,6 @@ function makeFxAcpAdapterFlavor(options: FxAdapterV2Options): AcpAdapterV2Flavor
         fxSettings: options.settings,
         environment: { ...options.environment, ...processEnvironment },
       }));
-  // A runtime serves one folder; "Default" resolves there.
   const runtimeCwds = new WeakMap<AcpSessionRuntime.AcpSessionRuntime["Service"], string>();
   return {
     driver: FX_DRIVER_KIND,

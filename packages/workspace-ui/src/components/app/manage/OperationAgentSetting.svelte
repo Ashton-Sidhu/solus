@@ -6,18 +6,11 @@
   import { Button } from "../../ui/button";
   import * as Select from "../../ui/select";
 
-  /**
-   * What agents may do with one operation (plans/035-external-mcp-server.md §7.3): ask
-   * first, run, or off. The app's `requiresApproval` gives the default; the
-   * person's choice replaces it until they go back to the default. The picker
-   * shows what the host holds, so a change the host refused does not stay.
-   */
   interface Props {
     serverId: string;
     appId: string;
     operation: AppOperation;
     chosen: AppOperationAgentSettings;
-    /** The switch of the whole app: with it off, no operation is a tool. */
     agentAccess: boolean;
   }
   let { serverId, appId, operation, chosen, agentAccess }: Props = $props();

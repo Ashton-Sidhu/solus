@@ -6,10 +6,6 @@ import { AppText } from "./AppText";
 import { ListRowLayout, type ListRowContentProps } from "./ListRowLayout";
 import { ThemedSwitch } from "./ThemedSwitch";
 
-/**
- * A mixed row flips the value last picked on it, so a pick that some environments dropped can be
- * undone. Before any pick, it sets the value on everywhere.
- */
 export function ListToggleRow(
   props: Omit<ListRowContentProps, "detail"> & {
     readonly value: boolean | null;

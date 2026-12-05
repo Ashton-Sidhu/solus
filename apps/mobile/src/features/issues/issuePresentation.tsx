@@ -18,8 +18,7 @@ import { pullRequestLabelColor } from "../pull-requests/pullRequestList";
 import { usePullRequestConnected } from "../pull-requests/usePullRequestConnected";
 import { issueTarget, type IssueParams } from "./issueParams";
 
-// Open and completed wear the pull request colors for open and merged; closed any other way
-// than completed is grey, because work that stopped must not look like work that finished.
+
 export function issueStatus(state: IssueState): {
   readonly label: string;
   readonly icon: AppSymbolName;
@@ -49,7 +48,6 @@ export function issueStatus(state: IssueState): {
   };
 }
 
-/** What this device may do to the issue, and the first thing in the way when it may not. */
 export function useIssueAccess(params: IssueParams, detail: IssueDetail | null | undefined) {
   const messages = useMessages();
   const connected = usePullRequestConnected(params.environmentId);

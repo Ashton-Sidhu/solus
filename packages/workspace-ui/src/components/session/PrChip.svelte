@@ -15,16 +15,9 @@
     chip: PrChip;
     choices: PrChoice[];
     onOpen: (choice: PrChoice) => void;
-    /** Reads the pull request ahead while the pointer rests on the chip, so
-     *  the click finds it loaded. */
     onWarm?: (choice: PrChoice) => void;
-    /** Removes a link from the row. Absent for a pull request the row only
-     *  reads from its checkout, which has no link to remove. */
     onUnlink?: (choice: PrChoice) => (() => void) | null;
-    /** Links another pull request to the row's session by its URL. */
     onLink?: (url: string) => Promise<void>;
-    /** The sessions the row's session started. The chip lists them under its
-     *  pull requests, so a row spends one chip on everything it links to. */
     startedSessions?: SidebarSessionChild[];
     onOpenSession?: (session: SidebarSessionChild) => void;
   }
@@ -40,16 +33,9 @@
   }: Props = $props();
   let menuOpen = $state(false);
 
-  // The chip shows the pull request that leads. A click opens the menu when
-  // there is more behind it — another pull request or a started session — and
-  // the one pull request otherwise; a right-click always opens the menu, which
-  // is where a pull request is unlinked and another one linked.
   const hasMenu = $derived(chip.count > 1 || startedSessions.length > 0);
   const moreCount = $derived(chip.count - 1 + startedSessions.length);
 
-  // The menu's rows and the PR surfaces draw each state with these badges, so
-  // the chip takes its tone and icon from them too. Review requests use a
-  // purple attention tone; a state not known yet stays neutral.
   const badge = $derived(
     chip.state === "checksFailing"
       ? REQUIRED_CHECKS_FAILING_BADGE
@@ -89,11 +75,6 @@
   }
 </script>
 
-<!-- The chip pads its own hit target because the glyph and number are small.
-     The padding grows sideways, where the chip has the row's slack to itself,
-     and stays tight vertically: the sidebar stacks the chip directly under the
-     task's hover actions, and a target that reached up into them turned a click
-     on close or complete into a trip to the pull request. -->
 <DropdownMenu.Root bind:open={menuOpen}>
   <DropdownMenu.Trigger>
     {#snippet child({ props })}
@@ -130,10 +111,6 @@
         <span class="tabular-nums">#{chip.number}</span>
         {#if hasMenu}
           <span class="tabular-nums text-muted-foreground">+{moreCount}</span>
-          <!-- The chevron's glyph leaves about 2.3px empty at each side of its
-               11px box. Pull that space back on the right, so the chevron's ink
-               ends at the row's edge, as the number of a chip without a menu
-               does, and the chips of a list end on one line. -->
           <ChevronDownIcon size={11} class="-mr-[0.14rem] shrink-0" aria-hidden="true" />
         {/if}
       </button>

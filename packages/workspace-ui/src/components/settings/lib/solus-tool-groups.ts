@@ -17,7 +17,6 @@ export function groupPatch(tools: readonly string[], enabled: boolean): SolusToo
   return Object.fromEntries(tools.map((name) => [name, enabled]))
 }
 
-/** The row description for a collapsed group: how many of its tools an agent can call. */
 export function groupSummary(tools: readonly string[], preferences: SolusToolPreferences | null | undefined): string {
   const total = tools.length
   const noun = total === 1 ? 'tool' : 'tools'

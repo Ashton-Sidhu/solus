@@ -1,9 +1,4 @@
 <script lang="ts">
-  /**
-   * A device code that the person types on another page: the code large enough
-   * to read across, and a Copy button that says "Copied" when the code is on
-   * the clipboard. Each sign-in that shows such a code uses this one card.
-   */
   import { onDestroy } from "svelte";
   import { Check as CheckIcon, Copy as CopyIcon } from "@lucide/svelte";
   import { Button } from "../ui/button";
@@ -11,7 +6,6 @@
 
   interface Props {
     code: string;
-    /** One line above the code that says where to enter it. */
     hint?: string;
   }
 

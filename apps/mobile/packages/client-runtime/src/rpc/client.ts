@@ -131,7 +131,6 @@ export function scopeRequiredError(scope: AuthEnvironmentScope): EnvironmentAuth
   );
 }
 
-/** A subscription never retries an authorization failure on its own. */
 export const isAuthorizationFailure = (cause: Cause.Cause<unknown>) =>
   cause.reasons.some(
     (reason) => reason._tag === "Fail" && isEnvironmentAuthorizationError(reason.error),
@@ -194,7 +193,6 @@ export const getInitialServerConfig = Effect.fn("EnvironmentRpc.getInitialServer
   },
 );
 
-/** Installed by the shared command boundary. A missing boundary denies protected writes. */
 export class RpcPermissionGuard extends Context.Reference<{
   readonly authorize: (
     environmentId: EnvironmentId,
@@ -241,7 +239,6 @@ export const requestInSession = Effect.fn("EnvironmentRpc.request")(function* <
   return yield* method(input).pipe(Effect.ensuring(completeObservation));
 });
 
-// The session-bound request owns the existing EnvironmentRpc.request span.
 export const requestGuarded = Effect.fnUntraced(function* <TTag extends EnvironmentUnaryRpcTag>(
   tag: TTag,
   input: EnvironmentRpcInput<TTag>,
@@ -284,7 +281,6 @@ export function runStreamInSession<TTag extends EnvironmentStreamCommandRpcTag>(
 }
 
 interface SubscriptionOptions<TTag extends EnvironmentSubscriptionRpcTag> {
-  /** Reports defects; the subscription then waits for the next session or resubscribe. */
   readonly onDefect?: (
     cause: Cause.Cause<EnvironmentRpcStreamFailure<TTag>>,
   ) => Effect.Effect<void, never, never>;
@@ -339,7 +335,6 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                 EnvironmentRpcStreamFailure<TTag>
               >;
               let expectedFailureRetries = 0;
-              // Not reset by a first value: a stream can emit before every chunk failure.
               let streamFailureRetries = 0;
               const subscribeToSession = (): Stream.Stream<A, EnvironmentRpcStreamFailure<TTag>> =>
                 Stream.suspend(() =>
@@ -391,19 +386,12 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                         cause.reasons.every(
                           (reason) => reason._tag === "Fail" && isRpcClientError(reason.error),
                         );
-                      // The RPC client dies with a SchemaError when one stream chunk fails to
-                      // decode, ending only that request while the socket stays open. A caller
-                      // with `onDefect` owns its defect recovery.
                       const isChunkDecodeDefect =
                         options?.onDefect === undefined &&
                         cause.reasons.length > 0 &&
                         cause.reasons.every(
                           (reason) => reason._tag === "Die" && Schema.isSchemaError(reason.defect),
                         );
-                      // Both end one stream while the session can stay healthy, so nothing else
-                      // would replace it. A dead session is replaced by the supervisor, which
-                      // interrupts this retry through switchMap. A finite search must settle
-                      // rather than restart, so it keeps waiting for the next session.
                       const resubscribesOnSameSession =
                         tag !== ORCHESTRATION_V2_WS_METHODS.searchThreadStream;
                       if (isTransportFailure && !resubscribesOnSameSession) {
@@ -457,8 +445,6 @@ function subscribeDynamicMapped<TTag extends EnvironmentSubscriptionRpcTag, A>(
                           ),
                         );
                       }
-                      // A reported defect parks until the next session or resubscribe. Failing would
-                      // end the whole subscription, so a mounted screen never syncs again.
                       if (options?.onDefect !== undefined && Cause.hasDies(cause)) {
                         return Stream.empty;
                       }
@@ -491,7 +477,6 @@ export function subscribeDynamic<TTag extends EnvironmentSubscriptionRpcTag>(
   return subscribeDynamicMapped(tag, makeInput, (_session, _input, stream) => stream, options);
 }
 
-/** Tags each value before `switchMap` can buffer it across a session change. */
 export function subscribeDynamicWithSession<TTag extends EnvironmentSubscriptionRpcTag>(
   tag: TTag,
   makeInput: (session: RpcSession) => Effect.Effect<EnvironmentRpcInput<TTag>>,
@@ -509,11 +494,6 @@ export function subscribeDynamicWithSession<TTag extends EnvironmentSubscription
   );
 }
 
-/**
- * Tags each value with the input of the attempt that produced it. Every
- * `makeInput` call starts an attempt, including a resubscribe on the same
- * session; `makeInput` must return a fresh object so the input identifies it.
- */
 export function subscribeDynamicWithInput<TTag extends EnvironmentSubscriptionRpcTag>(
   tag: TTag,
   makeInput: (session: RpcSession) => Effect.Effect<EnvironmentRpcInput<TTag>>,
@@ -593,7 +573,6 @@ export const refreshVcsBranch = Effect.fn("EnvironmentRpc.refreshVcsBranch")(fun
   if (config.environment.capabilities.vcsBranchStatus === true) {
     return yield* requestInSession(session, WS_METHODS.vcsRefreshBranch, input);
   }
-  // Older hosts retain their existing status stream without adding per-row wake scans.
 });
 
 export const request = <TTag extends Exclude<EnvironmentUnaryRpcTag, ClientGuardedRpcTag>>(

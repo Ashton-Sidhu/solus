@@ -7,7 +7,6 @@ import { isInside } from '../cli-env'
 
 export const softwareVersionSchema = z.string().regex(/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/)
 export const softwareDigestSchema = z.string().regex(/^[a-f0-9]{64}$/)
-/** The digest a release publishes for its download. Google publishes SHA-512 for agy (docs/plans/antigravity-provider.md decision 8). */
 export interface ReleaseDigest { algorithm: 'sha256' | 'sha512'; hex: string }
 export interface NativeRelease { version: string; downloadUrl: string; digest: ReleaseDigest; archive: boolean; binary: string }
 export interface SoftwareSourceOptions {
@@ -16,11 +15,10 @@ export interface SoftwareSourceOptions {
   baseUrl?: string
   metadata?: (url: string) => Promise<string>
 }
-export interface ExternalInstallation { method: ProviderInstallation['method']; remediation: string }
+export interface ExternalInstallation { method: ProviderInstallation['method']; remediation: string | null; npmPrefix?: string }
 export interface AgentSoftwareAdapter {
   readonly agent: SetupAgent
   readonly label: string
-  /** Null for an agent that is not published to npm. */
   readonly npmPackage: string | null
   readonly source: 'mirror' | 'vendor'
   detectInstallation(path: string, realPath: string): ExternalInstallation
@@ -38,7 +36,6 @@ interface InstallationLocations {
   nativeRemediation: string
 }
 
-/** Resolve package-manager paths after the adapter selects its own locations. */
 export function detectExternalInstallation(path: string, realPath: string, locations: InstallationLocations): ExternalInstallation {
   const normalized = realPath.replaceAll('\\', '/')
   const shim = path.replaceAll('\\', '/').toLowerCase()

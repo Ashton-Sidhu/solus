@@ -14,7 +14,6 @@ import { issueListFiltersAtom, unofferedIssueFilters } from "./issueListFilters"
 const matches = (needle: string, ...fields: ReadonlyArray<string | null | undefined>) =>
   needle.length === 0 || fields.some((field) => field?.toLowerCase().includes(needle));
 
-/** Searches every listed scope's labels or people for the issue list's filter. */
 export function IssueFilterSearchScreen({
   route,
 }: StaticScreenProps<{

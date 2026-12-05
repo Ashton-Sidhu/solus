@@ -3,20 +3,10 @@
   import type { Snippet } from "svelte";
   import * as Command from "../command";
 
-  /** The filter header every list menu opens with. Its rule is inset to the
-   *  field's edges, so it sits as a sibling of the padded body inside a `p-0`
-   *  menu rather than inside the body itself.
-   *
-   *  The field takes the rung its surface declares rather than pinning one, so
-   *  it reads at the same size as the rows it filters — the menu rung on a stock
-   *  menu, the dense rung on a dense one — instead of standing a size above
-   *  the list. */
   interface Props {
     value: string;
     placeholder: string;
-    /** Replaces the magnifier — the branch picker puts a back button here. */
     leading?: Snippet;
-    /** Overflow affordance on the right, e.g. the branch picker's `···`. */
     trailing?: Snippet;
   }
   let { value = $bindable(), placeholder, leading, trailing }: Props = $props();

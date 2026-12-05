@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { getDatabase, type Db } from '../../db/database'
+import { afterDatabaseCommit, getDatabase, type Db } from '../../db/database'
 import { persistRemoteSessionStart } from '../../db/session-indexer'
 import type { Attribution } from '@solus/contracts/user'
 import { taskChanged } from './task-activity'
@@ -22,13 +22,10 @@ import type {
   IssueSessionRole,
 } from '@solus/contracts/task-types'
 import { agentIdSchema } from '@solus/contracts/types'
+import { parseIssueKey } from '@solus/contracts/task-sources'
+import type { SessionIssueLink } from '@solus/contracts/task-types'
+import { issues } from './schema'
 
-/** The session↔task binding store: the task→session edges of `resource_links`
- * (`works-on`, or `reference` for a session the task only mentions) and the
- * session-keyed reads the sidebar and breadcrumb hydrate from. A session link
- * is an attachment: it keys on the task key and needs no row in `tasks`
- * (docs/plans/provider-owned-tasks.md §4.3). Its organization is the
- * session's. */
 
 const relationSchema = z.enum(['works-on', 'reference'])
 const taskSessionLinkRowSchema = z.object({
@@ -46,7 +43,6 @@ interface TaskSessionsByTask {
   [taskId: string]: IssueSessionLink[]
 }
 
-/** A task's session edge. */
 const TASK_SESSION = sql`resource_links.source_kind = 'issue' AND resource_links.target_kind = 'session'`
 const ROW_COLUMNS = sql`resource_links.source_id AS issue_id, resource_links.target_key AS session_id, resource_links.relation, resource_links.created_at, resource_links.author`
 
@@ -54,7 +50,6 @@ function relationOf(role: IssueSessionRole): 'works-on' | 'reference' {
   return role === 'referenced' ? 'reference' : 'works-on'
 }
 
-/** A link whose session is not indexed yet reads as a session with nothing known about it. */
 const UNINDEXED_SESSION: SessionRecord = {
   session_id: '',
   agent_session_id: null,
@@ -70,10 +65,6 @@ const UNINDEXED_SESSION: SessionRecord = {
   last_activity_at: null,
 }
 
-/** A link row joined to its session's display metadata. Every link the
- * renderer sees comes through here: a second reader that skipped the session
- * record once already shipped a sidebar full of sessions named after their
- * parent task and a task panel full of raw session ids. */
 function linkFromRow(row: TaskSessionLinkRow, session: SessionRecord = UNINDEXED_SESSION): IssueSessionLink {
   const link: IssueSessionLink = {
     issueId: row.issue_id,
@@ -83,8 +74,6 @@ function linkFromRow(row: TaskSessionLinkRow, session: SessionRecord = UNINDEXED
     model: session.session_model,
     startedAt: session.session_started_at,
     lastActivityAt: session.last_activity_at,
-    // Execution facts are projected from the session row. The relationship
-    // itself owns no host or checkout metadata.
     executionServerId: session.session_server_id,
     role: row.relation === 'reference' ? 'referenced' : 'working',
     linkedAt: row.created_at,
@@ -107,19 +96,10 @@ function linksFromRows(rows: TaskSessionLinkRow[]): TaskSessionsByTask {
 }
 
 export interface SessionLinkDetails {
-  /** Present only for a dispatch. This host is the *task's*, so the agent ran on
-   * a machine it never saw and the client is the only party that can say which. */
   execution?: SessionExecutionHost | null
-  /** Who started the session. Kept from the first writer that knew it. */
   startedBy?: Attribution | null
 }
 
-/**
- * Writes the attempt edge. Runs inside the caller's transaction; the public
- * write is `linkTaskSession`. The edge is in the session's organization;
- * `organizationId` is the caller's, for a session that has no record yet.
- * Answers whether the link is new.
- */
 export async function writeSessionLink(
   db: Db,
   callerOrganizationId: string,
@@ -133,9 +113,6 @@ export async function writeSessionLink(
   const organizationId = (await sessionIdentityOf(sessionId, db))?.organizationId ?? callerOrganizationId
   const execution = details.execution ?? null
   const executionServerId = normalizedOptional(execution?.serverId)
-  // The session record is what later reads ask, so a machine this host cannot
-  // see still gets a row here. It is written before the link so a link is never
-  // visible ahead of the session it joins to.
   if (executionServerId) {
     const parsedProvider = agentIdSchema.safeParse(execution?.provider)
     persistRemoteSessionStart(
@@ -145,13 +122,10 @@ export async function writeSessionLink(
       normalizedOptional(execution?.projectRoot),
     )
   }
-  // Re-linking an existing attempt is bookkeeping, not history — only a genuine
-  // first binding is a session start.
   const isNewLink = !(await db.get(sql`
     SELECT 1 AS present FROM ${resourceLinks} WHERE ${TASK_SESSION} AND resource_links.organization_id = ${organizationId}
       AND resource_links.source_id = ${taskId} AND resource_links.target_key = ${sessionId}
   `))
-  if (role !== 'referenced') await transferSessionOwnership(db, organizationId, taskId, sessionId, now)
   const startedBy = details.startedBy ?? null
   const createdBy = await creatorOf(startedBy ?? { kind: 'system' }, async () => null)
   await db.run(sql`
@@ -171,40 +145,6 @@ export async function writeSessionLink(
   return isNewLink
 }
 
-/**
- * A session has one owning task. Writing a `working` link elsewhere transfers
- * that ownership: every other task's working attempt on the session goes.
- *
- * This is the rule that keeps one conversation from projecting under two
- * sidebar rows, and it lives here so it holds for every writer of the row —
- * the client's first-dispatch bind, the agent's `link` with kind=session,
- * an automation. A `referenced` link is a relationship, not ownership, and is
- * left alone. The partial unique index `resource_links_working_owner` holds
- * what this transfers.
- */
-async function transferSessionOwnership(
-  db: Db,
-  organizationId: string,
-  taskId: string,
-  sessionId: string,
-  now: number,
-): Promise<void> {
-  const previousOwners = taskIdRowSchema.array().parse(await db.all(sql`
-    SELECT resource_links.source_id AS issue_id
-    FROM ${resourceLinks}
-    WHERE resource_links.organization_id = ${organizationId} AND ${TASK_SESSION} AND resource_links.target_key = ${sessionId}
-      AND resource_links.relation = 'works-on' AND resource_links.status = 'active' AND resource_links.source_id <> ${taskId}
-  `))
-  for (const owner of previousOwners) {
-    // Solus moves the session; nobody unlinked it by hand.
-    await deleteSessionLink(db, organizationId, owner.issue_id, sessionId, { kind: 'system' }, now)
-  }
-}
-
-/** Returns false when there was nothing to unlink in `scope`, so the caller
- * can skip the change broadcast on a no-op. Runs inside the caller's
- * transaction; the public write is `unlinkTaskSession`. The history of the
- * unlink is in the organization of the link. */
 export async function deleteSessionLink(
   db: Db,
   scope: RecordScope,
@@ -221,10 +161,7 @@ export async function deleteSessionLink(
   if (!held) return false
   const organizationId = held.organization_id
   await db.run(sql`DELETE FROM ${resourceLinks} WHERE ${edge}`)
-  // What the session made leaves the task with it (docs/plans/session-outputs.md).
   await deleteSessionOutputLinks(db, organizationId, taskId, sessionId)
-  // Carries the session's display title so the feed still reads
-  // "unlinked <name>" after the link is gone. Null when it was never indexed.
   const title = sessionTitleFor(sessionId)
   await appendActivity(organizationId, taskChanged(taskId, by, 'unlinked', {
     target: title ? { kind: 'session', key: sessionId, title } : { kind: 'session', key: sessionId },
@@ -232,8 +169,6 @@ export async function deleteSessionLink(
   return true
 }
 
-/** Task-keyed attempts for the named tasks, or for each task key that has a
- *  session link in `scope`. A key needs no copy of its task on this host. */
 export async function taskSessions(scope: RecordScope, taskIds?: string | readonly string[]): Promise<TaskSessionsByTask> {
   const ids = taskIds === undefined || Array.isArray(taskIds) ? taskIds : [taskIds]
   if (ids && !ids.length) return {}
@@ -248,19 +183,81 @@ export async function taskSessions(scope: RecordScope, taskIds?: string | readon
   return linksFromRows(taskSessionLinkRowSchema.array().parse(rowValues))
 }
 
-/** The task a session works on: its owner first, a later `referenced` relationship never outranks it. */
-export async function taskIdForSession(scope: RecordScope, sessionId: string): Promise<string | null> {
-  const link = taskIdRowSchema.nullish().parse(await getDatabase().get(sql`
-    SELECT resource_links.source_id AS issue_id FROM ${resourceLinks}
-    WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND ${TASK_SESSION} AND resource_links.status = 'active' AND resource_links.target_key = ${sessionId}
-    ORDER BY CASE resource_links.relation WHEN 'reference' THEN 1 ELSE 0 END, resource_links.created_at DESC
-    LIMIT 1
-  `))
-  return link?.issue_id ?? null
+type SessionIssuesListener = (sessionId: string) => void
+const sessionIssuesListeners = new Set<SessionIssuesListener>()
+
+export function onSessionIssuesChanged(listener: SessionIssuesListener): () => void {
+  sessionIssuesListeners.add(listener)
+  return () => sessionIssuesListeners.delete(listener)
 }
 
-/** The tasks linked to these sessions. An id may be a provider thread: its
- *  session is the one a link holds (docs/plans/task-snapshot-resume.md). */
+export function emitSessionIssuesChanged(sessionId: string): void {
+  void afterDatabaseCommit(async () => {
+    for (const listener of sessionIssuesListeners) listener(sessionId)
+  })
+}
+
+export async function emitIssueSessionsChanged(taskId: string): Promise<void> {
+  const rows = z.object({ session_id: z.string() }).array().parse(await getDatabase().all(sql`
+    SELECT DISTINCT resource_links.target_key AS session_id FROM ${resourceLinks}
+    WHERE ${TASK_SESSION} AND resource_links.status = 'active' AND resource_links.source_id = ${taskId}
+  `))
+  for (const row of rows) emitSessionIssuesChanged(row.session_id)
+}
+
+const sessionIssueRowSchema = z.object({
+  session_id: z.string(),
+  issue_id: z.string(),
+  relation: relationSchema,
+  source: z.string(),
+  created_at: z.number(),
+  provider: z.enum(['github', 'jira', 'linear']).nullable(),
+  reference: z.string().nullable(),
+  url: z.string().nullable(),
+  title: z.string().nullable(),
+  state_id: z.string().nullable(),
+  state_name: z.string().nullable(),
+  state_category: z.enum(['open', 'active', 'done']).nullable(),
+  category: z.enum(['open', 'active', 'done']).nullable(),
+})
+
+export async function readSessionIssues(scope: RecordScope, sessionIds: readonly string[]): Promise<Map<string, SessionIssueLink[]>> {
+  const bySession = new Map<string, SessionIssueLink[]>()
+  if (!sessionIds.length) return bySession
+  const rows = sessionIssueRowSchema.array().parse(await getDatabase().all(sql`
+    SELECT resource_links.target_key AS session_id, resource_links.source_id AS issue_id, resource_links.relation,
+      resource_links.source, resource_links.created_at, issues.provider, issues.reference, issues.url, issues.title,
+      issues.state_id, issues.state_name, issues.state_category, issues.category
+    FROM ${resourceLinks}
+    LEFT JOIN ${issues} ON issues.id = resource_links.source_id
+    WHERE ${scopeClause(scope, sql`resource_links.organization_id`)} AND ${TASK_SESSION} AND resource_links.status = 'active'
+      AND resource_links.target_key IN (${sql.join(sessionIds.map((id) => sql`${id}`), sql`, `)})
+    ORDER BY CASE resource_links.relation WHEN 'reference' THEN 1 ELSE 0 END, resource_links.created_at, resource_links.source_id
+  `))
+  for (const row of rows) {
+    const providerId = row.provider ?? parseIssueKey(row.issue_id)?.provider
+    if (!providerId) continue
+    const link: SessionIssueLink = {
+      issueId: row.issue_id,
+      providerId,
+      ...(row.reference && { reference: row.reference }),
+      title: row.title ?? row.issue_id,
+      url: row.url,
+      state: row.state_name && row.state_category
+        ? { ...(row.state_id && { id: row.state_id }), name: row.state_name, category: row.state_category }
+        : null,
+      category: row.category,
+      role: row.relation === 'reference' ? 'referenced' : 'working',
+      source: row.source === 'manual' || row.source === 'agent' ? row.source : 'system',
+      linkedAt: row.created_at,
+    }
+    const links = bySession.get(row.session_id)
+    if (links) links.push(link)
+    else bySession.set(row.session_id, [link])
+  }
+  return bySession
+}
+
 export async function taskIdsForSessions(scope: RecordScope, sessionIds: readonly string[]): Promise<string[]> {
   const ids = [...new Set(sessionIds.flatMap((id) => [id, sessionIdOfThread(id)]))]
   if (!ids.length) return []
@@ -272,9 +269,6 @@ export async function taskIdsForSessions(scope: RecordScope, sessionIds: readonl
   return rows.map((row) => row.issue_id)
 }
 
-/** A session's title or branch shows on the attempt rows of every task linked
- * to it, and on no other task. Announce those tasks alone; a session with no
- * task changes no task. */
 export async function emitSessionTasksChanged(scope: RecordScope, sessionId: string): Promise<void> {
   const rows = taskIdRowSchema.array().parse(await getDatabase().all(sql`
     SELECT DISTINCT resource_links.source_id AS issue_id FROM ${resourceLinks}
@@ -283,15 +277,20 @@ export async function emitSessionTasksChanged(scope: RecordScope, sessionId: str
   for (const row of rows) emitChanged(row.issue_id)
 }
 
-/** Resolve a session into its task and every session attempt on that task,
- * without loading or starting any of those sessions. */
-export async function issuesForSession(scope: RecordScope, sessionId: string): Promise<IssueForSessionResult | null> {
-  const taskId = await taskIdForSession(scope, sessionId)
-  return taskId ? taskWithAttempts(scope, taskId) : null
+export async function readIssuesOfSession(scope: RecordScope, sessionId: string): Promise<SessionIssueLink[]> {
+  return (await readSessionIssues(scope, [sessionId])).get(sessionId) ?? []
 }
 
-/** One task and the session attempts on it. Null when this host has no copy
- *  of the task: the session links of the key are still in `taskSessions`. */
+export async function workingTaskOfSession(scope: RecordScope, sessionId: string): Promise<SessionIssueLink | null> {
+  return (await readIssuesOfSession(scope, sessionId)).find((link) => link.role === 'working') ?? null
+}
+
+export async function issuesOfSession(scope: RecordScope, sessionId: string): Promise<IssueForSessionResult[]> {
+  const links = await readIssuesOfSession(scope, sessionId)
+  const found = await Promise.all(links.map((link) => taskWithAttempts(scope, link.issueId)))
+  return found.filter((result) => result !== null)
+}
+
 export async function taskWithAttempts(scope: RecordScope, taskId: string): Promise<IssueForSessionResult | null> {
   const task = await loadTask(taskId)
   if (!task) return null

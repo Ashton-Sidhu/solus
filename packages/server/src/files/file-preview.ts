@@ -9,8 +9,6 @@ import { isInsideRoot } from '../paths'
 import { expandHome, startsAtHome } from './host-path'
 import { resolveProjectPathBySuffix } from './path-suffix-match'
 
-/** Unlike `expandHome`, a bare relative path resolves against the *request's*
- *  cwd rather than the server process's. Only the `~` rule is shared. */
 export function resolvePreviewPath(rawPath: string, cwd: string | undefined): string {
   if (startsAtHome(rawPath)) return expandHome(rawPath)
   if (isAbsoluteHostPath(rawPath)) return resolve(rawPath)
@@ -35,7 +33,6 @@ function isBinaryBuffer(buffer: Buffer): boolean {
   return false
 }
 
-/** Beyond this the editor is asked to tokenize and render more than it can. */
 const PREVIEW_MAX_BYTES = 1024 * 1024
 const TEXT_PAGE_BYTES = 32 * 1024
 
@@ -54,15 +51,12 @@ function textRevision(file: Stats): string {
   return [file.dev, file.ino, file.size, file.mtimeMs, file.ctimeMs].join(':')
 }
 
-// Move both sides of a shared page boundary back to the start of its code point.
-// A valid UTF-8 character has at most three continuation bytes.
+
 function utf8Boundary(buffer: Buffer, offset: number): number {
   for (let step = 0; step < 3 && offset > 0 && offset < buffer.length && (buffer[offset]! & 0xc0) === 0x80; step++) offset--
   return offset
 }
 
-/** The canonical file to read. The literal path wins; only a path that names
- *  nothing is completed against the project index. */
 async function canonicalTarget(
   resolved: string,
   root: string | undefined,
@@ -77,7 +71,6 @@ async function canonicalTarget(
   }
 }
 
-/** Find the bounded byte page and line within it without decoding the entire file. */
 async function locateLine(handle: FileHandle, size: number, target: number) {
   if (!Number.isSafeInteger(target) || target < 1) throw new Error('Invalid source line.')
   let line = 1
@@ -202,7 +195,6 @@ export async function readFilePreview(
     }
     const previewPath = linkedPath ?? target
     const displayPath = (root && isInsideRoot(root, previewPath) ? relativeHostPath(root, previewPath) : null) ?? target
-    // Media is named, not sent: the client loads it from a signed asset URL.
     const media = mediaTypeFor(target)
     if (media) return { ok: true, kind: 'media', path: previewPath, displayPath, size: fileStat.size, media }
 

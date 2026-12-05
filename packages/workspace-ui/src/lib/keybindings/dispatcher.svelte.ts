@@ -9,12 +9,9 @@ import { isImeKey } from '../ime'
 type ScopeEntry = { scope: Scope; exclusive: boolean }
 type HandlerEntry = { handler: Handler; opts: RegisterOptions }
 
-// Group the (static) manifest by scope once at module init. dispatch() then
-// iterates only the current scope's bindings — no Object.entries() allocation
-// per scope per keydown. Overrides only swap a binding's combo, never its
-// scope, so this grouping never needs rebuilding.
+
+
 const BINDINGS_BY_SCOPE = new Map<Scope, Array<[BindingId, BindingDef]>>()
-// SAFETY: KEYBINDINGS is a closed const object, so Object.entries preserves its BindingId keys and BindingDef values.
 for (const [id, def] of Object.entries(KEYBINDINGS) as Array<[BindingId, BindingDef]>) {
   let arr = BINDINGS_BY_SCOPE.get(def.scope)
   if (!arr) {
@@ -24,13 +21,9 @@ for (const [id, def] of Object.entries(KEYBINDINGS) as Array<[BindingId, Binding
   arr.push([id, def])
 }
 
-// macOS dead keys: ⌥+these start an IME composition (e.g. ⌥N → ˜) that
-// preventDefault() can't suppress, so the accent leaks into the focused editor.
-// Don't bind ⌥ shortcuts to these codes — pick another letter instead.
+
 const MAC_DEAD_KEY_CODES = new Set(['KeyE', 'KeyI', 'KeyU', 'KeyN', 'Backquote'])
 
-/** True when the keystroke lands in a text field — <input>, <textarea>, or any
- *  contentEditable region (the chat composer's Tiptap editor included). */
 export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   const el = target
@@ -41,16 +34,12 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   )
 }
 
-/** True when the keystroke lands in a native modal `<dialog>` (`showModal()`).
- *  It sits in the top layer, above the surface of every pushed scope. */
 function isInModalDialog(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && target.closest('dialog:modal') !== null
 }
 
 export class KeybindingsContext {
   private scopeStack: ScopeEntry[] = []
-  // Multiple components (e.g. one session action row per tab) can register the same
-  // binding ID. All entries are checked; the first whose `enabled` passes fires.
   private handlers = new Map<BindingId, Set<HandlerEntry>>()
   overrides: BindingOverrides = {}
 
@@ -87,7 +76,6 @@ export class KeybindingsContext {
     }
   }
 
-  /** A user chose an action from a menu. Its handler still checks the focused view. */
   runAction(id: BindingId): void {
     void this.enabledHandler(id)?.()
   }
@@ -102,29 +90,15 @@ export class KeybindingsContext {
   }
 
   dispatch(e: KeyboardEvent): void {
-    // A key inside an IME composition belongs to the composition: Escape
-    // cancels it and Enter commits it. No binding may fire for it.
     if (isImeKey(e)) return
 
-    // While the user is typing in an editable element, a keystroke that's just a
-    // printable key (e.g. `/` to focus a pane's search) is indistinguishable
-    // from typing — firing a binding for it would preventDefault() and swallow
-    // the character. Such keystrokes yield to the field; real shortcuts
-    // (⌘/⌃/⌥) still fire.
     const eventCombo = comboFromEvent(e)
     const swallowsTyping =
       isEditableTarget(e.target) &&
       eventCombo !== null &&
       comboIsTextInput(eventCombo)
-    // A printable-key keystroke on an editable target yields to the field: no
-    // binding may fire (any combo it could match is itself a text-input combo,
-    // skipped below). Bail before the scan so typing costs zero iteration.
     if (swallowsTyping) return
 
-    // Determine which scopes are in play: if any exclusive scope is active,
-    // only check that scope; otherwise check all active scopes newest-first.
-    // A native modal dialog holds the keystroke like an exclusive scope above
-    // every other one, so no scope's bindings fire from inside it.
     const exclusiveIdx = isInModalDialog(e.target)
       ? this.scopeStack.length
       : this.scopeStack.findLastIndex((s) => s.exclusive)
@@ -137,9 +111,6 @@ export class KeybindingsContext {
       if (!bindings) continue
       if (this.scan(e, scope, bindings, false)) return
     }
-    // A reserved binding means the same thing under every surface, so an
-    // exclusive scope may not swallow it. Scanned last, and only for the scopes
-    // the loop above skipped, so a scope that binds the combo itself still wins.
     if (exclusiveIdx === -1) return
     for (let i = exclusiveIdx - 1; i >= 0; i--) {
       const { scope } = this.scopeStack[i]
@@ -149,9 +120,6 @@ export class KeybindingsContext {
     }
   }
 
-  /** One scope's bindings against one keystroke. Returns true once a handler
-   *  ran — or once a matched binding refused the keystroke (a held key on a
-   *  non-repeatable binding), which is also an answer. */
   private scan(
     e: KeyboardEvent,
     scope: Scope,
@@ -160,27 +128,16 @@ export class KeybindingsContext {
   ): boolean {
     for (const [id, def] of bindings) {
       if (reservedOnly && !def.reserved) continue
-      // `null` is a binding that ships unassigned, or one the user removed:
-      // only a user override can make it fire.
       const override = this.overrides[id]
       const combo = effectiveCombo(id, this.overrides)
-      // An override replaces the primary combo but keeps the built-in aliases;
-      // a removed shortcut drops the aliases too, so nothing fires it.
       const matched =
         (combo !== null && eventMatches(e, combo)) ||
         (override !== null && (def.aliases?.some((a) => eventMatches(e, a)) ?? false))
       if (!matched) continue
-      // Auto-repeat (held key) only fires bindings that opt in (e.g. palette
-      // navigation); everything else ignores repeats so toggles/actions don't
-      // double-fire while a key is held.
       if (e.repeat && !def.repeatable) return true
       const handler = this.enabledHandler(id)
       if (!handler) continue
       e.preventDefault()
-      // macOS dead keys (e.g. ⌥N → ˜) start an IME composition that
-      // preventDefault() above can't stop, so the accent still leaks into
-      // the focused editor (notably in Safari). We don't try to swallow it —
-      // just warn so the offending binding gets moved to a non-dead key.
       if (isMac && e.altKey && combo !== null && MAC_DEAD_KEY_CODES.has(combo.code)) {
         console.warn(
           `[keybindings] "${id}" is bound to ⌥${combo.code} — a macOS dead key. ` +

@@ -91,9 +91,7 @@ for (const [name, path] of Object.entries(pullRequestIcons)) {
 }
 await renderIcon("skill", skillSvg);
 
-// Provider logos, so a model chip can show what the model menu shows. Native chips take images,
-// not SVG. Logos that swap between black and white per theme take the text color, like the chip;
-// colored logos keep their colors and lend the chip their main color as its accent.
+
 const mobileProviderIcon = NodeFS.readFileSync(
   NodePath.join(appDirectory, "src/components/ProviderIcon.tsx"),
   "utf8",
@@ -152,7 +150,6 @@ const providerLogos = [
           d: path.d,
           fillRule: path.fillRule,
           fill: tintsIcon ? "#ffffff" : (path.fill ?? icon.fill).light,
-          // A tint flattens color, so a logo's secondary shapes keep their contrast through alpha.
           ...(tintsIcon && path.fill ? { opacity: 0.4 } : {}),
         })),
       ),

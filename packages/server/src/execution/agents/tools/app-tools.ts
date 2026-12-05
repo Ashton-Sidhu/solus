@@ -29,32 +29,18 @@ import { agentToolImageFromDataUrl, type AgentTool, type AgentToolContext, type 
 
 const log = createLogger('apps', 'app-tools.ts')
 
-/**
- * The agent's tools for apps (docs/plans/apps.md §7): `save_app` commits an
- * app project as a revision, `deploy_app` has the host build a revision and
- * make it the active version, `preview_app` shows the agent the project's UI
- * and saves nothing, `checkout_app` writes a revision's source into a folder,
- * `list_apps` says what the host has, `inspect_app` reads what an agent needs
- * to repair an app, `retry_app_run` starts a failed workflow run again on the
- * active version, and `set_app_signal_action` makes a signal do something.
- * Each operation of a running app is also a tool of its own, named
- * `<slug>__<operation>` as an integration's tools are.
- */
 
-/** The parts of the apps domain the tools reach. */
 export interface AppToolParts {
   apps: Apps
   builder: AppBuilder
   workflows: AppWorkflows
   signals: AppSignals
   modelCalls: AppModelCalls
-  /** Where an app is published (docs/plans/app-deploy.md). Absent on a host that cannot publish. */
   deployments?: AppDeployments
 }
 
 let parts: AppToolParts | null = null
 
-/** Installed once at boot. */
 export function useAppsForTools(next: AppToolParts | null): void {
   parts = next
 }
@@ -64,10 +50,6 @@ function requireParts(): AppToolParts {
   return parts
 }
 
-/**
- * The app secret an `app` ask of request_secret names, and how the host sets it
- * (docs/plans/password-vault.md §7.2). The app must declare the secret.
- */
 export async function appSecretTarget(idOrSlug: string, secret: string): Promise<SecretAppTarget> {
   const { apps } = requireParts()
   const authority = toolAuthority()
@@ -83,7 +65,6 @@ export async function appSecretTarget(idOrSlug: string, secret: string): Promise
   }
 }
 
-/** The person the tool call acts for, as the Apps service checks them. */
 function toolAuthority(): AppAuthority {
   const principal = workspaceToolAuthority() ?? INTERNAL_PRINCIPAL
   return { principal, actor: actorFor(principal) }
@@ -93,7 +74,6 @@ function folderOf(context: AgentToolContext, named: string): string {
   return resolve(resolveHomePath(context.cwd), resolveHomePath(named.trim()))
 }
 
-/** What a tool answers for a failure: a project the host refuses, a build that failed, or anything else. */
 function refusal(tool: string, error: Error): AgentToolResult {
   if (error instanceof AppProjectError) return { ok: false, text: `${tool} refused the project: ${error.message}` }
   if (error instanceof AppBuildError) return { ok: false, text: `${tool}: ${error.message}\n\nThe end of the build log:\n${error.log.slice(-BUILD_LOG_TAIL_CHARS)}` }
@@ -109,7 +89,6 @@ const MAX_REPORTED_CONSOLE_ENTRIES = 20
 const BUILD_LOG_TAIL_CHARS = 4000
 const OUTPUT_SCHEMA_MAX_CHARS = 500
 
-// Every byte here is in each agent's tool list (tests/unit/agent-context-budget.json). The create-app skill holds how an app is built.
 const SAVE_APP_DESC = [
   'Save an app project as a new revision of an app that lives in Solus: a program on this host with a backend, its own SQLite data, and a UI. Its operations are also tools for agents, schedules, and webhooks.',
   'Build it with the create-app skill (start from its starter app), and check the UI with preview_app. A save changes nothing that runs: deploy_app makes the revision run.',
@@ -154,7 +133,6 @@ async function previewReport(name: string, preview: HtmlPreview): Promise<AgentT
 
 async function previewApp(input: PreviewInput, folder: string): Promise<AgentToolResult> {
   const { apps, builder } = requireParts()
-  // The host builds the folder in place, with the bundler a deploy uses.
   const { build } = await builder.buildProject(folder)
   if (build.ui === null) return { ok: true, text: `The project builds: ${build.descriptor.operations.length} operations, ${build.migrations.length} migrations. This app has no UI to preview: its operations are what an agent and a schedule call.` }
   const scratch = await mkdtemp(join(tmpdir(), 'solus-app-preview-'))
@@ -174,11 +152,6 @@ async function previewApp(input: PreviewInput, folder: string): Promise<AgentToo
   }
 }
 
-/**
- * Links the app to the session that deployed it (decision 19), on this host.
- * An organization session's links are on its Solus API, which holds no app
- * links yet, so it gets none. Answers whether the link is there.
- */
 async function linkAppToSession(app: AppSummary, context: AgentToolContext): Promise<boolean> {
   const sessionId = context.sessionId()
   if (!sessionId) return false
@@ -188,7 +161,6 @@ async function linkAppToSession(app: AppSummary, context: AgentToolContext): Pro
     await linkSessionItem(sessionId, { target: { kind: 'app', targetId: app.id, hostId: home.context.home.hostId }, title: app.name }, await toolAgentAttribution({ sessionId, agentProvider: context.provider }))
     return true
   } catch (error) {
-    // The deploy stands without the link.
     log.warn('app_session_link_failed', { appId: app.id, sessionId, error: error instanceof Error ? error.message : String(error) })
     return false
   }
@@ -246,7 +218,6 @@ export const deployAppAgentTool: AgentTool<typeof deployFields> = {
       if (deployed.permissionsNotice) lines.push(deployed.permissionsNotice)
       if (deployed.secretsMissing.length) lines.push(`Not set: ${deployed.secretsMissing.join(', ')}. Call request_secret with delivery "app", app "${deployed.app.slug}", and appSecret for each; the person picks a vault item or types a value on the card. An operation that needs one fails until then.`)
       if (app.operationCount > 0) lines.push(app.agentAccess ? `Its operations are tools named ${app.slug}__<operation> from the next turn.` : 'The owner turned off agent access for this app, so its operations are not tools.')
-      // A fix is proven when the run that failed passes on it: the deploy alone leaves that failure in front of the owner.
       const stale = app.attention.filter((item) => item.kind === 'workflow-stale')
       if (stale.length) {
         lines.push(`Failed on an older version: ${stale.map((item) => `${item.detail} (run ${item.runId})`).join(' ')}`)
@@ -418,7 +389,6 @@ export const listAppsAgentTool: AgentTool = {
   },
 }
 
-// ─── inspect_app: what an agent needs to repair an app ───
 
 const inspectFields = {
   app: z.string().describe('The slug of the app.'),
@@ -449,7 +419,6 @@ function callerText(caller: AppCaller): string {
 }
 
 function callLine(call: AppCallView): string {
-  // A model call goes by its setting; its id opens it with the view `model`.
   const what = call.kind === 'model' ? `model call ${call.operation}` : call.operation
   return `- ${call.id} ${time(call.startedAt)} ${what} (${callerText(call.caller)}, v${call.version}): ${call.outcome}, ${ms(call.durationMs)}${call.error ? ` — ${call.error}` : ''}`
 }
@@ -471,7 +440,6 @@ async function inspectOverview(slug: string): Promise<string> {
   for (const operation of metrics.operations) lines.push(`  ${operation.operation}: ${operation.calls} calls, ${operation.failed} failed, median ${ms(operation.p50Ms)}`)
   const unset = state.secrets.filter((secret) => !secret.isSet).map((secret) => secret.name)
   if (unset.length) lines.push(`Secrets not set: ${unset.join(', ')}. Ask for them with request_secret, delivery "app".`)
-  // The user sets config on the Manage page; an agent reads it to explain what the app does.
   if (state.config.length) lines.push(`Config (the user changes it on the Manage page): ${state.config.map((field) => `${field.name} = ${JSON.stringify(field.value)}${field.isDefault ? ' (default)' : ''}`).join(', ')}`)
   if (!descriptor) return lines.join('\n')
   if (descriptor.instructions) lines.push(`Instructions:\n${descriptor.instructions}`)
@@ -562,7 +530,6 @@ async function inspectModel(slug: string, input: InspectInput): Promise<string> 
   return lines.join('\n')
 }
 
-/** What each view of `inspect_app` reads. */
 const INSPECT_VIEWS = {
   overview: inspectOverview,
   calls: inspectCalls,
@@ -621,26 +588,14 @@ export const setAppSignalActionAgentTool: AgentTool<typeof signalActionFields> =
   },
 }
 
-/** Whether this host runs apps and this person may use them: then an outside app lists `tool_search` and `tool_call`, even before the first app runs. */
 export function hostRunsAppsFor(actor: Actor): boolean {
   return parts !== null && mayUseApps(actor.principal)
 }
 
-/** An app's operation as an agent tool: a query reads the app's data, a mutation writes it. */
 export interface AppOperationTool extends AgentTool {
   operationKind: AppOperation['kind']
 }
 
-/**
- * The operations of the host's running apps as agent tools (§7.1), for a
- * run's person. A name another tool of the run already has is left out: an
- * integration the person added after the app keeps its tools.
- *
- * An outside app has no `inspect_app` (plans/035 §7.3). With
- * `instructionTools`, each app with instructions also gets a tool that
- * answers them, `<slug>__app-instructions`: an operation's name has no `-`,
- * so no operation has that name.
- */
 export async function appOperationAgentTools(actor: Actor, taken: ReadonlySet<string>, options: { instructionTools?: boolean } = {}): Promise<AppOperationTool[]> {
   const service = parts?.apps
   const authority: AppAuthority = { principal: actor.principal, actor }
@@ -661,7 +616,6 @@ export async function appOperationAgentTools(actor: Actor, taken: ReadonlySet<st
       })
     }
     for (const operation of descriptor.operations) {
-      // The person's choice on the Manage page, else what the app declares.
       const setting = appOperationAgentSetting(operation, app.operationAgentSettings)
       if (setting === 'off') continue
       const name = integrationToolName(app.slug, operation.name)
@@ -677,7 +631,6 @@ export async function appOperationAgentTools(actor: Actor, taken: ReadonlySet<st
         inputFields: fields ?? {},
         alwaysLoad: false,
         requiresApproval: setting === 'ask',
-        // As appCall.
         access: { permission: HOST_USE },
         execute: async (input, context) => {
           try {
@@ -696,7 +649,6 @@ export async function appOperationAgentTools(actor: Actor, taken: ReadonlySet<st
   return tools
 }
 
-/** What an agent reads of one operation: what it does, the shape of what it answers when the app declares one, and the tool that gives the app's instructions. */
 function operationToolDescription(appName: string, operation: AppOperation, instructionsTool: string | null): string {
   const lines = [`${appName}: ${operation.description || operation.name}`]
   if (operation.output) lines.push(`Returns: ${JSON.stringify(operation.output).slice(0, OUTPUT_SCHEMA_MAX_CHARS)}`)
@@ -704,7 +656,6 @@ function operationToolDescription(appName: string, operation: AppOperation, inst
   return lines.join('\n').slice(0, 1000)
 }
 
-/** The app a `link` or an `unlink` names, for the tool's authority. */
 export async function linkedAppNamed(named: string): Promise<{ id: string; name: string }> {
   const app = await requireParts().apps.record(toolAuthority(), named)
   return { id: app.id, name: app.name }

@@ -1,9 +1,3 @@
-/**
- * Reject rather than wait forever.
- *
- * `Debugger.sendCommand` has no timeout of its own. A guest that stops
- * answering can leave the promise pending for the life of the process.
- */
 export async function withTimeout<T>(
   work: Promise<T>,
   method: string,

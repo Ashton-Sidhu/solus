@@ -56,9 +56,6 @@
   const barRadius = $derived(compact ? 4 : 5);
 </script>
 
-<!-- LayerChart horizontal quota gauge: rounded track, proportional value fill
-     (omitted at 0% so empty tracks stay clean), halo-cutout even-pace rule,
-     and portalled hover tooltip. -->
 <div
   role="progressbar"
   aria-label={ariaLabel}

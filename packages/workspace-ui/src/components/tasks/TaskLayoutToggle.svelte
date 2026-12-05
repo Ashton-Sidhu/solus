@@ -1,8 +1,6 @@
 <script lang="ts">
   import { Columns3Cog as KanbanIcon, List as ListIcon } from "@lucide/svelte";
 
-  /** The layout control re-plots the task view on screen rather than replacing
-   *  it, so it stays visible beside sort. */
   interface Props {
     layout: "list" | "board";
   }

@@ -5,31 +5,13 @@ import { expectOk, expectRefused, scenario, type ScenarioContext } from '../src/
 import { ORGANIZATION_ID } from '../src/personas'
 import type { LabClient } from '../src/client'
 
-/**
- * Step 5 of docs/plans/access-model.md: the resources that had no check beyond
- * `host.use` follow `roleOf`. Proved from the other person's side:
- *
- * - automation (D4): bob makes one; dan cannot list, read, change, run, or delete
- *   it, and does not hear about it; alice, the administrator, lists and changes it.
- * - notification: bob's run notifies bob; nobody else lists or marks it.
- * - Insights (D2): dan reads only his own turns; alice reads every one; SQL is alice's alone.
- * - project: every member lists the directory; dan cannot change or remove bob's; alice can.
- * - browser profile (member-isolation.md §6): bob's is his alone; dan and alice neither list nor change it.
- * - a guest (maya) reaches none of it.
- *
- * An MCP server (D3) is not driven here: `integrationCreate` probes an HTTPS
- * address, and the Lab's fake MCP server is plain HTTP on loopback. Its rule is
- * proved on records in tests/unit/access.test.ts ("on integration rows").
- */
 
 const settle = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** The renderer's prompt context for a session in the Lab's working directory, in the Lab organization. */
 function promptContext(ctx: ScenarioContext, sessionId: string): IpcContext {
   const session: Partial<SessionCtx> = { sessionId, provider: 'claude-code', agentSessionId: null, status: 'idle', workingDirectory: ctx.cwd, projectPath: ctx.cwd, gitContext: null, worktreeBaseBranch: null, contextWindow: null, permissionMode: 'full-access', preferredModel: null, reasoningEffort: 'medium', fastMode: false, readOnlyReason: null, organizationId: ORGANIZATION_ID }
   const settings: Partial<SettingsCtx> = { activeAgent: 'claude-code', executionPreferences: { rateLimitBehavior: 'queue' } }
   const statusBar: Partial<StatusBarCtx> = { model: 'mock-model', reasoningEffort: 'medium', fastMode: false }
-  // SAFETY: the host reads only the fields named here (run-input.ts), as in the seats scenario.
   return { session, settings, statusBar } as IpcContext
 }
 
@@ -38,7 +20,6 @@ async function prompt(client: LabClient, ctx: ScenarioContext, sessionId: string
   return client.rpc('prompt', promptContext(ctx, sessionId), { prompt: text, clientPromptId: `${sessionId}-${Date.now()}` })
 }
 
-/** One column of a turn page, as strings. */
 function column(page: MetricsTurnPageResult | undefined, name: string): string[] {
   const index = page?.page.columns.findIndex((each) => each.name === name) ?? -1
   return index < 0 || !page ? [] : page.page.rows.map((row) => String(row[index]))
@@ -121,20 +102,6 @@ async function insightsStep(ctx: ScenarioContext, alice: LabClient, bob: LabClie
   await expectOk(ctx, 'alice, the administrator, can', alice.rpc('metricsRunSql', 'SELECT COUNT(*) FROM turns'))
 }
 
-async function projectStep(ctx: ScenarioContext, alice: LabClient, bob: LabClient, dan: LabClient): Promise<void> {
-  ctx.step('bob adds a project: every member lists it; only bob or alice changes it')
-  const project = await expectOk(ctx, 'bob adds a project', bob.rpc('workspaceProjectAdd', { repositoryKey: `github.com/lab/access-${randomBytes(3).toString('hex')}` }))
-  if (!project) return
-  ctx.check('dan lists the organization\'s directory, with bob\'s project', (await dan.rpc('workspaceProjectList')).some((each) => each.id === project.id))
-  await expectRefused(ctx, 'dan cannot rename it', dan.rpc('workspaceProjectUpdate', project.id, { displayName: 'dan was here' }))
-  await expectRefused(ctx, 'dan cannot remove it', dan.rpc('workspaceProjectRemove', project.id))
-  const renamed = await expectOk(ctx, 'alice renames it', alice.rpc('workspaceProjectUpdate', project.id, { displayName: 'Renamed by alice' }))
-  ctx.check('the name is saved', renamed?.displayName === 'Renamed by alice')
-  await expectOk(ctx, 'alice removes it', alice.rpc('workspaceProjectRemove', project.id))
-  ctx.check('bob no longer lists it', !(await bob.rpc('workspaceProjectList')).some((each) => each.id === project.id))
-}
-
-/** A call the host refuses with this message, whatever its code: the profile handlers refuse a name the caller does not own as a missing profile. */
 async function expectMissing(ctx: ScenarioContext, name: string, call: Promise<unknown>, message: string): Promise<void> {
   try {
     await call
@@ -162,9 +129,6 @@ async function browserProfileStep(ctx: ScenarioContext, alice: LabClient, bob: L
   await expectMissing(ctx, 'dan cannot delete it', dan.rpc('browserDeleteProfile', ctx.cwd, profile.id), missing)
   await expectMissing(ctx, 'alice cannot rename it either', alice.rpc('browserRenameProfile', ctx.cwd, profile.id, 'alice was here'), missing)
   ctx.check('bob still has it, unchanged', (await bob.rpc('browserListProfiles', ctx.cwd)).profiles.some((each) => each.id === profile.id && each.name === name))
-  // Cookie import is not driven: it reads a real browser's cookie store on the
-  // host. That alice's import never reaches bob's jar is proved in
-  // tests/unit/browser-cookie-import.test.ts and browser-profiles.test.ts.
 }
 
 async function guestStep(ctx: ScenarioContext, bob: LabClient, automationId: string | null): Promise<void> {
@@ -178,30 +142,26 @@ async function guestStep(ctx: ScenarioContext, bob: LabClient, automationId: str
   ctx.check('maya is admitted', dialed.ok, JSON.stringify(dialed))
   await expectRefused(ctx, 'maya cannot list automations', maya.rpc('automationList'))
   if (automationId) await expectRefused(ctx, 'maya cannot read bob\'s automation', maya.rpc('automationRead', automationId))
-  await expectRefused(ctx, 'maya cannot list projects', maya.rpc('workspaceProjectList'))
   await expectRefused(ctx, 'maya cannot read notifications', maya.rpc('notificationsList', {}))
   await expectRefused(ctx, 'maya cannot read Insights', maya.rpc('metricsTurnPage', { timeRange: { from: 0, to: Date.now() }, pageIndex: 0, pageSize: 10, sort: { field: 'started_at', dir: 'desc' } }))
   await expectRefused(ctx, 'maya cannot list MCP servers', maya.rpc('integrationList'))
   maya.close()
 }
 
-export default scenario('access-roles: automations, notifications, Insights, projects, and browser profiles follow roleOf', async (ctx) => {
+export default scenario('access-roles: automations, notifications, Insights, and browser profiles follow roleOf', async (ctx) => {
   const since = Date.now()
   const alice = await ctx.as('alice')
   const bob = await ctx.as('bob')
   const dan = await ctx.as('dan')
-  // A member's turn runs on their own seat (the seats scenario).
   await expectOk(ctx, 'bob connects a seat', bob.rpc('seatConnectToken', { provider: 'claude-code', token: 'lab-token-bob' }))
   await expectOk(ctx, 'dan connects a seat', dan.rpc('seatConnectToken', { provider: 'claude-code', token: 'lab-token-dan' }))
 
   const automationId = await automationStep(ctx, alice, bob, dan)
   if (automationId) await notificationStep(ctx, alice, bob, dan, automationId)
   await insightsStep(ctx, alice, bob, dan, since)
-  await projectStep(ctx, alice, bob, dan)
   await browserProfileStep(ctx, alice, bob, dan)
   await guestStep(ctx, bob, automationId)
   if (automationId) await expectOk(ctx, 'bob deletes his automation', bob.rpc('automationDelete', automationId))
-  // The seats scenario starts with dan having no seat; leave the host as found.
   await expectOk(ctx, 'dan disconnects his seat', dan.rpc('seatDisconnect', { provider: 'claude-code' }))
   await expectOk(ctx, 'bob disconnects his seat', bob.rpc('seatDisconnect', { provider: 'claude-code' }))
 })

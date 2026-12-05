@@ -2,16 +2,9 @@ import type { DomainSyncState } from '@solus/client-core/freshness'
 
 export interface HostSyncNote {
   serverId: string
-  /** Ready to render: "laptop · last known", "studio · sync error". */
   text: string
 }
 
-/**
- * The hosts whose history rows are not live, for the picker's honesty line
- * (dispatch-client step 2): cached rows render, and this says so. A
- * `synchronizing` host is the loading ellipsis's business, not a note; a
- * live host with a recorded error is the "connected, sync error" case.
- */
 export function hostSyncNotes(
   hostStates: Iterable<[string, DomainSyncState]>,
   labelFor: (serverId: string) => string | null,

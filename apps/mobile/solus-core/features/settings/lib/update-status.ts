@@ -2,7 +2,6 @@ import type { HostUpdateStatus } from '@solus/contracts/host-update-types'
 import { isServerUpdateActive, type ServerUpdateOperation } from '@solus/contracts/server-update'
 import { updateCheckFailureText } from '@solus/client-core/host-update-text'
 
-/** What a host's last update check found, in one short line. */
 export function updateStatusText(status: Pick<HostUpdateStatus, 'install' | 'check'> & Partial<Pick<HostUpdateStatus, 'providers'>>): string {
   if (status.install === 'cloud') return 'Updated by Solus Cloud'
   const failure = updateCheckFailureText(status)
@@ -17,7 +16,6 @@ export function updateStatusText(status: Pick<HostUpdateStatus, 'install' | 'che
   }
 }
 
-/** What a Solus update the host runs is doing now, in one short line. */
 export function serverUpdateText(operation: ServerUpdateOperation): string {
   switch (operation.phase) {
     case 'waiting': return 'Waiting for running work to finish…'
@@ -29,25 +27,14 @@ export function serverUpdateText(operation: ServerUpdateOperation): string {
   }
 }
 
-/** The one update control a host row offers (T3 #21402, as desktop's HostUpdateRow). */
 export type HostUpdateAction =
   | { kind: 'none' }
-  /** Install the release; `retry` after a failed update. */
   | { kind: 'update'; version: string; retry: boolean }
-  /** The update waits for running work: it can still be cancelled. */
   | { kind: 'cancel' }
-  /** The host downloads or restarts: nothing to press. */
   | { kind: 'updating' }
-  /** A release the host cannot install itself; `text` says what to do. */
   | { kind: 'manual'; text: string }
-  /** A release this person may not install: only a host administrator can. */
   | { kind: 'limited' }
 
-/**
- * The update controls of one host. Checking, installing, and cancelling need
- * `host.admin` (`isAdmin`); the host refuses them otherwise, so they are not
- * offered. A host Solus cloud provisioned is updated by Solus cloud.
- */
 export function hostUpdateControls(status: HostUpdateStatus | null, isAdmin: boolean): { canCheck: boolean; action: HostUpdateAction } {
   if (!status || status.install === 'cloud') return { canCheck: false, action: { kind: 'none' } }
   const operation = status.serverUpdate?.operation ?? null

@@ -5,7 +5,6 @@ import type { PermissionMode } from '@solus/contracts/types'
 
 const modes = z.record(z.string(), z.enum(['supervised', 'accept-edits', 'auto', 'full-access', 'plan']))
 
-/** Last user-authorized policy, independent of provider processes and turns. */
 export class SessionPermissionStore {
   private readonly values: Map<string, PermissionMode>
   constructor(private readonly file?: string) {

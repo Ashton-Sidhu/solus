@@ -34,13 +34,11 @@ async function configuredUrls(paths: string[]): Promise<ConfiguredUrl[]> {
   return entries.flat()
 }
 
-/** One scan per host. Socket discovery sends no bytes to an unknown service. */
 export class ServerDiscovery {
   private readonly locations = new Map<string, { at: number; location: RunningServer['location'] }>()
   private readonly known = new Map<number, KnownProcess>()
   private readonly responses = new Map<string, { at: number; verdict: ProbeResult }>()
   private readonly deps: DiscoveryDeps
-  /** The loopback and wildcard ports of the last scan, owned or not. Read by other host modules; nothing is sent to them. */
   private ports: ReadonlySet<number> = new Set()
 
   constructor(deps: Partial<DiscoveryDeps> = {}) {
@@ -64,7 +62,6 @@ export class ServerDiscovery {
       owners.add(listener.pid)
       byPort.set(listener.port, owners)
     }
-    // A reused/shared port cannot be attributed safely to one job.
     const unique = [...new Map(listeners.filter((listener) => byPort.get(listener.port)?.size === 1).map((listener) => [`${listener.pid}:${listener.port}`, listener])).values()]
     const servers = new Map<string, RunningServer>()
     const add = (listener: Listener, explicit?: ConfiguredUrl): RunningServer | null => {
@@ -86,7 +83,6 @@ export class ServerDiscovery {
     }
     const configuredKeys = new Set(configured.map((entry) => entry.url))
     for (const key of this.responses.keys()) if (!configuredKeys.has(key)) this.responses.delete(key)
-    // Only explicit URLs are probed, with bounded concurrency and retryable verdicts.
     let next = 0
     await Promise.all(Array.from({ length: Math.min(8, configured.length) }, async () => {
       while (next < configured.length) {
@@ -103,7 +99,6 @@ export class ServerDiscovery {
         const server = add(listener ?? { pid: 0, port, command: 'Configured server' }, entry)
         if (!server) continue
         const endpoint = configuredEndpoint(entry.url, url, listener, verdict.response)
-        // The explicit address replaces a guessed root address, preserving path and scheme.
         const guessed = server.endpoints.findIndex((candidate) => candidate.port === port && candidate.response === null)
         if (guessed >= 0) server.endpoints.splice(guessed, 1, endpoint)
         else if (!server.endpoints.some((candidate) => candidate.url === entry.url)) server.endpoints.push(endpoint)
@@ -150,7 +145,6 @@ export class ServerDiscovery {
     }
   }
 
-  /** Resolve on the host: a session can start in a subfolder or a nested worktree. */
   async checkoutRoots(paths: string[]): Promise<{ path: string; root: string | null }[]> {
     return runBounded(paths.map((path) => async () => {
       const cwd = resolveHomePath(path)
@@ -187,7 +181,7 @@ async function attributeToWorktree(server: RunningServer): Promise<void> {
     ])
     server.location.branch = branch && branch !== 'HEAD' ? branch : null
     server.location.projectRoot = root ?? null
-  } catch { /* A server outside a repository still appears at host level. */ }
+  } catch {  }
 }
 
 

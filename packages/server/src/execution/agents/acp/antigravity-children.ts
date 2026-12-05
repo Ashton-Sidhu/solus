@@ -1,13 +1,3 @@
-/**
- * The calls of agy's subagents, inside their subagent cards
- * (docs/plans/antigravity-provider.md §5.2). agy 1.5.18 sends a child's own
- * tool calls on the parent session, with the child's session id before the
- * call id (`<child id>:call_…`). The launch call names no child, so the child
- * is matched to its launch by the record agy keeps for it: the child's session
- * database names its parent session and the role and prompt it was launched
- * with (`trajectory_metadata_blob`, fields 5 and 8). Read-only, and only a file
- * at its own path in the profile.
- */
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { z } from 'zod'
@@ -22,7 +12,6 @@ import { managedPath } from './antigravity-turn-outcome'
 const log = createLogger('AntigravityChildren', 'antigravity-children.ts')
 
 const CHILD_CALL = /^([\w-]+):(.+)$/
-// The child's metadata: its parent session (field 5), and its launch (field 8: role 2, prompt 3).
 const PARENT_FIELD = 5
 const LAUNCH_FIELD = 8
 const LAUNCH_ROLE = 2
@@ -30,14 +19,12 @@ const LAUNCH_PROMPT = 3
 const MAX_METADATA_BYTES = 1024 * 1024
 const metadataRowSchema = z.object({ data: z.instanceof(Uint8Array) })
 
-/** What a child's record says about it. */
 export interface AntigravityChildRecord {
   parentSessionId: string | null
   role: string | null
   prompt: string | null
 }
 
-/** The length-delimited fields of one protobuf message, by field number; other wire types are skipped. */
 function protobufStrings(bytes: Uint8Array): Map<number, Uint8Array[]> {
   const fields = new Map<number, Uint8Array[]>()
   let at = 0
@@ -70,7 +57,6 @@ function protobufStrings(bytes: Uint8Array): Map<number, Uint8Array[]> {
 
 const text = (bytes: Uint8Array | undefined) => bytes ? new TextDecoder().decode(bytes) : null
 
-/** Decodes a child's metadata blob; exported for the test that holds agy's own bytes. */
 export function antigravityChildRecord(metadata: Uint8Array): AntigravityChildRecord {
   const fields = protobufStrings(metadata)
   const launch = fields.get(LAUNCH_FIELD)?.[0]
@@ -82,7 +68,6 @@ export function antigravityChildRecord(metadata: Uint8Array): AntigravityChildRe
   }
 }
 
-/** The record of a child session in a profile; null when its file is not at its own path or cannot be read. */
 function readChildRecord(storage: string, childId: string): AntigravityChildRecord | null {
   const file = managedPath(storage, ['conversations', `${childId}.db`], 'file')
   if (!file) return null
@@ -103,11 +88,6 @@ function readChildRecord(storage: string, childId: string): AntigravityChildReco
 
 interface Launch { cardId: string; role: string; prompt: string }
 
-/**
- * One session's subagent cards and the children that work in them. A child
- * whose record names no launch of this session goes to the newest launch that
- * has no child yet, else to the newest launch.
- */
 export class AntigravityChildCalls implements AcpChildCalls {
   private readonly launches: Launch[] = []
   private readonly cardOfChild = new Map<string, string>()
@@ -140,8 +120,6 @@ export class AntigravityChildCalls implements AcpChildCalls {
     const record = this.readRecord(childId)
     const card = this.cardFor(record)
     this.cardOfChild.set(childId, card)
-    // Only the native child's own record can authorize transcript reads when
-    // routing ACP calls had to fall back to the most recent launch.
     if (record?.parentSessionId === this.threadId && record.prompt && this.launches.some((launch) =>
       launch.cardId === card && launch.prompt === record.prompt && (!record.role || launch.role === record.role)
     )) this.transcript?.noteChild(childId, card)
@@ -149,7 +127,6 @@ export class AntigravityChildCalls implements AcpChildCalls {
   }
 
   private cardFor(record: AntigravityChildRecord | null): string {
-    // A child of a child works in its parent's card.
     const parentCard = record?.parentSessionId && record.parentSessionId !== this.threadId ? this.cardOfChild.get(record.parentSessionId) : undefined
     if (parentCard) return parentCard
     const matched = record?.prompt ? this.launches.filter((launch) => launch.prompt === record.prompt && (!record.role || launch.role === record.role)) : []
@@ -159,7 +136,6 @@ export class AntigravityChildCalls implements AcpChildCalls {
   }
 }
 
-/** The child calls of one session, read from the profile it runs in. */
 export function antigravityChildCalls(profile: string, threadId: string, retainedStorage?: string): AcpChildCalls {
   const storage = retainedStorage ?? join(profile, ANTIGRAVITY_APP_DATA_DIR)
   return new AntigravityChildCalls(threadId, (childId) => readChildRecord(storage, childId), new AntigravityChildTranscript(storage, threadId))

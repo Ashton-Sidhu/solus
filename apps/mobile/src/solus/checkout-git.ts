@@ -24,14 +24,6 @@ export function checkoutBranch(repo: VcsBranchStatus | null | undefined) {
     : ({ kind: "branch", name: repo.refName } as const);
 }
 
-/**
- * What a Git sheet acts on (docs/plans/codebases.md §8): the session's own
- * working directory, or the repository that its route names. `folder` is the
- * session folder of that repository. A repository that is not a session
- * folder (a pin) has no `folder`: its state shows, and it gets no Git action,
- * because the host binds the session to the folder of an action that is not
- * one of its session folders.
- */
 export interface CheckoutGitTarget {
   readonly cwd: string;
   readonly repository: GitRepositoryTarget | undefined;

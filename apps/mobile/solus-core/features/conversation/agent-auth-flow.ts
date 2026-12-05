@@ -4,15 +4,6 @@ import type { SeatProvider } from '@solus/contracts/seats'
 import type { HostConnection } from '../hosts/host-connections'
 import { Listeners } from '../../lib/listeners'
 
-/**
- * The sign-in commands a conversation runs itself instead of sending them to
- * the agent (`/login`, `/design-login`, `/mcp login|logout <server>`;
- * docs/plans/agent-auth-commands.md). The host runs the sign-in in the
- * caller's own seat; this device opens the page and hands back the code or the
- * address the browser ended on. `/login` is the seat connect and ends on
- * `host.seatChanged`; the others end on `host.agentAuthFinished` for their
- * `flowId`.
- */
 
 export type AgentAuthView =
   | { step: 'closed' }
@@ -20,27 +11,21 @@ export type AgentAuthView =
   | {
       step: 'waiting'
       title: string
-      /** Who the person signs in to: `Claude`, `Codex`, `Claude Design`, or the MCP server. */
       label: string
       url: string
-      /** The device code to type on the page (Codex `/login`). */
       userCode: string | null
-      /** What the host needs back, or null when the page finishes the sign-in. */
       input: 'code' | 'redirect-url' | null
       submitted: boolean
       busy: boolean
       error: string | null
     }
-  /** `url` is set when the sign-in finishes on the provider's site. */
   | { step: 'finished'; title: string; ok: boolean; message: string; url: string | null }
-  /** The provider refused a turn's login; the person chooses to sign in again. */
   | { step: 'refused'; title: string; label: string; provider: SeatProvider }
 
 type Flow = { kind: 'seat'; provider: SeatProvider } | { kind: 'agent'; flowId: string }
 
 export interface AgentAuthDeps {
   connection: Pick<HostConnection, 'api' | 'events' | 'onReset'>
-  /** A short note in the transcript. */
   notice(text: string, tone: 'info' | 'error'): void
 }
 
@@ -48,7 +33,6 @@ export class AgentAuthFlow {
   readonly changes = new Listeners()
   view: AgentAuthView = { step: 'closed' }
   private flow: Flow | null = null
-  /** Bumps on each command; an answer for an older one is dropped. */
   private attempt = 0
   private readonly cleanups: Array<() => void> = []
 
@@ -68,7 +52,6 @@ export class AgentAuthFlow {
 
   snapshot = (): AgentAuthView => this.view
 
-  /** Runs one parsed command. `cwd` is the session's working directory. */
   async run(command: AgentAuthCommand, cwd: string): Promise<void> {
     if (command.kind === 'mcp-login' || command.kind === 'mcp-logout') {
       if (!command.server) {
@@ -93,7 +76,6 @@ export class AgentAuthFlow {
     try {
       if (command.kind === 'login') {
         const started = await this.deps.connection.api.seatConnectStart({ provider: command.provider })
-        // Dismissed while it started: the host stops waiting too.
         if (attempt !== this.attempt) return void this.deps.connection.api.seatConnectCancel({ provider: command.provider }).catch(() => undefined)
         this.flow = { kind: 'seat', provider: command.provider }
         this.set({ step: 'waiting', title, label, url: started.verificationUrl, userCode: started.userCode ?? null,
@@ -118,14 +100,12 @@ export class AgentAuthFlow {
     }
   }
 
-  /** A turn failed because the provider refused its login. A sign-in already open stays as it is. */
   noteLoginRefused(provider: SeatProvider): void {
     if (this.view.step !== 'closed' && this.view.step !== 'finished') return
     const label = providerName(provider)
     this.set({ step: 'refused', title: `Sign in to ${label} again`, label, provider })
   }
 
-  /** Hands the host the code, or the address the browser ended on. */
   async submit(value: string): Promise<void> {
     const flow = this.flow
     const view = this.view
@@ -140,7 +120,6 @@ export class AgentAuthFlow {
     }
   }
 
-  /** Stops the sign-in on the host and closes the sheet. */
   async cancel(): Promise<void> {
     const view = this.view
     if (view.step !== 'waiting') return this.dismiss()
@@ -153,7 +132,6 @@ export class AgentAuthFlow {
     }
   }
 
-  /** Closes a finished or starting sheet. */
   dismiss(): void {
     this.attempt += 1
     this.flow = null
@@ -165,7 +143,6 @@ export class AgentAuthFlow {
     void this.cancelLive()
   }
 
-  // ─── Internals ───
 
   private async stopOnHost(): Promise<void> {
     const flow = this.flow
@@ -175,16 +152,11 @@ export class AgentAuthFlow {
     if (this.flow === flow) this.flow = null
   }
 
-  /** A sign-in still waiting is stopped before another starts or the conversation closes. */
   private async cancelLive(): Promise<void> {
     await this.stopOnHost().catch(() => undefined)
     this.flow = null
   }
 
-  /**
-   * After a reset the host may have sent the end while this client was away.
-   * A seat is read again; an agent sign-in's end is not kept, so it starts over.
-   */
   private async recover(): Promise<void> {
     const flow = this.flow
     if (!flow) return
@@ -198,7 +170,6 @@ export class AgentAuthFlow {
       if (seat.state === 'connected') this.finish(true, `Signed in to ${providerName(flow.provider)}.`)
       else this.finish(false, seat.error ?? `${providerName(flow.provider)} did not sign in.`)
     } catch {
-      // The next reconnect reads the seat again.
     }
   }
 
@@ -215,7 +186,6 @@ export class AgentAuthFlow {
   }
 }
 
-/** Who a sign-in command signs the person in to. */
 function signInLabel(command: AgentAuthCommand): string {
   if (command.kind === 'login') return providerName(command.provider)
   return command.kind === 'design-login' ? 'Claude Design' : command.server ?? ''

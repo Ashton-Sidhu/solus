@@ -10,22 +10,7 @@ import { listeningPort } from './device-helpers'
 
 const log = createLogger('devices', 'device-agent-bridge.ts')
 
-/**
- * The guarded path between an agent's `agent-device` CLI and the daemon
- * (plan 016, S01 and stage 6). The CLI is configured with this loopback
- * bridge and a per-binding bridge token, never the daemon's own token. For
- * every request the bridge:
- *
- * - authenticates the bridge token and resolves its binding (session, host, device);
- * - pins the daemon session to that binding and refuses a different device target;
- * - for a mutating command, takes or renews the agent's control lease before
- *   forwarding, so a person's takeover stops agent input;
- * - swaps in the daemon credential, which never leaves the host.
- *
- * It routes; it does not sandbox an agent that already has a shell.
- */
 
-/** agent-device commands that only read. Anything else is treated as a mutation. */
 const READ_COMMANDS: ReadonlySet<string> = new Set([
   'snapshot', 'screenshot', 'devices', 'get', 'is', 'find', 'wait', 'logs', 'appstate', 'apps',
   'session', 'diff', 'help', 'version', 'capabilities', 'perf', 'network',
@@ -38,7 +23,6 @@ const authHeadersSchema = z.object({
   'x-agent-device-token': z.string().optional().catch(undefined),
 })
 
-/** The daemon's JSON-RPC request. Unknown fields pass through to the daemon unchanged. */
 const rpcRequestSchema = z.looseObject({
   jsonrpc: z.literal('2.0'),
   id: z.union([z.string(), z.number(), z.null()]).catch(null),
@@ -53,7 +37,6 @@ const rpcRequestSchema = z.looseObject({
 })
 type RpcRequest = z.infer<typeof rpcRequestSchema>
 
-/** A request body up to the limit, or null when it is larger. */
 async function readBoundedBody(req: IncomingMessage): Promise<string | null> {
   const chunks: Buffer[] = []
   let size = 0
@@ -71,15 +54,12 @@ export interface DeviceAgentBinding {
   deviceHostId: string
   deviceId: string
   platform: 'ios' | 'android'
-  /** The agent-device session name pinned for this binding. */
   agentSession: string
   label: string
 }
 
 export interface DeviceAgentBridgeDeps {
-  /** The daemon endpoint for a device host, or why it is unavailable. */
   endpoint: (deviceHostId: string, deviceId?: string) => AgentDeviceEndpoint | null
-  /** Take or renew the agent's lease. Throws `agent_paused` / `control_busy`. */
   acquire: (binding: DeviceAgentBinding, holder: DeviceControlHolder & { kind: 'agent' }) => void
 }
 
@@ -128,7 +108,6 @@ export class DeviceAgentBridge {
     if (server) await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 
-  /** Issue a token for one binding. Reissuing for the same binding replaces the old token. */
   bind(binding: DeviceAgentBinding): string {
     for (const [key, entry] of this.bindings) {
       if (entry.binding.agentSession === binding.agentSession) this.bindings.delete(key)
@@ -138,7 +117,6 @@ export class DeviceAgentBridge {
     return token
   }
 
-  /** Revoke bindings: a session closed its device, access was turned off, a host changed. */
   revoke(predicate: (binding: DeviceAgentBinding) => boolean): void {
     for (const [key, entry] of this.bindings) if (predicate(entry.binding)) this.bindings.delete(key)
   }
@@ -210,7 +188,6 @@ export class DeviceAgentBridge {
       fail(-32602, `This binding drives ${binding.deviceId}. Call device_open for another device.`)
       return
     }
-    // Commands always run in the binding's own daemon session, with the daemon's credential.
     const params: RpcRequest['params'] & { token: string; session?: string } = { ...request.params, token: endpoint.token }
     if (isCommand) {
       params.session = endpoint.session ?? binding.agentSession
@@ -227,7 +204,6 @@ export class DeviceAgentBridge {
     await this.forwardRpc(res, binding, endpoint, JSON.stringify({ ...request, params }), fail)
   }
 
-  /** Take the agent's lease for a mutation. Reads pass without one. */
   private guard(binding: DeviceAgentBinding, name: string, isCommand: boolean): DeviceDomainError | null {
     const mutating = isCommand ? !isReadCommand(name) : name.includes('install')
     if (!mutating) return null

@@ -11,8 +11,8 @@ consolidations of §3, the one `session_records` row of §4, `resource_links` an
 `pull_request_observations` and `comment_threads` of §5, the Insights tables of
 §6, the lifetimes of §7, the query and write-path changes of §8, the two
 person columns of decision 2 (and the removal of `shareTransfer`), and the
-tests that enforce the table set (`tests/unit/data-model-baseline.test.ts`)
-and the identity rule (`tests/unit/data-model-identity.test.ts`). Result:
+tests that enforce the table set
+and the identity rule. Result:
 60 tables in `solus.db` plus 3 in `metrics.db` (74 before, with `span_texts`
 and `insight_span_texts` new). Open: PostgreSQL concurrency gates (no endpoint
 was available), the live runtime, and the client surfaces, which kept their
@@ -526,11 +526,7 @@ Solus host records and index, after this plan:
 
 ## 11. Order of work
 
-1. Write the baseline schema: every table as `defineTable`, in the order §3,
-   §4.1, §5, §6, §7, §3.7; generate one migration per engine; delete
-   `db/migrations.ts` DDL and the drizzle history; `tests/unit/
-   data-model-baseline.test.ts` asserts the exact table and index set from
-   `sqlite_master` and `pg_catalog` on the disposable runner.
+1.
 2. Move the stores to the new shape, group by group, each with its focused
    tests from the absorbed plans: browser profiles; preferences; receipts;
    session record/index split and cascades; links and observations; threads;

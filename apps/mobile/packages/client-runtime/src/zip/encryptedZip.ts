@@ -85,7 +85,6 @@ export async function readEncryptedZip(
 }
 
 function dosDateInUtc(packed: number) {
-  // The archive viewer treats DOS dates as wall-clock times and uses UTC to store them.
   const time = Date.UTC(
     1980 + (packed >>> 25),
     ((packed >>> 21) & 15) - 1,
@@ -118,7 +117,6 @@ async function readEntry(entry: FileEntry, password: string, signal?: AbortSigna
       },
     );
   } catch (cause) {
-    // ZipCrypto checks only one byte of the password before decompression.
     if (
       entry.encrypted &&
       entry.zipCrypto &&

@@ -115,13 +115,10 @@ export const AUTH_SCOPE_OPTIONS: ReadonlyArray<{
   },
 ];
 
-/** Shown instead of the granted scopes while they are unknown, so every surface says the same thing. */
 export function sessionPermissionsUnavailableMessage(
   input: {
     readonly connected: boolean;
-    /** The check errored; the client retries it while connected. */
     readonly failed: boolean;
-    /** The environment answered that this session is not signed in; retrying will not change that. */
     readonly rejected: boolean;
   },
   resolve: MFunctionType = mFallback,

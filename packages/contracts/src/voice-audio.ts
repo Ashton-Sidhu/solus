@@ -3,7 +3,6 @@ export const MAX_VOICE_RECORDING_MINUTES = 60
 export const MAX_VOICE_SAMPLES = VOICE_SAMPLE_RATE * 60 * MAX_VOICE_RECORDING_MINUTES
 export const MAX_VOICE_WAV_BYTES = 44 + MAX_VOICE_SAMPLES * 2
 
-/** Encodes normalized mono Float32 PCM as 16-bit PCM WAV. */
 export function encodePcm16Wav(
   samples: Float32Array,
   sampleRate = VOICE_SAMPLE_RATE,

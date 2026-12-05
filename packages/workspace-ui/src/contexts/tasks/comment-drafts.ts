@@ -51,7 +51,6 @@ export class TaskCommentDrafts {
       await submit({ draft: { body, audience } })
       sent = true
     } catch {
-      // The submit command reports the error. Keep the draft ready for retry.
     }
     const current = this.get(key)
     if (current.post !== pending.post) return false

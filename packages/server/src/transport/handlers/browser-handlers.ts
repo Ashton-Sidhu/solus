@@ -37,26 +37,6 @@ const basicAuthArgsSchema = z.tuple([z.string(), z.object({
   credentials: z.object({ username: z.string().max(4096), password: z.string().max(4096) }).nullable(),
 })])
 
-/**
- * The browser domain's RPC surface.
- *
- * Every method addresses a page by id, never an engine — which is what lets the
- * same call come from a pane the user is looking at, from an agent verb, or
- * from an automation, and mean the same thing.
- *
- * Returns the registry so the caller can drop a client's stream subscriptions
- * when its connection expires — the transport is the only side that learns of
- * that, and a disconnected phone must not keep a guest painting frames.
- *
- * People (docs/plans/member-isolation.md §6). Every handler runs in the caller's
- * acting scope, so `currentPersonKey()` is the caller. A page opens in the
- * caller's jar; only its owner drives it (`drives`), and anyone who may use the
- * browser lists it and watches its frames. The profile methods name a project
- * and a profile id, which is unique only per person, so the gate cannot find a
- * profile from a call: each handler reads and writes the caller's own rows, and
- * another person's profile cannot be named. They are not in
- * `RESOURCE_VERB_OF_METHOD` for that reason.
- */
 export function registerBrowserHandlers(
   server: SolusServer,
   deps: { events: HostEventPublisher; frames: BrowserFrameChannel; checkouts?: CheckoutService; resources?: ResourceAccess },
@@ -71,13 +51,8 @@ export function registerBrowserHandlers(
       deps.events.broadcast('browser.surfaceRequested', sessionId ? { browserPageId, sessionId } : { browserPageId }),
   }, deps.frames, deps.checkouts)
   const recorder = initBrowserRecorder(registry)
-  // Unfiled recordings are deleted a day after they were made: once at host
-  // start, then every six hours.
   startRecordingSweep()
 
-  // Browser states what happened; the tracer decides where it lands. Wired here
-  // because this is the point at which the domain is known to be running on a
-  // host that has observability at all.
   setBrowserSpanRecorder((span) => {
     const started = startSolusSpan({
       kind: span.kind,
@@ -95,12 +70,10 @@ export function registerBrowserHandlers(
     return ctx.clientId
   }
 
-  /** The page's owner may go on; anyone else is refused before the page is touched. */
   function drives(browserPageId: string): void {
     registry.assertDrivableBy(browserPageId, currentPersonKey())
   }
 
-  /** The caller, for a profile method. The host's own work has no profiles. */
   function profileOwner(): string {
     const ownerKey = currentPersonKey()
     if (ownerKey === null) throw new Error("The host's own work has no browser profiles.")
@@ -115,8 +88,6 @@ export function registerBrowserHandlers(
 
   server.register('browserOpen', async (args) => {
     const [request] = args
-    // The reserved device variant stays on the wire for compatibility; native
-    // devices have their own domain (docs/plans/native-devices.md, D1).
     if (request.target.kind === 'device') {
       throw new Error('Simulators and emulators open in the Devices pane. Use deviceOpen, or device_open for agents.')
     }
@@ -154,7 +125,6 @@ export function registerBrowserHandlers(
   server.register('browserFileUploadToken', async (args) => {
     drives(args[0])
     if (!registry.get(args[0])?.fileChooser) throw new Error('This page is not asking for files now.')
-    // The page shows the name of the file it was given, so the name is kept.
     return createUploadToken(browserUploadBucket(args[0]), args[1], { keepName: true })
   })
   server.register('browserAnswerFileChooser', async (args) => { drives(args[0]); return registry.answerFileChooser(args[0], args[1]) })
@@ -211,9 +181,6 @@ export function registerBrowserHandlers(
   server.register('browserAnnotationState', async (args) => { drives(args[0]); return registry.annotationState(args[0]) })
   server.register('browserAnnotate', async (args) => { drives(args[0]); return registry.annotate(args[0], args[1]) })
 
-  /** Every profile mutation answers with the whole set and sends the same set to
-   *  the owner's other clients (the event audience keeps it from everyone else),
-   *  so they land on one list rather than on a request result and a stale mirror. */
   function publishProfiles(ownerKey: string, profiles: BrowserProfileSet): BrowserProfileSet {
     deps.events.broadcast('browser.profilesChanged', { ownerKey, profiles })
     return profiles
@@ -233,8 +200,6 @@ export function registerBrowserHandlers(
     return publishProfiles(ownerKey, setBrowserDefaultProfile(ownerKey, args[0], args[1]))
   })
 
-  /** Delete a named profile and everything signed in to it. Refused while a page
-   *  is open on it: closing the page first is what makes the deletion deliberate. */
   server.register('browserDeleteProfile', async (args) => {
     const [projectRoot, profileId] = args
     const ownerKey = profileOwner()
@@ -246,8 +211,6 @@ export function registerBrowserHandlers(
         + 'Close them first — deleting it signs them out.',
       )
     }
-    // The jar goes before the row: a row removed while its cookies survived
-    // would strand a signed-in partition nothing can reach or clear.
     await registry.clearProfile(partition)
     return publishProfiles(ownerKey, deleteBrowserProfileRow(ownerKey, projectRoot, profileId))
   })

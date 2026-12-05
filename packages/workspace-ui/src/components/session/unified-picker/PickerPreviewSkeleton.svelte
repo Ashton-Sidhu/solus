@@ -1,8 +1,6 @@
 <script lang="ts">
   import { Skeleton } from "../../ui/skeleton";
 
-  /** The preview pane while the list has no row to show yet: a line of facts,
-   *  a title, and two paragraphs, in the measures of a record preview. */
 </script>
 
 <div class="flex h-full flex-col px-6 pt-[22px]" aria-hidden="true" data-testid="picker-preview-skeleton">

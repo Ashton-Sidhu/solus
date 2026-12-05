@@ -8,15 +8,9 @@
   import { APP_SOURCE_TEXT } from "../../lib/app-view";
   import { madeText } from "../lib/overview";
 
-  /**
-   * Where the app came from and where its source is (docs/plans/apps.md §4.2):
-   * the project folder of its first save, its slug, who made it and in how
-   * many sessions, its git repository on the host, and its newest revision.
-   */
   interface Props {
     serverId: string;
     app: AppSummary;
-    /** Undefined until the host answers with the app's state; the repository path is in it. */
     state: AppState | undefined;
     onSelectSection: (section: AppManageSection) => void;
   }
@@ -26,7 +20,6 @@
   const stateError = $derived(appState ? null : appsStore.stateErrorFor(serverId, app.id));
 </script>
 
-<!-- One fact: a small label over its value. A path, an id, and a commit are monospace, with a copy button. -->
 {#snippet fact(label: string, value: string, copyTitle?: string, copyText?: string)}
   <div class="flex min-w-0 flex-col gap-0.5">
     <span class="text-xs text-(--solus-text-tertiary)">{label}</span>

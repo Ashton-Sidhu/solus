@@ -1,10 +1,4 @@
 <script lang="ts">
-  /**
-   * Settings → Appearance → Session rows → Customize: the row layout editor
-   * in a dialog of two floating cards on a soft surface, a copy of the
-   * sidebar beside the lanes. Every change saves at once; Done only closes.
-   * Reset returns to the default row, hover actions, and tooltip.
-   */
   import { Dialog } from "bits-ui";
   import { RotateCcw as ResetIcon, X } from "@lucide/svelte";
   import { getSettingsContext } from "../../contexts";
@@ -27,9 +21,6 @@
 <Dialog.Root bind:open={isOpen}>
   <Dialog.Portal>
     <Dialog.Overlay class="fixed inset-0 z-[10001] modal-backdrop duration-150 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0 motion-reduce:animate-none" />
-    <!-- Centred with margins, not a translate, so the zoom of the animation does not fight the position.
-         A portalled overlay sizes against the window: a share of it, up to a cap, so a laptop gets a
-         dialog in proportion to the app and a large display does not get a sprawling one. -->
     <Dialog.Content
       class="@container text-workspace-chrome fixed inset-0 z-[10001] m-auto flex h-[min(64rem,90dvh)] w-[min(96rem,94vw)] flex-col rounded-[1.75rem] bg-[color-mix(in_oklch,var(--foreground)_4%,var(--solus-popover-bg))] p-4 shadow-[0_0_0_1px_color-mix(in_oklch,var(--foreground)_7%,transparent),0_30px_80px_color-mix(in_oklch,var(--foreground)_20%,transparent)] duration-150 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95 motion-reduce:animate-none"
     >

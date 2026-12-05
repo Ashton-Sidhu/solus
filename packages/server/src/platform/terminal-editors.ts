@@ -8,12 +8,10 @@ export interface TerminalEditorApp {
   args?: readonly string[]
 }
 
-/** Terminal editors run on the host that holds the files, locally or over SSH. */
 export const TERMINAL_EDITOR_APPS: readonly TerminalEditorApp[] = [
   { id: 'vim', name: 'Vim', bin: 'vim' },
   { id: 'nvim', name: 'Neovim', bin: 'nvim' },
   { id: 'helix', name: 'Helix', bin: 'hx' },
-  // Without -nw a GUI build detaches into its own window and the tmux pane exits immediately.
   { id: 'emacs', name: 'Emacs', bin: 'emacs', args: ['-nw'] },
 ]
 

@@ -10,7 +10,6 @@ function withV(version: string): string {
   return version.startsWith("v") ? version : `v${version}`;
 }
 
-// The stable cask lags npm; the conflicting claude-code@latest cask tracks it.
 const HOMEBREW_STABLE_CASK_UPDATE_COMMAND = "brew upgrade --cask claude-code";
 const HOMEBREW_LATEST_CASK_SWITCH_COMMAND =
   "brew uninstall --cask claude-code && brew install --cask claude-code@latest";
@@ -51,7 +50,6 @@ function channelLatestVersionBelow(
     : null;
 }
 
-/** True when the provider's own update cannot reach the version its update-required models need. */
 export function providerUpdateChannelLags(
   provider: UpdateRequiredProvider,
   searchQuery = "",

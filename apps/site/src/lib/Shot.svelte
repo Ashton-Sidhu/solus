@@ -1,6 +1,4 @@
 <script lang="ts">
-	// A real capture of the workspace. Desktop captures are 1440px wide; a phone
-	// column gets a crop of the one thing the caption is about, at a readable size.
 	let {
 		slug,
 		alt,

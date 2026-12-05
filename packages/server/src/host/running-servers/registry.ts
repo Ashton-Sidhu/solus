@@ -4,7 +4,6 @@ import { ServerDiscovery } from './discovery'
 const REFRESH_MS = 3000
 const MIN_VISIBLE_AGE_MS = 15_000
 
-/** One finished scan, for a reader on the host that follows the registry's refresh (mcp-first-class.md §9). */
 export type RunningServerScan = { at: number; servers: RunningServer[]; listeningPorts: ReadonlySet<number> } | { at: number; error: string }
 
 export interface RunningServerRegistryDeps {
@@ -14,7 +13,6 @@ export interface RunningServerRegistryDeps {
   schedule: (tick: () => Promise<void>, delayMs: number) => () => void
 }
 
-/** One bounded scan for all clients. A watch lasts until its client unwatches or disconnects. */
 export class RunningServerRegistry {
   private readonly subscribers = new Map<string, { paths: string[] }>()
   private servers: RunningServer[] = []
@@ -54,7 +52,6 @@ export class RunningServerRegistry {
     } finally { this.schedule() }
   }
 
-  /** The watch drives the UI. Direct discovery also serves previews and stop checks. */
   private updateWatchedServers(servers: RunningServer[], scannedAt: number): void {
     const firstSeenByPort = new Map<string, number>()
     this.watchedServers = servers.flatMap((server) => {
@@ -91,7 +88,6 @@ export class RunningServerRegistry {
   }
 
   async stopServer(serverId: string): Promise<StopRunningServerResult> {
-    // The client sends an opaque id, never a PID it wants us to kill.
     const selected = this.servers.find((server) => server.serverId === serverId)
     if (!selected) return { status: 'already-exited' }
     if (!selected.actions.canStop) return { status: 'refused', reason: 'not-permitted' }
@@ -107,7 +103,6 @@ export class RunningServerRegistry {
     return result
   }
 
-  /** Each scan, and each failed scan, as it ends. It starts none: a reader follows the clients' watches. */
   observeScans(observer: (scan: RunningServerScan) => void): () => void {
     this.scanObservers.add(observer)
     return () => { this.scanObservers.delete(observer) }
@@ -144,7 +139,6 @@ export function initRunningServers(publish: RunningServerRegistryDeps['publish']
   registry?.stop()
   const discovery = new ServerDiscovery()
   registry = new RunningServerRegistry({
-    // Scans and tunnel upgrades are host work, including calls outside an RPC's actor scope.
     discovery: {
       discover: (paths) => runAsHost(() => discovery.discover(paths)),
       checkoutRoots: (paths) => runAsHost(() => discovery.checkoutRoots(paths)),

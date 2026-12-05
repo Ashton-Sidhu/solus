@@ -1,28 +1,3 @@
-/**
- * The program an app's runner starts with (docs/plans/apps.md §6), passed to
- * Node as `-e`. It runs under Node's permission model, which confines the file
- * system module and refuses child processes, workers, and native add-ons. Two
- * things the permission model does not cover are checked here, before any
- * line of the app runs: the host of every socket, and the path `node:sqlite`
- * opens.
- *
- * It then opens the app's own database, applies the migrations the version
- * brings (whole or not at all, §4.3), loads the backend module, and runs its
- * operations and its workflows. A query gets the read-only connection,
- * whatever its code does: the kind comes from the descriptor the host holds,
- * not from the module. What `ctx` holds is the build's protocol (§6.3).
- *
- * The wire is one JSON object on each line. Requests arrive on stdin: `load`
- * once, then `call` for an operation, `run` for a workflow, and `reply` for
- * each `request` the runner made. Answers leave on stdout: `ready` or
- * `failed`, one `result` for each call and each run, `request` when the app
- * needs what the host owns (an integration tool, an app file's record, a
- * step's receipt, a workflow control), and `log` and `span` as they happen.
- * What the app prints outside a call goes to stderr.
- *
- * Plain JavaScript in a string, like the member file script: it must start on
- * the host's own Node with no file of its own to read.
- */
 export const APP_RUNNER_SCRIPT = `'use strict'
 const send = (message) => process.stdout.write(JSON.stringify(message) + '\\n')
 

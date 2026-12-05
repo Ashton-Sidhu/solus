@@ -26,7 +26,6 @@ dependencies {
   testImplementation 'org.robolectric:robolectric:4.16.1'
 }
 
-// Expo compiles modules with Java 17; Robolectric's Android 16 runtime needs 21.
 tasks.withType(Test).configureEach {
   javaLauncher = javaToolchains.launcherFor {
     languageVersion = JavaLanguageVersion.of(21)

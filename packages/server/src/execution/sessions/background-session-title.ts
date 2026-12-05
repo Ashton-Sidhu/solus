@@ -12,12 +12,10 @@ import { generateSessionMetadata } from './session-title'
 const log = createLogger('main', 'background-session-title')
 const naming = new Map<string, Promise<string | null>>()
 
-/** The one event naming sends. The host's event publisher answers it; Execution does not import Transport. */
 export interface SessionTitleBroadcaster {
   broadcast(type: 'session.titleChanged', payload: SessionTitleChangedEvent): Promise<unknown>
 }
 
-/** Narrow domain operations; supplied directly by tests. */
 export interface BackgroundSessionTitlePorts {
   read(sessionId: string): SessionMeta | null
   save(sessionId: string, title: string): Promise<boolean>
@@ -34,20 +32,15 @@ const defaultPorts: BackgroundSessionTitlePorts = {
 
 export interface BackgroundSessionTitleRequest {
   sessionId: string
-  /** The session's first turn has just started on this host: name it whoever
-   *  started it. Without it only a worker, or a session its starter named, is named. */
   isNewSession?: boolean
-  /** The name its starter gave it: saved as is, never generated. */
   title?: string
   prompt?: string
-  /** The images of the opening prompt: the main context of a UI issue. */
   images?: Pick<PromptOptions, 'imageAttachments' | 'imageAttachmentRefs'>
   cwd?: string
   preferences?: ExecutionPreferences
   actor?: Actor
 }
 
-/** Name one session on its execution host. The indexed title is the authority. */
 export function ensureBackgroundSessionTitle(
   runtime: SessionRuntime,
   events: SessionTitleBroadcaster,
@@ -61,7 +54,6 @@ export function ensureBackgroundSessionTitle(
   return run
 }
 
-/** A name made from the opening prompt, unless its person turned that off. */
 function generatedMetadata(
   runtime: SessionRuntime,
   request: BackgroundSessionTitleRequest,
@@ -82,7 +74,6 @@ async function nameSession(
   ports: BackgroundSessionTitlePorts,
 ): Promise<string | null> {
   const meta = ports.read(request.sessionId)
-  // A new session is named; a repair names only a worker or a session its starter named.
   if (!meta || (!request.isNewSession && !meta.delegation && !request.title)) return null
   if (meta.customTitle) return meta.customTitle
   const metadata: Pick<SessionGeneratedMetadata, 'title'> & Partial<SessionGeneratedMetadata> | null =

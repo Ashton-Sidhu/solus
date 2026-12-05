@@ -1,15 +1,3 @@
-/**
- * The settings read layer (plans/018 §3.5). Every setting reads as a property —
- * `settings.themeMode` — from the store that owns it:
- *
- * - personal keys from `PersonalSettingsStore` (a local profile, synced when the
- *   person turns sync on),
- * - device keys and the client's layout keys from `DeviceSettingsStore`.
- *
- * Host-owned settings are read from focused host stores keyed by host id; none
- * is copied here. Writes go through explicit setters that name their owner.
- * Painting is the display adapters' job (`settings-display.ts`).
- */
 
 import { z } from 'zod'
 import { createAppContext } from './create-app-context'
@@ -56,8 +44,7 @@ import {
 } from './settings-display'
 import { applyThemeCss } from './theme-css'
 
-// Personal vocabulary lives in the contract, because the account validates the
-// same values. Re-exported so renderer call sites keep one import.
+
 export { TAB_GROUP_MODES } from '@solus/contracts/settings'
 export type {
   DocumentFontFamily,
@@ -71,7 +58,6 @@ export type { ProjectLocation, ProjectPanelSectionId } from './device-settings.s
 
 const storedZoomSchema = storedJson(z.object({ zoomFactor: z.number() }))
 
-/** What reads as a property. Font keys read as the family this device paints. */
 export type SettingsFields = PersonalSettings & DeviceSettings & DeviceLayout
 
 // eslint-disable-next-line typescript/no-unsafe-declaration-merging -- the constructor defines every key before anything reads it
@@ -80,8 +66,6 @@ export interface SettingsContext extends Readonly<SettingsFields> {}
 export class SettingsContext {
   readonly personal: PersonalSettingsStore
   readonly device: DeviceSettingsStore
-  // Seeded from the media query so 'system' paints correctly before the main
-  // process answers; `setSystemTheme` takes over from there.
   private _systemIsDark = $state(globalThis.matchMedia?.('(prefers-color-scheme: dark)').matches ?? true)
 
   constructor(storage: Storage = localStorage) {
@@ -97,7 +81,6 @@ export class SettingsContext {
     for (const key of DEVICE_SETTING_KEYS) Object.defineProperty(this, key, { get: () => this.device.values[key], enumerable: true })
     for (const key of DEVICE_LAYOUT_KEYS) Object.defineProperty(this, key, { get: () => this.device.layout[key], enumerable: true })
 
-    // Must run before first paint so CSS variables resolve to the saved palette.
     applyTheme(this.isDark)
     for (const key of FONT_PREFERENCE_KEYS) this.paintFont(key)
     for (const key of PERSONAL_SETTING_KEYS) if (isPaintedSizeKey(key)) this.paintSize(key)
@@ -107,9 +90,6 @@ export class SettingsContext {
     applyZoomFactor(this.device.layout.zoomFactor)
     this.personal.onChange((change) => this.repaint(change))
 
-    // Zoom applies per-webContents but is one device preference. Renderers
-    // share this origin's localStorage, so re-apply a change here rather than
-    // showing a stale scale until the next boot.
     globalThis.window?.addEventListener?.('storage', (e: StorageEvent) => {
       if (e.key !== DEVICE_LAYOUT_KEY) return
       const parsed = storedZoomSchema.safeParse(e.newValue)
@@ -126,19 +106,15 @@ export class SettingsContext {
     return themeMode === 'dark' || (themeMode === 'system' && this._systemIsDark)
   }
 
-  /** The person's execution preferences: what each host keeps a copy of (docs/plans/host-preferences.md). */
   get executionPreferences(): ExecutionPreferences {
     return this.personal.executionPreferences
   }
 
-  // ── Writes, by owner ──
 
-  /** One personal key. False when the value fails its schema; nothing changes then. */
   setPersonal<K extends Exclude<PersonalSettingKey, FontPreferenceKey>>(key: K, value: PersonalSettings[K]): boolean {
     return this.personal.set(key, value)
   }
 
-  /** One device key. Fonts and analytics consent have their own setters below. */
   setDevice<K extends 'voiceModeEnabled' | 'autoSendVoiceTranscripts' | 'vadSilenceMs' | 'defaultEditor' | 'fallbackTerminal' | 'fontSmoothing'>(key: K, value: DeviceSettings[K]): void {
     this.device.set(key, value)
     if (key === 'fontSmoothing') applyFontSmoothing(this.device.values.fontSmoothing)
@@ -149,11 +125,6 @@ export class SettingsContext {
     if (key === 'zoomFactor') applyZoomFactor(this.device.layout.zoomFactor)
   }
 
-  /**
-   * A font choice: a bundled preset is the person's synced preference and clears
-   * this device's override; an installed family is an override on this device
-   * only, so another device never receives a font it may not have.
-   */
   setFont(key: FontPreferenceKey, family: string): void {
     if (isFontPreset(key, family)) {
       this.device.set(FONT_OVERRIDE_KEYS[key], null)
@@ -165,13 +136,11 @@ export class SettingsContext {
     this.paintFont(key)
   }
 
-  /** "Use synced font": drop this device's installed-font override. */
   useSyncedFont(key: FontPreferenceKey): void {
     this.device.set(FONT_OVERRIDE_KEYS[key], null)
     this.paintFont(key)
   }
 
-  /** The synced preset under a font key, whatever this device paints. */
   syncedFontOf(key: FontPreferenceKey): string {
     return this.personal.values[key]
   }
@@ -180,10 +149,6 @@ export class SettingsContext {
     return this.device.values[FONT_OVERRIDE_KEYS[key]]
   }
 
-  /**
-   * This client's analytics consent. It never reaches a host: the host emitter
-   * has its own consent in Host settings, so one switch cannot change both.
-   */
   setClientAnalyticsEnabled(enabled: boolean): void {
     this.device.set('clientAnalyticsEnabled', enabled)
     setAnalyticsEnabled(enabled)
@@ -221,13 +186,11 @@ export class SettingsContext {
     this.setLayout('zoomFactor', factor)
   }
 
-  // OS-supplied system theme; not persisted.
   setSystemTheme(isDark: boolean): void {
     this._systemIsDark = isDark
     if (this.personal.values.themeMode === 'system') applyTheme(isDark)
   }
 
-  // ── Painting ──
 
   private fontFamilyOf(key: FontPreferenceKey): string {
     return effectiveFontFamily(key, this.personal.values, this.device.values).family
@@ -242,7 +205,6 @@ export class SettingsContext {
     paint(this.personal.values[key])
   }
 
-  /** Repaints only what a personal change touched, so a sync of one key costs one style write. */
   private repaint(change: PersonalChange): void {
     const keys = [...Object.keys(change.set), ...change.reset]
     for (const key of keys) {

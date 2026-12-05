@@ -16,13 +16,12 @@ import { generatedWorktreeBranchName, initialWorktreeBranchName, temporaryWorktr
 import { captureWorktreeBranchNaming, capturedWorktreeBranchNamer, resolveWorktreeBranchNamer } from './worktree-branch-name'
 import { worktreePathFor } from './worktree-path'
 import { worktreeIncludedPaths } from './worktree-include'
+import { findPublishedWorktreeRef } from './worktree-recovery'
 
 const log = createLogger('WorktreeManager', 'worktree-manager.ts')
 
 const MAX_COMMIT_DIFF_CHARS = 20_000
 const MAX_CLEAN_PASSES = 4
-/** Cap the raw diff spawn so a huge working tree can't blow up memory; we slice to
- *  MAX_COMMIT_DIFF_CHARS afterward anyway, and treat an oversized diff as empty. */
 const MAX_COMMIT_DIFF_BYTES = 2_000_000
 
 export const COMMIT_MESSAGE_SYSTEM_PROMPT = [
@@ -34,19 +33,13 @@ export const COMMIT_MESSAGE_SYSTEM_PROMPT = [
   'Do not wrap the response in quotes or markdown.',
 ].join('\n')
 
-/** Async on purpose: the guide status probe runs once per restored tab at
- *  boot, and a synchronous spawn per probe stalls the event loop under the
- *  first transcript load. */
 export function getHeadCommit(cwd: string): Promise<string | null> {
   return runAsync('git', ['rev-parse', 'HEAD'], cwd).then((sha) => sha, () => null)
 }
 
-// The default branch is fixed for a repo's lifetime, but resolving it can hit the
-// network: a repo not created by `git clone` has no local `origin/HEAD`, so we fall
-// back to `git ls-remote`. Cache per cwd — storing the in-flight promise dedupes
-// concurrent callers and the resolved value is reused for the process lifetime — so
-// the network probe happens at most once. Status summaries still need the target
-// branch on every prompt dispatch / watcher fire, so hot callers then pay nothing.
+
+
+
 const defaultBranchCache = new Map<string, string | Promise<string>>()
 
 async function resolveDefaultBranch(cwd: string): Promise<string> {
@@ -55,7 +48,6 @@ async function resolveDefaultBranch(cwd: string): Promise<string> {
     return ref.replace('origin/', '')
   } catch {}
   try {
-    // Lighter than `git remote show origin`: a single symref round-trip.
     const symref = await runAsync('git', ['ls-remote', '--symref', 'origin', 'HEAD'], cwd)
     const match = symref.match(/^ref:\s+refs\/heads\/(\S+)\s+HEAD/m)
     if (match?.[1]) return match[1]
@@ -79,17 +71,11 @@ export function getDefaultBranch(cwd: string): Promise<string> {
   return pending
 }
 
-// A local fallback can change: `origin/HEAD` can appear (a clone or `git remote
-// set-head` finishes) and `main` can be created or deleted. Neither is a ref the
-// checkout watcher sees, so the fallback is kept for a short time only. That
-// still spares the two serial spawns on each status refresh in a burst.
+
+
 const LOCAL_FALLBACK_TTL_MS = 30_000
 const localFallbackCache = new Map<string, { branch: string; expiresAt: number }>()
 
-/** Local-only default-branch resolution for status refreshes. This deliberately
- * avoids `ls-remote` so opening a project never waits on the network. Local
- * fallbacks stay out of `defaultBranchCache` because a later remote-aware
- * lookup may discover a different default branch. */
 export async function getDefaultBranchLocal(cwd: string): Promise<string> {
   const cached = defaultBranchCache.get(cwd)
   if (cached && !(cached instanceof Promise)) return cached
@@ -112,8 +98,6 @@ export function getWorkingBranch(cwd: string): Promise<string | null> {
     .then((branch) => (branch === 'HEAD' ? null : branch), () => null)
 }
 
-/** Changes compares the live checkout with the merge base of its target.
- * Use local refs so opening a diff never requires a remote connection. */
 export async function getCheckoutComparisonBase(
   cwd: string,
   known?: { branch: string | null; targetBranch: string },
@@ -125,7 +109,6 @@ export async function getCheckoutComparisonBase(
 
   const refs = [`refs/remotes/origin/${targetBranch}`]
   if (branch === targetBranch) {
-    // A branch tracking a remote default can have local commits to review.
     const upstream = await runAsync('git', ['rev-parse', '--symbolic-full-name', '@{upstream}'], cwd).catch(() => '')
     if (upstream.startsWith('refs/remotes/')) refs.unshift(upstream)
   } else {
@@ -138,43 +121,24 @@ export async function getCheckoutComparisonBase(
   return 'HEAD'
 }
 
-/** A step of a new worktree that `createWorktree` reports while it works. */
 export type WorktreeSetupStage = (typeof WORKTREE_SETUP_STEPS)[number]['id']
 
 export interface WorktreeStageUpdate extends Pick<StatusCardStep, 'percent' | 'detail'> {
   status: Exclude<StatusCardStepStatus, 'pending'>
 }
 
-/** Git shows checkout progress only after a delay, and never to a pipe without this. */
 const GIT_PROGRESS_ENV: NodeJS.ProcessEnv = { GIT_PROGRESS_DELAY: '0' }
-/** A submodule update clones; the default command timeout is too short for that. */
 const SUBMODULE_TIMEOUT_MS = 10 * 60_000
 
 export interface CreateWorktreeOptions {
-  /** Cancels branch discovery and worktree creation with the owning setup. */
   signal?: AbortSignal
-  /** Each change of a stage: it starts, reports progress, or ends. The fetch
-   *  and the checkout can be active at the same time. */
   onStage?: (stage: WorktreeSetupStage, update: WorktreeStageUpdate) => void
-  /** Semantic name produced by the configured text-generation model. Without
-   *  one the worktree starts on a temporary branch that `renameWorktreeBranch`
-   *  replaces later. */
   generatedName?: string | null
-  /** The person's naming preference; the project's `.solus/config.json` still wins. */
   naming?: WorktreeBranchNaming
-  /** A branch the caller names, used as it is: an existing branch to check
-   *  out, or a new one made at the start point. Naming does not apply. */
   branch?: { name: string; exists: boolean }
-  /** Where the worktree goes. Without one it goes to the repository's own
-   *  place for Solus worktrees. A task folder names the place
-   *  (docs/plans/codebases.md §7). */
   worktreePath?: string
 }
 
-/** The linked worktree that currently holds `branch`, excluding `projectPath`
- *  itself. A branch can be checked out in only one worktree, so every checkout
- *  that wants to own a branch consults this first — to reuse the holder, or to
- *  refuse because another worktree already has it. */
 export function otherWorktreeHoldingBranch(projectPath: string, branch: string): WorktreeEntry | undefined {
   const projectRealPath = realpathSync(projectPath)
   return listProjectWorktrees(projectPath).find((worktree) => {
@@ -187,7 +151,6 @@ export function otherWorktreeHoldingBranch(projectPath: string, branch: string):
   })
 }
 
-/** Make an isolated checkout for an imported session at its recorded tip. */
 export async function createRestoredSessionWorktree(
   projectPath: string, sessionId: string, branch: string, headSha: string, occupiedPath?: string, signal?: AbortSignal,
 ): Promise<GitCheckout> {
@@ -215,17 +178,10 @@ export async function createRestoredSessionWorktree(
   }
 }
 
-/** The local branch a PR checks out onto. Same-repository PRs live on their real
- *  head branch so agent commits update the PR; fork PRs get a local
- *  `solus/pr-<n>` review branch the base repo can own. */
 export function prCheckoutBranch(prNumber: number, source: PrCheckoutSource): string {
   return source.isFork ? `solus/pr-${prNumber}` : source.headRef
 }
 
-/** Resolve a PR's local branch name and fetch its head into the repository.
- *  Shared by the worktree checkout and the current-repository checkout. The
- *  host's pull ref survives branch deletion after merge, while the local branch
- *  still keeps the contributor branch name for same-repository pull requests. */
 export async function fetchPrHead(
   projectPath: string,
   prNumber: number,
@@ -237,11 +193,6 @@ export async function fetchPrHead(
   return { branch: prCheckoutBranch(prNumber, source), headSha }
 }
 
-/** Materialize one origin branch for a dispatch. A checkout that already holds
- * the branch — a linked worktree or the dispatch checkout itself — is where the
- * session works; otherwise the branch gets its own worktree. Unlike
- * `createWorktree`, this does not invent a prompt-derived branch: the selected
- * branch is the environment the remote session requested. */
 export async function ensureBranchWorktree(
   projectPath: string,
   branch: string,
@@ -257,8 +208,6 @@ export async function ensureBranchWorktree(
     }
   }
 
-  // Sessions may work in the dispatch checkout itself, so it is never detached
-  // from under them: the branch it holds is worked on there.
   if (await getWorkingBranch(projectPath) === branch) {
     return { repoRoot: projectPath, branch, targetBranch: branch }
   }
@@ -274,8 +223,6 @@ export async function ensureBranchWorktree(
     projectPath,
   ).then(() => true, () => false)
   if (hasLocalBranch) {
-    // No worktree owns this local branch (the reuse check above proved that),
-    // so make the origin selection exact rather than starting from stale state.
     await runAsync('git', ['branch', '--force', branch, remoteRef], projectPath)
     await runAsync('git', ['worktree', 'add', worktreePath, branch], projectPath)
   } else {
@@ -293,19 +240,11 @@ function throwIfAborted(signal?: AbortSignal): void {
 
 interface WorktreeStartPoint {
   startPoint: string
-  /** A fetch of the base that runs beside the checkout. True when the fetch succeeded. */
   refresh?: Promise<boolean>
 }
 
-/** A full SHA-1 or SHA-256 object name. A child session's worktree starts from its parent's commit. */
 export const COMMIT_HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i
 
-/**
- * A commit is its own start point: it has no `origin/<commit>`, and it is
- * fetched only when this host does not have it. A local `origin/<base>` is
- * used at once, and its fetch runs beside the checkout. Without a local copy,
- * the fetch comes first.
- */
 async function resolveWorktreeStartPoint(
   projectPath: string,
   targetBranch: string,
@@ -334,7 +273,6 @@ async function resolveWorktreeStartPoint(
     gitCommitExists(projectPath, remoteRef),
   ])
   throwIfAborted(signal)
-  // A repository with no origin has nothing to fetch.
   if (!hasOrigin) {
     onStage?.('fetch', { status: 'skipped' })
     return { startPoint: hasLocalRef ? remoteRef : targetBranch }
@@ -372,21 +310,12 @@ async function resolveWorktreeStartPoint(
   }
 }
 
-/**
- * True when this host has the branch and origin answers that it does not: a
- * branch that was never pushed. Its local copy is the newest one. An origin
- * that cannot be reached gives false, because it may hold a newer copy.
- */
 async function isLocalOnlyBranch(projectPath: string, branch: string, signal: AbortSignal | undefined): Promise<boolean> {
   if (!await gitCommitExists(projectPath, `refs/heads/${branch}`)) return false
   return runAsync('git', ['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], projectPath, { signal })
     .then((heads) => heads === '', () => false)
 }
 
-/**
- * Loads the submodules of a new worktree. A failure leaves the worktree in
- * place and becomes a warning: the agent can work without them, or load them.
- */
 async function initSubmodules(worktreePath: string, options: Pick<CreateWorktreeOptions, 'signal' | 'onStage'>): Promise<void> {
   const { signal, onStage } = options
   if (!existsSync(path.join(worktreePath, '.gitmodules'))) {
@@ -406,7 +335,6 @@ async function initSubmodules(worktreePath: string, options: Pick<CreateWorktree
   }
 }
 
-/** The checkout's own progress lines, `Updating files:  49% (1470/3000)`, as a stage update. */
 function checkoutProgress(onStage: CreateWorktreeOptions['onStage']): (line: string) => void {
   return (line) => {
     const percent = progressPercent(line)
@@ -419,10 +347,6 @@ export async function createWorktree(
   baseBranch?: string,
   options: CreateWorktreeOptions = {},
 ): Promise<GitCheckout> {
-  // The same four intervals this function has always timed for `dev.log`. When
-  // it is called inside a turn's dispatch they are also spans, so a slow
-  // dispatch names the git command that cost the time instead of one opaque
-  // setup bar. Outside one, every call below is a pass-through.
   const startedAt = Date.now()
   throwIfAborted(options.signal)
   const targetBranchStartedAt = Date.now()
@@ -449,12 +373,8 @@ export async function createWorktree(
     throwIfAborted(options.signal)
     throw new Error(`Cannot create a worktree: ${startPoint} has no commit. Create an initial commit or select an existing branch.`, { cause: error })
   }
-  // The project's naming, else the person's. A name that cannot be generated
-  // keeps the temporary one, and any name gets a suffix when it is taken: a
-  // static or custom template does not always hold a unique id.
   const [namer, checkoutConfig] = await Promise.all([
     resolveWorktreeBranchNamer(projectPath, options.naming),
-    // Parallel checkout, one worker for each core, unless the person set their own.
     runAsync('git', ['config', '--get', 'checkout.workers'], projectPath).then(() => [], () => ['-c', 'checkout.workers=0']),
   ])
   const branch = await worktreeBranch(projectPath, options, namer)
@@ -462,14 +382,10 @@ export async function createWorktree(
 
   log.info('worktree_creating', { branch, worktreePath, startPoint })
   const checkoutStartedAt = Date.now()
-  // Reserving the branch is atomic: a collision fails before we own anything.
   throwIfAborted(options.signal)
-  // Do not cancel the atomic reservation: observe its outcome before rollback.
-  // A named new branch is reserved the same way, so a name that is taken fails here.
   if (!named?.exists) await runAsync('git', ['branch', branch, startCommit], projectPath)
   let branchCommit = startCommit
   try {
-    // The rename from the title uses this naming, whatever either setting says by then.
     if (!named) {
       await captureWorktreeBranchNaming(projectPath, branch, namer.naming)
         .catch((error) => log.warn('worktree_naming_capture_failed', { branch, error: String(error) }))
@@ -487,8 +403,6 @@ export async function createWorktree(
         fn: 'runAsync',
         file: 'worktree-manager.ts',
       },
-      // No deadline: a large checkout or a slow post-checkout hook can take
-      // minutes. Stop still cancels it through the signal.
       () => runStreamed(checkoutArgs, projectPath, {
         signal: options.signal,
         timeout: 0,
@@ -497,8 +411,6 @@ export async function createWorktree(
       }),
     )
     const checkoutMs = Date.now() - checkoutStartedAt
-    // The base moved while the checkout ran. The new branch has no work yet,
-    // so it moves too; only the changed files are written.
     const refreshStartedAt = Date.now()
     if (refresh && await refresh) {
       const latestCommit = await runAsync('git', ['rev-parse', '--verify', `${startPoint}^{commit}`], projectPath, { signal: options.signal })
@@ -551,13 +463,11 @@ export async function createWorktree(
     throwIfAborted(options.signal)
     return { branch, targetBranch, worktreePath, repoRoot: projectPath }
   } catch (error) {
-    // This attempt owns the reserved branch. Never remove an unrelated path.
     try {
       const owned = listProjectWorktrees(projectPath).find((entry) =>
         entry.branch === branch && existsSync(worktreePath) && realpathSync(entry.path) === realpathSync(worktreePath),
       )
       if (owned) await runAsync('git', ['worktree', 'remove', '--force', worktreePath], projectPath)
-      // An existing branch was never this attempt's to delete.
       if (!named?.exists && !listProjectWorktrees(projectPath).some((entry) => entry.branch === branch)) {
         await runAsync('git', ['update-ref', '-d', `refs/heads/${branch}`, branchCommit], projectPath)
       }
@@ -568,8 +478,6 @@ export async function createWorktree(
   }
 }
 
-/** Where a new worktree's branch starts. An existing branch is checked out as
- *  it is: it has no start point to fetch. */
 function worktreeStartPoint(projectPath: string, targetBranch: string, options: CreateWorktreeOptions): Promise<WorktreeStartPoint> {
   if (options.branch?.exists) return Promise.resolve({ startPoint: options.branch.name })
   return dispatchStep<WorktreeStartPoint>(
@@ -583,7 +491,6 @@ function worktreeStartPoint(projectPath: string, targetBranch: string, options: 
   )
 }
 
-/** The new worktree's branch: the one the caller names, else a free name the naming makes. */
 async function worktreeBranch(projectPath: string, options: CreateWorktreeOptions, namer: Awaited<ReturnType<typeof resolveWorktreeBranchNamer>>): Promise<string> {
   if (options.branch) return options.branch.name
   const branchId = randomBytes(4).toString('hex')
@@ -591,26 +498,15 @@ async function worktreeBranch(projectPath: string, options: CreateWorktreeOption
   return availableBranchName(projectPath, generatedBranch ?? initialWorktreeBranchName(namer, branchId))
 }
 
-/**
- * The first of `branch`, `branch-2`, `branch-3`… that git can create. A ref is
- * a file, so a branch also blocks every name below it: with a branch `solus`,
- * no `solus/<x>` can exist. Then the name is flattened to `solus-<x>`.
- */
 async function availableBranchName(cwd: string, branch: string): Promise<string> {
   return freeBranchName(await localBranchNames(cwd), branch)
 }
 
-/** The local branches of a repository. */
 export async function localBranchNames(cwd: string): Promise<string[]> {
-  // Full refnames: `:short` turns ambiguous names into `heads/<name>`.
   return (await runAsync('git', ['for-each-ref', '--format=%(refname)', 'refs/heads/'], cwd))
     .split('\n').filter(Boolean).map((ref) => ref.slice('refs/heads/'.length))
 }
 
-/**
- * `availableBranchName` against a given list of branches. A task folder gives
- * the branches of all its repositories, so one name is free in each of them.
- */
 export function freeBranchName(branches: readonly string[], branch: string): string {
   const blocks = (existing: string, candidate: string) =>
     existing === candidate || existing.startsWith(`${candidate}/`) || candidate.startsWith(`${existing}/`)
@@ -622,11 +518,6 @@ export function freeBranchName(branches: readonly string[], branch: string): str
   throw new Error(`No free branch name for ${branch}`)
 }
 
-/**
- * Give a worktree's temporary branch its generated name. Returns the new
- * branch, or null when the branch is no longer the worktree's temporary one:
- * someone switched, renamed, or pushed it, and that choice wins.
- */
 export async function renameWorktreeBranch(
   worktreePath: string,
   temporaryBranch: string,
@@ -646,8 +537,6 @@ export async function renameWorktreeBranch(
   return branch
 }
 
-/** Returns how many files were copied — the one fact that explains why this
- *  step took the time it did. */
 async function copyIncludedWorktreeFiles(
   projectPath: string,
   worktreePath: string,
@@ -670,8 +559,6 @@ async function copyIncludedWorktreeFiles(
   return copied
 }
 
-/** A full unified diff can be enormous; cap the buffer and treat an oversized diff
- *  as empty (status + --stat still inform the message) rather than throwing. */
 async function safeCommitDiff(args: string[], cwd: string): Promise<string> {
   try {
     return await runAsync('git', args, cwd, { maxBuffer: MAX_COMMIT_DIFF_BYTES })
@@ -704,10 +591,6 @@ export async function buildCommitMessagePrompt(cwd: string): Promise<string> {
   ].join('\n')
 }
 
-/** Removing a new `.gitignore` shows the files it hid, so one `git clean` pass
- *  is not enough. A chain of them needs one pass for each. Reads the untracked
- *  list, not the output of `git clean`, which also names what it skips. False
- *  when files still change after the last pass. */
 async function cleanUntrackedFiles(cwd: string): Promise<boolean> {
   const untrackedFiles = () => runAsync('git', ['ls-files', '--others', '--exclude-standard'], cwd)
   let before = await untrackedFiles()
@@ -720,9 +603,6 @@ async function cleanUntrackedFiles(cwd: string): Promise<boolean> {
   return false
 }
 
-/** Throw away everything uncommitted: tracked files back to HEAD, untracked
- *  files removed. `clean` stays off `-x` so ignored build output and installed
- *  dependencies survive — this discards work, not the checkout. */
 export async function discardChanges(
   gitContext: GitCheckout,
   workingDirectory: string,
@@ -778,24 +658,13 @@ function existingPrKey(branch: string, cwd: string) {
   return `${currentIdentity('a pull request lookup').cacheKey}\0${cwd}\0${branch}`
 }
 
-/** A header can show a known PR without starting or waiting for a network call. */
 export function cachedExistingPR(branch: string, cwd: string): string | undefined {
   const cached = existingPrCache.get(existingPrKey(branch, cwd))
   return cached && Date.now() - cached.at < EXISTING_PR_TTL_MS ? cached.resolved : undefined
 }
 
-/**
- * Which pull request this branch has, if any.
- *
- * Asked of the provider rather than of `gh` directly: the provider answers
- * through the same API with the first credential that can see the repository,
- * including the gh credential, so this is one question with one answer instead
- * of a third implementation beside the index and the task's own links.
- */
 async function queryExistingPR(branch: string, cwd: string): Promise<string | null> {
   try {
-    // The provider registry stays lazy: it pulls in every code-host client and
-    // only a branch that already has a pull request needs one.
     const { codeHostFor, pullRequestForHead, pushHeadFor } = await import('../prs/code-host')
     const host = await codeHostFor(cwd)
     if (!host) return null
@@ -805,10 +674,6 @@ async function queryExistingPR(branch: string, cwd: string): Promise<string | nu
   }
 }
 
-/** Pull request discovery is a network call used by detailed status consumers. TTL-cache
- *  the result per (cwd, branch, acting identity) for both hits and misses, and share
- *  the in-flight promise so multiple visible clients of one person collapse to a
- *  single read. Another person asks with their own connection (plans/019). */
 export function getExistingPR(branch: string, cwd: string, bypassCache = false): Promise<string | null> {
   const key = existingPrKey(branch, cwd)
   if (bypassCache) existingPrCache.delete(key)
@@ -828,7 +693,6 @@ export async function restoreWorktree(worktreePath: string): Promise<GitCheckout
     const branch = await getWorkingBranch(worktreePath)
     if (!branch) return null
 
-    // The path of a worktree in a task folder does not name its repository: Git does.
     const projectPath = isTaskFolderPath(worktreePath)
       ? path.dirname(gitOutputPath(worktreePath, await runAsync('git', ['rev-parse', '--git-common-dir'], worktreePath)))
       : worktreeProjectRoot(worktreePath)
@@ -841,16 +705,8 @@ export async function restoreWorktree(worktreePath: string): Promise<GitCheckout
   }
 }
 
-/** Make a Solus worktree again after its folder was deleted, so the session's
- *  next turn starts instead of failing. A branch that still exists comes back
- *  with its commits. A deleted branch that was pushed comes back from its
- *  cached `origin` tip and tracks it. Otherwise it is made again from the
- *  branch the project folder is on now, the cached remote default branch, or
- *  a detached HEAD; its earlier commits are not restored. The error names the
- *  branch and path, not git's output, which goes to the log. */
 export async function recreateMissingWorktree(checkout: GitCheckout): Promise<GitCheckout> {
   const { repoRoot, branch, worktreePath } = checkout
-  // A task folder puts back its own worktrees (`restoreTaskFolder`): this function makes only a worktree inside its repository.
   if (!worktreePath || !branch || !isSolusWorktreePath(worktreePath) || isTaskFolderPath(worktreePath) || !existsSync(repoRoot)) {
     throw new Error(`The working directory ${worktreePath ?? repoRoot} no longer exists. Its worktree was probably removed; start a new session.`)
   }
@@ -858,32 +714,30 @@ export async function recreateMissingWorktree(checkout: GitCheckout): Promise<Gi
   return checkout
 }
 
-/**
- * The checkout of `recreateMissingWorktree`, for a caller that already knows
- * that `worktreePath` is a place of its own: a worktree of a task folder is
- * not inside its repository.
- */
 export async function checkOutMissingWorktree(repoRoot: string, branch: string, worktreePath: string): Promise<void> {
-  const gitOrFail = (args: string[]) => runAsync('git', args, repoRoot).catch((error: Error) => {
+  const recreateFailed = (error: Error): never => {
     log.error('worktree_recreate_failed', { worktreePath, branch, error: error.message })
     throw new Error(`Could not recreate the worktree for branch '${branch}' at ${worktreePath}.`)
-  })
+  }
+  const gitOrFail = (args: string[]) => runAsync('git', args, repoRoot).catch(recreateFailed)
   const refExists = (ref: string) => runAsync('git', ['show-ref', '--verify', '--quiet', ref], repoRoot)
     .then(() => true, () => false)
   await gitOrFail(['worktree', 'prune'])
   let baseRef: string | null = null
   if (await refExists(`refs/heads/${branch}`)) {
     await gitOrFail(['worktree', 'add', worktreePath, branch])
-  } else if (await refExists(`refs/remotes/origin/${branch}`)) {
-    baseRef = `refs/remotes/origin/${branch}`
-    await gitOrFail(['worktree', 'add', '--track', '-b', branch, worktreePath, baseRef])
   } else {
-    const currentBranch = await getWorkingBranch(repoRoot)
-    const remoteDefault = currentBranch
-      ? null
-      : await runAsync('git', ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], repoRoot).catch(() => null)
-    baseRef = currentBranch ? `refs/heads/${currentBranch}` : remoteDefault || 'HEAD'
-    await gitOrFail(['worktree', 'add', '--no-track', '-b', branch, worktreePath, baseRef])
+    baseRef = await findPublishedWorktreeRef(repoRoot, branch).catch(recreateFailed)
+    if (baseRef) {
+      await gitOrFail(['worktree', 'add', '--track', '-b', branch, worktreePath, baseRef])
+    } else {
+      const currentBranch = await getWorkingBranch(repoRoot)
+      const remoteDefault = currentBranch
+        ? null
+        : await runAsync('git', ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'], repoRoot).catch(() => null)
+      baseRef = currentBranch ? `refs/heads/${currentBranch}` : remoteDefault || 'HEAD'
+      await gitOrFail(['worktree', 'add', '--no-track', '-b', branch, worktreePath, baseRef])
+    }
   }
   log.info('worktree_recreated', { worktreePath, branch, baseRef })
 }
@@ -908,12 +762,6 @@ export function listBranches(projectPath: string, options: { remoteOnly?: boolea
   }
 }
 
-/**
- * Every branch, most recently active first. A branch is active when it gets a
- * commit or when this checkout moves onto it, so a branch you only looked at
- * still rises. A remote branch with a local twin is one entry. A local branch
- * says whether this checkout is on it, or which other worktree has it.
- */
 export async function listBranchRefs(projectPath: string, options: { remoteOnly?: boolean } = {}): Promise<BranchRef[]> {
   const [refsOutput, reflogOutput] = await Promise.all([
     runAsync('git', ['for-each-ref', '--format=%(refname)%09%(committerdate:unix)%09%(symref)%09%(HEAD)%09%(worktreepath)', 'refs/heads', 'refs/remotes'], projectPath).catch(() => ''),
@@ -922,14 +770,12 @@ export async function listBranchRefs(projectPath: string, options: { remoteOnly?
   const byName = new Map<string, BranchRef>()
   let defaultBranch: string | null = null
   for (const line of refsOutput.split('\n').filter(Boolean)) {
-    // The worktree path is last: a path may hold a tab.
     const [ref, seconds, symref, head, ...worktreePathParts] = line.split('\t')
     const activeAt = Number(seconds) * 1000 || 0
     if (ref.startsWith('refs/heads/')) {
       if (options.remoteOnly) continue
       const name = ref.slice('refs/heads/'.length)
       const known = byName.get(name)
-      // `%(HEAD)` marks the branch of the worktree git runs in.
       const current = head === '*'
       const entry: BranchRef = { name, activeAt: Math.max(activeAt, known?.activeAt ?? 0), remoteOnly: false, isDefault: false, current }
       const worktreePath = worktreePathParts.join('\t')
@@ -948,7 +794,6 @@ export async function listBranchRefs(projectPath: string, options: { remoteOnly?
     if (known) known.activeAt = Math.max(known.activeAt, activeAt)
     else byName.set(name, { name, activeAt, remoteOnly: true, isDefault: false, current: false })
   }
-  // `HEAD@{<seconds>}\tcheckout: moving from <a> to <b>`
   for (const line of reflogOutput.split('\n')) {
     const match = /^HEAD@\{(\d+)\}\tcheckout: moving from .+ to (.+)$/.exec(line)
     const entry = match && byName.get(match[2])
@@ -961,13 +806,9 @@ export async function listBranchRefs(projectPath: string, options: { remoteOnly?
 
 export interface PrWorktree {
   worktreePath: string
-  /** The PR head branch for same-repository PRs; a local review branch for forks. */
   branch: string
-  /** merge-base(base, head) — diff base + companion episode base. */
   baseSha: string
-  /** PR head commit now checked out — the comment anchor. */
   headSha: string
-  /** Whether an existing deterministic PR checkout supplied the result. */
   reused: boolean
 }
 
@@ -976,15 +817,6 @@ export interface PrCheckoutSource {
   isFork: boolean
 }
 
-/**
- * Fetch a PR's head and report the merge-base the diff/companion anchor to.
- * Same-repository PRs use their real head branch so agent commits update the PR
- * instead of creating a parallel `solus/pr-N` branch. If that branch is already
- * checked out, that checkout is the source of truth and is reused. Fork PRs stay
- * on a local review-only branch because the current repository cannot own their
- * contributor branch. Clean reused checkouts are fast-forwarded. Dirty or
- * locally advanced checkouts are reused as-is and skip synchronization.
- */
 export async function fetchAndCheckoutPr(
   projectPath: string,
   prNumber: number,
@@ -997,10 +829,6 @@ export async function fetchAndCheckoutPr(
   const worktrees = listProjectWorktrees(projectPath)
   const existing = worktrees.find((worktree) => worktree.branch === branch)
     ?? worktrees.find((worktree) => worktree.path === worktreePath)
-  // A previous or concurrent open may have already created the checkout without
-  // it appearing in `git worktree list` yet. The PR path is deterministic, so an
-  // existing directory is already the requested outcome; do not fail by trying
-  // to add the same worktree again.
   const existingWorktreePath = existing?.path ?? (existsSync(worktreePath) ? worktreePath : null)
   let resolvedBranch = branch
   let syncSkipped = false
@@ -1010,8 +838,6 @@ export async function fetchAndCheckoutPr(
     const existingBranch = await getWorkingBranch(existingWorktreePath)
     const existingHead = await runAsync('git', ['rev-parse', 'HEAD'], existingWorktreePath)
     resolvedBranch = existingBranch ?? branch
-    // The checkout is the user's source of truth once it contains work. Do not
-    // block Ask Solus and do not mutate it merely to match the remote PR head.
     if (status) {
       syncSkipped = true
     } else if (existingBranch !== branch) {
@@ -1067,8 +893,6 @@ export async function fetchAndCheckoutPr(
         await runAsync('git', ['worktree', 'add', '-b', branch, worktreePath, 'FETCH_HEAD'], projectPath)
       }
     } catch (error) {
-      // Another open can win between the existence check and `worktree add`.
-      // Once the deterministic path exists, creation has reached the desired state.
       if (!existsSync(worktreePath)) throw error
     }
     await copyIncludedWorktreeFiles(projectPath, worktreePath)
@@ -1082,10 +906,6 @@ export async function fetchAndCheckoutPr(
 
   let baseSha = source.diffBaseSha
   if (baseSha) {
-    // The provider's diff base is exact, and also valid where local history
-    // cannot establish the divergence point: a single-branch clone, or a shallow
-    // one a developer made. Only a repository that is already shallow is kept
-    // shallow; a full-history clone is never given a shallow boundary.
     if (!await gitCommitExists(projectPath, baseSha)) {
       const isShallow = await runAsync('git', ['rev-parse', '--is-shallow-repository'], projectPath) === 'true'
       await runAsync('git', ['fetch', ...(isShallow ? ['--depth=1'] : []), 'origin', baseSha], projectPath)
@@ -1093,7 +913,6 @@ export async function fetchAndCheckoutPr(
     baseSha = await runAsync('git', ['rev-parse', '--verify', `${baseSha}^{commit}`], projectPath)
   } else {
     await runAsync('git', ['fetch', 'origin', baseRef], projectPath).catch(() => {})
-    // Without a base the review would compare the head with itself and show no changes.
     baseSha = await runAsync('git', ['merge-base', headSha, `origin/${baseRef}`], projectPath).catch((error) => {
       throw new Error(`Could not find where PR #${prNumber} branches from ${baseRef}. ${error instanceof Error ? error.message : String(error)}`)
     })
@@ -1102,7 +921,6 @@ export async function fetchAndCheckoutPr(
   return { worktreePath: resolvedWorktreePath, branch: resolvedBranch, baseSha, headSha, reused: !!existingWorktreePath }
 }
 
-/** One entry of `git worktree list --porcelain`. `branch` is null for a detached HEAD. */
 export interface ListedWorktree {
   path: string
   branch: string | null
@@ -1135,7 +953,7 @@ export function listProjectWorktrees(projectPath: string): WorktreeEntry[] {
       .filter((e): e is ListedWorktree & { branch: string } => !e.isBare && !!e.branch && existsSync(e.path))
       .map(e => {
         let lastModified: number | undefined
-        try { lastModified = statSync(e.path).mtimeMs } catch { /* ignore */ }
+        try { lastModified = statSync(e.path).mtimeMs } catch {  }
         return { path: e.path, branch: e.branch, lastModified }
       })
       .sort((a, b) => (b.lastModified ?? 0) - (a.lastModified ?? 0))

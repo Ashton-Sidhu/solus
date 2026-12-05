@@ -21,7 +21,6 @@ import { SettingsSwitchRow } from "../../components/SettingsSwitchRow";
 interface FontChoice<Id extends string> {
   readonly id: Id;
   readonly label: string;
-  /** A typeface name, or a message for detail copy. */
   readonly detail?: string;
 }
 

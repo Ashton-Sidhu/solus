@@ -9,7 +9,6 @@ export type ClaudeToolResultContent = string | readonly ClaudeToolResultTextBloc
 export function claudeToolResultText(content: ClaudeToolResultContent): string {
   if (!content) return ''
   if (!Array.isArray(content)) return content
-  // An image block has no text; its picture goes to the asset store instead.
   return content
     .flatMap((block) => block.text === undefined ? [] : [block.text])
     .join('\n')
@@ -25,7 +24,6 @@ export function parseClaudeTaskNotification(
   return toolUseId && result ? { toolUseId, result, ...(taskId && { taskId }) } : null
 }
 
-/** Claude keeps the task id when it resumes a child under a new tool call. */
 export function routeClaudeTaskReplies(rows: SessionLoadMessage[]): SessionLoadMessage[] {
   const launches = new Set<string>()
   const owners = new Map<string, string>()

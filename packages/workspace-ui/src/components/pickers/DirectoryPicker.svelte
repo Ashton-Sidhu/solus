@@ -21,7 +21,7 @@
   import DirectoryPathBar from "./DirectoryPathBar.svelte";
   import DirectoryPickerMenu from "./DirectoryPickerMenu.svelte";
   import DirectoryPlaces from "./DirectoryPlaces.svelte";
-  import { placesFor, type Place } from "./lib/picker-places";
+  import { memberPlacesFor, placesFor, type Place } from "./lib/picker-places";
   import { DirectoryEdits } from "./lib/directory-edits.svelte";
   import { BrowseHistory } from "./lib/browse-history.svelte";
   import { entryCountLabel, entryKindLabel } from "./lib/entry-kind";
@@ -63,24 +63,10 @@
     initialPath?: string;
     title?: string;
     actionLabel?: string;
-    /**
-     * Present ⇒ the picker saves a file rather than choosing a folder: the
-     * footer gains an editable name seeded with this, and `onSelect` receives
-     * the full file path instead of the directory.
-     */
     fileName?: string;
-    /** RPC surface of the host being browsed. */
     api: HostApi;
-    /** Shown as a chip when browsing a host other than the active server. */
     hostLabel?: string;
-    /** The browsed host; keys the shared project store. */
     serverId: string;
-    /**
-     * Present ⇒ the picker chooses an entry rather than a folder: entries it
-     * accepts are listed (files too) and chosen on click instead of opened,
-     * and only such an entry can be committed. An `.app` bundle is a folder,
-     * so it must be chosen here, not browsed into.
-     */
     chooses?: (entry: DirectoryEntry) => boolean;
   }
 
@@ -100,45 +86,29 @@
 
   const layer = getPopoverLayer();
 
-  /** The typed path says which folder is listed and what filters it. */
   let path = $state("");
   let relativeAnchor = $state("");
   let hostPlatform = $state<BrowsePathPlatform>("posix");
   let hostReady = $state(false);
   let entries = $state<DirectoryEntry[]>([]);
-  /** Host-resolved absolute form of `directoryPath`, with `~` already expanded. */
   let resolvedDirectory = $state("");
-  /** Host-resolved parent, needed to walk above aliases such as `~`. */
   let resolvedParentDirectory = $state<string | null>(null);
   let loading = $state(false);
-  /**
-   * No folder is listed yet: the host is still read on open, or a folder is
-   * loading. Before the host is read the list is not empty, only unknown.
-   */
   const isLoadingFolder = $derived(!hostReady || loading);
-  /**
-   * A folder has been listed since the picker opened. A move to the next
-   * folder keeps this listing on screen until that one answers, which is
-   * nearly always at once: blanking the list for each move made it stutter.
-   * Only the first listing has nothing to keep, and shows the placeholder.
-   */
   let hasListing = $state(false);
   let loadError = $state<string | null>(null);
   let creating = $state(false);
   let reloadVersion = $state(0);
-  /** The selected row: a click or an arrow key puts it here, and the footer action takes it. */
   let highlightedIndex = $state(-1);
   let showHidden = $state(false);
   let sidebarLocations = $state<Place[]>([]);
-  /** File mode only: the name being saved, edited independently of the folder. */
+  let sidebarMembers = $state<Place[]>([]);
   let nameDraft = $state("");
   let popoverEl: HTMLDivElement | null = $state(null);
   const resizable = new ResizableModal("directory-picker");
   let pathInputEl: HTMLInputElement | HTMLTextAreaElement | null = $state(null);
   let listHeight = $state(0);
-  /** Where a right-click or long-press opened the menu; `entry` null means the folder itself. */
   let contextMenu = $state<{ x: number; y: number; entry: DirectoryEntry | null } | null>(null);
-  /** The entry a finished edit left behind, highlighted once the reload lands. */
   let pendingHighlightPath: string | null = null;
   const history = new BrowseHistory();
 
@@ -149,7 +119,6 @@
     siblingNames: () => entries.map((entry) => entry.name),
     onChanged: (landedPath) => {
       pendingHighlightPath = landedPath;
-      // Clear the filter so the new or renamed folder is in view.
       path = directoryPath;
       reloadVersion++;
     },
@@ -157,9 +126,7 @@
 
   const directoryPath = $derived(browseDirectoryPath(path, hostPlatform));
   const leaf = $derived(browseLeafSegment(path, hostPlatform));
-  /** The directory shown as crumbs; the leaf stays editable text beside them. */
   const crumbs = $derived(breadcrumbTrail(path, hostPlatform));
-  /** The rows of the list: the folders, and the files `chooses` accepts. */
   const rows = $derived.by(() => {
     const prefix = leaf.toLowerCase();
     const revealHidden = showHidden || leaf.startsWith(".");
@@ -184,14 +151,9 @@
     leaf ? (rows.find((e) => e.name === leaf) ?? null) : null,
   );
   const savingFile = $derived(fileName !== undefined);
-  /**
-   * The selected row, when the footer action takes it in place of the folder
-   * being listed. A file is saved into the listed folder, so a save has none.
-   */
   const selectedTarget = $derived(
     highlightedRow && !savingFile && (!chooses || chooses(highlightedRow)) ? highlightedRow : null,
   );
-  /** The path the footer action commits — always host-absolute so the tab's host can act on it. */
   const resolvedPath = $derived.by(() => {
     if (selectedTarget) return selectedTarget.path;
     if (chooses) return exactEntry && chooses(exactEntry) ? exactEntry.path : "";
@@ -199,7 +161,6 @@
     if (!leaf) return resolvedDirectory;
     return exactEntry?.path ?? joinBrowsePath(resolvedDirectory, leaf, hostPlatform);
   });
-  /** A path with no matching folder is created on submit instead of rejected. */
   const willCreate = $derived(
     !chooses &&
       !selectedTarget &&
@@ -207,16 +168,10 @@
       path.trim().length > 0 &&
       (leaf ? exactEntry === null : !!loadError),
   );
-  /** A name of only whitespace, or with separators in it, is not a file name. */
   const trimmedName = $derived(nameDraft.trim());
   const nameIsValid = $derived(
     trimmedName.length > 0 && !trimmedName.includes("/") && !trimmedName.includes("\\"),
   );
-  /**
-   * Only decidable while the browsed folder *is* the target — a name typed into
-   * the filter points at a folder whose contents were never listed. The label
-   * stays "Save" there, which is never a lie, just less specific.
-   */
   const willReplace = $derived(
     savingFile && !leaf && entries.some((e) => !e.isDir && e.name === trimmedName),
   );
@@ -227,15 +182,12 @@
   });
   const targetName = $derived(inferFolderName(resolvedPath || path, hostPlatform));
 
-  // The name belongs to the file the caller asked to save, so re-opening the
-  // picker on a different target starts from that target's name.
   $effect(() => {
     if (!open) return;
     nameDraft = fileName ?? "";
   });
 
   const shouldAutofocus = $derived(!runtime.shouldSuppressFocus);
-  /** Must track DirectoryRow's height — the virtual list positions on this number. */
   const rowHeight = 36;
   const activeDescendant = $derived(
     highlightedRow ? `directory-option-${highlightedIndex}` : undefined,
@@ -244,8 +196,6 @@
     projectsStore.recentProjectsFor(serverId),
   );
 
-  // The file manager opens on the browsed host's own screen, so only a local
-  // connection is offered it.
   const fileManager = $derived(
     hosts.get(serverId)?.me.may("host.local.window") ? hosts.get(serverId)?.capabilityRecord?.fileManager : undefined,
   );
@@ -269,20 +219,17 @@
     highlightedIndex = -1;
     loadError = null;
     sidebarLocations = [];
+    sidebarMembers = [];
     contextMenu = null;
     edits.cancel();
 
     blurActiveTextInputOnMobile();
 
-    // Focus the filter now, not after the host load resolves: on a remote host
-    // that round-trip is slow, and the dialog that handed off focus has already
-    // unmounted, so keystrokes would fall on the body until the load lands.
     if (shouldAutofocus) requestAnimationFrame(() => pathInputEl?.focus());
 
     const recents = projectsStore.loadRecentProjects(serverId);
     const browsedHost = hosts.get(serverId);
     void Promise.all([
-      // The projects folder may have moved since the host's record was read.
       browsedHost?.refresh("capabilities").then(() => browsedHost.capabilityRecord ?? null).catch(() => null) ?? null,
       browseApi.listDirectory("~", true).catch(() => null),
       recents.catch(() => []),
@@ -291,6 +238,7 @@
       hostPlatform = browsePathPlatform(capabilities?.platform, initialPath);
 
       sidebarLocations = placesFor(hostPlatform, capabilities, home);
+      sidebarMembers = memberPlacesFor(hostPlatform, capabilities);
 
       const seed = initialPath || capabilities?.projectsBaseDirectory || "~";
       relativeAnchor = isRootedPath(seed, hostPlatform)
@@ -306,8 +254,6 @@
     };
   });
 
-  // Keyed on the directory only: typing a leaf name filters the loaded entries
-  // in place and never re-fetches.
   $effect(() => {
     if (!open || !hostReady || !directoryPath) return;
     const request = resolveRelativePath(directoryPath, relativeAnchor, hostPlatform);
@@ -320,8 +266,6 @@
     resolvedParentDirectory = null;
     edits.cancel();
     browseApi
-      // Annotated: which folders are checkouts and which Solus already knows is
-      // exactly what you can't tell by name on a machine you've never used.
       .listDirectory(request, true, true)
       .then((result) => {
         if (cancelled) return;
@@ -347,13 +291,8 @@
     };
   });
 
-  /** Lists a folder without a history entry: Back and Forward move inside the history. */
   function showFolder(next: string) {
     highlightedIndex = -1;
-    // A touch user can tap a folder and the footer action before the reactive
-    // directory load starts. Block submission now, or the action can commit
-    // the previously resolved parent while the path already names its child.
-    // The same folder starts no load, so nothing would clear the flag.
     if (browseDirectoryPath(next, hostPlatform) !== directoryPath) loading = true;
     path = next;
     focusFilter();
@@ -374,10 +313,8 @@
     if (following) showFolder(following);
   }
 
-  /** Typing extends the folder the crumbs point at — unless it carries its own root. */
   function setLeaf(next: string) {
     highlightedIndex = -1;
-    // A bare "~" is a root, not a name: land in home instead of filtering for it.
     if (next === "~") path = ensureDirectoryPath("~", hostPlatform);
     else path = isRootedPath(next, hostPlatform) ? next : `${directoryPath}${next}`;
     history.visit(browseDirectoryPath(path, hostPlatform));
@@ -390,13 +327,11 @@
     if (parent) navigateTo(ensureDirectoryPath(parent, hostPlatform));
   }
 
-  /** Opens a row: a folder is listed, and an entry being chosen is the answer. */
   function openRow(row: DirectoryEntry) {
     if (chooses?.(row)) onSelect(row.path);
     else navigateTo(appendPathSegment(path, row.name, hostPlatform));
   }
 
-  /** In file mode the chosen folder is only half the answer; the name is the rest. */
   function commit(directory: string) {
     onSelect(savingFile ? joinBrowsePath(directory, trimmedName, hostPlatform) : directory);
   }
@@ -433,7 +368,6 @@
     if (shouldAutofocus) requestAnimationFrame(() => pathInputEl?.focus());
   }
 
-  /** A filter that names no folder yet is most likely the name to create. */
   function startNewFolder() {
     contextMenu = null;
     edits.startCreate(willCreate ? leaf : "");
@@ -444,7 +378,6 @@
     contextMenu = { x: event.clientX, y: event.clientY, entry: rows[index] };
   }
 
-  /** Shift+F10 or the menu key: the keyboard's right-click, on the highlighted row. */
   function openMenuFromKeyboard() {
     const rect = document.getElementById(`directory-option-${highlightedIndex}`)?.getBoundingClientRect();
     const anchor = rect ?? pathInputEl?.getBoundingClientRect();
@@ -457,8 +390,6 @@
     toasts.success("Path copied", { description: abbreviateHome(target) });
   }
 
-  // Keep Tab focus cycling inside the dialog so keyboard users can't fall
-  // through to the page behind the backdrop.
   function trapFocus(e: KeyboardEvent) {
     if (!popoverEl) return;
     const focusable = Array.from(
@@ -484,13 +415,11 @@
     }
   }
 
-  /** Back, forward, new folder, rename, trash, and the menu key. True when `e` was one of them. */
   function runFolderShortcut(e: KeyboardEvent): boolean {
     if (eventMatches(e, { code: "BracketLeft", mod: true })) goBack();
     else if (eventMatches(e, { code: "BracketRight", mod: true })) goForward();
     else if (eventMatches(e, { code: "KeyN", alt: true })) startNewFolder();
     else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) openMenuFromKeyboard();
-    // Only on a highlighted folder: otherwise ⌘⌫ is still line-delete in the filter.
     else if (!highlightedRow) return false;
     else if (e.key === "F2") edits.startRename(highlightedRow);
     else if (eventMatches(e, { code: "Backspace", mod: true })) edits.startTrash(highlightedRow);
@@ -538,27 +467,22 @@
     }
 
     if (e.key === "ArrowRight") {
-      // Opens a folder; an entry being chosen has nothing to open.
       if (!highlightedRow || chooses?.(highlightedRow)) return;
       e.preventDefault();
       openRow(highlightedRow);
       return;
     }
 
-    // ← / Backspace walk the tree only at a directory boundary; mid-name they
-    // are ordinary text editing on the path input.
     if ((e.key === "ArrowLeft" || e.key === "Backspace") && hasTrailingSeparator(path, hostPlatform)) {
       e.preventDefault();
       navigateUp();
     }
   }
 
-  // A modal: shortcuts behind it stay quiet while it is open.
   useScope("modal-dialog", { exclusive: true, pre: true, active: () => open });
 </script>
 
 {#if open && layer.el}
-  <!-- Pickers centre in the app window. -->
   <div
     use:portal={layer.el}
     class="fixed inset-0 z-[200] flex items-center justify-center overflow-hidden overscroll-contain"
@@ -566,10 +490,6 @@
     onmousedown={handleBackdropMousedown}
     transition:fade={{ duration: 120 }}
   >
-    <!-- The blur is an empty layer behind the dialog, not the dialog's parent.
-         When the blurred element contains the dialog, each frame of the
-         scrolling list redraws the blur of the whole window, and on macOS the
-         window flashes. Clicks pass through to the backdrop handler above. -->
     <div class="pointer-events-none absolute inset-0 modal-backdrop" aria-hidden="true"></div>
     <div
       bind:this={popoverEl}
@@ -586,12 +506,9 @@
       onkeydown={handleKeyDown}
       transition:fly={{ y: 10, duration: 220, easing: expoOut }}
     >
-      <!-- The dialog has no rules. One surface does the separating: the places
-           sit in an inset panel that runs the full height, and the title, the
-           toolbar, the list, and the actions share the open column beside it,
-           on one left edge. -->
       <DirectoryPlaces
         locations={sidebarLocations}
+        members={sidebarMembers}
         recents={hostReady
           ? recentProjects.slice(0, 6).map((project) => ({
               label: project.folderName,
@@ -626,9 +543,6 @@
           </div>
         </header>
 
-        <!-- The toolbar of a file manager: where you are and how to move, then
-             the filter that narrows the folder being listed. The filter drops to
-             its own line when the two no longer fit side by side. -->
         <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 pb-4 pl-4 pr-5">
           <DirectoryPathBar
             {crumbs}
@@ -641,9 +555,6 @@
             onNavigate={navigateTo}
           />
 
-          <!-- A filled field, not the bordered ui/search-field: a border here
-               would be the one rule in the dialog. The input is also a combobox,
-               which that field cannot carry. -->
           <div
             class="flex h-8 min-w-0 flex-[1_1_11rem] items-center gap-2 rounded-lg bg-[var(--wash-2)] px-2.5
               transition-[background-color] duration-100 ease-in-out focus-within:bg-[var(--wash-3)]"
@@ -696,8 +607,6 @@
           <DirectoryEditStrip {edits} onSettled={focusFilter} />
         </div>
 
-        <!-- Column heads. The Branch and Kind widths, and the widths they
-             hide at, mirror DirectoryRow. -->
         <div
           class="flex h-8 shrink-0 items-center gap-4 pl-4 pr-5 text-xs text-muted-foreground select-none"
           aria-hidden="true"
@@ -786,8 +695,6 @@
               </span>
             </div>
           {:else if listHeight > 0}
-            <!-- With nothing highlighted the first row is the active one, so a
-                 new listing starts at its top. -->
             <VirtualList
               items={rows}
               height={listHeight}
@@ -804,12 +711,7 @@
           {/if}
         </div>
 
-        <!-- The actions drop what the narrow column cannot hold: first the count,
-             then the file manager button (the context menu keeps it), then the
-             New folder label (its icon stays). -->
         <footer class="flex h-16 min-w-0 shrink-0 items-center gap-2 pl-4 pr-5">
-          <!-- The same in open and save mode: making a folder is part of
-               choosing one, whatever the picker is for. -->
           <Button
             variant="ghost"
             class="-ml-2.5 shrink-0 gap-1.5 text-[0.8125rem] text-muted-foreground"
@@ -828,8 +730,6 @@
             </span>
           {/if}
           {#if savingFile}
-            <!-- The name of the file, not a filter: the crumbs above already say
-                 which folder it lands in, so this replaces the path readout. -->
             <label class="flex min-w-0 flex-1 items-center gap-2">
               <span class="shrink-0 text-xs text-muted-foreground">Name</span>
               <Input
@@ -874,7 +774,6 @@
             onclick={() => void submit()}
           >
             {creating ? "Creating" : submitLabel}
-            <!-- In file mode the name is right there in the field beside it. -->
             {#if !savingFile}
               <span class="inline-block max-w-36 truncate align-bottom">“{targetName}”</span>
             {/if}
@@ -907,14 +806,10 @@
 {/if}
 
 <style>
-  /* The virtual list renders its scroller outside this component. A drag on a
-     folder list only ever means scroll. */
   .virtual-scroll :global([data-virtual-list]) {
     touch-action: pan-y;
   }
 
-  /* The last listing stays while the next folder loads. Only a slow load dims
-     it, after a moment, so a fast one changes nothing but the rows. */
   .virtual-scroll {
     transition: opacity 0.12s ease;
   }

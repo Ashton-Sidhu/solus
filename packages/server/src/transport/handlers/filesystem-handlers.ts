@@ -27,33 +27,19 @@ const log = createLogger('main', 'filesystem-handlers')
 
 const worktreeIncludeChangesSchema = z.array(z.object({ path: z.string(), included: z.boolean() }).strict()).max(500)
 
-/** The top of the checkout `cwd` is in: `.worktreeinclude` lives there, and its
- *  paths are relative to it. */
 async function checkoutRootOf(cwd: string): Promise<string> {
   const resolved = expandHome(cwd)
   return gitOutputPath(resolved, await runAsync('git', ['rev-parse', '--show-toplevel'], resolved))
 }
 
-/**
- * Filesystem browsing, registered unconditionally so a `--headless` host can
- * still be browsed from a paired client. Anything needing an Electron window
- * (the native folder dialog) stays in `file-handlers.ts`.
- */
 
-/** Browsing an unfamiliar host stays legible only while annotating stays cheap. */
 const MAX_ANNOTATED_ENTRIES = 200
 
-/** `ref: refs/heads/main` -> `main`; a detached HEAD holds a bare sha and has no branch. */
 export function branchFromGitHead(head: string): string | undefined {
   const match = /^ref:\s*refs\/heads\/(.+)$/m.exec(head.trim())
   return match ? match[1].trim() : undefined
 }
 
-/**
- * Marks which folders are checkouts and which Solus already knows, so browsing
- * a machine you've never seen isn't a list of bare names. Best-effort: an entry
- * that can't be read keeps its plain form rather than failing the listing.
- */
 async function annotateEntries(entries: DirectoryEntry[]): Promise<void> {
   const projectPaths = new Set((await listProjects().catch(() => [])).map((project) => project.path))
   await Promise.all(entries.slice(0, MAX_ANNOTATED_ENTRIES).map(async (entry) => {
@@ -63,8 +49,6 @@ async function annotateEntries(entries: DirectoryEntry[]): Promise<void> {
     const isRepo = await stat(gitPath).then(() => true).catch(() => false)
     if (!isRepo) return
     entry.isRepo = true
-    // A linked worktree's `.git` is a file pointing elsewhere; only a real
-    // checkout has a HEAD to read here, and a missing branch is not an error.
     const head = await readFile(join(gitPath, 'HEAD'), 'utf-8').catch(() => null)
     if (head) entry.branch = branchFromGitHead(head)
   }))
@@ -152,7 +136,6 @@ function friendlyFsError(error: Error, fallback: string): string {
   return fallback
 }
 
-/** Bun on Windows writes zero bytes to a folder with no error, so a folder is refused here. */
 async function writeFileNotFolder(target: string, payload: Buffer): Promise<void> {
   if ((await stat(target).catch(() => null))?.isDirectory()) {
     throw new Error(`EISDIR: illegal operation on a directory, open '${target}'`)
@@ -238,9 +221,6 @@ export function registerFilesystemHandlers(server: SolusServer): void {
     return result
   })
 
-  // Indexed (gitignore-aware) project listing, here rather than in the
-  // desktop-only file handlers: the diff heat map and file surfaces need it on
-  // a paired headless host too.
   server.register('listProjectFiles', async (args, handlerCtx) => {
     const [ctx, request] = args
     const rawRoot = projectRootForRequest(ctx, request?.cwd)
@@ -317,29 +297,19 @@ export function registerFilesystemHandlers(server: SolusServer): void {
 
   server.register('searchFiles', async (args, handlerCtx) => {
     const [query, roots] = args
-    // `roots[0]` is the working directory; the others are the session's other
-    // folders on this host. fff does not index dotfiles or dot-directories, so
-    // hidden paths are intentionally absent from results.
     for (const root of roots) assertPathInScope('searchFiles', handlerCtx.principal, root)
     const [workingDirectory] = roots
     if (!workingDirectory) return { files: [] }
 
-    // Explicit paths browse one directory, including paths outside the project.
-    // Only plain project queries may create a recursive index.
     const browsed = await browseFileMatches(query, workingDirectory)
     if (browsed) return { files: browsed }
 
-    // mixedSearch already returns relevance order. Unlike browse mode above,
-    // do not regroup directories ahead of files after the user starts typing.
     return { files: await searchFileRoots(query, roots) }
   })
 
   server.register('searchProjectContents', async (args, handlerCtx) => {
     const [ctx, request] = args
     assertPathInScope('searchProjectContents', handlerCtx.principal, ctx.session.workingDirectory)
-    // The caller's environment cwd first, which already resolves to the
-    // worktree path for an isolated session — searching the main checkout would
-    // return matches the session cannot act on. Then the session's other folders.
     const [first, ...others] = request?.roots ?? []
     const rawRoot = projectRootForRequest(ctx, first)
     if (!rawRoot) return { ok: false, error: 'No project directory is available.' } satisfies ProjectContentSearchResult
@@ -351,7 +321,6 @@ export function registerFilesystemHandlers(server: SolusServer): void {
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) } satisfies ProjectContentSearchResult
     }
-    // Another folder that is gone adds no matches.
     const otherRoots = await Promise.all(others.map(async (requested) => {
       const real = await realpath(requested).catch(() => null)
       return real && real !== root ? { requested, real } : null
@@ -370,8 +339,6 @@ export function registerFilesystemHandlers(server: SolusServer): void {
 
   server.register('writeFile', async (args) => {
     const [ctx, request] = args
-    // A host-destination write is a destination the user picked themselves in
-    // the directory picker, so it is not anchored to a project at all.
     const toHost = request?.destination === 'host'
     const rawRoot = toHost ? null : projectRootForRequest(ctx, request?.cwd)
     const requestedPath = request?.path ?? ''
@@ -410,11 +377,8 @@ export function registerFilesystemHandlers(server: SolusServer): void {
       }
     }
 
-    // A file outside the project saves where it is, like a file inside it.
     const insideRoot = root !== null && isInsideRoot(root, target)
     try {
-      // Recheck the path in case a checkout folder became an external link
-      // while the inline editor was open.
       await assertEditableCheckoutPath(root, rawRoot, resolved, request.expectedContents !== undefined)
       if (request.expectedContents !== undefined) {
         const currentContents = await readFile(target, 'utf8')
@@ -434,8 +398,6 @@ export function registerFilesystemHandlers(server: SolusServer): void {
       return {
         ok: true,
         path: target,
-        // Relative to the project it belongs to; an export has no project to be
-        // relative to, so it reports where it actually landed.
         displayPath: root && insideRoot ? relativeHostPath(root, target) || basename(target) : target,
         size: payload.byteLength,
       } satisfies WriteFileResult

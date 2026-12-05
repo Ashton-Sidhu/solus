@@ -3,15 +3,8 @@
   import type { DiffComment } from "@solus/contracts/types";
   import { Button } from "../ui/button";
 
-  // A local review note the reader has left on a line but not yet sent. Distinct
-  // from DiffThreadComment, which renders an existing GitHub conversation pulled
-  // from the host; this one is always the reader's own unsent draft. Mounted by
-  // every diff panel (session diff, PR review guide, file preview), so it is the
-  // one card shape they all share.
   interface Props {
     comment: DiffComment;
-    /** Where the note goes when it leaves: a PR review draft is posted with
-     *  the review; a session note rides along with the next prompt. */
     sendsWith?: "review" | "message";
     onEdit?: (c: DiffComment) => void;
     onDelete?: (id: string) => void;
@@ -20,9 +13,6 @@
   let { comment, sendsWith = "message", onEdit, onDelete }: Props = $props();
 </script>
 
-<!-- The same card as a posted thread (DiffThreadComment), dashed because it is
-     not sent yet. The diff's light DOM is set in the code font, so the card
-     restates the UI face. -->
 <div
   class="mx-3 my-2 rounded-xl border border-dashed border-border/70 bg-background p-3 font-[family-name:var(--solus-font-family)] text-sm text-foreground shadow-sm"
   data-diff-line="{comment.side}:{comment.endLine}"

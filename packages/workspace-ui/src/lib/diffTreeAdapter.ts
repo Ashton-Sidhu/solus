@@ -50,10 +50,6 @@ export function diffHeaderStats(files: FileDiffMetadata[]): DiffHeaderStats {
   return { files: files.length, additions, deletions }
 }
 
-/**
- * Drops a leading `/` so absolute paths don't render an empty first segment,
- * which would prefix the row with a phantom " / ".
- */
 export function toTreeDisplayPath(path: string): string {
   return path.startsWith('/') ? path.slice(1) : path
 }
@@ -83,8 +79,6 @@ export function createRowDecorationRenderer(
     const cc = commentCountByDisplay.get(context.item.path) ?? 0
     const stats = diffFileStats(file)
 
-    // ◉ tints with currentColor; the numeric counts remain plain so the row's
-    // theme tokens (selected / hover / muted) carry through cleanly.
     const parts: string[] = []
     if (cc > 0) parts.push(`◉ ${cc}`)
     if (stats.additions > 0) parts.push(`+${stats.additions}`)

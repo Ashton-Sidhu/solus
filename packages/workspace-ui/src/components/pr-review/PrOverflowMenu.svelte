@@ -29,20 +29,6 @@
   import PrActionConfirm from "./PrActionConfirm.svelte";
   import { prMenuHostActions } from "./lib/merge-readiness";
 
-  /**
-   * The pull request's one ⋯ menu. The review's band carries it on every tab
-   * and in both shapes (the panel beside the list and the full route); Review
-   * Mode, which has no band, hands it to the Activity status card instead. So
-   * a pull request never shows two.
-   *
-   * In the band it is one pill: the number, the review's own controls (Review,
-   * and the stack when there is one), then ⋯. The move, Comment, and the agent
-   * are the action capsule's, at the foot of the page. Everything used once a
-   * session lives in the menu, in four groups: the pull request's references,
-   * the host page, the agent handoffs (Check out first) and the review guide,
-   * then the host writes that change the pull request's state. Nothing in the
-   * band repeats a row of the menu.
-   */
   let {
     detail,
     inHeader = false,
@@ -69,31 +55,21 @@
     detail: PullRequest | null;
     inHeader?: boolean;
     number?: number;
-    /** The review's controls, between the number and ⋯ in the band's pill. */
     actions?: Snippet;
-    /** The code host, for the "Open on …" row. */
     hostName?: string;
-    /** The head branch, for the copy row — the one ref you might want to type. */
     headRef?: string;
     prUrl: string | null;
-    /** Open the pull request page on its external host. */
     onOpenPage?: () => void;
     onRefresh: () => void;
     refreshing: boolean;
-    /** Open an agent session in the pull request's checkout. Absent until the
-     *  pull request can be checked out. */
     onCheckout?: () => void;
     checkoutBusy?: boolean;
     onAskQuestion?: () => void;
     askQuestionBusy?: boolean;
-    /** Absent while there is no feedback to fix. */
     onFixComments?: () => void;
     fixCommentsBusy?: boolean;
-    /** The review guide's lifecycle; undefined until one is asked for. */
     guideStatus?: ReviewGuideStatus;
-    /** Absent on the guide's own tab. */
     onOpenGuide?: () => void;
-    /** Absent while the PR cannot carry a guide (draft, closed, merged). */
     onGenerateGuide?: () => void;
     onLifecycleAction?: (action: PrStateAction) => Promise<void>;
     onRevert?: () => Promise<void>;
@@ -140,14 +116,6 @@
   );
   const showHostGroup = $derived(showRevert || !!readyAction || !!stateAction);
 
-  /**
-   * Close the menu, then act. A row here can restructure the workspace under
-   * the click that chose it: opening the review's session moves the review to
-   * the leading pane and mounts a conversation beside it, which tears down the
-   * surface this floating menu is anchored in while `onSelect` is still
-   * running. Acting one tick after the menu is gone keeps that teardown out of
-   * the handler.
-   */
   async function runAction(action: () => void): Promise<void> {
     open = false;
     await tick();
@@ -258,9 +226,6 @@
       if (triggerEl?.contains(event.target as Node)) event.preventDefault();
     }}
   >
-    <!-- The references that name this pull request, and the host page. True
-         on every tab, so they hold the top rows and never move. Every label
-         but the question's stays on one line — a menu row is a fixed 32px. -->
     {#if headRef}
       {@const branch = headRef}
       <DropdownMenu.Item onSelect={() => void copy(branch)}>
@@ -333,8 +298,6 @@
         {fixCommentsBusy ? "Preparing…" : "Draft fixes for comments"}
       </DropdownMenu.Item>
     {/if}
-    <!-- The review guide is a reading aid, not a merge move. The label
-         carries its state: in flight, failed, outdated, or ready to open. -->
     {#if canOpenGuide && onOpenGuide}
       {@const openGuide = onOpenGuide}
       <DropdownMenu.Item onSelect={() => void runAction(openGuide)}>

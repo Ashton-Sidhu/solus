@@ -1,11 +1,5 @@
 import { emptyVerificationDraft, type ValueSourceDraft, type VerificationDraft } from './webhook-draft'
 
-/**
- * The senders the webhook editor knows (docs/webhooks.md): choosing one fills
- * how Solus checks its requests, so the person only pastes the secret. Each
- * value follows the sender's own documentation. `custom` shows every field, and
- * `none` asks why the sender cannot sign.
- */
 export type WebhookSenderId =
   | 'github'
   | 'stripe'
@@ -21,13 +15,9 @@ export type WebhookSenderId =
 export interface WebhookSender {
   id: WebhookSenderId
   label: string
-  /** One short line under the label. */
   hint: string
-  /** Where the person finds the secret; null when the sender has none. */
   secretHelp: string | null
-  /** The replay key the sender's delivery ID gives; empty when it sends none. */
   replayKey: string
-  /** The verification fields the sender needs, without the secret. Null for `custom`, which keeps what was typed. */
   verification: Partial<VerificationDraft> | null
 }
 
@@ -142,7 +132,6 @@ export function webhookSender(id: WebhookSenderId): WebhookSender {
   return WEBHOOK_SENDERS.find((sender) => sender.id === id)!
 }
 
-/** The verification a chosen sender gives: its fields, with the secret and reason the person typed kept. */
 export function verificationForSender(sender: WebhookSender, current: VerificationDraft): VerificationDraft {
   if (!sender.verification) return current
   return { ...emptyVerificationDraft(), ...structuredClone(sender.verification), secret: current.secret, reason: current.reason }
@@ -152,11 +141,6 @@ function sameSource(a: ValueSourceDraft, b: ValueSourceDraft | undefined): boole
   return !!b && a.kind === b.kind && a.name === b.name && a.key === b.key && a.separator === b.separator
 }
 
-/**
- * The sender a saved verification matches, so editing a webhook shows the sender
- * it was made for; `custom` when it matches none. The secret is never compared:
- * the host does not give it back.
- */
 export function senderOf(draft: VerificationDraft): WebhookSenderId {
   if (draft.scheme === '') return 'custom'
   const match = WEBHOOK_SENDERS.find(({ verification }) => {

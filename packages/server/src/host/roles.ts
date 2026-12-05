@@ -1,12 +1,6 @@
 import type { RpcMethod } from '@solus/contracts/rpc'
 import { rpcPlaneOf, type RpcPlane } from '@solus/contracts/rpc-planes'
 
-/**
- * The roles one Solus process serves (docs/plans/cloud-service-model.md): a
- * role is a plane this host answers for. A laptop serves both; a cloud
- * workspace service serves `collaboration`; a runner serves `execution`.
- * Read once at boot from `SOLUS_ROLES`, a comma list; unset means both.
- */
 export type SolusRole = RpcPlane
 
 export const ALL_ROLES: ReadonlySet<SolusRole> = new Set<SolusRole>(['collaboration', 'execution'])
@@ -27,7 +21,6 @@ export function resolveRoles(env: { SOLUS_ROLES?: string } = process.env): Reado
   return roles
 }
 
-/** A call to a plane this host does not serve. `code` is what reaches the wire. */
 export class PlaneDisabledError extends Error {
   readonly code = 'PLANE_DISABLED' as const
 
@@ -37,7 +30,6 @@ export class PlaneDisabledError extends Error {
   }
 }
 
-/** Throws when `method`'s plane is not among `roles`. */
 export function assertPlaneServed(method: RpcMethod, roles: ReadonlySet<SolusRole>): void {
   const plane = rpcPlaneOf(method)
   if (!roles.has(plane)) throw new PlaneDisabledError(method, plane)

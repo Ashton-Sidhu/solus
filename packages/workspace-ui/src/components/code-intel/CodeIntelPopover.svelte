@@ -26,7 +26,6 @@
 
   interface Props {
     lookup: CodeSymbolLookup | null;
-    /** `path` is root-relative; `line` is 1-based, as the file editor counts. */
     onNavigate: (path: string, line: number) => void;
     onClose: () => void;
   }
@@ -37,13 +36,10 @@
   let isLoading = $state(false);
   let contentEl: HTMLElement | null = $state(null);
   let generation = 0;
-  /** Files whose reference rows are all showing. Cleared with the answer. */
   const expandedFiles = new SvelteSet<string>();
-  /** The prose runs past its clamp and the reader asked for the rest. */
   let isDescriptionExpanded = $state(false);
   let descriptionEl: HTMLElement | null = $state(null);
   let isDescriptionClamped = $state(false);
-  /** MDN's sentence for a platform symbol the indexer left undescribed. */
   let mdn = $state<CodeIntelDocsSummary | null>(null);
   let isMdnLoading = $state(false);
   let loadedReferences = $state<CodeIntelReference[]>([]);
@@ -70,12 +66,8 @@
     referenceListItems(referenceGroups, expandedFiles, remainingReferenceCount, isLoadingReferences, referenceError),
   );
   const description = $derived(documentation.description.join("\n\n"));
-  /** The first answer is still on its way; a later re-ask keeps the old one on screen. */
   const isAwaitingFirstAnswer = $derived(isLoading && !result);
 
-  // One lookup, one answer. The host broadcasts every index transition and the
-  // store bumps its version on each, so a card opened mid-build fills in when
-  // the build lands instead of staying on "indexing".
   $effect(() => {
     const current = lookup;
     void codeIntelStore.version;
@@ -85,11 +77,6 @@
     }
     const mine = ++generation;
     isLoading = true;
-    // These collections are outputs of this lookup, not inputs to it. Reading
-    // them while resetting would subscribe the effect to its own result: the
-    // response pushes references, the effect runs again, clears them, and asks
-    // the host again without yielding. Keep the in-place reset, but do not
-    // track it as a lookup dependency.
     untrack(() => {
       expandedFiles.clear();
       loadedReferences.splice(0);
@@ -126,9 +113,6 @@
       });
   });
 
-  /** A platform symbol with no doc comment gets MDN's opening sentence in the
-   *  same place a doc comment would have gone. The lookup's own generation
-   *  guards it, so a card moved to another identifier mid-flight discards it. */
   function loadMdnSummary(source: CodeSymbolLookup, answer: CodeIntelSymbolResult, mine: number) {
     const reference = answer.ok ? mdnReferenceFor(answer.symbol) : null;
     if (!reference) return;
@@ -143,10 +127,6 @@
       });
   }
 
-  // "Show more" appears only when the clamp is actually cutting something off,
-  // so a two-line summary does not grow an affordance it has no use for. The
-  // measurement is the clamped height against the full height, which the box
-  // only reports while it is still clamped.
   $effect(() => {
     void description;
     if (!descriptionEl || isDescriptionExpanded) return;
@@ -205,8 +185,6 @@
     });
   }
 
-  /** The anchor is a snapshot of where the identifier was painted; once the
-   *  code scrolls under it the card would float over the wrong token. */
   function onWindowScroll(event: Event) {
     if (!lookup) return;
     if (event.target instanceof Node && contentEl?.contains(event.target)) return;
@@ -217,12 +195,6 @@
 <svelte:window onscrollcapture={onWindowScroll} />
 
 <Popover.Root open={!!lookup} onOpenChange={(next) => { if (!next) onClose(); }}>
-  <!-- No focus trap. The card opens over a surface that owns its own focus:
-       Pierre's `CodeView` puts focus back on its root whenever it recycles a
-       rendered item that held it, from inside its render loop. A trap answers
-       that by pulling focus back into the card, and the two lock the renderer.
-       The card also opens on its loading state, which has nothing tabbable, so
-       the trap would take focus off the code on every single Cmd/Ctrl-click. -->
   <Popover.Content
     bind:ref={contentEl}
     data-solus-ui
@@ -236,9 +208,6 @@
     class="menu-surface z-[10002] w-[min(34rem,calc(100vw-2rem))] gap-0 overflow-hidden rounded-2xl bg-(--solus-menu-bg) p-0 text-workspace-chrome shadow-[shadow:var(--solus-menu-shadow)] ring-0 lg:text-workspace-chrome"
   >
     {#if isAwaitingFirstAnswer}
-      <!-- The answer's shape before the answer: the card keeps its geometry so
-           nothing jumps when the lookup lands, and the wait reads as a 2px seam
-           rather than as a spinner that says nothing about progress. -->
       <div aria-busy="true" aria-label="Looking up symbol">
         <div class="flex flex-col gap-2.5 px-5 pt-4 pb-3.5">
           <Skeleton class="h-3.5 w-[58%] rounded-sm" />
@@ -256,30 +225,12 @@
         </span>
       </div>
     {:else}
-      <!-- The signature says what the symbol is; a sentence says what it does.
-           The card is a dense reference surface, not a reading one, so it runs
-           on a single body rung — `text-workspace-chrome`, the canonical
-           responsive rung — from the signature down to the last filename, and
-           lets family, weight, colour and the hairlines do the separating that
-           size usually does. Under it hang three steps: `text-symbol-card-meta`
-           for anything that annotates a line rather than saying it (the section
-           label, the directory, the `:line` suffix, the counts, the MDN
-           source), `text-symbol-card-code` for a quoted line of source, and
-           `text-micro` for the number of that line. Code runs under the sans
-           filename above it because monospace at an equal size reads larger and
-           would take the section over. The rung values are declared together in
-           `index.css`, never restated per element.
-           Every element states its rung: a portalled surface inherits whatever
-           the primitive last set for anything that does not. -->
       <div class="flex flex-col gap-2 px-5 pt-4 pb-3.5">
         <div class="max-h-28 overflow-auto font-[family-name:var(--solus-code-font-family)] text-workspace-chrome leading-[1.55] break-words whitespace-pre-wrap">
           {#if signature.keyword}<span class="text-(--solus-syntax-keyword)">{signature.keyword}</span>{" "}{/if}<span
             class="font-semibold text-(--solus-text-primary)">{signature.name}</span><span class="text-(--solus-text-tertiary)">{signature.rest}</span>
         </div>
         {#if description}
-          <!-- Four lines is the card's share of the pane; the rest is one click
-               away and folds back the same way. Expanded prose scrolls inside
-               the card rather than pushing the references off the screen. -->
           <p
             bind:this={descriptionEl}
             class={cn(
@@ -299,13 +250,7 @@
             </button>
           {/if}
         {:else if mdn}
-          <!-- The indexer left this symbol undescribed, so MDN's opening
-               sentence stands in for the doc comment, in the doc comment's
-               place. It is named as MDN's, not passed off as the project's. -->
           <p class="text-workspace-chrome leading-[1.55] text-pretty text-(--solus-text-secondary)">{mdn.summary}</p>
-          <!-- Says whose sentence it is, which page answered — a search can land
-               on a name other than the token clicked — and where the rest of it
-               is. -->
           <button
             type="button"
             class="flex min-w-0 items-center gap-1 self-start overflow-hidden rounded-sm text-symbol-card-meta text-(--solus-text-tertiary) outline-hidden transition-[color] duration-(--duration-quick) ease-(--ease-premium) hover:text-(--solus-text-primary) focus-visible:text-(--solus-text-primary) focus-visible:underline"
@@ -321,7 +266,6 @@
       </div>
 
       {#if symbol}
-        <!-- Where the symbol lives, said once, as a place rather than as a verb. -->
         {#if definition && isDefinedHere}
           {@const label = locationLabel(definition)}
           <div class="flex min-w-0 flex-col gap-0.5 border-t border-(--solus-menu-hairline) px-5 py-3">
@@ -350,19 +294,12 @@
             <ArrowUpRightIcon size={14} class="mt-4 shrink-0 text-(--solus-text-tertiary)" />
           </button>
         {:else if !symbol.externalDocumentation}
-          <!-- Only for a symbol with nothing else to say about where it lives.
-               A platform symbol already reads as one — the MDN line names the
-               page it belongs to — so repeating it is a row of noise. The test
-               is the reference, not the loaded summary, so the row does not
-               appear for an instant and then vanish while MDN answers. -->
           <div class="border-t border-(--solus-menu-hairline) px-5 py-3 text-workspace-chrome text-(--solus-text-tertiary)">
             Defined outside this project.
           </div>
         {/if}
 
         {#if referenceItems.length > 0}
-          <!-- One column, one list: every reference reads as the line of code it
-               is, grouped under the file it lives in. -->
           <div class="flex flex-col border-t border-(--solus-menu-hairline)">
             <div class="px-5 pt-3 pb-0.5 text-symbol-card-meta text-(--solus-text-tertiary)">
               {referenceSummary(symbol.referenceCount, symbol.referenceFileCount)}
@@ -377,8 +314,6 @@
             />
           </div>
         {:else}
-          <!-- An external symbol has a definition and no call sites here. Say
-               which of the two is true rather than showing an empty list. -->
           <div class="border-t border-(--solus-menu-hairline) px-5 py-3 text-workspace-chrome text-(--solus-text-tertiary)">
             No references in your source tree
           </div>

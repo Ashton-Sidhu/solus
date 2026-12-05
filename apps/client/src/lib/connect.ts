@@ -34,17 +34,12 @@ export function pairHostFromLocation(href: string): string | null {
 export interface ProbedServer {
   ok: boolean
   name?: string
-  /** False when the server accepts connections without pairing (loopback or
-   *  proxied binds) — the served client can then connect with no ceremony. */
   requireAuth?: boolean
-  /** Identifies the host across every address it answers on. */
   installationId?: string
   os?: HostOperatingSystem
-  /** Why nothing answered; absent when something answered, Solus or not. */
   unreachable?: UnreachableCause
 }
 
-/** One /health dial with a timeout — no registry, usable before a server is saved. */
 export async function probeServer(url: string, timeoutMs = 3_000): Promise<ProbedServer> {
   const signal = AbortSignal.timeout(timeoutMs)
   let response: Response
@@ -55,9 +50,6 @@ export async function probeServer(url: string, timeoutMs = 3_000): Promise<Probe
   }
   try {
     if (!response.ok) return { ok: false }
-    // Forward-compatible: one reshaped field from a newer server degrades to
-    // "absent" instead of failing the probe — a full probe failure here breaks
-    // zero-ceremony boot.
     const body = z.object({
       ok: z.boolean().optional().catch(undefined),
       name: z.string().optional().catch(undefined),

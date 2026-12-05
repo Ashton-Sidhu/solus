@@ -46,17 +46,9 @@
   import { checkoutGit, checkoutPlace, chooseStart, chooseWorktreeRepositories, cloneBaseBranch, codebaseOf, isDispatch, pendingClone, projectHome, projectRoot, runHost, startsWorktree, workingPlace, worktreeBaseBranch, worktreeRepositories, runDirectoryName, homeHost, checkoutHost } from "../../contexts/workspace/run-location";
   interface Props {
     active: boolean;
-    /** The tab or draft this footer describes. A draft has no tab, so the footer
-     *  resolves its run through `runFor` and never assumes a session exists.
-     *  Unset for the workspace dock, which follows the active conversation. */
     sourceId?: string;
-    /** The pane this pre-flight footer sits in, so its run and task pickers can
-     *  answer the open shortcut aimed at that composer. Unset for the dock. */
     paneId?: string;
-    /** Bound where a surface above this strip names the project as well — the
-     *  draft headline opens the chip's own list instead of a second menu. */
     projectPickerOpen?: boolean;
-    /** An external project control that owns the open menu's visual position. */
     projectPickerAnchor?: HTMLElement | null;
   }
   let {
@@ -71,21 +63,13 @@
   const environmentStore = getSessionEnvironmentStore();
   const isPinned = $derived(sourceId !== undefined);
   const source = $derived(sourceId ?? session.activeTabId);
-  // A source is a started conversation's tab or a draft that has yet to become
-  // one; `sess` answers which. Both own the same `run`, which is all the chips
-  // below read, so the footer describes either without branching on it.
   const sess = $derived(session.sessionFor(source));
   const draft = $derived(session.drafts.sessionDrafts.get(source));
   const run = $derived(session.runFor(source));
-  // Focus routes to a tab by id; a draft's composer claims bare focus as the
-  // primary bar, so it takes no target.
   const focusTarget = $derived(sess ? { tabId: source } : undefined);
 
   const projectDir = $derived(runDirectoryName(run ?? session.defaultRunConfig));
   const projectPath = $derived(projectHome(run ?? session.defaultRunConfig)?.path ?? projectDir);
-  // Tasks belong to a project. The directory picker updates a draft outside
-  // this component, so observe the run rather than only the project-chip click.
-  // Changing active tabs is not a project change for either composer.
   let previousTaskProjectScope: TaskProjectScope | null = null;
   $effect(() => {
     const nextScope = { sourceId: source, workingDirectory: projectPath };
@@ -97,7 +81,6 @@
     if (shouldReset) selectTask({ kind: "none" });
   });
   const env = $derived(environmentStore.environmentFor(run));
-  // With no run, the default run's checkout as Git last reported it.
   const defaultGitContext = $derived(run ? null : env.checkout);
   const gitHome = $derived(
     homeGitDetails(projectDir, checkoutGit(run), defaultGitContext),
@@ -106,7 +89,6 @@
 
   const hasGitRepository = $derived(!!env.checkout || !!env.repoRoot);
 
-  // The codebase of the run (docs/plans/codebases.md §9, "Start").
   const codebaseId = $derived(codebaseOf(run));
   useCodebaseStart({
     get sourceId() { return source; },
@@ -119,25 +101,15 @@
     openStartControl: () => { gitInitialView = "worktrees"; gitOpen = true; },
   });
   const worktreeForced = $derived(isDispatch(run) && startsWorktree(run));
-  // Only a *pending* worktree changes where the next session starts. Choosing a
-  // new worktree from an existing one re-anchors the draft to the project root;
-  // creation still follows the normal origin/default-branch path.
   const startsNewWorktree = $derived(env.pending || worktreeForced);
   const pendingDispatch = $derived(pendingClone(run));
-  // The host that holds the folder is the one asked; a path alone names no
-  // machine. A clone not yet made reads the checkout it copies.
   const gitServerId = $derived(checkoutHost(run ?? session.defaultRunConfig));
   const newWorktreeBase = $derived(worktreeBaseBranch(run));
 
-  // What the host of the run read about the codebase: the working folder can
-  // be a folder with no repository (a container), and a new worktree covers
-  // the repositories. A run with no codebase is in one project: one checkout.
   const workingFolder = $derived(gitHome.projectRoot ?? projectDir);
   const codebaseMembers = $derived(
     codebaseId ? membersOnHost(codebasesStore.membersOf(codebaseId), gitServerId).members : [],
   );
-  // A folder of the codebase with no repository has no branch. Its new
-  // worktree is a task folder that holds links to its files.
   const isPlainFolder = $derived(
     !hasGitRepository && !pendingDispatch && memberAt(codebaseMembers, workingFolder)?.state === "plain",
   );
@@ -152,7 +124,6 @@
     pendingDispatch?.start.kind === "worktree" ? pendingDispatch.start : null,
   );
   const selectedDispatchBaseBranch = $derived(cloneBaseBranch(run));
-  // A dispatch in the target host's checkout works on the default branch.
   const dispatchCheckoutBranch = $derived(env.targetBranch ?? "Default branch");
   const displayBranch = $derived(
     selectedDispatchWorktree?.branch ??
@@ -215,8 +186,6 @@
         gitOpen = false;
       } else {
         branchTooltipOpen = false;
-        // The worktree shortcut opens the worktree list; the branch shortcut
-        // asks for the branch list instead.
         const detail: { view?: "worktrees" | "branches" } | undefined =
           event instanceof CustomEvent ? event.detail : undefined;
         gitInitialView = detail?.view === "branches" ? "branches" : "worktrees";
@@ -232,8 +201,6 @@
     if (!showsStartControl) gitOpen = false;
   });
 
-  // A chat draws no strip (docs/plans/projectless-chat.md): its project list
-  // opens from the composer's + menu, above that button.
   const inChat = $derived(isChat(gitHome.projectRoot ?? projectDir));
   let addProjectAnchor = $state<HTMLElement | null>(null);
   $effect(() => {
@@ -248,7 +215,6 @@
     return () => window.removeEventListener("solus:add-project", handler);
   });
 
-  // The chip names a branch, so it always opens the branch list.
   function toggleBranchPicker() {
     gitInitialView = pendingDispatch ? "worktrees" : "branches";
     gitOpen = !gitOpen;
@@ -266,8 +232,6 @@
   async function selectBranch(branch: string, options?: { create?: boolean }) {
     if (!source) return;
     if (pendingDispatch) return;
-    // A branch checked out elsewhere names that existing worktree. Navigating
-    // there avoids turning the selection into a request for another worktree.
     const entry = worktrees.find((worktree) => worktree.branch === branch);
     if (entry) {
       await selectWorktree(entry);
@@ -288,10 +252,6 @@
       return;
     }
     if (run && (gitHome.projectRoot ?? env.repoRoot)) {
-      // This strip is pre-flight: selecting an existing worktree only changes
-      // this composer's destination. Keep the stable project root and record
-      // the selected checkout locally so the picker can change its mind again
-      // without restoring or resetting a provider session between choices.
       applyLocation(
         chooseStart(run.location, {
           kind: "worktree",
@@ -301,8 +261,6 @@
         }),
       );
     } else {
-      // Retain the controller fallback for an incomplete restored run. Honour
-      // this footer's source so a split pane cannot move the primary chat.
       await session.switchToWorktree(worktree.path, source);
     }
     settleOnDestination();
@@ -314,8 +272,6 @@
     requestInputFocus(focusTarget);
   }
 
-  // Which host the run's project lives on, so "New project" creates it there.
-  // A run with no project yet uses its own host.
   const projectHost = $derived.by(() => {
     const current = run ?? session.defaultRunConfig;
     return projectRoot(current) ? homeHost(current) : runHost(current);
@@ -324,8 +280,6 @@
     serversStore.hostFor(projectHost)?.local ?? true,
   );
 
-  /** Open a project in one of its checkouts. A started conversation cannot
-   *  move — its strip is gone by then. */
   function selectProject(checkout: ProjectRef) {
     void aimRunAtCheckout(session, environmentStore, source, checkout).then(
       () => requestInputFocus(focusTarget),
@@ -338,11 +292,9 @@
     if (startsWorktree(current) !== worktree) {
       applyLocation(chooseStart(current.location, worktree ? { kind: "new-worktree" } : { kind: "checkout" }));
     }
-    // A folder with no repository keeps the start control open for its base branch.
     if (!(worktree && isPlainFolder)) requestInputFocus(focusTarget);
   }
 
-  /** Start with a codebase, or with none. A root on another host moves the run there. */
   function selectCodebase(selection: CodebaseSelection) {
     void aimRunAtCodebase(session, environmentStore, source, selection).then(
       () => requestInputFocus(focusTarget),
@@ -355,14 +307,11 @@
     applyLocation(chooseWorktreeRepositories(current.location, paths));
   }
 
-  /** The base branch of a new worktree for a folder with no repository. */
   function chooseBaseBranch(branch: string) {
     const current = run ?? session.defaultRunConfig;
     applyLocation(chooseStart(current.location, { kind: "new-worktree", baseBranch: branch }));
   }
 
-  /** A project with no remote to copy opens on another host through a folder
-   *  that person picks there. */
   function chooseFolderOn(serverId: string) {
     window.dispatchEvent(
       new CustomEvent("solus:open-directory-picker", {
@@ -376,9 +325,6 @@
   }
 
   function browseProjects() {
-    // A folder on another host is that host's project, browsed through the
-    // directory picker bound to it. On this machine a draft edits its run in
-    // place, while a tab opens a project that may land in a new tab of its own.
     if (!projectHostIsLocal) {
       window.dispatchEvent(
         new CustomEvent("solus:open-directory-picker", {
@@ -404,29 +350,24 @@
     );
   }
 
-  /** The project creation form, bound to this run's project host.
-   *  A draft is re-aimed at the new folder, so a prompt already typed stays. */
   function newProject() {
     window.dispatchEvent(
-      new CustomEvent("solus:open-project", { detail: { tabId: source, serverId: projectHost, source: "new" } }),
+      new CustomEvent("solus:open-project", {
+        detail: { tabId: source, serverId: runHost(run ?? session.defaultRunConfig), source: "new" },
+      }),
     );
   }
 
   function selectTask(next: TaskTarget) {
-    // A tab's session or a draft — both own the task the started session files
-    // under, so the choice lands on whichever this source is.
     const target = sess ?? draft;
     if (target) target.task = next;
   }
 
-  /** Every destination choice this strip offers lands here. Nothing starts or
-   *  clones until Send, which is what makes changing your mind free. */
   function applyRun(next: RunConfig) {
     if (sess) sess.run = next;
     else draft?.applyRun(next);
   }
 
-  /** A branch or worktree choice: only where the run works changes. */
   function applyLocation(next: RunLocation) {
     if (sess) sess.run.location = next;
     else draft?.moveTo(next);
@@ -439,20 +380,8 @@
   }
 </script>
 
-<!--
-  Destination strip: where the next session will run, as chips that each
-  answer one question — which project, which machine, which branch and
-  checkout, which task. Sits
-  above the composer card and only while the session has not started, because
-  that is exactly how long any of it is editable.
--->
-<!--
-  The strip wraps rather than shrinks. Four chips sharing 393px leave each one
-  about 90px, which cuts every label to two characters and a fade — and a
-  destination you cannot read is not a destination you can check. A chip that
-  does not fit takes the next line instead, at any width: the same rule saves a
-  narrow companion pane on desktop.
--->
+
+
 {#snippet projectChip()}
   <ProjectChip
     run={run ?? session.defaultRunConfig}
@@ -473,18 +402,10 @@
 {/snippet}
 
 {#if inChat}
-  <!-- No destination: its list still opens, from the + menu or the draft
-       headline. The host choice for a chat sits in the composer's own row. -->
   <div class="hidden">{@render projectChip()}</div>
 {/if}
-<!-- The destination footer under the composer card. -->
 <div class="@container/composer flex items-center gap-1.5 px-3.5 pt-2">
 {#if !inChat}
-  <!-- A sentence read left to right: which project, on which machine, from
-       which branch, filed under which task. The project chip lists projects
-       from every host; the Run on picker then says what each machine would use
-       for the chosen one, and decides its own visibility from the connected
-       hosts. -->
   {@render projectChip()}
 
   {#if draft}
@@ -542,7 +463,6 @@
 {/if}
 </div>
 
-<!-- The composer is bottom-anchored, so the list opens over the transcript. -->
 {#if showsStartControl}
   <GitDropdown
     bind:open={gitOpen}

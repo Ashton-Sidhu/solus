@@ -1,4 +1,3 @@
-/** Relative presets wake a fixed span from now; the rest wake at a clock time. */
 export type SnoozePreset =
   | '15m'
   | '30m'
@@ -24,14 +23,9 @@ const RELATIVE_MINUTES = new Map<SnoozePreset, number>([
 export interface SnoozeChoice {
   preset: SnoozePreset
   label: string
-  /** Relative spans read as a clock; clock times read as a moon. The callers
-   *  own the icon components so this module stays free of Svelte imports. */
   isRelative: boolean
 }
 
-/** The offered wake times, shared by the snooze popover and the context
- *  submenu so both surfaces always list the same choices in the same order:
- *  relative spans first — the common "not now, soon" case — then clock times. */
 export const SNOOZE_CHOICES: SnoozeChoice[] = [
   { preset: '15m', label: '15 minutes', isRelative: true },
   { preset: '30m', label: '30 minutes', isRelative: true },
@@ -45,19 +39,9 @@ export const SNOOZE_CHOICES: SnoozeChoice[] = [
   { preset: 'week', label: 'Next week', isRelative: false },
 ]
 
-/**
- * What the user is told after a snooze lands.
- *
- * A snooze is an attention control, not an execution control: it moves the row
- * to the Snoozed shelf and nothing else. So when the agent is mid-turn the
- * confirmation has to say so, or the user is left to guess whether their work
- * was paused, abandoned, or is still running. Nothing needs resuming, and that
- * is the part the sentence must carry.
- */
 export function snoozeToastLabel(input: {
   count: number
   hasNote: boolean
-  /** True when any snoozed task has a turn in flight. */
   keepsRunning: boolean
 }): string {
   const subject = input.count === 1 ? 'Session' : `${input.count} sessions`
@@ -66,21 +50,8 @@ export function snoozeToastLabel(input: {
   return `${subject} snoozed${reminder}${input.keepsRunning ? ` — ${agents}` : ''}`
 }
 
-/** Where the snooze menu hangs from. A row's snooze button gives its element;
- *  the context menu only knows the point the user right-clicked at. */
 export type SnoozeAnchor = HTMLElement | { x: number; y: number }
 
-/**
- * Popover anchors accept an element or anything that can measure itself, so a
- * point becomes a zero-size rect at that coordinate.
- *
- * A row's snooze button lives in an action cluster the row only reveals on
- * hover, and the pointer leaves the row on its way to the menu. Measuring the
- * button directly would therefore report an empty rect the moment the user
- * reaches for what they just opened, and floating-ui hides a menu whose anchor
- * has gone. So keep tracking the button while it can be seen, and hold its last
- * known position once it cannot.
- */
 export interface SnoozeAnchorTarget { getBoundingClientRect: () => DOMRect }
 
 export function snoozeAnchorTarget(
@@ -120,12 +91,6 @@ export function snoozeUntilFor(preset: SnoozePreset, now = new Date()): number {
   return target.getTime()
 }
 
-/**
- * The wake time of "Until limit resets", or null when the choice is not
- * offered. It stands only while the provider has said when its window reopens
- * and that time is still ahead: a reset time is never guessed, and a window
- * that has already reopened has nothing to wait for.
- */
 export function limitResetSnoozeUntil(
   limitResetsAt: number | null | undefined,
   now = Date.now(),
@@ -133,25 +98,18 @@ export function limitResetSnoozeUntil(
   return limitResetsAt && limitResetsAt > now ? limitResetsAt : null
 }
 
-/** The longest delay `setTimeout` keeps; a longer one fires at once. */
 const MAX_TIMER_MS = 2 ** 31 - 1
 
-/** The timer delay that wakes the next snoozed row at `wakeAt`. A wake past
- *  the longest timer fires early; the caller still compares each row with its
- *  own wake time, so an early fire wakes nothing and arms the next timer. */
 export function snoozeWakeDelay(wakeAt: number, now = Date.now()): number {
   return Math.min(Math.max(1, wakeAt - now), MAX_TIMER_MS)
 }
 
-/** A wake time as the custom picker's local `YYYY-MM-DDTHH:MM` value. */
 export function snoozePickerValue(at: number): string {
   const date = new Date(at)
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-/** The wake time a custom picker value names, or null when it is not a time
- *  ahead of `now`: a snooze into the past would wake at once. */
 export function customSnoozeUntil(value: string, now = Date.now()): number | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(value)
   if (!match) return null

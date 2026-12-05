@@ -1,14 +1,8 @@
-// Unified reference-autocomplete state machine, decoupled from any editor host.
-//
-// Three trigger characters and one index behind them: `/` is verbs, `@` is
-// files and projects, `#` is every other noun in the workspace — plans, docs, pull requests,
-// sessions, tasks, automations. Kind is a level you drill into, never a menu you
-// pick first, and drilling writes `#automations/` into the composer text rather
-// than into state, so undo, caret movement and selection work for free.
-//
-// Editor mechanics sit behind AutocompleteEditor so the same machine drives the
-// CodeMirror prompt input and the Tiptap document editor without leaking either
-// editor's transaction model.
+
+
+
+
+
 import { planKey } from "@solus/contracts/types";
 import type { IntegrationPlace } from "@solus/contracts/integration-types";
 import { mcpListPlace } from "@solus/client-core/mcp-scope";
@@ -67,42 +61,24 @@ import { atMenuFooter } from "./unified-autocomplete/footer";
 
 export { filterPlanAutocompleteDescriptors } from "./unified-autocomplete/reference-index.svelte";
 
-/** Everything the controller needs from its host. Reactive props are passed as
- *  getters so reads stay reactive across the module boundary. */
 export interface AutocompleteDeps {
   readOnly: () => boolean;
-  /** Tab whose server owns autocomplete RPCs. */
   tabId: () => string;
-  /** Host selected by a run before it has a tab. */
   serverId?: () => string | undefined;
-  /** Session whose changed files belong in "Open in this session". A draft or
-   *  detached editor has no session and therefore no session-file group. */
   sessionId?: () => string | undefined;
-  /** Projects on the composer’s run host, ready to insert as folder references. */
   projectItems?: () => MenuItem[];
   workingDirectory: () => string | undefined;
-  /** The codebase of the composer's session: its MCP prompts and resources list in place of the project's. */
   codebaseId?: () => string | null | undefined;
-  /** Folders that `@` files, `#` plans, and `#` pull requests also search, on
-   *  the same host as the working directory. Absent: the working directory only. */
   otherFolders?: () => readonly string[];
-  /** The hosts of this client, for the `#` menu's Hosts category. */
   hosts: () => readonly FleetMachine[];
   useRelativeFilePaths: () => boolean;
   provider: () => AgentId;
   includeSolusCommands: () => boolean;
   pluginCommands: () => PluginCommandsResult;
-  /** Called each time the `/` menu opens, so the owner of `pluginCommands` can read an old list again. */
   onCommandsOpen?: () => (() => void) | undefined;
-  /** When false, the `/` channel is disabled so the host's own block-command
-   *  menu (the document editor) keeps `/`. Defaults to enabled when absent. */
   enableSlash?: () => boolean;
   onSolusCommand: () => ((cmd: SlashCommand) => void) | undefined;
-  /** Where an MCP prompt row goes (mcp-first-class.md §10). Absent, the `/`
-   *  menu lists no MCP prompts: only a composer that sends can expand one. */
   onMcpPrompt?: () => ((choice: McpPromptChoice) => void) | undefined;
-  /** Attaches an MCP resource picked under `@`. Absent where the editor holds
-   *  no attachments: the menu then lists no resources. */
   onResource?: () => ((resource: IntegrationResource | IntegrationResourceTemplate) => void) | undefined;
   onRefsChange: () =>
     | ((
@@ -144,17 +120,11 @@ export function shouldReleaseSpacedAutocompleteQuery(
   );
 }
 
-/** Mouse hover sets selection, but not for this long after a navigation key —
- *  a stationary cursor must not steal the highlight during keyboard use. */
 const HOVER_SUPPRESSION_MS = 400;
 const SESSIONS_INDEXING: ReadonlySet<RefKind> = new Set(["session"]);
 export class UnifiedAutocompleteController {
-  /** Index of the live trigger character within the text before the caret.
-   *  Held across keystrokes so a query can keep its spaces. */
   #anchor = $state<number | null>(null);
   #textBeforeCursor = $state("");
-  /** Esc or a click away closes the popover but keeps the text; the next
-   *  keystroke reopens it. */
   #dismissed = $state(false);
   #selectedIndex = $state(0);
   cursorAnchorRect = $state<DOMRect | null>(null);
@@ -164,17 +134,11 @@ export class UnifiedAutocompleteController {
   #fileSearchTimer: ReturnType<typeof setTimeout> | null = null;
   #fileSearchId = 0;
 
-  /** Anchor the `#` indexes, the MCP prompts, or the MCP resources were last
-   *  warmed for. Loading is a rising-edge event, not a per-keystroke one: an
-   *  emptiness test would re-fire forever in a repo that genuinely has no pull
-   *  requests. */
   #warmedForAnchor: number | null = null;
   #lastKeyAt = 0;
   #pointer: { x: number; y: number } | null = null;
 
   constructor(private deps: AutocompleteDeps) {
-    // Built here rather than as a field initializer: `deps` is a parameter
-    // property, which TypeScript assigns after field initializers run.
     this.#index = new ReferenceIndex({
       session: deps.session,
       pullRequests: deps.pullRequests,
@@ -186,7 +150,6 @@ export class UnifiedAutocompleteController {
     });
   }
 
-  // ─── Commands (`/`) ───
 
   #pluginCommandNames = $derived.by(
     () =>
@@ -197,7 +160,6 @@ export class UnifiedAutocompleteController {
         ].map((p) => p.name),
       ),
   );
-  /** The agent's own commands, as its host reports them: Claude Code's and Antigravity's. */
   #agentCommands = $derived.by((): SlashCommand[] =>
     (this.deps.pluginCommands().builtin ?? [])
           .filter((c) => !this.#pluginCommandNames.has(c.name))
@@ -234,8 +196,6 @@ export class UnifiedAutocompleteController {
     }),
   );
 
-  /** The `/` channel is flat and ranked: a handful of verbs needs no taxonomy.
-   *  The description carries the row; the name is mono because you can type it. */
   #commandItems = $derived.by((): MenuItem[] =>
     [
       ...this.commands.solus,
@@ -245,8 +205,6 @@ export class UnifiedAutocompleteController {
       ...this.commands.project,
     ].map((command) => ({
       id: `cmd:${command.command}`,
-      // The leading `/` is the trigger the user already typed, so the row shows
-      // the bare name — which is also what the query is matched against.
       title: command.command.slice(1),
       meta: command.description,
       when: "",
@@ -258,7 +216,6 @@ export class UnifiedAutocompleteController {
     })),
   );
 
-  /** The kept list of this composer's host and project; read once per opening of `/`, never per keystroke. */
   #mcpPromptList = $derived.by(() => {
     const serverId = this.deps.serverId?.();
     if (!serverId || !this.deps.onMcpPrompt?.()) return null;
@@ -271,13 +228,11 @@ export class UnifiedAutocompleteController {
       : [],
   );
 
-  /** Every command a typed line can name, MCP prompts included: the editor marks them. */
   commandNames = $derived([
     ...this.#commandItems.map((item) => `/${item.title}`),
     ...this.#mcpPromptItems.flatMap((item) => item.mcpPrompt?.kind === "prompt" ? [item.mcpPrompt.prompt.command] : []),
   ]);
 
-  // ─── Files (`@`) ───
 
   #openFileItems = $derived.by((): MenuItem[] => {
     const touched = autocompleteSessionChangedFiles(
@@ -291,8 +246,6 @@ export class UnifiedAutocompleteController {
     const open = new Set(this.#openFileItems.map((item) => item.token.kind === "file" ? item.token.path : ""));
     return this.#fileResults
       .map((file) => {
-        // The mention writes the path the setting asks for. The row always shows the
-        // short form: relative to the working directory, else `<folder>/<path>`.
         const path = this.deps.useRelativeFilePaths() ? file.display : file.path;
         return fileMenuItem(
           file.isDir ? `${path}/` : path,
@@ -304,13 +257,10 @@ export class UnifiedAutocompleteController {
       .filter((item) => !open.has(item.token.kind === "file" ? item.token.path : ""));
   });
 
-  /** The folder the MCP lists are kept for: the project of the working directory, so every worktree of it shares one list. */
-  /** The place whose MCP lists the menus show (docs/plans/project-mcp-servers.md decision 9). */
   #mcpPlace(): IntegrationPlace | undefined {
     return mcpListPlace(this.deps.codebaseId?.(), this.deps.workingDirectory());
   }
 
-  /** The host whose MCP resources `@` lists: the run's, else the tab's. */
   #resourceServerId(): string {
     return this.deps.serverId?.() ?? this.deps.session.serverIdFor(this.deps.tabId());
   }
@@ -325,7 +275,6 @@ export class UnifiedAutocompleteController {
       const integration = serverOf(entry.integrationId);
       return integration ? [resourceMenuItem(entry, integration)] : [];
     });
-    // A template the host can expand, after the resources: the argument form fills it (§11.3).
     const templates = lists.templates.flatMap((entry) => {
       const integration = serverOf(entry.integrationId);
       return integration && templateArgumentFields(entry.uriTemplate) ? [resourceTemplateMenuItem(entry, integration)] : [];
@@ -333,18 +282,13 @@ export class UnifiedAutocompleteController {
     return [...resources, ...templates];
   });
 
-  // ─── Everything else (`#`) ───
 
   #index: ReferenceIndex;
 
-  /** A getter, not a `$derived` field: `#index` is built in the constructor,
-   *  and field initializers run before it exists. The index's own `byKind` is
-   *  already derived, so reactivity is unaffected. */
   get #byKind(): Record<RefKind, MenuItem[]> {
     return this.#index.byKind;
   }
 
-  // ─── Derived menu ───
 
   trigger = $derived.by((): Trigger | null => {
     const trigger = readTrigger(this.#textBeforeCursor, this.#anchor);
@@ -404,7 +348,6 @@ export class UnifiedAutocompleteController {
     this.trigger ? sessionPreviewFor(this.trigger, this.selectedRow) : "",
   );
 
-  /** Footer verbs, so the popover always states what the two keys will do. */
   enterVerb = $derived(
     this.selectedRow?.type === "category"
       ? "open"
@@ -443,7 +386,6 @@ export class UnifiedAutocompleteController {
     return `${total.toLocaleString("en-US")} referenceable`;
   });
 
-  // ─── Editor change handling ───
 
   updateCursorAnchor() {
     this.cursorAnchorRect = this.deps.getEditor()?.cursorRect() ?? null;
@@ -461,12 +403,9 @@ export class UnifiedAutocompleteController {
     }
   }
 
-  /** Re-evaluate the caret-local trigger and reconcile refs when nodes changed. */
   handleEditorChange(textBeforeCursor: string, trackedRefsChanged = false) {
     this.#textBeforeCursor = textBeforeCursor;
 
-    // The held anchor survives only while it still points at its trigger
-    // character; otherwise look for a freshly typed one at the caret.
     let anchor = this.#anchor;
     if (
       anchor === null ||
@@ -476,8 +415,6 @@ export class UnifiedAutocompleteController {
       anchor = findAnchor(textBeforeCursor);
       if (anchor !== this.#anchor) this.#selectedIndex = 0;
     } else if (!readTrigger(textBeforeCursor, anchor)) {
-      // A space closes a `#` run. Re-match at the caret so a later trigger in
-      // the same line can open without waiting for the old `#` to be deleted.
       anchor = findAnchor(textBeforeCursor);
       if (anchor !== this.#anchor) this.#selectedIndex = 0;
     }
@@ -492,7 +429,6 @@ export class UnifiedAutocompleteController {
       return;
     }
 
-    // A spaced query that matches nothing hands the words back to the sentence.
     if (shouldReleaseSpacedAutocompleteQuery(trigger.query, this.rows)) {
       this.#anchor = null;
       this.#warmedForAnchor = null;
@@ -520,9 +456,6 @@ export class UnifiedAutocompleteController {
 
   #searchFiles(query: string) {
     const searchId = ++this.#fileSearchId;
-    // Search immediately on the trigger keystroke so the menu appears without a
-    // debounce delay; debounce only while the user keeps typing. Previous
-    // results stay visible in between so the menu doesn't flicker closed.
     const isOpening = this.#fileResults.length === 0;
     if (this.#fileSearchTimer) clearTimeout(this.#fileSearchTimer);
     this.#fileSearchTimer = setTimeout(
@@ -542,8 +475,6 @@ export class UnifiedAutocompleteController {
         if (searchId !== this.#fileSearchId) return;
         this.#fileResults = result.files;
         this.#fileTotal = result.files.length;
-        // Results arrive ranked best-first — snap selection back to the top so
-        // ⏎ always accepts the best match.
         this.#selectedIndex = 0;
         this.#fileSearchTimer = null;
       },
@@ -551,17 +482,12 @@ export class UnifiedAutocompleteController {
     );
   }
 
-  /** Opening `/` reads the MCP prompts once if they were never read; a kept list stays fresh through host events.
-   *  It also lets the owner of the skills and plugin commands read an old list again. */
   #warmCommands() {
     const serverId = this.deps.serverId?.();
     if (serverId && this.deps.onMcpPrompt?.()) mcpStore.prompts.ensure(serverId, this.#mcpPlace());
     this.deps.onCommandsOpen?.()?.();
   }
 
-  /** One key, one index: opening `#` warms all six categories concurrently,
-   *  because any of them is reachable by typing three letters without drilling
-   *  first. */
   #loadReferenceIndexes() {
     this.#index.warm();
   }
@@ -576,10 +502,7 @@ export class UnifiedAutocompleteController {
     onRefsChange(planRefs, workRefs, sessionRefs);
   }
 
-  // ─── Actions (arrow fields so row callbacks keep `this`) ───
 
-  /** Rewrite the trigger run to `#<slug>/`, putting the scope in the text where
-   *  the caret can keep typing straight into it. */
   drill = (kind: RefKind) => {
     const trigger = this.trigger;
     if (!trigger) return;
@@ -592,7 +515,6 @@ export class UnifiedAutocompleteController {
     editor?.focus();
   };
 
-  /** Leave the scope in one press, dropping the whole slug. */
   leaveScope = () => {
     const trigger = this.trigger;
     if (!trigger) return;
@@ -610,14 +532,12 @@ export class UnifiedAutocompleteController {
     const trigger = this.trigger;
     if (!trigger) return;
 
-    // An MCP prompt is a whole intent too: the composer expands it or opens its form.
     if (item.mcpPrompt) {
       this.clearCompletions();
       this.deps.onMcpPrompt?.()?.(item.mcpPrompt);
       return;
     }
 
-    // A Solus built-in is a whole intent, not a reference: the host runs it.
     if (item.command?.run) {
       this.clearCompletions();
       this.deps.onSolusCommand()?.(item.command);
@@ -626,7 +546,6 @@ export class UnifiedAutocompleteController {
 
     const pattern = triggerRunPattern(this.#textBeforeCursor, trigger.anchor);
     const editor = this.deps.getEditor();
-    // A resource becomes an attachment chip, not text: the `@` run goes.
     if (item.resource) {
       editor?.replaceTrigger(pattern, "");
       this.clearCompletions();
@@ -640,7 +559,6 @@ export class UnifiedAutocompleteController {
     editor?.focus();
   };
 
-  /** Warm what the chip will need to resolve at render and at send. */
   #afterAccept(item: MenuItem) {
     const { token } = item;
     if (token.kind === "plan") {
@@ -670,7 +588,6 @@ export class UnifiedAutocompleteController {
       this.syncRefs();
   }
 
-  /** Run the selected row's action — the one entry point ⏎ and a click share. */
   activate = (row: SelectableRow) => {
     if (row.type === "category") this.drill(row.kind);
     else if (row.type === "item") this.accept(row.item);
@@ -692,8 +609,6 @@ export class UnifiedAutocompleteController {
     editor?.focus();
   };
 
-  /** Directory browsing stays text-backed just like the former file menu: the
-   * absolute path is written into the trigger, so Backspace can walk it back. */
   drillFileDirectory = (item: MenuItem) => {
     const trigger = this.trigger;
     if (!trigger || !item.directoryPath || this.deps.readOnly()) return;
@@ -710,7 +625,6 @@ export class UnifiedAutocompleteController {
     this.#dismissed = true;
   };
 
-  /** Hover selects, except right after a navigation key. */
   hoverRow = (index: number, event: MouseEvent) => {
     if (Date.now() - this.#lastKeyAt < HOVER_SUPPRESSION_MS) return;
     const { clientX: x, clientY: y } = event;
@@ -719,15 +633,8 @@ export class UnifiedAutocompleteController {
     this.#selectedIndex = index;
   };
 
-  // ─── Keyboard contract ───
 
-  /** Backspace against a file chip restores the `@path` text it was picked
-   *  from rather than deleting it, so a mis-picked deep path stays editable. */
   #handleFileRefBackspace(e: KeyboardEvent): boolean {
-    // While an @path trigger is being edited it is also parseable as a file
-    // reference. Do not mistake that live autocomplete text for an accepted
-    // file chip, or Backspace will only reveal the already-visible text and
-    // swallow the deletion.
     if (
       !shouldUnwrapFileReferenceOnBackspace(e, this.trigger?.char === "@")
     )
@@ -739,13 +646,9 @@ export class UnifiedAutocompleteController {
     return true;
   }
 
-  /** Returns true when the menu consumed the key (caller should not handle it). */
   handleKeyDown(e: KeyboardEvent): boolean {
     const trigger = this.trigger;
 
-    // One ⌫ on an empty scoped query returns to the six categories, with the
-    // query that led there gone — before any chip handling, because the scope is
-    // text, not a chip.
     if (
       e.key === "Backspace" &&
       trigger &&
@@ -787,8 +690,6 @@ export class UnifiedAutocompleteController {
       case "ArrowRight": {
         const row = this.selectedRow;
         const atEnd = this.#caretAtLineEnd(e);
-        // → is only honoured at the end of the line, so it is never hijacked
-        // mid-text. Tab accepts the selected row outright in the case above.
         if (row?.type === "category" && atEnd) {
           e.preventDefault();
           this.#lastKeyAt = Date.now();

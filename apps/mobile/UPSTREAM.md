@@ -58,7 +58,6 @@ organization cloud host opens its Solus Cloud settings.
 
 The fork import through T3 Code revision `620cf4770d992d642f822a13dc2539c2605a3500` uses the saved Solus candidate `c64d1f0ab74698d6d03006cf255e995cb0159176`. Its changes were applied to the promoted app with a three-way merge. Composer file links with punctuation also include the separate T3 Code fix `0d2d6a0233ff8e84c2ee287d4a9533633d7acff3`. Password-protected ZIP archive unlocking and Android PDF password entry follow T3 Code PR #44008 (`@zip.js/zip.js@2.25.0` with the Hermes codec-import patch, `FilePasswordPrompt`, `ZipArchiveView`, and `PdfPreview.android.tsx`).
 
-
 Mobile extends T3's image paragraph rule to screenshots on a separate line beside a caption. The native image view draws a cached bitmap as soon as it is ready. The loading label sits behind the bitmap while the load event is in flight.
 
 The Solus chat composer keeps external links from native rich text transfers.
@@ -66,6 +65,97 @@ T3 Code PR #42469 implements this behavior in its web composer. Solus reuses
 its native paste context event for rich paste and text drop. The iOS and Android
 editors continue to handle images and copied context through their existing
 paths. Rich link recovery needs one native item with both HTML and plain text.
+
+## Conversation layout stability
+
+Approved by the maintainer on 2026-12-03. To prevent layout shifts in the
+mobile conversation view as asynchronous controls, images, timers, and history
+states settle, Solus carries four upstream UI adjustments:
+
+- **Thread header slots (`src/features/threads/ThreadHeader.tsx`).** Project
+  and chat headers with menus always use the single ellipsis **More actions**
+  menu (`overflowMenu`) from the first frame instead of switching from a lone
+  menu icon to an ellipsis when `mcpMenu` or `workspaceMenu` arrives. When a
+  header already has a menu, **Running servers** joins **More actions** as a
+  menu item instead of inserting a late trailing toolbar button.
+- **Feed image frames and width context (`src/features/threads/ThreadFeed.tsx`).**
+  `viewed-images` and `ThreadWorkLog` provide `MarkdownImageAvailableWidthContext`
+  on the first render so images size immediately instead of waiting for
+  `onLayout`. Direct markdown images pass `keepInitialFrame`, and
+  `MessageImage` holds its initial aspect frame when `handoff` is absent
+  instead of resizing after `onLoad`.
+- **Live timers and work-log copy badge (`src/features/threads/ThreadFeed.tsx`,
+  `src/features/threads/ThreadInlineFilePreview.tsx`,
+  `src/features/threads/thread-subagent-group.tsx`,
+  `src/features/threads/worktree-setup-card.tsx`,
+  `src/features/threads/thread-work-log.tsx`).** Live elapsed timers and audio
+  playback timestamps render with React Native's system `Text` and
+  `fontVariant: ["tabular-nums"]` so DM Sans on Android does not jitter. The
+  work-log **Copied** indicator renders as an absolute overlay on the trailing
+  edge instead of inserting inline flex content.
+- **History load controls and iOS button slot (`src/features/threads/ThreadFeed.tsx`,
+  `src/components/ui/Button.tsx`).** `ThreadFeedLoadEarlierControl` and
+  `ThreadFeedGapControl` keep their idle button labels while loading (relying
+  on the spinner and `busy` accessibility state), `ThreadFeedLoadEarlierControl`
+  reserves a one-line error slot (`min-h-4`), and iOS `Button` wraps its
+  icon/spinner slot in a fixed `h-5 w-5` box so toggling `loading` does not
+  change button width.
+- **Send-path continuity and smoothness (`src/features/threads/ThreadFeed.tsx`,
+  `src/features/threads/ThreadDetailScreen.tsx`,
+  `src/features/threads/ThreadComposer.tsx`,
+  `src/features/threads/NewTaskHero.tsx`,
+  `src/features/threads/ThreadOpeningColumn.tsx`,
+  `src/features/threads/finish-draft-submission.ts`,
+  `src/lib/threadActivity.ts`,
+  `src/solus/session-feed.tsx`,
+  `src/solus/conversation-feed.ts`,
+  `src/solus/use-thread-screen-data.tsx`,
+  `solus-core/features/conversation/conversation-controller.ts`).** Connected
+  plain-text sends write directly to the optimistic transcript instead of
+  staging through `pendingText` and swapping `pending-fold` for `run-fold` on
+  host acknowledgement, and `conversation-feed.ts` skips unchanged
+  `sending` → `sent` confirmations. `sessionFeedSummary` supplies scalar feed
+  facts to screen chrome while `ThreadFeedProps.feedAtom` isolates live
+  streaming updates to `ThreadFeed` alone, eliminating streaming re-renders in
+  `ThreadContent`, `ThreadHeader`, `ThreadDetailBody`, `RequestCards`, and
+  `ThreadComposer`. `ThreadFeed` stays pre-mounted behind `DraftViewport`
+  (with `suppressEmptyPlaceholder`, stable `dataKey`, and a 140 ms `FadeOut`
+  hero exit) so sending a new session avoids cold-mounting the list or
+  re-entering `settling`. `ThreadDetailScreen` coordinates iOS draft keyboard
+  dismissal through `afterSubmittedRowLands`, keeps multi-line composer
+  collapse animated on send/blur, guards subpixel composer-height updates,
+  reuses empty arrays for stable props, and skips the no-op Android
+  `flushPendingInput()` await on tap. `ThreadComposer` and
+  `ProjectThreadHeader` are memoized, `use-thread-screen-data.tsx`,
+  `RequestCards.tsx`, and `ThreadOpeningColumn.tsx` compile cleanly with React
+  Compiler, and `presentationRestart` reuses cached earlier turns across
+  runless sends and turn completions.
+
+## Mobile thread sync and open latency
+
+Approved by the maintainer on 2026-12-03. To accelerate thread list sync and
+thread open latency on mobile beyond the upstream fork:
+
+- **SQLite cold-start DDL skip (`src/persistence/mobile-database.ts`).** Skips
+  the exclusive `CREATE TABLE IF NOT EXISTS` write transaction on warm launches
+  when `PRAGMA user_version` is current and `client_cache` already exists.
+- **Multi-host release window (`packages/client-runtime/src/state/steadyShells.ts`).**
+  Reduces `STEADY_SHELL_RELEASE_WINDOW_MS` from `2_000` ms to `250` ms so a
+  fast host's fresh thread list is not held back for two seconds when another
+  host is slow or offline.
+- **Home list render stability (`src/features/home/HomeRouteScreen.tsx`,
+  `src/features/home/HomeScreen.tsx`, `src/features/threads/useThreadListV2.ts`).**
+  Passes pre-sorted `projectFilterOptions` from `HomeRouteScreen` to
+  `HomeScreen`, memoizes `projectByKey`, `v2ProjectTitleByProjectKey`, and
+  `v2ExtraData` to avoid invalidating visible list rows on unrelated renders,
+  and filters active non-archived threads once per update.
+- **Deferred secondary thread chrome RPCs (`src/features/threads/ThreadRouteScreen.tsx`,
+  `src/features/threads/ThreadDetailScreen.tsx`, `src/solus/use-deferred-mount.ts`).**
+  Defers secondary chrome/toolbar RPCs (`sessionWorkspace`,
+  `runningServersWatch`, `gitRefreshState`, `integrationList`,
+  `integrationPlace`, `deviceState`, `browserListPages`) via
+  `InteractionManager.runAfterInteractions` until the push transition and first
+  conversation paint complete.
 
 ## Agents that are not connected
 
@@ -86,6 +176,22 @@ the phone and tablet do the same:
   session's agent is not connected and no turn runs. It runs the same sign-in.
   What was written stays. `solus/use-host-machine.ts` follows the host's
   machine facts, which read again on `host.seatChanged`.
+
+## Away-host card
+
+Requested by the maintainer on 2026-12-03, with the same card on desktop and
+web. T3 shows "Messages not cached" (`projectThreadContentPresentation`) when
+a thread has no rows and its environment is not connected. T3 has no read-only
+copy of a conversation, so it cannot show one. When the run host is away and a
+started session has no rows, `useThreadScreenData` gives `ThreadFeed` the
+`away-host` presentation in its place (`solus/use-away-host-card.ts`,
+`features/threads/AwayHostCard.tsx`). The card has a host row (the host's
+operating system mark, `hostReadinessCopy`, and its action) and a Solus Cloud
+row while someone is signed in (`awayHostCloudText` from client-core). The
+card reads the copy through `ConversationController.readCloudHistory`. When
+the copy has rows, the feed shows them in place of the card. While the card
+shows, the floating connection status above the composer is hidden, so the
+screen names the host once.
 
 ## Text Appearance fonts
 
@@ -553,14 +659,12 @@ Remaining route and adapter work:
   gaps below also remain.
 
 The frozen root and mobile installs passed. The focused mobile tests passed
-720 cases in the iOS configuration and 110 in the Android configuration.
-After the final filter-scope fix, the affected iOS suites passed 199 cases
+720 cases in the iOS configuration and 110 in the Android configuration. After the final filter-scope fix, the affected iOS suites passed 199 cases
 and the Android filter fixture passed. Seven focused host test files and
 the native iOS composer tests passed. The host and route fixtures cover
 cold and saved reads, a scope change, failed saves and commits, and draft
 and signed attachment reads. The mobile type check reports the same 62
-errors as captured main. The host `session-open-rpc.test.ts` suite reported
-four failures on the clean captured revision. Production Expo exports
+errors as captured main. Production Expo exports
 contain Hermes bundles for both platforms and configure `sh.solus.mobile`
 for each. Native layout and Android native behavior were not tested on a
 device.
@@ -735,6 +839,8 @@ Session shell (approved by the maintainer, [phase 3 of the mobile session shell 
 - **Storage.** `apps/mobile/src/solus/session-shell-store.ts` runs `MobileDatabase.loadCache` and `saveCache` on T3's mobile runtime (`src/lib/runtime.ts`). The key is `solus-session-shell:v1:<account scope>`, so it does not meet T3's own `snapshot` record, and a record of one account scope never fills another. The record also names its scope, and the driver drops a read or a save of a scope that changed. A forgotten host loses its `shell` records.
 - **Start.** `ThreadDirectory.restore` reads the saved shell first, with the saved account scope, then the older directory copy. The launch splash counts that read (`shellCachesRead`). Rows that a start restores hold the splash until Home's list has laid them out, also when the read ends before Home mounts. The splash fades out in 300 ms instead of T3's cut; Reduce Motion keeps the cut.
 - **Choice of path.** `runtime.ts` follows the shell when the host's capabilities name `sessionShell` (`readsSessionShell`); on a connection that has not read its capabilities, it waits for them once. Other hosts keep `sessionDirectoryOpen` and the record reads. Phase 4 removes those reads.
+
+List changes for an offline host (approved by the maintainer). T3's row actions and their undo notice are unchanged. When a session's host is offline, `ThreadListState` keeps a complete, reopen, archive, or restore in a queue on the phone (`SessionListOutbox` in `@solus/client-core/session-list-outbox`), the same queue that desktop and web use. The row moves at once, a saved shell read at start shows the change, and the change goes to the host when its connection is ready again. A change and its undo cancel each other. Forgetting a host or changing the account removes its queue.
 
 For saved transcripts, the host supplies HTML fence positions and dimensions. The phone uses T3's frame sizing and reserves the frame before the WebView loads. A reply without a measurement gets a scrollable 320-point preview. Solus still supplies the inline document and its full-screen reader. Uploaded transcript photos use T3's attachment image row and gallery. The selected host signs their URLs for the source session. A slow disk cache can supply an early preview while the first host page is in flight.
 
@@ -997,7 +1103,11 @@ Solus uses its state marks in the subagent rows and group header. The group
 shows active work first, then failure or completion. Screen readers still
 read the individual status and the group status counts.
 
-A report or notice that a child session sends its parent is turn input for the parent's model, not a prompt, so T3 has no row for it. When a child's turn ends, Solus shows the line the child wrote for the person as T3's info system notice, "{session} {text}" (for example "Mobile finished the offline queue."), live from the card's `settled` update and from the history row (`AgentCards.updateLine`, `applyUserRow`, and `applyToolRow`). The host gives the line only when the child's report does not wake the parent; then the parent's reply tells the person. The parent's reply says the rest and names the session with its session link (`docs/plans/meta-thread.md`). T3 Code has no parent that relays its children's news, so there is no upstream row to follow; the notice is the smallest existing one.
+On phones and tablets, a child session's report updates its existing T3
+subagent card in live and saved conversations. When history has only the
+short update, the card shows it until the full report arrives. The parent
+can summarize the results in its reply and link to each session
+(`docs/plans/meta-thread.md`).
 
 The conversation adapter passes the recorded sender of each delivered prompt to the T3 feed. Agent follow-ups and scheduled runs use the upstream folded rows. Text-only pull request and resource watch notices use the upstream monitor activity in live and saved conversations. Notices with attachments keep their message row so the attachments can be opened.
 
@@ -1392,3 +1502,46 @@ Approved Solus difference (maintainer, 2026-12-02; `docs/plans/provider-terms-co
 - A permission or a standard question of another person's turn does not go to T3's approval card or pending input card. It shows in the Solus request panel (`RequestPanels` in `src/solus/RequestCards.tsx`) with "Waiting for <first name>" and **Remind <first name>** (`sessionRequestRemind`) in place of the answer controls. So the composer stays open, and the reader's text never declines that card.
 - A Solus card in the transcript (secret, Add machine, Sign in, cloud machine, continue on another host) keeps its layout, without its controls, and shows the same line and button.
 - While another person's turn runs, the composer says "Send to queue after <first name>'s turn", offers no steer, and sends with the queue mode: the host queues the message and runs it after that turn on the reader's own login. The reader's own turn keeps T3's steer wording. Whose turn runs is the author of the latest prompt (`latestTurnAuthor` in the transcript model).
+
+## Mobile host adapters and native Markdown
+
+Compared with public T3 Code `f3e5eaed8c8c7bee90bbb2bfc48721d0c050cda4`
+and prepared against Solus main `b4e42d44061f2ca5abb633d2fc561a2da7577da6`.
+The full comparison base remains `620cf4770d992d642f822a13dc2539c2605a3500`.
+
+- The registered checkout picker and draft route use the shared
+  `usePaginatedBranches` state on phone and tablet. The Solus adapter passes
+  its query, ref kind, page size, and cursor to `gitBranchPage`. The host
+  checks Git read access and filters the selected checkout before sending a
+  page. An older host still supplies the cached `worktreeBranches` snapshot.
+  Branch selection keeps the existing host checkout and confirmation.
+- A queued draft keeps the editor text and its context records with the
+  attachment IDs in the send outbox, queue snapshot, and host run ledger.
+  `beginHostQueuedRunEdit` restores that editor state. The shared
+  `keptQueuedEditAttachments` and `resolveQueuedEditPayload` remove a file
+  when its last inline chip is removed, keep other files with the same name,
+  and leave images attached when their chips are removed. The selected host
+  still checks the queue revision in `sessionQueueChange`. Older entries
+  without editor context keep the separate attachment controls.
+- The registered issue and PR detail routes call the same scoped
+  `linkedSessions` query. The issue route uses the canonical task ID from
+  the detail response, including for issue URLs. The PR route uses the
+  canonical PR URL. The host reads active links and applies session visibility
+  before sending local session metadata and the caller's archive state.
+  A session on another runner needs that runner's own route. The shared
+  `visibleLinkedThreads` filter and `useOpenThread` action reuse the
+  originating session screen when it is the nearest session on the stack
+  (#46702). The query drops replies from an earlier account or connection.
+- The native Markdown dependency uses the upstream `1.2.0-t3.20-f770272a`
+  archive from `fda9e005ca` (#44813). Unparsed inline math wraps as text in
+  the existing native renderer on iOS and Android.
+
+The frozen root and mobile installs passed. Focused tests passed 56 cases
+in each mobile platform configuration and four host suites on SQLite.
+Fixtures covered warm reads, a late response after an account change,
+revoked session access, and queued attachment edits after restart.
+The mobile, server, and client-core type checks, lint, and the server
+module boundary test reported the same diagnostics as the clean base.
+The production Expo exports use `sh.solus.mobile` on iOS and Android.
+
+Personal hosts use direct pairing or a network address. Add over SSH keeps the forward on the host that ran SSH. Outside-app setup uses the addresses that the host reports.

@@ -1,20 +1,12 @@
-/**
- * The "Viewed" mark in a pull request diff's file header. The code host keeps
- * the marks (GitHub's own "Viewed" box), so the diff only reads and toggles
- * them through this.
- */
 export interface DiffViewedFiles {
   stateFor(path: string): 'viewed' | 'unviewed' | 'dismissed' | 'unknown'
   toggle(path: string): void
   viewedCount(paths: readonly string[]): number
-  /** Why the host refused the last change; the marks went back. */
   readonly writeError: string | null
 }
 
-/** The diff toolbar's line: "3 of 12 viewed", or why the last change failed. */
 export interface ViewedFilesStatus {
   text: string
-  /** The host's reason, shown on hover. Null when nothing failed. */
   error: string | null
 }
 
@@ -25,7 +17,6 @@ export function viewedFilesStatus(viewedFiles: DiffViewedFiles, paths: readonly 
 
 const CHECK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9" fill="currentColor" viewBox="0 0 256 256"><path d="M229.66,77.66l-128,128a8,8,0,0,1-11.32,0l-56-56a8,8,0,0,1,11.32-11.32L96,188.69,218.34,66.34a8,8,0,0,1,11.32,11.32Z"></path></svg>`
 
-/** The header control. The header is built outside Svelte, so this is DOM. */
 export function buildViewedToggle(
   path: string,
   viewedFiles: DiffViewedFiles,

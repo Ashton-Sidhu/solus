@@ -125,10 +125,6 @@ export const solusToolbox = {
     read: readWebhooksAgentTool,
     manage: manageWebhooksAgentTool,
   },
-  /**
-   * Every host the person reaches (plans/036-host-tools.md). A tool that acts through
-   * Solus Cloud is offered only to a person this host holds a delegation for (035 §7).
-   */
   hosts: {
     list: listHostsAgentTool,
     add: addHostAgentTool,
@@ -150,7 +146,6 @@ export const solusToolbox = {
     readMcpServers: readMcpServersAgentTool,
     updateMcpServer: updateMcpServerAgentTool,
   },
-  /** Offered only to a person this host holds a delegation for (plans/035-cloud-machine-tools.md §7). */
   organization: {
     listMembers: listOrganizationMembersAgentTool,
     readPolicy: readOrganizationPolicyAgentTool,

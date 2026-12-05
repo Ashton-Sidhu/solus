@@ -151,7 +151,6 @@ export function useReviewDiffData(input: {
   readonly selectedSection: ReviewSectionItem | null;
   readonly draftMessage: string;
   readonly draftContext: OrchestrationMessageContext | undefined;
-  /** Shows one folder of a turn's patch; `folders` lists every folder, NUL-separated. */
   readonly repositoryFilter: { readonly folder: string; readonly folders: string } | null;
 }) {
   const { draftMessage, draftContext, selectedSection, threadKey } = input;
@@ -210,7 +209,6 @@ export function useReviewDiffData(input: {
                   environmentId,
                   input: {
                     cacheKey: scope,
-                    // Newer preview revisions refresh patches read under an older one.
                     preview: { cwd, sourceKind: lazySource.kind },
                     request: {
                       cwd,
@@ -325,7 +323,6 @@ export function useReviewDiffData(input: {
     parsedDiff: fileFilter.parsed,
     allFiles: parsedDiff.kind === "files" ? parsedDiff.files : EMPTY_REVIEW_FILES,
     fileFilter,
-    /** The section's files before the repository filter. */
     sectionFiles:
       sectionDiff.kind === "files"
         ? sectionDiff.files

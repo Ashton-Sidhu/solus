@@ -1,6 +1,7 @@
 import { execFile, spawn as nodeSpawn, type ChildProcess } from 'node:child_process'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import type { Seat, SeatConnectStartResult, SeatProvider } from '@solus/contracts/seats'
+import { isOlderVersion } from '@solus/contracts/version'
 import { launchOptions, launchProcess, launchedProcess, type LaunchedProcess, type LaunchOptions } from '../../cli-env'
 import { ANTIGRAVITY_COMMAND, antigravityArgs, antigravitySignInUrl } from '../agents/acp/antigravity'
 import { antigravityAuthOf, antigravityEnvironment, antigravitySignedIn, prepareAntigravityProfile } from '../agents/acp/antigravity-auth'
@@ -9,37 +10,25 @@ import { ANTIGRAVITY_BROWSER_HELPER } from './seat-manager'
 import type { AntigravityBrowserSignIn } from '@solus/contracts/seats'
 import { resolveHomePath } from '../../platform/paths'
 import { createLogger } from '../../logger'
+import { parseProviderVersion } from '../../updates/provider-versions'
 import { providerLoginConnected, seatEnv } from './seat-login'
 import { seatKey, seatProviderLabel, type SeatStore } from './seat-manager'
 
 const log = createLogger('main', 'seat-connect')
 
-/** A browser login can wait this long for the member; then the process is ended and the seat stays `none`. */
 const CONNECT_TIMEOUT_MS = 15 * 60_000
-/** How long the CLI gets to print where to sign in before the start call gives up. */
 const VERIFICATION_TIMEOUT_MS = 60_000
+const VERSION_TIMEOUT_MS = 10_000
+const CLAUDE_AUTH_LOGIN_VERSION = '2.1.41'
 const ESC = String.fromCharCode(27)
 const BEL = String.fromCharCode(7)
-/**
- * Colors, and OSC sequences: Claude wraps its sign-in link in an OSC 8 hyperlink
- * (`ESC]8;;<url>BEL<url>ESC]8;;BEL`), which left the URL glued to its own copy.
- * An OSC still arriving at the end of the output is dropped, so a half-printed link is never taken.
- */
+
+const CONNECTION_ENV_NAME = /^(?:HTTPS?_PROXY|ALL_PROXY|NO_PROXY|NODE_OPTIONS|NODE_EXTRA_CA_CERTS|SSL_CERT_(?:FILE|DIR)|(?:CLAUDE|ANTHROPIC|CODEX|OPENAI|GEMINI)_\w+)$/i
 const TERMINAL_CODES_RE = new RegExp(`${ESC}\\[[0-9;]*m|${ESC}\\][^${BEL}${ESC}]*(?:${BEL}|${ESC}\\\\|$)`, 'g')
 
 export type SpawnProcess = (command: string, args: string[], options: Parameters<typeof nodeSpawn>[2]) => ChildProcess
+export type ReadVersion = (file: string, args: string[], env: NodeJS.ProcessEnv) => Promise<string | null>
 
-/**
- * The relayed connect (docs/plans/provider-seats.md §3.6, proofs of 2026-09-04):
- * the provider CLI's own login runs on the host inside the seat directory, with
- * `open` shimmed so no browser opens here. The URL it prints goes out to the
- * client; the code the person brings back goes in on stdin. The CLI writes the
- * credential itself, so no token passes through Solus. The host owner's seat is
- * the host's own provider home, so the setup wizard's sign-in is this same relay.
- *
- * One login per (seat, provider) at a time; a fresh start supersedes an
- * abandoned one, which also recovers a client that left before it could cancel.
- */
 export interface InstanceConnectTarget {
   id: string
   home: string
@@ -51,59 +40,62 @@ export interface InstanceConnectTarget {
 
 export class SeatConnector {
   private readonly active = new Map<string, ActiveConnect>()
-  /** Gemini Enterprise sign-ins, which agy runs over ACP rather than as a CLI login. */
   private readonly enterprise = new Map<string, EnterpriseSignIn>()
   private readonly spawnProcess: SpawnProcess
   private readonly verifyLogin: (provider: SeatProvider, home: string | null) => Promise<boolean>
+  private readonly readVersion: ReadVersion
 
   constructor(private readonly deps: {
     seats: SeatStore
     spawnProcess?: SpawnProcess
-    /** Whether the CLI left a working credential in the seat's directory (`null`: the host's defaults). */
     verifyLogin?: (provider: SeatProvider, home: string | null) => Promise<boolean>
+    readVersion?: ReadVersion
     connectTimeoutMs?: number
-    /** Starts a Gemini Enterprise sign-in; tests give one that runs no agy. */
+    verificationTimeoutMs?: number
     startEnterprise?: (options: EnterpriseSignInOptions) => Promise<EnterpriseSignIn>
   }) {
     this.spawnProcess = deps.spawnProcess ?? nodeSpawn
     this.verifyLogin = deps.verifyLogin ?? providerLoginConnected
+    this.readVersion = deps.readVersion ?? readLaunchVersion
   }
 
-  /**
-   * Starts the login and answers once the CLI has printed where to sign in.
-   * `antigravity`: how an Antigravity seat signs in; absent, the way it last
-   * signed in in the browser, else a Google account.
-   */
   async start(seat: Seat, provider: SeatProvider, target?: InstanceConnectTarget, antigravity?: AntigravityBrowserSignIn): Promise<SeatConnectStartResult> {
     const key = connectKey(seat, provider, target?.id)
     await this.cancel(seat, provider, target?.id)
     const home = target?.home ?? this.deps.seats.homeFor(seat, provider)
     const signIn = provider === 'antigravity' && !target ? antigravity ?? savedBrowserSignIn(home) : null
     if (signIn?.method === 'oauth-business') return this.startEnterprise(seat, key, home, signIn)
-    // The host login signs in where the CLI looks by default; a user's seat is named explicitly.
     const seatHome = target ? home : seat.kind === 'host-login' ? null : home
     const spec = loginCommand(provider, home)
     const run = target ? launchedProcess(target.launch, target.binaryPath, spec.args)
       : provider === 'antigravity' ? antigravityLoginProcess(home, spec.args)
       : launchProcess(spec.command, spec.args, { FORCE_COLOR: '0', ...seatEnv(provider, seatHome) })
     const { env } = run
-    env.PATH = `${this.deps.seats.shimBinDir()}:${env.PATH ?? ''}`
-    // A login must be the person's own: nothing the host process carries may answer for it.
+    env.PATH = `${this.deps.seats.shimBinDir()}${delimiter}${env.PATH ?? ''}`
     delete env.CLAUDE_CODE_OAUTH_TOKEN
     delete env.ANTHROPIC_API_KEY
     delete env.OPENAI_API_KEY
 
+    await this.refuseOldClaude(seat, provider, run, spec.args.length, target)
+
+    const cwd = resolveHomePath(home)
     const child = this.spawnProcess(run.file, run.args, {
-      cwd: resolveHomePath(home),
+      cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
       env,
     })
-    const entry: ActiveConnect = { child, output: '', verification: null, settle: () => {}, done: Promise.resolve() }
+    const entry: ActiveConnect = {
+      child, output: '', verification: null, settle: () => {}, done: Promise.resolve(),
+      startedAt: Date.now(), firstOutputAt: null, outputBytes: 0, stoppedBy: null,
+    }
     entry.done = new Promise<void>((resolve) => { entry.settle = resolve })
     this.active.set(key, entry)
     void (target ? target.changed('connecting') : this.deps.seats.markConnecting(seat, provider))
-    log.info('seat_connect_started', { seat: seatKey(seat), provider, command: spec.display })
+    log.info('seat_connect_started', {
+      seat: seatKey(seat), provider, command: spec.display, file: run.file, args: run.args, cwd, pid: child.pid,
+      envNames: Object.keys(env).filter((name) => CONNECTION_ENV_NAME.test(name)).sort(),
+    })
 
     let resolveVerification: (result: SeatConnectStartResult) => void = () => {}
     let rejectVerification: (error: Error) => void = () => {}
@@ -112,6 +104,8 @@ export class SeatConnector {
       rejectVerification = reject
     })
     const onOutput = (chunk: Buffer | string) => {
+      entry.firstOutputAt ??= Date.now()
+      entry.outputBytes += chunk.length
       entry.output = `${entry.output}${chunk.toString()}`.slice(-8_192)
       if (entry.verification) return
       const text = entry.output.replace(TERMINAL_CODES_RE, '')
@@ -120,7 +114,6 @@ export class SeatConnector {
       if (!parsed) return
       const result: SeatConnectStartResult = {
         verificationUrl: parsed.url,
-        // Claude's and Antigravity's pages show a code that comes back here; Codex shows its code here.
         requiresCodeInput: parsed.requiresCodeInput === true || provider !== 'codex',
       }
       if (parsed.code) result.userCode = parsed.code
@@ -132,24 +125,25 @@ export class SeatConnector {
 
     const timeout = setTimeout(() => {
       log.warn('seat_connect_timed_out', { seat: seatKey(seat), provider })
+      entry.stoppedBy = 'timeout'
       terminateProcessTree(child, 'SIGTERM')
     }, this.deps.connectTimeoutMs ?? CONNECT_TIMEOUT_MS)
     timeout.unref()
 
-    // agy 1.5 keeps a Google sign-in in the OS keychain on macOS, where Solus cannot
-    // read it: its clean exit is the proof that it accepted the sign-in, as for Gemini Enterprise.
     const acceptedOnExit = signIn?.method === 'oauth-personal'
-    const finish = async (outcome: { code: number | null; signal: NodeJS.Signals | null } | { error: Error }): Promise<void> => {
+    const finish = async (outcome: ConnectOutcome): Promise<void> => {
       clearTimeout(timeout)
       if (this.active.get(key) === entry) this.active.delete(key)
       const tail = entry.output.replace(TERMINAL_CODES_RE, '').trim().split(/\r?\n/).filter(Boolean).slice(-3).join('\n')
+      log.info('seat_connect_ended', { seat: seatKey(seat), provider, pid: child.pid, ...endedFacts(entry, outcome) })
+      const stopped = 'error' in outcome ? null : stoppedMessage(provider, entry.stoppedBy, outcome.signal)
       try {
         if ('error' in outcome) {
           await (target ? target.changed('failed', outcome.error.message) : this.deps.seats.markFailed(seat, provider, outcome.error.message))
           rejectVerification(outcome.error)
-        } else if (outcome.signal) {
-          await (target ? target.changed('failed', 'Sign-in was cancelled.') : this.deps.seats.markFailed(seat, provider, 'Sign-in was cancelled.'))
-          rejectVerification(new Error('Sign-in was cancelled.'))
+        } else if (stopped) {
+          await (target ? target.changed('failed', stopped) : this.deps.seats.markFailed(seat, provider, stopped))
+          rejectVerification(new Error(stopped))
         } else if (outcome.code !== 0) {
           const message = `${seatProviderLabel(provider)} sign-in exited with code ${outcome.code ?? 'unknown'}${tail ? `:\n${tail}` : ''}`
           await (target ? target.changed('failed', message) : this.deps.seats.markFailed(seat, provider, message))
@@ -170,7 +164,15 @@ export class SeatConnector {
     child.once('close', (code, signal) => void finish({ code, signal }))
 
     const startTimeout = new Promise<never>((_, reject) => {
-      const timer = setTimeout(() => reject(new Error(`${seatProviderLabel(provider)} did not print a sign-in link.`)), VERIFICATION_TIMEOUT_MS)
+      const waitedMs = this.deps.verificationTimeoutMs ?? VERIFICATION_TIMEOUT_MS
+      const timer = setTimeout(() => {
+        entry.stoppedBy = 'no-link'
+        log.warn('seat_connect_no_link', {
+          seat: seatKey(seat), provider, pid: child.pid, waitedMs, outputBytes: entry.outputBytes,
+          output: entry.output.replace(TERMINAL_CODES_RE, '').trim().slice(-2_000),
+        })
+        reject(new Error(`${seatProviderLabel(provider)} did not print a sign-in link.`))
+      }, waitedMs)
       timer.unref()
       void entry.done.then(() => clearTimeout(timer))
     })
@@ -182,11 +184,16 @@ export class SeatConnector {
     }
   }
 
-  /**
-   * A Gemini Enterprise sign-in in the browser, relayed to agy on the host. The
-   * seat records the sign-in once agy accepts it, so a reconnect from any
-   * surface signs in to the same project.
-   */
+  private async refuseOldClaude(seat: Seat, provider: SeatProvider, run: LaunchedProcess, loginArgCount: number, target?: InstanceConnectTarget): Promise<void> {
+    if (provider !== 'claude-code') return
+    const version = await this.readVersion(run.file, [...run.args.slice(0, run.args.length - loginArgCount), '--version'], run.env)
+    if (!version || !isOlderVersion(version, CLAUDE_AUTH_LOGIN_VERSION)) return
+    const message = `Claude Code ${version} is too old to sign in from Solus. Update it to ${CLAUDE_AUTH_LOGIN_VERSION} or later with \`claude update\`.`
+    log.warn('seat_connect_cli_too_old', { seat: seatKey(seat), provider, version, file: run.file })
+    await (target ? target.changed('failed', message) : this.deps.seats.markFailed(seat, provider, message))
+    throw new Error(message)
+  }
+
   private async startEnterprise(seat: Seat, key: string, profile: string, signIn: Extract<AntigravityBrowserSignIn, { method: 'oauth-business' }>): Promise<SeatConnectStartResult> {
     void this.deps.seats.markConnecting(seat, 'antigravity')
     const record = { method: 'oauth-business' as const, gcpProject: signIn.gcpProject, gcpLocation: signIn.gcpLocation }
@@ -216,7 +223,6 @@ export class SeatConnector {
     return { verificationUrl: flow.verificationUrl, requiresCodeInput: true, input: 'redirect-url' }
   }
 
-  /** The code the member's browser handed back, for the login waiting on stdin, or a Gemini Enterprise redirect for agy's listener. */
   async submitCode(seat: Seat, provider: SeatProvider, code: string, instanceId?: string): Promise<void> {
     const flow = this.enterprise.get(connectKey(seat, provider, instanceId))
     if (flow) return flow.submit(code)
@@ -235,16 +241,19 @@ export class SeatConnector {
     }
     const entry = this.active.get(connectKey(seat, provider, instanceId))
     if (!entry) return false
+    entry.stoppedBy = 'cancel'
     terminateProcessTree(entry.child, 'SIGTERM')
     await entry.done
     return true
   }
 
-  /** Ends every login still waiting: the host is shutting down. */
   async stopAll(): Promise<void> {
     for (const flow of this.enterprise.values()) flow.cancel()
     const entries = [...this.active.values()]
-    for (const entry of entries) terminateProcessTree(entry.child, 'SIGTERM')
+    for (const entry of entries) {
+      entry.stoppedBy = 'shutdown'
+      terminateProcessTree(entry.child, 'SIGTERM')
+    }
     await Promise.all(entries.map((entry) => entry.done))
   }
 }
@@ -255,9 +264,38 @@ interface ActiveConnect {
   verification: SeatConnectStartResult | null
   settle: () => void
   done: Promise<void>
+  startedAt: number
+  firstOutputAt: number | null
+  outputBytes: number
+  stoppedBy: 'no-link' | 'timeout' | 'cancel' | 'shutdown' | null
 }
 
-/** The browser sign-in an Antigravity seat used last: a Gemini Enterprise one keeps its project. */
+type ConnectOutcome = { code: number | null; signal: NodeJS.Signals | null } | { error: Error }
+
+function endedFacts(entry: ActiveConnect, outcome: ConnectOutcome) {
+  return {
+    ...('error' in outcome ? { error: outcome.error.message } : { code: outcome.code, signal: outcome.signal }),
+    stoppedBy: entry.stoppedBy,
+    elapsedMs: Date.now() - entry.startedAt,
+    firstOutputMs: entry.firstOutputAt === null ? null : entry.firstOutputAt - entry.startedAt,
+    outputBytes: entry.outputBytes,
+    linkFound: entry.verification !== null,
+  }
+}
+
+function stoppedMessage(provider: SeatProvider, stoppedBy: ActiveConnect['stoppedBy'], signal: NodeJS.Signals | null): string | null {
+  if (stoppedBy === 'no-link') return `${seatProviderLabel(provider)} did not print a sign-in link.`
+  return stoppedBy || signal ? 'Sign-in was cancelled.' : null
+}
+
+function readLaunchVersion(file: string, args: string[], env: NodeJS.ProcessEnv): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(file, args, { env, timeout: VERSION_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024 }, (error, stdout) => {
+      resolve(error ? null : parseProviderVersion(stdout))
+    })
+  })
+}
+
 function savedBrowserSignIn(profile: string): AntigravityBrowserSignIn {
   const auth = antigravityAuthOf(profile)
   return auth.method === 'oauth-business' && auth.gcpProject && auth.gcpLocation
@@ -277,21 +315,12 @@ function loginCommand(provider: SeatProvider, home: string) {
   }
 }
 
-/**
- * agy signs in to the seat's own profile, with its file storage, and without
- * the host's Google credentials (docs/plans/antigravity-provider.md §7).
- */
 function antigravityLoginProcess(profile: string, args: string[]): LaunchedProcess {
   const base = launchOptions()
   prepareAntigravityProfile(profile, { method: 'oauth-personal' }, base.user ?? null)
   return launchedProcess({ ...base, env: antigravityEnvironment(base.env, profile, { method: 'oauth-personal' }) }, ANTIGRAVITY_COMMAND, args)
 }
 
-/**
- * Agent CLIs vary their surrounding prose, so only browser URLs, device codes
- * and Claude's explicit browser fallback are scraped. Missing or unfamiliar
- * output simply returns null while the unmodified lines keep streaming.
- */
 export function parseAgentSignInVerification(output: string): { url: string; code?: string; requiresCodeInput?: boolean } | null {
   const text = output.replace(TERMINAL_CODES_RE, '')
   const urls = [...text.matchAll(/https?:\/\/[^\s<>"')\]]+/gi)]
@@ -306,7 +335,6 @@ export function parseAgentSignInVerification(output: string): { url: string; cod
     .map((pattern) => pattern.exec(text)?.[1])
     .find((candidate): candidate is string => !!candidate)
   if (url && code) return { url, code }
-  // The link may still be arriving: take it only once something follows it.
   const isUrlComplete = !!lastUrl && lastUrl.index + lastUrl[0].length < text.length
   if (url && isUrlComplete && /browser\s+didn['’]?t\s+open,\s*visit/i.test(text)) {
     return { url, requiresCodeInput: true }
@@ -314,7 +342,6 @@ export function parseAgentSignInVerification(output: string): { url: string; cod
   return null
 }
 
-/** The CLI reads one response line; reject extra control characters and oversized input. */
 export function coerceAgentSignInCode(value: string): string {
   const code = value.trim()
   if (!code) throw new Error('Sign-in code is required.')
@@ -324,9 +351,7 @@ export function coerceAgentSignInCode(value: string): string {
   return code
 }
 
-/** The login runs in its own process group, so cancelling reaches the CLI's wrappers and children too. */
 export function terminateProcessTree(child: ChildProcess, signal: NodeJS.Signals): void {
-  // Windows has no process groups and no signals: `taskkill /T` ends the CLI and every process it started.
   if (process.platform === 'win32' && child.pid) {
     execFile('taskkill', ['/T', '/F', '/PID', String(child.pid)], { windowsHide: true }, () => {})
     return
@@ -336,7 +361,6 @@ export function terminateProcessTree(child: ChildProcess, signal: NodeJS.Signals
       process.kill(-child.pid, signal)
       return
     } catch {
-      // The wrapper may have exited between the status check and this signal.
     }
   }
   child.kill(signal)

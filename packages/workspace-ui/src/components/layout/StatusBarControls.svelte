@@ -21,11 +21,7 @@
     active: boolean;
     showDestination?: boolean;
     showDirIcon?: boolean;
-    /** The tab or session draft these controls describe and edit. Both own the
-     *  same `run`, which is all this row reads, so it names either without
-     *  branching on which one it holds. */
     sourceId?: string;
-    /** These are the workspace's own controls, not a pane's. */
     isPrimary?: boolean;
     trailingActions?: Snippet;
   }
@@ -34,44 +30,31 @@
   const session = getWorkspaceContext();
   const statusBar = getStatusBarContext();
   const environmentStore = getSessionEnvironmentStore();
-  // "Pinned" means these controls belong to a pane of their own rather than to
-  // the workspace's composer — the workspace one is the only place that opens a
-  // project or answers the git-dropdown shortcut.
   const isPinned = $derived(!isPrimary);
-  // Nothing falls back to whichever tab is active: an unnamed source describes
-  // the defaults, never the conversation a draft happens to cover.
   const source = $derived(sourceId ?? "");
   const sess = $derived(session.sessionFor(source));
   const run = $derived(session.runFor(source));
   const ctx = $derived(statusBar.ctxForRun(run));
-  // Focus routes to a tab by id; a draft's composer claims bare focus as the
-  // primary bar, so it takes no target.
   const focusTarget = $derived(sess ? { tabId: source } : undefined);
   const isBusy = $derived(
     sess?.status === "running" || sess?.status === "connecting",
   );
   const displayDir = $derived(displayDirName(ctx.workingDirectory));
-  // A chat's folder is the host's business, not the reader's.
   const dirTooltip = $derived(isChat(ctx.workingDirectory) ? displayDir : ctx.workingDirectory);
   const projectDir = $derived(runDirectoryName(run ?? session.defaultRunConfig));
   const defaultGitContext = $derived(session.tabCtx.gitContext);
   const worktreePath = $derived(checkoutGit(run)?.worktreePath ?? defaultGitContext?.worktreePath ?? null);
   const gitStatusCwd = $derived(worktreePath ?? projectDir);
-  // The host that holds the folder is the one asked; a path alone names no machine.
   const gitServerId = $derived(checkoutHost(run ?? session.defaultRunConfig));
   const git = $derived(environmentStore.statusFor(gitServerId, gitStatusCwd));
 
   const newWorktreeBase = $derived(worktreeBaseBranch(run));
-  // One environment model drives the pill echo. displayBranch stays the raw
-  // branch (the GitDropdown switches by exact name); pending comes from env.
   const env = $derived(environmentStore.environmentFor(run));
   const worktrees = $derived(
     environmentStore.refsFor(gitServerId, env.repoRoot ?? git?.repoRoot).worktrees,
   );
   const worktreeModePending = $derived(env.pending);
   const creatingWorktree = $derived(session.ui.isContinuingInWorktree(source));
-  // While the worktree is being created, hold the pending label instead of the
-  // live base branch so the pill doesn't read "main" and then teleport.
   const pendingDispatch = $derived(pendingClone(run));
   const selectedDispatchWorktree = $derived(
     pendingDispatch?.start.kind === "worktree" ? pendingDispatch.start : null,
@@ -97,9 +80,6 @@
   let gitOpen = $state(false);
   let gitInitialView: "worktrees" | "branches" = $state("branches");
   let gitTriggerEl: HTMLButtonElement | null = $state(null);
-  // This cluster now lives on the full-width input toolbar row, so the old
-  // width-based collapse no longer applies: dir always shows, and branch
-  // shows when the destination controls are enabled. Text truncates to degrade gracefully.
   const showBranch = $derived(showDestination);
   const showDirLabel = true;
 
@@ -110,8 +90,6 @@
       if (gitOpen) {
         gitOpen = false;
       } else {
-        // The worktree shortcut opens the worktree list; the branch shortcut
-        // asks for the branch list instead.
         const detail: { view?: "worktrees" | "branches" } | undefined =
           event instanceof CustomEvent ? event.detail : undefined;
         gitInitialView = detail?.view === "branches" ? "branches" : "worktrees";
@@ -124,18 +102,12 @@
   });
 
   function handleChooseDirectory() {
-    // The Open project flow re-aims whatever asked for it; a pinned strip shows
-    // the directory as a plain label instead. A draft is named the same way a
-    // tab is — the flow resolves which kind the id belongs to — so the project
-    // lands on the session being composed rather than opening a second one and
-    // orphaning the prompt already typed into it.
     if (isBusy || isPinned) return;
     window.dispatchEvent(
       new CustomEvent("solus:open-project", { detail: { tabId: source } }),
     );
   }
 
-  // The pill names a branch, so it always opens the branch list.
   function toggleGitMenu() {
     if (!displayBranch) return;
     gitInitialView = pendingDispatch ? "worktrees" : "branches";
@@ -184,25 +156,8 @@
 
 </script>
 
-<!--
-  The dir/branch + destination cluster. Rendered inline on the input toolbar
-  row (right of the mode/model controls), so it stays compact rather than spanning
-  a full-width status bar. The workspace keeps context usage here.
--->
 <div class="relative flex min-w-0 items-center gap-2 text-workspace-chrome">
-  <!-- Composer ladder, rung 4: the whole status cluster goes below 25rem. It is
-       what the row reads, not what the row does — every fact here is also in the
-       input bar's footer strip or the project panel.
-
-       `contents` rather than a flex box, so the wrapper does not swallow the
-       row's gaps at the widths where nothing is hidden; `hidden` then takes the
-       subtree out at the rung. `trailingActions` is deliberately OUTSIDE this
-       wrapper: on web it holds connection-retry, the push bell, and Switch
-       server, which are the only entry points to those, so a narrow composer
-       must not be the thing that removes them. -->
   <div class="contents @max-[25rem]/composer:hidden">
-  <!-- Project info (dir + branch). The input bar header also shows this data
-       where the destination can be changed. -->
   {#if showDestination}
     {@render projectInfo()}
   {/if}
@@ -260,9 +215,6 @@
       <TooltipUI.Root>
         <TooltipUI.Trigger>
           {#snippet child({ props: tooltipProps })}
-            <!-- `overflow-hidden` pairs with the `min-w-0`: the fork glyph and
-                 the "Creating…" label are rigid, so a clipless box lets them
-                 paint over whatever sits to the right of the branch chip. -->
             <button {...tooltipProps}
         bind:this={gitTriggerEl}
         type="button"

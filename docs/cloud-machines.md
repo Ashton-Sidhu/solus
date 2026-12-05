@@ -11,9 +11,7 @@ There are two ways to get one:
 - **You run it.** An operator starts a Solus server in the organization's own
   environment and joins it with a link code. This page is about that case.
 
-Both join in the same way: the server enrolls with a link code. The code
-decides what the machine is. An organization code makes a cloud machine. A
-personal code makes a personal host.
+Both use an organization enrollment code. To connect a personal computer, use direct pairing.
 
 The design and its rules are in `plans/034-one-cloud-machine-kind.md`.
 
@@ -35,8 +33,7 @@ The design and its rules are in `plans/034-one-cloud-machine-kind.md`.
   proxy such as Caddy or nginx). It must forward each request, WebSocket
   upgrades included, to the Solus server's proxied listener at
   `127.0.0.1:34118`. Set `SOLUS_TUNNEL_PORT` to change the port.
-- **Without an address**, the machine gets a Cloudflare tunnel, as a personal
-  host does. Setup installs `cloudflared`. The machine needs no open port.
+- **Without an address**, the machine gets a Cloudflare tunnel. Setup installs `cloudflared`. The machine needs no open port.
 
 The address is necessary when your Solus Cloud has no tunnels. This is the
 usual case when your organization hosts its own Solus Cloud with no Cloudflare
@@ -66,9 +63,6 @@ or password.
 3. The command prints that the server is now a cloud host of the organization,
    and its address or the host name of its tunnel.
 
-Without a code, `solus connect` signs you in with a device code and lets you
-choose the organization. `--address` works there too.
-
 ### A machine that a script starts
 
 A machine with no person at it can join at boot. Put the link code in the
@@ -92,10 +86,35 @@ registered already ignores the code.
 - Each session on it is the organization's work, and its records are saved in
   the organization's Solus API.
 - It keeps this kind always. After an organization owner removes it, its data
-  directory is still a cloud machine's: it takes no personal code and no code
-  of another organization.
+  directory accepts enrollment codes only for that organization.
 - You cannot change its address from the command line. To change the address,
   remove the machine and join it again with a new data directory.
+
+## Work in the folder of another member
+
+Each member has their own folder in the projects folder of the machine. New
+clones and chats of a member go there. A member can also start a session in the
+folder of a different member.
+
+In the folder browser on desktop and web, the **Members** group of the places
+lists the folders of the other members. Select one, then select the folder to
+work in. The group shows only for a member of the organization, on a machine
+that has folders of other members. On mobile, use **..** in the folder list to
+go up to the projects folder.
+
+The project list of a member shows the projects in their own folder, and each
+project that they opened in the folder of a different member. Such a project
+stays in your list until you remove it. When you remove it, it leaves only your
+list: its owner keeps it. When its owner removes it from the machine's list, it
+leaves your list too. A project that you did not open does not show in your
+list.
+
+**Move to project** on a started session accepts a folder of a different member
+also.
+
+On a machine that Solus makes, every member can read and change the files in
+every member folder. The home of a member and their agent and GitHub logins
+stay private.
 
 ## Agent sign-in on the machine
 
@@ -120,9 +139,8 @@ The reasons are in `plans/provider-terms-compliance.md`.
 - To rename a cloud machine, open its details in Solus and select **Rename in
   Solus Cloud**. Any member of the organization can save a new name in the
   console. Solus shows the new name when it refreshes the account directory.
-- `solus connect status` prints the organization, the control plane, the Solus
-  API, and the address or the tunnel host name from the records in the data
-  directory. Live status is in the Solus apps and the console.
+- `solus status` prints the organization and the address or tunnel host name
+  from the local records. See the Solus apps or console for live status.
 - `solus update`, `solus policy show`, and `solus host` do not work on a
   running cloud machine, because they use the loopback connection. An
   organization owner updates the machine from Solus.
@@ -195,7 +213,7 @@ The rules:
 | This Solus cloud has no tunnels | Give the HTTPS address of the machine with `--address`. The code is still good. |
 | The address of this machine is not valid | Give an `https://` address with no path, for example `https://machine.example.com`. |
 | This server is registered already | Use a new data directory. |
-| This data directory belongs to a cloud machine | A personal code needs a new data directory. |
+| This data directory belongs to a cloud machine | Use an enrollment code from the organization that owns the machine. |
 | This server holds sessions already | Use a new data directory and a user account with no agent history. |
 | That organization does not allow cloud machines | An organization owner must allow cloud hosts in the organization's host rules. |
 | The account that made the code is no longer a member | Get a new code from a member. |

@@ -1,19 +1,4 @@
 <script lang="ts">
-  /**
-   * The caller's own connection to one integration, and the sign-in that changes
-   * it (docs/plans/mcp-integrations.md §4). Shared by the Settings row and the
-   * conversation's connect card, so the two never disagree about a flow: the
-   * flow lives in `mcpStore.integrations`, and only the typed value lives here.
-   *
-   * A pasted API key stays in this field for one call and is cleared after it.
-   * A command's connection is the person's environment values
-   * (docs/plans/mcp-first-class.md §7.7): one masked field for each name,
-   * cleared when they go to the host, and never read back.
-   *
-   * `compact` is the connect card's form: the card's own buttons, and no
-   * "Not connected" line under a card titled "Connect …". Text stays left and
-   * every action sits at the right end of its row, the main action last.
-   */
   import { tick, untrack } from "svelte";
   import { SvelteMap } from "svelte/reactivity";
   import { commandValuesText } from "@solus/contracts/integrations/command-values";
@@ -36,7 +21,6 @@
   let { serverId, integrationId, integrationName, compact = false }: Props = $props();
 
   let value = $state("");
-  /** The environment values typed in this form, until Save hands them over. */
   const valueDrafts = new SvelteMap<string, string>();
   let rootEl = $state<HTMLDivElement | null>(null);
 
@@ -51,20 +35,16 @@
   const status = $derived(valuesText
     ? { text: valuesText.text, detail: valuesText.detail, action: valuesText.hasValues ? "Disconnect" as const : "Connect" as const }
     : connectionStatusText(connection));
-  /** A command takes values, not a sign-in. */
   const actionLabel = $derived(status.action === "Connect" && valuesText ? valuesText.action : status.action);
   const clientText = $derived(integration ? new IntegrationLabels(integration).clientText : null);
-  /** A server with no dynamic registration cannot start a sign-in until an administrator enters its client. */
   const connectHint = $derived(status.action !== "Disconnect" && clientText?.state === "missing" ? clientText.connectHint : null);
   const showAction = $derived(hostState?.connectionsStatus === "loaded" && status.action !== null && (!flow || flow.kind === "failed"));
 
-  // The card can stand before any Settings page has read this host.
   $effect(() => {
     const hostId = serverId;
     return untrack(() => mcpStore.integrations.watch(hostId));
   });
 
-  /** After an action, the caret goes to the next control the person needs. */
   async function focusNextControl() {
     await tick();
     rootEl?.querySelector<HTMLElement>("input:not([disabled]), button:not([disabled])")?.focus();
@@ -84,14 +64,12 @@
     await focusNextControl();
   }
 
-  /** A user name and a password, encoded by their form, go as the key. */
   async function submitKey(key: string): Promise<boolean> {
     const isSaved = await mcpStore.integrations.submit(serverId, integrationId, key);
     await focusNextControl();
     return isSaved;
   }
 
-  /** The values leave this form in the call that saves them. */
   async function submitValues(event: SubmitEvent, names: string[]) {
     event.preventDefault();
     const values = names.map((name) => ({ name, value: valueDrafts.get(name) ?? "" }));
@@ -217,7 +195,6 @@
     {@render fieldForm("API key", `integration-key-${integrationId}`, "password", flow.error)}
   {:else if flow?.kind === "values"}
     {@const names = flow.names}
-    <!-- Escape from any field of the form cancels, as it does in the API key field. -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <form class="flex flex-col gap-2.5" onsubmit={(event) => submitValues(event, names)} onkeydown={onFieldKeydown}>
       <McpCommandValues {names} values={valueDrafts} hasSaved={!!valuesText?.hasValues} idPrefix="integration-values-{integrationId}" disabled={isOffline} autofocus />

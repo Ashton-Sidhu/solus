@@ -7,19 +7,19 @@ import { readFile } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { z } from 'zod'
 import type { ProviderHistoryPage, SessionLoadMessage } from '@solus/contracts/session-history'
-import type { AgentId, AgentMetadata, AgentSlashCommand, IpcContext, NormalizedEvent, PermissionMode, PermissionOption, PlanDescriptor, PluginCommandsResult, PromptOptions } from '@solus/contracts/types'
+import type { AgentId, AgentMetadata, AgentSlashCommand, IpcContext, NormalizedEvent, PermissionOption, PlanDescriptor, PluginCommandsResult, PromptOptions } from '@solus/contracts/types'
 import type { TurnSeat } from '../../seats/seat-manager'
 import { providerModelsFor } from '@solus/contracts/types'
 import { createLogger } from '../../../logger'
 import { resolveHomePath } from '../../../platform/paths'
 import { indexSessionMessages } from '../../../db/session-indexer'
 import { BaseAgentBackend } from '../base-backend'
-import { enabledAgentTools, type AgentTool } from '../tools/agent-tool'
+import { enabledAgentTools } from '../tools/agent-tool'
 import { bindRunTools, type RunToolAccess } from '../tools/agent-tool-endpoint'
 import { listedToolNamesKey } from '../tools/deferred-tool-proxy'
 import type { AgentBackend, PermissionResponder, ProviderPageRequest, RunHandle } from '../agent-backend'
 import type { AgentRunRequest, AgentRunSessionState } from '../agent-runner'
-import { codebaseBlock, integrationInstructionBlock } from '../runtime-instructions'
+import { codebaseBlock, integrationInstructionBlock, projectInstructionsBlock } from '../runtime-instructions'
 import type { SessionFolderGate } from '../session-folder-gate'
 import { KeptHistory, TurnHistory } from '../kept-history'
 import { importThreadFiles, type ThreadImportRequest, type ThreadImportResult } from '../thread-import'
@@ -38,7 +38,6 @@ import {
   configOptionSchema,
   sessionSetupResultSchema,
   sessionUpdateSchema,
-  type AcpConfigOption,
   type AcpSessionSetupResult,
   type AcpInitializeResult,
   type AcpPermissionRequest,
@@ -51,6 +50,7 @@ import { AcpAgentWork } from './acp-agent-work'
 import { AcpBackgroundCommands, type DetachedCommandUpdate } from './acp-background-commands'
 import { AcpPrompt } from './acp-prompt'
 import type { AcpAgent, AcpAgentLaunch } from './acp-agent'
+import type { ActiveTurn, LiveSession, PendingAnswer } from './acp-session-state'
 import { AcpThreadPlaces } from './acp-thread-places'
 import { buildHandoff, composeHandoffSeed } from '../session-handoff'
 import { mcpElicitResult, mcpElicitationResponse, normalizeMcpElicitationRequest } from '../codex/codex-permissions'
@@ -58,94 +58,37 @@ import { foldOtherFields, unfoldOtherAnswers } from './antigravity-question-form
 
 const log = createLogger('AcpBackend', 'acp-backend.ts')
 
-/** The thread files that are the agent's own, under its place: another host resumes the agent session from them. */
 const NATIVE_PREFIX = 'agent/'
 
 type JsonValue = z.core.util.JSONType
 
-/** A connection with no turn closes after this long (docs/plans/antigravity-provider.md decision 3). */
 export const ACP_IDLE_CLOSE_MS = 10 * 60_000
-/** A model refresh that has not had its answer by then is stopped. */
 const REFRESH_TIMEOUT_MS = 60_000
 
 export interface AcpBackendOptions {
   agent: AcpAgent
-  /** Where each ACP session keeps its history (§5.4). */
   historyDirectory: string
   spawnAgent?: SpawnAgent
   idleCloseMs?: number
-  /** Adds a session's new messages to the host's session search; the host's index by default. */
   indexMessages?: (threadId: string, messages: SessionLoadMessage[]) => void
 }
 
-interface ActiveTurn {
-  handle: RunHandle
-  permissionMode: PermissionMode
-  unattended: boolean
-  readableRoots: string[]
-  toolsByName: ReadonlyMap<string, AgentTool>
-  normalizer: AcpTurnNormalizer
-  history: TurnHistory
-  prompt: AcpPrompt
-  releasedCommands: Set<string>
-}
-
-interface LiveSession {
-  key: string
-  workspaceKey?: string
-  /** The Solus thread: the id of the agent session that started it. */
-  threadId: string | null
-  /** The agent session in this connection's place, which every ACP message names. */
-  agentSessionId: string | null
-  child: ChildProcess
-  connection: AcpConnection
-  configOptions: AcpConfigOption[]
-  steersWithPrompt: boolean
-  turn: ActiveTurn | null
-  idleTimer: ReturnType<typeof setTimeout> | null
-  /** Enabled tool names published in `tools/list` when this connection opened. */
-  toolsKey: string
-  acceptsTools: boolean
-  /** MCP server slugs whose instructions this connection has already received. */
-  announcedIntegrations: Set<string>
-  /** Set once the session is open: an update before that is a replay of its history. */
-  isOpen: boolean
-  /** What the agent did with no turn, until the turn that wakes the session takes it. */
-  agentWork: AcpAgentWork
-  /** The agent left work running that replies later (a daemon schedule): the connection does not close when idle. */
-  keepsWorking: boolean
-  commands: AcpBackgroundCommands
-}
-
-/** A request waiting on a person: a choice among the agent's options, or a form's answers by field. Null finishes it as cancelled. */
-type PendingAnswer =
-  | { kind: 'permission' | 'question'; threadId: string; toolName: string; options: AcpPermissionRequest['options']; finish(optionId: string | null): void }
-  | { kind: 'form'; threadId: string; toolName: string; finish(answers: Record<string, string> | null): void }
-
-const STOP_MESSAGES = {
+const STOP_MESSAGES: Partial<Record<AcpStopReason, string>> = {
   max_tokens: 'The agent reached its output limit, so the answer may be cut short.',
   max_turn_requests: 'The agent reached its limit of requests for one turn.',
   refusal: 'The agent refused to continue this request.',
-} as const satisfies Partial<Record<AcpStopReason, string>>
+}
 
 function isInside(root: string, path: string): boolean {
   const child = relative(root, path)
   return child === '' || (!child.startsWith('..') && !isAbsolute(child))
 }
 
-/**
- * The Solus backend for an agent that speaks the Agent Client Protocol over
- * stdio (docs/plans/antigravity-provider.md §5). One connection per session,
- * kept between turns; Solus answers permissions from the session's mode and
- * keeps the session's history.
- */
 export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   readonly id: AgentId
   readonly permissions: PermissionResponder
   readonly readUsageLimits?: AgentBackend['readUsageLimits']
-  /** `session/resume` and `session/load` take the working directory, so a moved session resumes its thread there. */
   readonly resumesInAnotherDirectory = true
-  /** ACP agents without `session/fork` fork via a portable history handoff (`RunLauncher`). */
   readonly supportsNativeFork = false
 
   private readonly agent: AcpAgent
@@ -154,11 +97,9 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   private readonly spawnAgent: SpawnAgent
   private readonly idleCloseMs: number
   private readonly indexMessages: (threadId: string, messages: SessionLoadMessage[]) => void
-  /** Live connections by provider thread id. */
   private readonly live = new Map<string, LiveSession>()
   private readonly pending = new Map<string, PendingAnswer>()
   private readonly sweptTempRoots = new Set<string>()
-  /** The commands and models the agent reported last: agy reports them only when a session opens. */
   private readonly report: AcpAgentReport
   private readonly places: AcpThreadPlaces
   private sessionFolders: Pick<SessionFolderGate, 'grantedFolderOf'> | null = null
@@ -184,7 +125,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       respondToPermission: (questionId, decision) => {
         const pending = this.pending.get(questionId)
         if (!pending || pending.kind !== 'permission') return false
-        // A client answers with one of the request's own options, or with Solus's plain allow or deny.
         const chosen = pending.options.find((option) => option.optionId === decision)
         pending.finish(chosen?.optionId ?? acpPermissionOption(pending.options, decision === 'allow' || decision === 'allow-session' ? 'allow' : 'deny'))
         return true
@@ -211,7 +151,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     this.sessionFolders = folders
   }
 
-  /** Read per call: the host replaces the published model list, and the agent reports its own models. */
   get metadata(): AgentMetadata {
     const { models, defaultModel } = providerModelsFor(this.id)
     const metadata: AgentMetadata = {
@@ -222,7 +161,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       available: true,
       capabilities: { planMode: true, permissions: true, transport: 'acp' },
     }
-    // Once the agent has reported its models, they are the list; the published list only labels them.
     const offered = this.report.offeredModels()
     if (offered.length === 0) return metadata
     metadata.models = offered.map(({ id, profile }) => ({ id, label: profile.label }))
@@ -251,7 +189,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     }
     void runPromise.catch(() => {})
     this.pendingRuns.push(handle)
-    // After this returns, so the caller has registered the run before its first event.
     setImmediate(() => void this.runOrFail(handle, request, sessionState))
     return handle
   }
@@ -276,7 +213,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   }
 
   private async run(handle: RunHandle, request: AgentRunRequest, sessionState?: AgentRunSessionState): Promise<void> {
-    // A new session would hold none of the source thread, and the session would lose its history (as in T3 Code).
     if (request.conversation?.kind === 'fork') throw new Error(`${this.agent.label} cannot fork a conversation.`)
     if (!this.agent.isBackgroundCommand || !sessionState?.sessionId || request.persistence !== 'session') {
       request = { ...request, tools: request.tools.filter(({ name }) => name !== 'background_wait') }
@@ -295,13 +231,15 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     await this.applyMode(live, request)
     const turn = this.newTurn(handle, request, live)
     const outcome = this.agent.watchTurnOutcome?.(request, live.agentSessionId!)
-    // The turn is registered first: the agent's updates for the prompt can arrive at once.
     live.turn = turn
-    const providerPrompt = this.promptWithContext(live, turn, request, tools !== null)
+    const signal = handle.abortController.signal
     const stopReason = await turn.normalizer.followChildTranscripts(
-      handle.abortController.signal,
+      signal,
       async () => {
-        turn.prompt.send(providerPrompt, request.imageAttachments)
+        if (live.waitForMcp) await live.waitForMcp(signal)
+        if (signal.aborted) return 'cancelled'
+        live.waitForMcp = undefined
+        turn.prompt.send(this.promptWithContext(live, turn, request, tools !== null), request.imageAttachments)
         const reason = await turn.prompt.follow().finally(() => this.permissions.clearPendingForSession(threadId))
         if (reason !== 'end_turn' || request.persistence !== 'session' ||
           !live.commands.holds(turn.normalizer, turn.releasedCommands) || outcome?.(reason)) return reason
@@ -310,16 +248,22 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       },
       (event) => this.emitTurnEvent(turn, threadId, event),
     )
+    const stopped = stopReason === 'cancelled' || signal.aborted
+    const failure = stopped ? null : outcome?.(stopReason) ?? null
+    const report = turn.normalizer.failureReport
+    if (failure && !failure.usageLimit) {
+      turn.history.record({ type: 'error', message: failure.message, isError: true })
+    } else if (!stopped) {
+      const notice = failure ? report ?? failure.message : report ?? STOP_MESSAGES[stopReason] ?? null
+      if (notice) this.emitTurnEvent(turn, threadId, { type: 'error', message: notice, isError: !!failure || !!report })
+    }
     this.endTurn(live, threadId, turn, request.persistence, stopReason === 'cancelled')
-    if (stopReason === 'cancelled' || handle.abortController.signal.aborted) return this.endStopped(handle, live, threadId)
-    const failure = outcome?.(stopReason) ?? null
+    if (stopped) return this.endStopped(handle, live, threadId)
     if (failure?.usageLimit) return this.endLimited(handle, threadId, failure.usageLimit.resetsAt)
-    // The turn's history is kept; the run fails with the agent's own error.
     if (failure) throw new Error(failure.message)
-    this.complete(handle, threadId, turn, stopReason)
+    this.complete(handle, threadId, turn)
   }
 
-  /** Current folder facts and any newly added MCP server instructions before the prompt text. */
   private promptWithContext(live: LiveSession, turn: ActiveTurn, request: AgentRunRequest, hasTools: boolean): string {
     const codebase = codebaseBlock(request.codebase, {
       attachFolder: hasTools && request.tools.some(({ name }) => name === 'attach_folder'),
@@ -330,7 +274,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     const backgroundWait = hasTools && live.acceptsTools && turn.toolsByName.has('background_wait')
       ? 'For an Antigravity command you intend to leave running, find Solus background_wait and call it with waiting=false. Use the ACP tool call ID. If your task ID is unmatched, retry with the ACP ID from the running command list in the result.'
       : null
-    return [codebase, backgroundWait, integrationInstructionBlock(newIntegrations), request.prompt].filter(Boolean).join('\n\n')
+    return [codebase, projectInstructionsBlock(request.projectInstructions), backgroundWait, integrationInstructionBlock(newIntegrations), request.prompt].filter(Boolean).join('\n\n')
   }
 
   private newTurn(handle: RunHandle, request: AgentRunRequest, live: LiveSession): ActiveTurn {
@@ -343,6 +287,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       normalizer: new AcpTurnNormalizer(this.agent.nameTool, this.agent.stepsTool ?? null, {
         planTool: request.permissionMode === 'plan' ? this.agent.planTool ?? null : null,
         childCalls: this.agent.childCalls?.(request, live.agentSessionId!) ?? null,
+        failureNotice: this.agent.failureNotice ?? null,
       }),
       history: new TurnHistory(request.prompt),
       prompt: new AcpPrompt(live.connection, live.agentSessionId!, handle.abortController.signal, () => live.turn?.handle === handle),
@@ -367,7 +312,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     return taskId
   }
 
-  /** A limit the account reached: the run parks until the reset, as a Claude or Codex limit does. */
   private endLimited(handle: RunHandle, threadId: string, resetsAt: number | null): void {
     this.emit('normalized', threadId, {
       type: 'rate_limit',
@@ -381,16 +325,10 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     this.emit('exit', threadId, 0, null, handle)
   }
 
-  /** The wake's prompt, which the session shows; the turn that carries it takes the agent's own work and sends no prompt. */
   get agentWorkPrompt(): string {
     return `${this.agent.label} continued work it started earlier.`
   }
 
-  /**
-   * The turn of a wake: the work the agent did with no turn, then what it does
-   * until it has been quiet (`AGENT_WORK_QUIET_MS`) with no call open. A wake
-   * that finds no work (the connection closed meanwhile) ends at once.
-   */
   private async takeAgentWork(live: LiveSession, threadId: string, turn: ActiveTurn, request: AgentRunRequest): Promise<void> {
     const signal = turn.handle.abortController.signal
     live.turn = turn
@@ -404,16 +342,13 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       if (signal.aborted) live.connection.notify('session/cancel', { sessionId: live.agentSessionId })
       return signal.aborted ? 'cancelled' : 'end_turn'
     }, (event) => this.emitTurnEvent(turn, threadId, event))
+    const report = turn.normalizer.failureReport
+    if (report && !signal.aborted) this.emitTurnEvent(turn, threadId, { type: 'error', message: report, isError: true })
     this.endTurn(live, threadId, turn, request.persistence)
     if (signal.aborted) return this.endStopped(turn.handle, live, threadId)
-    this.complete(turn.handle, threadId, turn, 'end_turn')
+    this.complete(turn.handle, threadId, turn)
   }
 
-  /**
-   * The run's Solus tools on the host's MCP endpoint (plans/035 §3). A session
-   * keeps one token: agy keeps the MCP servers that `session/new` or the
-   * resume gave it, and each turn binds its own tools to that token.
-   */
   private useDeferProxy(request: AgentRunRequest): boolean {
     return this.agent.deferToolsProxy === true && request.persistence === 'session'
   }
@@ -430,7 +365,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
         emit: (event) => this.emit('normalized', handle.agentSessionId, event),
       },
       permissionMode: () => request.permissionMode,
-      // agy asks through `session/request_permission` before it calls an MCP tool, and Solus answers that from the mode.
       approve: async () => true,
       deferProxy: this.useDeferProxy(request),
     }, sessionId)
@@ -443,7 +377,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     let live = resumeId ? this.live.get(resumeId) : undefined
     if (live?.turn) throw new Error('This session already has a running turn.')
     const toolsKey = tools ? listedToolNamesKey(enabledAgentTools(request.tools), this.useDeferProxy(request)) : ''
-    // The wake must take background updates from the process that sent them.
     const sessionChanged = request.prompt !== this.agentWorkPrompt && (live?.workspaceKey !== launch.workspaceKey || live?.toolsKey !== toolsKey)
     if (live && (sessionChanged || live.key !== launch.connectionKey || live.connection.isClosed)) {
       this.closeLive(live)
@@ -457,7 +390,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     return live
   }
 
-  /** Closes the turn's open blocks, keeps its history, and frees or closes the connection. */
   private endTurn(live: LiveSession, threadId: string, turn: ActiveTurn, persistence: AgentRunRequest['persistence'], cancelled = false): void {
     for (const event of turn.normalizer.finish()) this.emitTurnEvent(turn, threadId, event)
     live.turn = null
@@ -472,7 +404,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     }
   }
 
-  /** Session search reads the host's index; the agent's own session files are not read for it. */
   private indexTurn(threadId: string): void {
     try {
       this.indexMessages(threadId, this.history.load(threadId))
@@ -481,9 +412,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     }
   }
 
-  private complete(handle: RunHandle, threadId: string, turn: ActiveTurn, stopReason: Exclude<AcpStopReason, 'cancelled'>): void {
-    const stopMessage = stopReason === 'end_turn' ? null : STOP_MESSAGES[stopReason]
-    if (stopMessage) this.emit('normalized', threadId, { type: 'error', message: stopMessage, isError: false } satisfies NormalizedEvent)
+  private complete(handle: RunHandle, threadId: string, turn: ActiveTurn): void {
     this.finishRun(handle)
     handle._resolveRun()
     this.emit('normalized', threadId, {
@@ -499,7 +428,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     this.emit('exit', threadId, 0, null, handle)
   }
 
-  /** As a stopped Claude run reports it: no result, an interrupt signal. */
   private endStopped(handle: RunHandle, live: LiveSession, threadId: string): void {
     if (live.turn?.handle === handle) live.turn = null
     this.armIdle(live)
@@ -542,6 +470,9 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
   private spawnLive(launch: AcpAgentLaunch, cwd: string): LiveSession {
     const temp = launch.tempRoot ? allocatePrivateTemp(launch.tempRoot, this.sweptTempRoots) : null
     const env = temp ? { ...launch.env, TMPDIR: temp, TEMP: temp, TMP: temp } : launch.env
+    const startedAt = Date.now()
+    const waitForMcp = launch.waitForMcp
+    const disconnected = waitForMcp ? new AbortController() : undefined
     let child: ChildProcess
     try {
       child = this.spawnAgent(launch.file, launch.args, { cwd, env })
@@ -561,24 +492,26 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     }
     const live: LiveSession = {
       key: launch.connectionKey, workspaceKey: launch.workspaceKey, threadId: null, agentSessionId: null, child, connection: null!, configOptions: [], steersWithPrompt: false, turn: null, idleTimer: null,
+      waitForMcp: waitForMcp && disconnected && ((signal) => waitForMcp(startedAt, AbortSignal.any([signal, disconnected.signal]))),
       toolsKey: '', acceptsTools: false, announcedIntegrations: new Set(), isOpen: false, agentWork: new AcpAgentWork(), keepsWorking: false, commands: new AcpBackgroundCommands(this.agent.isBackgroundCommand),
     }
     live.connection = new AcpConnection({ stdin: child.stdin!, stdout: child.stdout!, stderr: child.stderr }, {
       onNotification: (method, params) => this.onNotification(live, method, params),
       onRequest: (method, params) => this.onAgentRequest(live, method, params),
       onStderrLine: (line) => log.debug('acp_agent_stderr', { provider: this.id, line: line.slice(0, 500) }),
-      onClose: () => this.onClosed(live),
+      onClose: () => {
+        disconnected?.abort()
+        this.onClosed(live)
+      },
     })
     child.once('error', (error) => live.connection.close(`The ${this.agent.label} agent could not start: ${error.message}`))
     child.once('exit', (code, signal) => live.connection.close(`The ${this.agent.label} agent exited (${signal ?? `code ${code}`}).${stderrSummary(live.connection.recentStderr)}`))
     return live
   }
 
-  /** `initialize`, then `authenticate` with the launch's method when the agent offers it. */
   private async handshake(live: LiveSession, launch: AcpAgentLaunch): Promise<{ raw: JsonValue | undefined; parsed: AcpInitializeResult }> {
     const raw = await live.connection.request('initialize', {
       protocolVersion: ACP_PROTOCOL_VERSION,
-      // Forms: agy's `ask_question` arrives as `elicitation/create`.
       clientCapabilities: { fs: { readTextFile: true, writeTextFile: false }, terminal: false, elicitation: { form: {} } },
       clientInfo: { name: 'solus', title: 'Solus', version: '1.0.0' },
     })
@@ -598,20 +531,12 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     return setup.sessionId
   }
 
-  /**
-   * The thread's agent session in this place: the one recorded, else the thread's own when the
-   * place holds it. A place without it (another member's seat, or another host after the cloud
-   * copy) gets a new agent session that reads the thread's history from the handoff text.
-   */
   private async continueSession(live: LiveSession, initialize: { raw: JsonValue | undefined; parsed: AcpInitializeResult }, launch: AcpAgentLaunch, threadId: string, request: AgentRunRequest, cwd: string, mcpServers: JsonValue[], systemPrompt: string | undefined): Promise<string> {
     const recorded = launch.place ? this.places.agentSession(threadId, launch.place) : undefined
     if (recorded || !launch.place || this.agent.hasThread?.(launch.place, threadId) !== false) {
       try {
         return await this.resumeSession(live, initialize.parsed, recorded ?? threadId, cwd, mcpServers)
       } catch (error) {
-        // The place lost the session its record names: where each member is a Linux user the
-        // profile is in memory, and a restart empties it while the record is kept. The agent
-        // refuses the session and stays open, so the thread goes on there by handoff.
         if (!recorded || !(error instanceof AcpRequestError)) throw error
         log.warn('acp_recorded_session_lost', { provider: this.id, threadId, agentSessionId: recorded, error: error.message })
       }
@@ -627,7 +552,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     return this.newSession(live, initialize.raw, cwd, mcpServers, [systemPrompt, seed].filter(Boolean).join('\n\n'))
   }
 
-  /** `session/resume` keeps the agent from replaying history; `session/load` is the fallback. */
   private async resumeSession(live: LiveSession, initialize: AcpInitializeResult, threadId: string, cwd: string, mcpServers: JsonValue[]): Promise<string> {
     const capabilities = initialize.agentCapabilities
     const method = capabilities?.sessionCapabilities?.resume ? 'session/resume' : capabilities?.loadSession ? 'session/load' : null
@@ -637,12 +561,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     return threadId
   }
 
-  /**
-   * Opens a session only to read the models the agent offers the account, then
-   * closes it (§5.5). The list otherwise changes only when a person opens a
-   * session, so a new plan on the account would not show. A refresh in flight
-   * is joined.
-   */
   refreshModels(seat?: TurnSeat): Promise<void> {
     this.refreshing ??= this.readOfferedModels(seat).finally(() => { this.refreshing = null })
     return this.refreshing
@@ -664,17 +582,14 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     }
   }
 
-  /** A session's options; the models it offers join the model picker (§5.5). */
   private takeSetup(live: LiveSession, setup: AcpSessionSetupResult): void {
     live.configOptions = setup.configOptions ?? []
     if (this.report.keepModels(modelsOffered(setup))) this.emit('models-reported')
   }
 
-  /** The model and its reasoning level, through the session's own options (§5.5). */
   private async applyModel(live: LiveSession, request: AgentRunRequest): Promise<void> {
     const modelOption = live.configOptions.find((option) => option.id === 'model')
     const models = modelsOffered({ configOptions: live.configOptions })
-    // agy still takes a model's older id, such as `gemini-3.8-flash-high` for `gemini-3.8-flash`.
     if (request.model && models.length > 0 && !models.some((model) => request.model === model.id || request.model!.startsWith(`${model.id}-`))) {
       throw new Error(`${this.agent.label} does not offer the model ${request.model} to this account. Choose another model.`)
     }
@@ -686,10 +601,7 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     }
     const thinking = live.configOptions.find((option) => option.category === 'thought_level')
     const effort = request.reasoningEffort
-    // agy resets the level when the model changes, so a new model always gets the effort.
     if (!thinking || !effort || (!modelChanged && thinking.currentValue === effort)) return
-    // After a model change the options are the previous model's until agy's
-    // update arrives, after its answer: the report says which efforts the model takes.
     const offered = (request.model ? this.report.reasoningLevelsOf(request.model) : undefined)
       ?? (thinking.options ?? []).flatMap((entry) => 'value' in entry ? [entry.value] : entry.options.map((option) => option.value))
     if (!offered.includes(effort)) return
@@ -697,11 +609,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     thinking.currentValue = effort
   }
 
-  /**
-   * The agent's own plan mode for Solus's: in it the agent writes its plan
-   * instead of asking to edit, which Solus's plan mode would refuse. Every other
-   * Solus mode keeps the agent's default, which asks, and Solus answers.
-   */
   private async applyMode(live: LiveSession, request: AgentRunRequest): Promise<void> {
     const mode = live.configOptions.find((option) => option.category === 'mode')
     const wanted = request.permissionMode === 'plan' && !request.unattended ? 'plan' : 'default'
@@ -722,13 +629,11 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     const notification = sessionNotificationSchema.safeParse(params)
     const update = notification.success ? sessionUpdateSchema.safeParse(notification.data.update) : null
     if (!notification.success || !update?.success) return
-    // The selected model's options, such as its thinking levels, after a model change.
     if (update.data.sessionUpdate === 'config_option_update') {
       const options = z.array(configOptionSchema).safeParse(update.data.configOptions)
       if (options.success) live.configOptions = options.data
       return
     }
-    // The agent's own commands, for the slash menu. They arrive when a session opens, before any turn.
     if (update.data.sessionUpdate === 'available_commands_update') {
       this.report.keepCommands(update.data.availableCommands.map((command): AgentSlashCommand => {
         const entry: AgentSlashCommand = { name: command.name, description: command.description }
@@ -744,7 +649,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     const isTool = event.sessionUpdate === 'tool_call' || event.sessionUpdate === 'tool_call_update'
     if (isTool && this.routeToolUpdate(live, threadId, event)) return
     if (!turn) {
-      // Work the agent started by itself wakes the session once; a replay of history while the session opens is no work.
       if (live.isOpen && live.agentWork.hold(event)) this.emit('background-task-completed', threadId, this.agentWorkPrompt, 'background-command')
       return
     }
@@ -753,7 +657,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     if (isTool) live.commands.changed()
   }
 
-  /** A released command belongs to its original card, even during another turn. */
   private routeToolUpdate(live: LiveSession, threadId: string, call: AcpToolCall): boolean {
     if (this.agent.startsDaemon?.(call)) live.keepsWorking = true
     const released = live.commands.update(call)
@@ -787,7 +690,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     const cancelled = { outcome: { outcome: 'cancelled' } }
     if (!turn || !threadId || request.sessionId !== live.agentSessionId) return cancelled
     const select = (optionId: string | null): JsonValue => optionId ? { outcome: { outcome: 'selected', optionId } } : cancelled
-    // The tool's card shows before the person is asked about it.
     for (const event of turn.normalizer.push({ ...request.toolCall, sessionUpdate: 'tool_call_update' })) this.emitTurnEvent(turn, threadId, event)
     const toolCallId = request.toolCall.toolCallId
     if (this.agent.isQuestion(toolCallId)) {
@@ -807,11 +709,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     return select(optionId)
   }
 
-  /**
-   * A form the agent asks the person to fill (`elicitation/create`): agy's
-   * `ask_question`. It shows as the same question card as an MCP server's form,
-   * read and answered by the same rules.
-   */
   private async answerForm(live: LiveSession, params: JsonValue | undefined): Promise<JsonValue> {
     const turn = live.turn
     const threadId = live.threadId
@@ -819,7 +716,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     if (!turn || !threadId || !request.success || request.data.sessionId !== live.agentSessionId || turn.unattended) return { action: 'cancel' }
     const form = normalizeMcpElicitationRequest(params)
     if (form?.request.kind !== 'mcp_form') return { action: 'decline' }
-    // Antigravity's own ask_question uses ACP elicitation. A named server form stays a client action.
     const agentAnswerableForm = this.id === 'antigravity' && !form.request.serverName && form.requiredFields &&
       !form.questions.some((question) => question.id === '__action')
       ? { requiredFields: form.requiredFields }
@@ -838,7 +734,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     return result.action === 'accept' ? { action: 'accept', content: result.content ?? {} } : { action: result.action }
   }
 
-  /** Registers a request, shows it, and waits for its answer, or for the turn to stop. */
   private waitForAnswer<Answer>(
     turn: ActiveTurn,
     threadId: string,
@@ -857,12 +752,10 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
       const onAbort = () => finish(null)
       this.pending.set(questionId, entry(finish))
       signal.addEventListener('abort', onAbort, { once: true })
-      // Registered first, so an answer given while the event is delivered is not lost.
       this.emit('normalized', threadId, event(questionId))
     })
   }
 
-  /** Shows a permission request or a choice question and waits for the option the person chose. */
   private ask(turn: ActiveTurn, threadId: string, request: AcpPermissionRequest, kind: 'permission' | 'question'): Promise<string | null> {
     const toolName = request.toolCall.title ?? request.toolCall.kind ?? 'Tool'
     if (kind === 'permission') turn.handle.sawPermissionRequest = true
@@ -882,7 +775,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
           })
   }
 
-  /** `fs/read_text_file`, inside the run's folders only. */
   private async readTextFile(live: LiveSession, request: z.infer<typeof readTextFileSchema>): Promise<JsonValue> {
     const turn = live.turn
     const path = resolve(request.path)
@@ -928,11 +820,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     live.idleTimer = null
   }
 
-  /**
-   * Sends a message into the running turn as one more `session/prompt`, when the
-   * agent takes one (decision 4). Null when the turn is ending, stopped, or the
-   * agent cannot steer: the session runtime keeps the message for the next turn.
-   */
   async steerSession(threadId: string, options: Pick<PromptOptions, 'prompt' | 'imageAttachments'>): Promise<RunHandle | null> {
     const live = this.live.get(threadId)
     const turn = live?.turn
@@ -943,25 +830,11 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     return turn.handle
   }
 
-  /**
-   * The agent cards of the running turn. The agent does not send back the text
-   * of a Solus tool's result, so the exchange tags of `start_sessions` and
-   * `send_session` reach the kept history only from the host's own card updates.
-   * An update after the turn ended has no turn to join: a reload reads the
-   * state of that exchange from the host.
-   */
   keepHostEvent(threadId: string, event: NormalizedEvent): void {
     if (event.type !== 'agent_conversation_update') return
     this.live.get(threadId)?.turn?.history.record(event)
   }
 
-  /**
-   * The files of a thread that another host continues it with (docs/plans/continue-on-another-host.md
-   * decision 12): Solus's own history of it, which only grows, and the agent's own files of the
-   * session in the place it ran last, under `NATIVE_PREFIX`. With those, the other host resumes the
-   * agent session natively; without them, or when the agent refuses them, the thread goes on there
-   * by handoff (`continueSession`).
-   */
   async threadFiles(threadId: string): Promise<ThreadFile[]> {
     const path = this.history.file(threadId)
     const files: ThreadFile[] = existsSync(path) ? [{ key: 'history', relativePath: this.history.fileName(threadId), path }] : []
@@ -979,7 +852,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     return files
   }
 
-  /** Solus's history goes to its folder; the agent's own files go to the place of the seat, which then holds the agent session. */
   async importThread(request: ThreadImportRequest): Promise<ThreadImportResult> {
     mkdirSync(this.historyDirectory, { recursive: true })
     const native = request.files.filter((file) => file.relativePath.startsWith(NATIVE_PREFIX))
@@ -1021,7 +893,6 @@ export class AcpBackend extends BaseAgentBackend implements AgentBackend {
     return this.report.commands.length > 0 ? { ...commands, builtin: this.report.commands } : commands
   }
 
-  /** Skills are read from disk on each list, so nothing is cached to refresh. */
   async refreshPluginCommands(): Promise<void> {}
 
   shutdown(): void {

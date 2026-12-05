@@ -16,6 +16,7 @@
     type UsageDisplayMode,
     type UsageProviderGroup,
     type UsageStateFilter,
+    unreachableHostsMessage,
   } from "@solus/client-core/usage-limits";
   import {
     ChevronDown as ChevronDownIcon,
@@ -48,7 +49,6 @@
       const value = localStorage.getItem(DISPLAY_MODE_STORAGE_KEY);
       if (value === "used" || value === "remaining") return value;
     } catch {
-      // Ignore storage access failures in restricted browser contexts.
     }
     return "remaining";
   }
@@ -58,9 +58,7 @@
   let now = $state(Date.now());
   let displayMode = $state<UsageDisplayMode>(readStoredDisplayMode());
   let refreshing = $state(false);
-  /** Empty set means all connected hosts. */
   const selectedHostIds = new SvelteSet<string>();
-  /** Empty set means all harnesses. */
   const selectedProviders = new SvelteSet<AgentId>();
   let stateFilter = $state<UsageStateFilter>("all");
 
@@ -69,7 +67,6 @@
     try {
       localStorage.setItem(DISPLAY_MODE_STORAGE_KEY, mode);
     } catch {
-      // Ignore storage errors.
     }
   }
 
@@ -93,7 +90,6 @@
 
   const watchedHostIds = $derived(connectedHosts.map((entry) => entry.serverId).join("\u0000"));
 
-  // Watch usage on every connected host while Settings → Usage is open.
   $effect(() => {
     void watchedHostIds;
     const hostList = untrack(() => connectedHosts);
@@ -251,7 +247,6 @@
 </script>
 
 <div class="flex flex-col gap-6">
-  <!-- Proper filter menus on the left; display mode and manual refresh on the right. -->
   <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-4">
     <div class="flex flex-wrap items-center gap-2">
       {#if connectedHosts.length > 0}
@@ -475,7 +470,6 @@
       {/snippet}
     </UsageCallout>
   {:else}
-    <!-- Open editorial harness sections separated by hairlines (no grey cards). -->
     {#each sectionProviders as group (group.provider)}
       {@const windowGroups = groupUsageWindowsByModelGroup(group.windows)}
       {@const hasModelGroups = windowGroups.length > 1 && windowGroups.every((section) => section.groupLabel !== null)}
@@ -485,7 +479,6 @@
       {@const unsupportedAccount = group.windows.length === 0 ? unsupportedAccountOf(group) : null}
 
       <section class="flex flex-col gap-5 border-b border-border/60 pb-6 last-of-type:border-b-0">
-        <!-- Harness header with official provider icon -->
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex min-w-0 flex-wrap items-center gap-2.5">
             <UsageProviderIcon provider={group.provider} size={18} />
@@ -561,7 +554,6 @@
             </div>
           </div>
         {:else if hasModelGroups}
-          <!-- 2-column hairline-split grid for multi-model-group harnesses (e.g. Google Antigravity) -->
           <div class="grid grid-cols-1 gap-6 @min-[40rem]/pane:grid-cols-2 @min-[40rem]/pane:gap-0">
             {#each windowGroups as section, index (section.groupId ?? index)}
               <div
@@ -599,9 +591,26 @@
     {/each}
   {/if}
 
-  <!-- Callout cards for warnings (failed/stale hosts) and notes (signed-out / API accounts). -->
-  {#if rawOverview.failedHosts.length > 0 || rawOverview.staleHosts.length > 0 || nonMeteredNotices.length > 0}
+  {#if rawOverview.failedHosts.length > 0 || rawOverview.unreachableHosts.length > 0 || rawOverview.staleHosts.length > 0 || nonMeteredNotices.length > 0}
     <div class="flex flex-col gap-2">
+      {#if rawOverview.unreachableHosts.length > 0}
+        <UsageCallout kind="warning">
+          {#snippet children()}
+            {unreachableHostsMessage(rawOverview.unreachableHosts)}
+          {/snippet}
+          {#snippet action()}
+            <button
+              type="button"
+              disabled={refreshing}
+              onclick={() => void refreshAll()}
+              class="cursor-pointer text-[13px] font-medium text-(--solus-accent) hover:underline disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
+            >
+              Retry
+            </button>
+          {/snippet}
+        </UsageCallout>
+      {/if}
+
       {#each rawOverview.failedHosts as failure (failure.serverId)}
         <UsageCallout kind="warning">
           {#snippet children()}

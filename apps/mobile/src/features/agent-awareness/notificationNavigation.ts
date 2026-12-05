@@ -7,7 +7,6 @@ import { consumeLastAgentNotificationResponse } from "./notificationResponseCons
 
 let deepLinkOnScreen: string | null = null;
 
-/** Called with the workspace pathname on every root navigation state change. */
 export function setAgentNotificationPathname(pathname: string): void {
   deepLinkOnScreen = threadDeepLinkOnScreen(pathname);
   setAndroidThreadOnScreen(deepLinkOnScreen);
@@ -17,11 +16,6 @@ export function isAgentThreadOnScreen(deepLink: string): boolean {
   return deepLink === deepLinkOnScreen;
 }
 
-/**
- * App-lifetime notification routing: foreground presentation suppresses the
- * thread already on screen, and taps (including the cold-start tap) open the
- * notification's deep link through `navigate`.
- */
 export function installAgentNotificationNavigation(navigate: (href: string) => void): () => void {
   const handledResponseIds = new Set<string>();
   Notifications.setNotificationHandler({

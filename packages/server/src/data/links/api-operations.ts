@@ -17,20 +17,10 @@ import { getSessionRecord } from '../sessions/session-records'
 import { linkSessionItem, unlinkSessionItem } from '../sessions/session-links'
 import { linkSessionPullRequest, unlinkSessionPullRequest } from '../sessions/session-pull-requests'
 
-/**
- * One route links a task or a session to another record (`PUT /links`, `DELETE /links`).
- * A link from a session needs editor on the session. A task is not a Solus
- * resource (docs/plans/provider-owned-tasks.md §4.3): `from.id` is a task key,
- * the link is made in the caller's organization, and the caller needs the
- * `issues:write` scope alone. The rule of each (from, to) pair checks its
- * target — readable, and in the organization of `from` — and writes the table that
- * pair has always used, through the store functions that emit its activity and events.
- */
 
 type TargetKind = WorkspaceLinkTarget['kind']
 type TargetOf<K extends TargetKind> = Extract<WorkspaceLinkTarget, { kind: K }>
 
-/** What a rule reads: the checked `from`, with the organization it lives in. */
 interface LinkRequest<From, K extends TargetKind> {
   context: WorkspaceRequestContext
   shares: ShareManager
@@ -44,13 +34,11 @@ interface LinkRequest<From, K extends TargetKind> {
 }
 
 interface LinkRule<From, K extends TargetKind> {
-  /** Refuses a target the caller may not link. A put runs it; a delete does not. */
   check(request: LinkRequest<From, K>): Promise<void>
   put(request: LinkRequest<From, K>): Promise<void>
   delete(request: LinkRequest<From, K>): Promise<void>
 }
 
-/** The task end of a link: its key, and the scope a removal reads. No copy of the task is needed. */
 interface TaskEnd {
   taskId: string
   scope: RecordScope
@@ -67,7 +55,6 @@ function pullRequestOf(url: string): { repository: string; number: number; url: 
   return identity
 }
 
-/** What a target check reads of a request. */
 type Checked = Pick<LinkRequest<unknown, TargetKind>, 'context' | 'shares' | 'organizationId'>
 
 async function readableWork(request: Checked, workId: string, verb: 'read' | 'edit'): Promise<void> {
@@ -80,10 +67,6 @@ async function readableSession(request: Checked, sessionId: string): Promise<voi
   if (!await getSessionRecord(request.organizationId, sessionId)) throw sameOrganization()
 }
 
-/**
- * An automation this home keeps must be readable and in the organization of `from`.
- * The Solus API keeps none: an automation is its host's, and the link names that host.
- */
 async function readableAutomation(request: Checked, automation: TargetOf<'automation'>): Promise<void> {
   const home = isApiMode() ? null : automationHomeOf(automation.id)
   if (!home) {
@@ -94,7 +77,6 @@ async function readableAutomation(request: Checked, automation: TargetOf<'automa
   if (home.organizationId !== request.organizationId) throw sameOrganization()
 }
 
-/** The host that holds a session's file or automation: its execution host. */
 function sessionHostOf(request: Pick<LinkRequest<SessionRecord, TargetKind>, 'context' | 'from'>, named: string | undefined): string {
   const hostId = named ?? request.from.runnerHostId ?? (request.context.home.kind === 'local' ? request.context.home.hostId : null)
   if (!hostId) throw new SolusApiError(400, 'INVALID_REQUEST', 'Name the host that holds the target.')
@@ -117,7 +99,6 @@ const TASK_RULES: TaskRules = {
     check: async ({ to }) => { pullRequestOf(to.url) },
     put: async ({ from, organizationId, to, title, originSessionId, by }) => {
       const identity = pullRequestOf(to.url)
-      // A pull request of a session that works on the task is that session's link, which the task reads.
       if (originSessionId && await linkWorkingSessionPullRequest(from.scope, from.taskId, originSessionId, { url: identity.url, title }, by)) return
       await linkTask(organizationId, from.taskId, { kind: 'pr', targetScope: identity.repository, targetKey: String(identity.number), title, url: identity.url, originSessionId }, by)
     },
@@ -133,14 +114,12 @@ const TASK_RULES: TaskRules = {
   },
   session: {
     check: request => readableSession(request, request.to.id),
-    // The link takes the organization of the session; the check made it the caller's.
     put: ({ from, organizationId, to, role, by }) => linkTaskSession(organizationId, from.taskId, to.id, role ?? 'working', { startedBy: by }),
     delete: ({ from, to, by }) => unlinkTaskSession(from.scope, from.taskId, to.id, by),
   },
 }
 
 const SESSION_RULES: SessionRules = {
-  // Linking a session writes the work's own record, so it needs editor on the work.
   work: {
     check: request => readableWork(request, request.to.id, 'edit'),
     put: ({ from, to, title, by }) => linkSessionItem(from.sessionId, { target: { kind: 'work', targetId: to.id }, title }, by),
@@ -156,8 +135,6 @@ const SESSION_RULES: SessionRules = {
     put: request => linkSessionItem(request.from.sessionId, { target: { kind: 'automation', targetId: request.to.id, hostId: sessionHostOf(request, request.to.hostId) }, title: request.title }, request.by),
     delete: request => unlinkSessionItem(request.from.sessionId, { kind: 'automation', targetId: request.to.id, hostId: sessionHostOf(request, request.to.hostId) }),
   },
-  // A session's pull request keeps its own rules: a removed one stays removed (a
-  // tombstone PR sync respects), and linking or removing starts or stops its watch.
   pr: {
     check: async ({ to }) => { pullRequestOf(to.url) },
     put: async ({ context, from, to, title, by }) => {
@@ -170,11 +147,9 @@ const SESSION_RULES: SessionRules = {
   },
 }
 
-/** The rule of one (from, to) pair, or a refusal for a pair that is not a link. */
 function ruleOf<From>(rules: { [K in TargetKind]?: LinkRule<From, K> }, fromKind: 'issue' | 'session', kind: TargetKind): LinkRule<From, TargetKind> {
   const rule = rules[kind]
   if (!rule) throw new SolusApiError(400, 'INVALID_REQUEST', `A ${fromKind} cannot link a ${kind}.`)
-  // SAFETY: the table is keyed by target kind, so the rule found for `kind` takes a target of that kind.
   return rule as LinkRule<From, TargetKind>
 }
 
@@ -191,7 +166,6 @@ export class LinkApiOperations {
     await this.apply(context, input, 'delete')
   }
 
-  /** The checks every pair shares, then the pair's own check and write. A delete checks `from` alone: its target may be gone. */
   private async apply(context: WorkspaceRequestContext, input: WorkspaceLink, verb: 'put' | 'delete'): Promise<void> {
     const { from, to } = input
     requireScope(context, from.kind === 'issue' ? 'issues:write' : 'sessions:write')

@@ -1,6 +1,4 @@
-// Private logic for the Activity overview: shaping GitHub diff hunks for the
-// inline thread previews, and the initials shown in author/comment avatars.
-// (Per-file +/- counts come from the provider-backed `prChangedFiles` handler.)
+
 
 import type {
   PrCommit,
@@ -16,38 +14,17 @@ import { labelChangeText } from '../../../lib/label-activity'
 import { parsePatchMetadata, patchFileChunks } from '../../../lib/pierre-diff'
 import type { PrArtifact } from './pr-artifacts'
 
-/**
- * Whether a thread's timeline row starts folded to one line. A resolved thread
- * is settled, and an outdated one is anchored to code the branch has since
- * changed; GitHub folds both. An open thread on current code asks the reader
- * to act, so it shows in full.
- */
 export function threadStartsFolded(thread: Pick<ReviewThread, 'isResolved' | 'isOutdated'>): boolean {
   return thread.isResolved || thread.isOutdated
 }
 
-/**
- * One entry in the activity timeline. The opened event is rendered separately as
- * a fixed first row (it always leads and isn't gated on `detail` loading), so it
- * isn't part of this union — these are the events that interleave by time. A
- * `commits` event holds a *consecutive* run of commits (nothing else happened
- * between them chronologically); a comment/thread breaks the run into groups.
- */
 export type ActivityEvent =
   | { kind: 'commits'; ts: number; commits: PrCommit[] }
-  /** A thread submitted outside a review, or whose review is not in the conversation. */
   | { kind: 'thread'; ts: number; thread: ReviewThread }
-  /** A comment, or a review with the threads it was submitted with nested
-   *  under it (empty for a comment). */
   | { kind: 'comment'; ts: number; comment: PrCommentActivityItem; threads: ReviewThread[] }
   | { kind: 'label'; ts: number; item: PrLabelActivityItem }
-  /** A render linked to a task on this pull request, at the moment it was
-   *  linked. Local to Solus: the host never sees it. */
   | { kind: 'artifact'; ts: number; artifact: PrArtifact }
 
-/** The provider reads the Activity tab makes on its own. Each fails on its
- *  own too, and the section that read it says so in place — there is no
- *  page-wide banner to fold them into. */
 export type PrActivityDataSource =
   | 'details'
   | 'commits'
@@ -57,7 +34,6 @@ export type PrActivityDataSource =
   | 'label-candidates'
   | 'changed-files'
 
-/** Stable key for `{#each}` — first commit sha of a run, or thread/comment id. */
 export function activityEventKey(event: ActivityEvent): string {
   if (event.kind === 'commits') return `commits:${event.commits[0].sha}`
   if (event.kind === 'thread') return event.thread.id
@@ -66,22 +42,14 @@ export function activityEventKey(event: ActivityEvent): string {
   return event.comment.id
 }
 
-/** Header-chip focus for the timeline: everything, conversation only, or commits only. */
 export type ActivityFilter = 'all' | 'conversation' | 'commits'
 
-/**
- * Narrow the timeline to the active filter. `unresolvedOnly` overrides `filter`
- * entirely and keeps only unresolved review threads; `'conversation'` keeps
- * threads plus top-level comments/reviews (everything but commit runs).
- */
 export function filterActivityTimeline(
   events: ActivityEvent[],
   filter: ActivityFilter,
   unresolvedOnly: boolean,
 ): ActivityEvent[] {
   if (unresolvedOnly) {
-    // Nested threads surface on their own here: the filter asks for the
-    // threads, not the reviews they came with.
     return events.flatMap((e): ActivityEvent[] => {
       if (e.kind === 'thread') return e.thread.isResolved ? [] : [e]
       if (e.kind !== 'comment') return []
@@ -97,17 +65,10 @@ export function filterActivityTimeline(
   return events
 }
 
-/**
- * Whether a conversation body paints anything once rendered. Bots wrap their
- * state in HTML comments, and a review whose only content is such a marker
- * arrives with a non-empty body that the markdown pipeline hides in full — a
- * row that keeps its card for it shows an empty box under the author line.
- */
 export function hasVisibleBody(body: string): boolean {
   return body.replace(/<!--[\s\S]*?-->/g, '').trim().length > 0
 }
 
-/** Count body-bearing conversation entries without treating label events as feedback. */
 export function visibleConversationCount(items: PrConversationItem[]): number {
   return items.reduce(
     (count, item) => count + (item.kind !== 'label' && hasVisibleBody(item.body) ? 1 : 0),
@@ -117,10 +78,6 @@ export function visibleConversationCount(items: PrConversationItem[]): number {
 
 export const COMMIT_PREVIEW_COUNT = 3
 
-/**
- * Collapse a long commit run to its first few entries. Never hides a single
- * commit behind an expander — a run of 4 shows all 4 rather than "Show 1 more".
- */
 export interface CommitRunPreview { visible: PrCommit[]; hidden: number }
 
 export function commitRunPreview(
@@ -134,7 +91,6 @@ export function commitRunPreview(
   }
 }
 
-/** Who authored a run of commits, deduped ("ashton", "ashton and 2 others"). */
 export function commitRunAuthorLabel(commits: PrCommit[], fallback: string): string {
   const authors = [...new Set(commits.map((c) => c.author))].filter(Boolean)
   if (authors.length === 0) return fallback
@@ -142,19 +98,6 @@ export function commitRunAuthorLabel(commits: PrCommit[], fallback: string): str
   return `${authors[0]} and ${authors.length - 1} other${authors.length > 2 ? 's' : ''}`
 }
 
-/**
- * Merge pushed commits, review threads, and top-level conversation into one
- * chronologically-sorted timeline so they interleave by when they happened
- * rather than always showing commits-then-threads-then-comments. Adjacent
- * commits (with no thread/comment between them) collapse into a single
- * "added N commits" run; a comment or thread ends the run so two commits
- * followed by a comment render as a two-commit group, then the comment.
- *
- * A review's inline threads nest under it, as the host shows them, and sit at
- * the review's time; a thread without a review in the conversation stands
- * alone at its own. A comment-only review with nothing to say and no thread
- * is not an event (`reviewIsEvent`).
- */
 function threadTime(thread: ReviewThread): number {
   return new Date(thread.comments[0]?.createdAt ?? 0).getTime()
 }
@@ -199,7 +142,6 @@ export function buildActivityTimeline(
     if (item.kind === 'commit') {
       const last = events[events.length - 1]
       if (last?.kind === 'commits') {
-        // Extend the current run; anchor its stamp to the latest commit in it.
         last.commits.push(item.commit)
         last.ts = item.ts
       } else {
@@ -227,55 +169,32 @@ export function prLabelActivityText(item: PrLabelActivityItem, viewerLogin: stri
   )
 }
 
-/**
- * The minimal PR identity the Activity view needs to render. A full
- * `PrReviewContext` (the worktree-backed review pane) satisfies this
- * structurally, while the PRs list passes only the subset it has before a
- * worktree exists — the view fetches everything else from `detail`. Keeping the
- * required surface to `number`/`title` is what lets one component serve both.
- */
 export interface PrActivityTarget {
   number: number
   title: string
-  /** Remote host for a direct PR link; present in the full review pane. */
   host?: string
-  /** Base repo owner for a direct PR link when `owner` is being used as author. */
   remoteOwner?: string
-  /** Author login shown until `detail` loads (the list has it from the summary). */
   owner?: string
-  /** Repo name for the `repo#number` meta chip; omitted in the list preview. */
   repo?: string
-  /** Base branch for the meta line; falls back to `detail.baseRef`. */
   baseRef?: string
-  /** Head branch for the meta line; falls back to `detail.headRef`. */
   headRef?: string
-  /** Diff base for the review worktree; the files rail is loaded by PR number. */
   baseSha?: string
-  /** New-comment anchor; falls back to `detail.headSha`. */
   headSha?: string
-  /** Author avatar URL — rendered as a real image instead of initials. */
   authorAvatarUrl?: string
 }
 
-/**
- * Wrap a GitHub `diffHunk` (a bare `@@ … @@` fragment with no file headers) in a
- * minimal `diff --git` envelope so `@pierre/diffs`' patch parser accepts it and
- * renders the snippet with the same engine the Diff tab uses.
- */
 export function hunkToPatch(filePath: string, hunk: string): string {
   const oldPath = quoteGitPath(`a/${filePath}`)
   const newPath = quoteGitPath(`b/${filePath}`)
   return `diff --git ${oldPath} ${newPath}\n--- ${oldPath}\n+++ ${newPath}\n${hunk}\n`
 }
 
-/** Rendered rows in a bare hunk: every line after the `@@` header. */
 export function diffLineCount(hunk: string): number {
   const lines = hunk.split('\n')
   if (lines.at(-1) === '') lines.pop()
   return Math.max(0, lines.length - 1)
 }
 
-/** GitHub-sized context on each side of the reviewed line. */
 export const ACTIVITY_DIFF_CONTEXT_LINES = 3
 
 export interface ActivityDiffPreview {
@@ -284,8 +203,6 @@ export interface ActivityDiffPreview {
   hiddenAfterLineCount: number
 }
 
-/** One row of a parsed hunk, as Pierre renders it. `text` keeps the line end
- *  the parser read; a line with no line end is the last line of its file. */
 interface HunkRow {
   prefix: ' ' | '-' | '+'
   text: string
@@ -293,8 +210,6 @@ interface HunkRow {
   newLine: number | null
 }
 
-/** The rows of a parsed hunk in the order Pierre renders them: each context
- *  run, and each change with its deletions before its additions. */
 function hunkRows(file: FileDiffMetadata, hunk: Hunk): HunkRow[] {
   const rows: HunkRow[] = []
   const oldLine = (index: number) => hunk.deletionStart + index - hunk.deletionLineIndex
@@ -320,15 +235,11 @@ function hunkRows(file: FileDiffMetadata, hunk: Hunk): HunkRow[] {
   return rows
 }
 
-/** A row as unified diff text, with the marker git writes after a last line
- *  that has no line end. */
 function rowLines(row: HunkRow): string[] {
   if (row.text.endsWith('\n')) return [row.prefix + row.text.slice(0, -1)]
   return [row.prefix + row.text, '\\ No newline at end of file']
 }
 
-/** Center a valid unified hunk on its review anchor. Each omitted side can be
- * revealed independently without changing the line numbers Pierre renders. */
 export function activityDiffPreview(
   hunk: string,
   anchorLine: number | null,
@@ -373,7 +284,6 @@ export function activityDiffPreview(
   }
 }
 
-/** The hunk of a parsed file that holds `line` on `side`, as unified diff text. */
 function hunkAtLine(file: FileDiffMetadata, line: number, side: 'LEFT' | 'RIGHT'): string | null {
   const hunk = file.hunks.find((candidate) => {
     const start = side === 'LEFT' ? candidate.deletionStart : candidate.additionStart
@@ -386,11 +296,6 @@ function hunkAtLine(file: FileDiffMetadata, line: number, side: 'LEFT' | 'RIGHT'
   return [header, ...hunkRows(file, hunk).flatMap(rowLines)].join('\n')
 }
 
-/** Find each review thread's complete containing hunk. This supplies context
- * after GitHub's shorter comment hunk. A mounted feed must not parse and keep
- * the whole PR patch: only the file headers are parsed, then only the files
- * that have a thread. Those parses are cached by file text in
- * `parsePatchMetadata`, so a feed that renders again does not parse again. */
 export function reviewThreadDiffHunks(
   patch: string | null,
   events: readonly ActivityEvent[],
@@ -427,12 +332,10 @@ export function reviewThreadDiffHunks(
   return hunks
 }
 
-/** `foo/bar/baz.ts` → `baz.ts`. */
 export function fileName(path: string): string {
   return path.split('/').pop() ?? path
 }
 
-/** Directory portion of a path, with a trailing slash (`foo/bar/baz.ts` → `foo/bar/`). */
 export function dirName(path: string): string {
   const i = path.lastIndexOf('/')
   return i > 0 ? path.slice(0, i + 1) : ''

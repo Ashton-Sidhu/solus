@@ -1,13 +1,6 @@
 import { z } from 'zod'
 import type { PolicyDocument } from '@solus/contracts/policy'
 
-/**
- * The three ways an administrator installs a policy document as the MDM policy
- * of a machine (plans/030 §5.1, §7): the `policy.json` file, a macOS device
- * configuration profile for the domain `com.solus.app`, and a PowerShell script
- * that writes the Windows registry value. Pure: the editor offers each as a
- * download, and the host's reader turns each back into the same document.
- */
 
 export const POLICY_PREFERENCE_DOMAIN = 'com.solus.app'
 export const POLICY_REGISTRY_KEY = 'HKLM\\SOFTWARE\\Policies\\Solus'
@@ -31,18 +24,15 @@ export function policyJson(document: PolicyDocument): string {
   return `${JSON.stringify(document, null, 2)}\n`
 }
 
-/** The registry value: the document as one line of JSON. */
 export function policyRegistryValue(document: PolicyDocument): string {
   return JSON.stringify(document)
 }
 
-/** A profile cannot hold `null`; a document that needs one is installed as the file. Null when the document has none. */
 export function mobileconfigBlocker(document: PolicyDocument): string | null {
   const path = firstNullPath(plistNodeSchema.parse(document), [])
   return path ? `A macOS profile cannot hold null (${path.join('.')}). Install policy.json instead.` : null
 }
 
-/** The payload's keys are the document's top-level keys, beside the payload's own `Payload*` keys. */
 export function mobileconfigPayload(document: PolicyDocument, payloadUuid: string) {
   return {
     PayloadType: POLICY_PREFERENCE_DOMAIN,
@@ -54,7 +44,6 @@ export function mobileconfigPayload(document: PolicyDocument, payloadUuid: strin
   }
 }
 
-/** `uuid` names the profile and its payload; pass fixed values for a stable file. */
 export function policyMobileconfig(document: PolicyDocument, uuid: () => string = () => crypto.randomUUID()): string {
   const blocker = mobileconfigBlocker(document)
   if (blocker) throw new Error(blocker)
@@ -82,7 +71,6 @@ export function policyMobileconfig(document: PolicyDocument, uuid: () => string 
 }
 
 export function policyPowerShell(document: PolicyDocument): string {
-  // A single-quoted PowerShell string is literal; only a quote is doubled.
   const value = policyRegistryValue(document).replaceAll("'", "''")
   return [
     '#Requires -RunAsAdministrator',
@@ -104,7 +92,6 @@ export function policyExportFile(document: PolicyDocument, format: PolicyExportF
   }
 }
 
-/** A property-list value. JSON decodes into it at the export boundary; `null` is kept so the blocker can name its path. */
 type PlistNode =
   | { kind: 'boolean'; value: boolean }
   | { kind: 'integer' | 'real'; value: number }
@@ -119,7 +106,6 @@ const plistNodeSchema: z.ZodType<PlistNode> = z.lazy(() => z.union([
   z.number().transform((value): PlistNode => ({ kind: Number.isInteger(value) ? 'integer' : 'real', value })),
   z.string().transform((value): PlistNode => ({ kind: 'string', value })),
   z.array(plistNodeSchema).transform((items): PlistNode => ({ kind: 'array', items })),
-  // An absent optional key is not written.
   z.record(z.string(), plistNodeSchema.optional()).transform((record): PlistNode => ({
     kind: 'dict',
     entries: Object.entries(record).flatMap(([key, child]): [string, PlistNode][] => (child ? [[key, child]] : [])),

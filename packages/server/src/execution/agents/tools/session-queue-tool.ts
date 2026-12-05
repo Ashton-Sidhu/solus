@@ -4,13 +4,6 @@ import type { SessionQueueMutation, SessionQueueSnapshot } from '@solus/contract
 import type { AgentTool, AgentToolResult } from './agent-tool'
 import { findSession, getSessionController, refusalOf } from './session-tools'
 
-/**
- * `queue_session`: an agent manages the messages queued in a session, as the
- * person does from the queue above the input bar. It acts for the person the
- * calling session works for, so the host's queue rules apply as they do to that
- * person: only a message's author steers it, and only a held message's author
- * resumes it. Sessions on this host only.
- */
 
 const ACTIONS = ['list', 'read', 'edit', 'cancel', 'move', 'steer', 'resume'] as const
 const LIST_TEXT_CHARS = 200
@@ -56,7 +49,6 @@ export async function manageSessionQueue(input: QueueInput, callerSessionId: str
   }
 }
 
-/** The session whose queue the call is about, once the turn's person may read or change that queue as a client could. */
 async function queueTarget(input: QueueInput, callerSessionId: string): Promise<{ sessionId: string; label: string } | { error: string }> {
   const named = input.session_id?.trim()
   const sessionId = named && named !== callerSessionId ? (await findSession(named))?.sessionId : callerSessionId
@@ -99,7 +91,6 @@ function formatQueue(queue: SessionQueueSnapshot, label: string): string {
   return `The queue of ${label}, in send order${queue.held ? ' (held: resume releases it)' : ''}:\n${lines.join('\n')}`
 }
 
-/** What a queued message is and why it waits, in one line. */
 function entryLine(entry: QueuedPromptSnapshot): string {
   const parts = [`queue_id=${entry.queueId}`, `revision=${entry.revision ?? 0}`]
   if (entry.reason === 'rate_limit') {
@@ -115,8 +106,6 @@ export const queueSessionAgentTool: AgentTool<typeof fields> = {
   description: DESCRIPTION,
   inputFields: fields,
   requiresApproval: false,
-  // An unknown field must fail: dropped, a misspelled session id leaves the
-  // caller's own queue as the target.
   strictInput: true,
   execute: async (args, context) => manageSessionQueue(inputSchema.parse(args), context.sessionId()),
 }

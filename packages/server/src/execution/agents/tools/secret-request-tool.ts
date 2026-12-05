@@ -4,12 +4,6 @@ import { requestSecrets, type SecretAsk } from '../../sessions/secret-requests'
 import { appSecretTarget } from './app-tools'
 import type { AgentTool } from './agent-tool'
 
-/**
- * `request_secret`, a session tool for Claude and Codex (docs/plans/webhooks.md §3.6).
- * It is on every prompted run, whatever this host offers: any tool with a `secretRef`
- * field takes the ref it gives, and a shell command reads the file a `file` secret
- * gives. The mechanism is `sessions/secret-requests.ts`.
- */
 
 const requestSecretFields = {
   secrets: z.array(z.object({
@@ -29,7 +23,6 @@ export const requestSecretAgentTool: AgentTool<typeof requestSecretFields> = {
   name: 'request_secret',
   description: REQUEST_SECRET_DESC,
   inputFields: requestSecretFields,
-  // The person answers the card; there is nothing more to approve.
   requiresApproval: false,
   async execute(input, context) {
     try {
@@ -42,7 +35,6 @@ export const requestSecretAgentTool: AgentTool<typeof requestSecretFields> = {
         if (!app || !appSecret) throw new Error('delivery "app" needs app and appSecret.')
         asks.push({ ...ask, app: await appSecretTarget(app, appSecret) })
       }
-      // The outcome is the answer, not an error: a decline is the person's choice.
       return { ok: true, text: JSON.stringify(await requestSecrets(context, asks)) }
     } catch (err) {
       return { ok: false, text: `request_secret: ${err instanceof Error ? err.message : String(err)}` }

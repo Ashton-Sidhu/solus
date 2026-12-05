@@ -10,23 +10,14 @@ import { getInsightsOptIn, setInsightsOptIn } from '../../host/settings'
 import type { HostEventPublisher } from '../events/host-event-publisher'
 import type { SolusServer } from '../server'
 
-/**
- * Organization scope over RPC (docs/plans/organization-scope.md): what this
- * machine stands in, the person's Insights opt-ins, and the move of a Local
- * work into an organization.
- */
 
 export interface OrganizationHandlerDeps {
   hostOrganizations: HostOrganizations
-  /** The policies that govern work here (plans/030 §6.1); clients get its summary. */
   policyStore: HostPolicyStore
-  /** Drop the share rows of a resource that left this host. */
   forgetResource: (resource: ShareResource) => Promise<void>
   events: HostEventPublisher
   registeredHostId: () => string | null
-  /** The Solus API the registration names; null while unregistered. */
   apiUrl: () => string | null
-  /** What waits to reach each organization, and the last delivery error. */
   delivery: () => { backlog: HostOrganizationsStatus['delivery']; error: string | null }
 }
 
@@ -38,7 +29,6 @@ export function hostOrganizationsStatus(deps: Pick<OrganizationHandlerDeps, 'hos
     hostId: deps.registeredHostId(),
     kind: standing?.kind ?? machineKind(),
     owner: standing?.owner ?? null,
-    // Policy documents reach clients only as the gate's summary: they can carry launch pins and feed tokens.
     organizations: (standing?.organizations ?? []).map(({ policy: _policy, hostPolicy: _hostPolicy, ...organization }) => organization),
     insightsOptIn: getInsightsOptIn(),
     apiUrl: deps.apiUrl(),
@@ -55,8 +45,6 @@ export function registerOrganizationHandlers(server: SolusServer, deps: Organiza
   server.register('hostPolicy', () => deps.policyStore.current().summary().set)
 
   server.register('hostOrganizations', async () => {
-    // A read older than half a minute asks the control plane again first, so a
-    // policy edit reaches the settings page that is looking at it.
     const standing = deps.hostOrganizations.current()
     if (!standing || Date.now() - standing.refreshedAt > 30_000) await deps.hostOrganizations.refresh()
     return status()
@@ -71,9 +59,6 @@ export function registerOrganizationHandlers(server: SolusServer, deps: Organiza
     return next
   })
 
-  // Cloud sharing (docs/plans/cloud-sharing.md §3): the client reads a Local work
-  // here, uploads it to the Solus API with its own sign-in, then points it at the
-  // organization here. The content stays. This host makes no cloud call.
   server.register('workExportForCloud', async ([workId], ctx) => {
     const transfer = await exportWorkForCloud(recordScopeOf(ctx.principal), workId)
     if (transfer.work.organizationId !== LOCAL_ORGANIZATION_ID) throw new Error('This work already belongs to an organization.')

@@ -1,17 +1,3 @@
-/**
- * The server half of a cold session open, one phase at a time, on the same
- * fixtures as `session-open.ts`: read the newest ten turns of the transcript,
- * store prompt images, project tool results, defer tool inputs, and serialize
- * the answer.
- *
- * Run with: bun tests/benchmarks/session-open-server.ts [--busy]
- *
- * --busy keeps the event loop about 60% busy in 3 ms slices, as a host does
- * while agents stream, so every awaited read waits behind other work.
- *
- * It imports the server source directly. It does not start a server, and it
- * writes only to a temporary directory.
- */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -28,7 +14,7 @@ const project = join(root, 'project')
 const fixtures = writeFixtures(join(root, 'home'), project)
 const assets = join(root, 'assets')
 const busy = process.argv.includes('--busy')
-  ? setInterval(() => { const until = performance.now() + 3; while (performance.now() < until) { /* other work on the loop */ } }, 2)
+  ? setInterval(() => { const until = performance.now() + 3; while (performance.now() < until) {  } }, 2)
   : null
 
 function median(values: number[]): number {
@@ -57,7 +43,6 @@ try {
       const projected = projectSessionHistory(stored)
       phases.project.push(performance.now() - t)
       t = performance.now()
-      // The desktop and web clients ask for the page without saved artifact HTML.
       const deferred = deferSessionToolInputs(deferSavedArtifactHtml(projected))
       phases.defer.push(performance.now() - t)
       t = performance.now()
@@ -66,7 +51,6 @@ try {
       messages = deferred.length
       wireBytes = Buffer.byteLength(wire)
     }
-    // The first two runs warm the JIT.
     const m = Object.fromEntries(Object.entries(phases).map(([name, values]) => [name, median(values.slice(2))]))
     const total = m.read + m.images + m.project + m.defer + m.stringify
     const limit = goal.server.busyReadMs[fixture.key]

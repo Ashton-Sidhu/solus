@@ -44,7 +44,6 @@ export class NetService extends Context.Service<NetService, NetServiceShape>()(
   "@t3tools/shared/Net/NetService",
 ) {}
 
-/** @public */
 export const make = () => {
   const canListenOnHost = (port: number, host: string): Effect.Effect<boolean> =>
     Effect.callback<boolean>((resume) => {
@@ -60,7 +59,6 @@ export const make = () => {
       server.unref();
 
       server.once("error", (cause) => {
-        // Missing IPv6 addresses or kernel support do not mean the port is occupied.
         if (
           isErrnoExceptionWithCode(cause) &&
           (cause.code === "EADDRNOTAVAIL" || cause.code === "EAFNOSUPPORT")

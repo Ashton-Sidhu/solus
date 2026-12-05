@@ -1,17 +1,8 @@
 import type { AgentActivity } from '@solus/contracts/agent-activity'
 
-/**
- * The dot marks: letters and patterns drawn on a 3×3 dot grid
- * (docs/plans/session-state-marks.md). Pure data. The Svelte `DotMatrix` runs
- * each dot's keyframes with the Web Animations API and the mobile app with
- * Reanimated; both animate only the dot's scale.
- */
 
-/** `[row, col]`, 0-based, row 0 at the top. */
 export type DotCell = readonly [row: number, col: number]
 
-/** One keyframe of one dot. `easing` runs from this keyframe to the next;
- *  without it the segment is linear. */
 export interface DotKeyframe {
   offset: number
   scale: number
@@ -25,17 +16,12 @@ export interface DotMarkDot {
 
 export interface DotMarkDefinition {
   family: 'letter' | 'pattern'
-  /** One cycle. Every dot of a mark shares it and starts at the timeline origin. */
   durationMs: number
-  /** The dots that show. A cell not listed is off. */
   dots: readonly DotMarkDot[]
-  /** The scale of every dot, still, when the person asks for reduced motion. */
   stillScale: number
 }
 
 export const DOT_GRID_SIZE = 3
-/** The row size: a 13px box, T3 Code's measure for its status symbols, and
- *  the drawn circle of a 16px line glyph. */
 export const DOT_SIZE_PX = 3
 export const DOT_GAP_PX = 2
 
@@ -48,7 +34,6 @@ export const WRITE_MOTION_EASING = 'cubic-bezier(.3,0,.2,1)'
 
 export type LetterName = 'S' | 'O' | 'L' | 'U'
 
-/** Each letter's cells in pen order. */
 export const LETTER_PATHS = {
   S: [[0, 2], [0, 1], [1, 0], [1, 1], [1, 2], [2, 1], [2, 0]],
   O: [[0, 1], [0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2]],
@@ -56,12 +41,6 @@ export const LETTER_PATHS = {
   U: [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2]],
 } as const satisfies Record<LetterName, readonly DotCell[]>
 
-/**
- * Write motion (O, U): the pen draws the letter, then erases it in the same
- * order, and the grid is empty for the last frames of the cycle. Dot `k` of
- * `n` grows over 6 frames at frame `k * 24/n` and shrinks over 6 frames at
- * frame `40 + k * 16/n`.
- */
 export function writeMotionKeyframes(index: number, count: number): DotKeyframe[] {
   const at = (frame: number) => frame / WRITE_CYCLE_FRAMES
   const grow = (index * 24) / count
@@ -78,9 +57,6 @@ export function writeMotionKeyframes(index: number, count: number): DotKeyframe[
   return keyframes
 }
 
-/** The run motion of the dot the head is on at the cycle start. Every dot
- *  rests at 0.5; the head is at 1, and the two dots behind it at 0.8 and
- *  0.62. The rise to the head takes one frame, so the head reads as a jump. */
 function runMotionCurve(count: number): DotKeyframe[] {
   const step = 1 / count
   const rise = 1 / RUN_CYCLE_FRAMES
@@ -94,15 +70,10 @@ function runMotionCurve(count: number): DotKeyframe[] {
   ]
 }
 
-/**
- * Run motion (S, L): every dot of the letter stays lit, and a bright head runs
- * along the path without a stop. Dot `k` of `n` peaks at `k / n` of the cycle.
- */
 export function runMotionKeyframes(index: number, count: number): DotKeyframe[] {
   return patternKeyframes(runMotionCurve(count), index / count)
 }
 
-/** The linear value of a curve at `offset`. */
 function curveScaleAt(curve: readonly DotKeyframe[], offset: number): number {
   let before: DotKeyframe | undefined
   for (const after of curve) {
@@ -115,12 +86,6 @@ function curveScaleAt(curve: readonly DotKeyframe[], offset: number): number {
   return before?.scale ?? 0
 }
 
-/**
- * One cycle of `curve` (offsets 0..1, linear) for a dot that runs `phase` of
- * a cycle behind the dot with phase 0. All dots of a mark then share one
- * duration and one start time. A curve whose two ends differ (orbit) keeps its
- * jump: two keyframes share the offset `phase`.
- */
 export function patternKeyframes(curve: readonly DotKeyframe[], phase: number): DotKeyframe[] {
   const shift = ((phase % 1) + 1) % 1
   if (shift === 0) return curve.map(({ offset, scale }) => ({ offset, scale }))
@@ -140,18 +105,14 @@ export type PatternName = 'sweep' | 'scan' | 'type' | 'checker' | 'ripple' | 'or
 export interface PatternDefinition {
   curve: readonly DotKeyframe[]
   durationMs: number
-  /** The phase of a cell; null for a cell that is off. */
   phase(cell: DotCell): number | null
 }
 
 const curve = (...points: Array<[offset: number, scale: number]>): DotKeyframe[] => points.map(([offset, scale]) => ({ offset, scale }))
 
-/** The ring in clockwise order from `[0,0]`; the orbit leaves the centre off. */
 const PERIMETER: readonly DotCell[] = [[0, 0], [0, 1], [0, 2], [1, 2], [2, 2], [2, 1], [2, 0], [1, 0]]
 
 export const PATTERNS = {
-  // Rests at 0.45, never 0: the grid reads as a light texture beside its time,
-  // and a sweep never thins to one column that looks like a ⋮ menu.
   sweep: { curve: curve([0, 1], [0.18, 0.45], [0.5, 0.45], [0.68, 1], [1, 1]), durationMs: 1600, phase: ([, c]) => c * 0.1 },
   scan: { curve: curve([0, 0], [0.35, 1], [0.72, 0], [1, 0]), durationMs: 1600, phase: ([r]) => r * 0.14 },
   type: { curve: curve([0, 0], [0.12, 1], [0.55, 1], [0.67, 0], [1, 0]), durationMs: 2000, phase: ([r, c]) => (r * 3 + c) * 0.045 },
@@ -202,9 +163,7 @@ export type DotMarkName =
   | 'offline'
   | 'delegating'
 
-/** Each dot mark, built once. The five core steps of a turn spell S·O·L·U·S. */
 export const DOT_MARKS = {
-  // The head runs backward, from the tail of the S to its start.
   starting: letterMark([...LETTER_PATHS.S].reverse(), 'run'),
   thinking: letterMark(LETTER_PATHS.O, 'write'),
   reading: letterMark(LETTER_PATHS.L, 'run'),
@@ -215,11 +174,9 @@ export const DOT_MARKS = {
   working: patternMark('sweep'),
   background: patternMark('checker'),
   offline: patternMark('ripple'),
-  // An agent that waits on the agents it started.
   delegating: patternMark('orbit'),
 } as const satisfies Record<DotMarkName, DotMarkDefinition>
 
-/** The dot mark of each agent activity. A running turn with no known activity shows `working`. */
 export const DOT_MARK_FOR_ACTIVITY = {
   think: 'thinking',
   read: 'reading',

@@ -1,11 +1,4 @@
 <script lang="ts">
-  /**
-   * The person's connection to the Atlassian CLI server, in the server's row
-   * (docs/plans/atlassian-cli-server.md §6 and §7): the account, the site with
-   * "Change site", the sign-in method, the CLI's version, the switch for the
-   * commands that use Rovo credits, and "Sign out". The row gives its own
-   * `field`, so these rows read as its other rows do.
-   */
   import { tick, untrack, type Snippet } from "svelte";
   import { LoaderCircle } from "@lucide/svelte";
   import { Button } from "../../ui/button";
@@ -22,14 +15,12 @@
     integrationName: string;
     hostLabel: string;
     isOffline?: boolean;
-    /** One labelled row of the server's card. */
     field: Snippet<[string, Snippet]>;
   }
 
   let { serverId, integrationId, integrationName, hostLabel, isOffline = false, field }: Props = $props();
 
   let isChangingSite = $state(false);
-  /** The person asked to change the site, and the host sent no list of the account's sites. */
   let hasNoSiteList = $state(false);
   let changeSiteEl = $state<HTMLElement | null>(null);
 
@@ -45,7 +36,6 @@
     return untrack(() => mcpStore.cliSetups.watch(hostId, id));
   });
 
-  /** The list is the one of the setup, kept by the store. Without one, the host reads the sites again. */
   async function changeSite() {
     hasNoSiteList = false;
     if (!hostSetup?.sites.length) await mcpStore.cliSetups.reloadSites(serverId, integrationId);

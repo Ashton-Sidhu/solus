@@ -17,17 +17,9 @@ import {
   type ThreadSubject,
 } from '../data/comments/comment-threads'
 
-/**
- * A plan's review state: the `plan_annotations` row holds its status, title,
- * bookmark, and mirror link; its comment threads are `comment_threads` rows
- * under the same durable identity (plans/029 §5.2), so a rebuild of the plan
- * index never touches them. The wire still carries both as one `PlanAnnotations`.
- */
 
-/** A plan's annotations without its threads, with how many it has: what the plan index reads. */
 export type PlanAnnotationSummary = Omit<PlanAnnotations, 'comments'> & { commentCount: number }
 
-/** The metadata a write carries: everything of the annotations but the threads. */
 type PlanAnnotationMetadata = Omit<PlanAnnotations, 'comments'>
 
 const annotationRowSchema = z.object({
@@ -70,7 +62,6 @@ function summaryFromRow(row: AnnotationRow, commentCount: number): PlanAnnotatio
   return summary
 }
 
-/** The row with its threads. `updatedAt` is the newest change to either, on this host's clock. */
 async function annotationsFromRow(db: Db, row: AnnotationRow): Promise<PlanAnnotations> {
   const subject = threadsOf(row.organization_id, row.session_id, row.plan_tool_use_id)
   const { commentCount: _count, ...metadata } = summaryFromRow(row, 0)
@@ -95,7 +86,6 @@ async function annotationRow(
   return parsed.success ? parsed.data : undefined
 }
 
-/** Upsert the plan's metadata. The threads are not here; the position counter is kept as it is. */
 async function writeMetadata(db: Db, organizationId: string, ann: PlanAnnotationMetadata): Promise<void> {
   await db.run(sql`
     INSERT INTO ${planAnnotations} (
@@ -131,7 +121,6 @@ export async function loadAnnotations(
   }
 }
 
-/** A plan's annotations belong to its session's organization (organization-scope §3). */
 async function organizationOfPlan(scope: RecordScope, sessionId: string, planToolUseId: string): Promise<string> {
   const row = z.object({ organization_id: z.string() }).nullish().parse(await getDatabase().get(sql`
     SELECT organization_id FROM ${planAnnotations}
@@ -143,13 +132,6 @@ async function organizationOfPlan(scope: RecordScope, sessionId: string, planToo
   return organizationId
 }
 
-/**
- * A client's whole copy of the plan's annotations. The metadata is written as
- * sent; the threads are reconciled one by one against the copy's `updatedAt`,
- * the state it was read at (`reconcileThreads`), so a copy that never saw a
- * thread cannot delete it. `by` is who sends it: the author of what the copy
- * has not stamped, and whose own threads it may still delete.
- */
 export async function saveAnnotations(scope: RecordScope, ann: PlanAnnotations, by: Attribution = { kind: 'system' }): Promise<void> {
   const organizationId = await organizationOfPlan(scope, ann.sessionId, ann.planToolUseId)
   await getDatabase().transaction(async (db) => {
@@ -159,11 +141,6 @@ export async function saveAnnotations(scope: RecordScope, ann: PlanAnnotations, 
   })
 }
 
-/**
- * One command on a plan's threads, as an agent's tool sends it. A plan nobody
- * has annotated yet has no row: `ensure` is the metadata that makes one, so the
- * first comment on a plan works as the first comment from a person's rail does.
- */
 export async function applyPlanComment(
   scope: RecordScope,
   sessionId: string,
@@ -213,7 +190,6 @@ export type AnnotationIndex = Map<string, PlanAnnotationSummary>
 
 const threadCountRowSchema = z.object({ organization_id: z.string(), subject_id: z.string(), subject_part: z.string(), count: z.coerce.number() })
 
-/** Load every annotation into a map keyed by `${sessionId}__${planToolUseId}`. Used once by the indexer. */
 export async function loadAllAnnotations(scope: RecordScope): Promise<AnnotationIndex> {
   const db = getDatabase()
   const rows = z.array(annotationRowSchema).parse(await db.all(sql`

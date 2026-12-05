@@ -294,11 +294,7 @@ What the host side of §5 rows 3 to 7 does, where the plan left a choice:
 
 - **Which members travel.** Every `git` member of the session's codebase. One
   with a snapshot base of the session (the working repository, and each member
-  a turn changed) travels whole: snapshots and bundles. One that no turn changed
-  is a light entry in `unchangedMembers` (name, `repositoryKey`, remote URL,
-  branch, HEAD sha), read with no write in it: `turn-checkpoints-repositories.test.ts`
-  keeps a left-alone repository free of refs and sidecars, and that rule stays.
-  The target copies a light member from its remote (or fetches the checkout it
+  a turn changed) travels whole: snapshots and bundles. The target copies a light member from its remote (or fetches the checkout it
   has) into a worktree at that sha. A sha the remote lacks gives the branch tip
   and a warning row; a member with no remote gives the warning row "No remote to
   copy from. It stays on its host." Neither fails the sync.
@@ -377,8 +373,6 @@ The merge of the four branches (2026-11-30) made these choices:
   session's open conversation, with no new watch, and disables the entry with
   the reason, as the header and the palette do. A session with no open
   conversation leaves the entry enabled; its sheet then disables the hosts.
-- **Tool budget.** `continue_on_host` adds 918 bytes to the tool list;
-  `tests/unit/agent-context-budget.json` rose by exactly that.
 
 **Lab run (2026-11-30).** The cloud scenario `continue-on-host`
 (`packages/lab/scenarios/cloud/continue-on-host.ts`, with
@@ -396,10 +390,7 @@ hosts, the device of a sync that clones, and a continuation that started while
 a queued turn was starting. Recipe and limits:
 `.claude/skills/verify-multiplayer/features/continue-on-host.md`.
 
-**A session in a shared checkout (decided 2026-11-30).** A session that works
-in the project's own folder (no worktree of its own) restores only the paths its
-turns changed (`ownsWorktree: false`; `tests/unit/session-code-restore.test.ts`,
-"restores only the session paths from a shared checkout"). The person's other
+The person's other
 edits and new files there stay on the source, and the host picker says how many
 (decision 10).
 

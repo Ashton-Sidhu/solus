@@ -20,7 +20,6 @@ const modelMentionsAtom = Atom.family((key: string) => {
       wanted,
     );
     const previous = Option.getOrUndefined(get.self<ReadonlyArray<SelectableMarkdownModel>>());
-    // Provider status pushes do not change a message's chip labels or artwork.
     return previous?.length === models.length &&
       previous.every((model, index) => {
         const next = models[index]!;

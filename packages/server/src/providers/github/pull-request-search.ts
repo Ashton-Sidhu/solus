@@ -15,42 +15,23 @@ import { NEEDS_REVIEW_FIELDS, toNeedsReviewPullRequest, type GqlNeedsReviewPullR
 
 const log = createLogger('main', 'github-pr-list')
 
-// ─── The pull request list ────────────────────────────────────────────────────
-// One GitHub search over many repositories answers a page of all of them:
-// `is:pr is:open repo:a repo:b … sort:updated-desc`, then the rows are split by
-// repository. A later page is the same search with `updated:<=` the last row
-// the page before it held, so each repository keeps its own cursor and
-// repositories at the same place share one search.
-//
-// The viewer's own pull requests and the ones that ask for their review are
-// three more searches, read after the page so the list shows first. They ask
-// for numbers only: a row costs about as much as a search, and the page already
-// holds most of them (`readPriorityNumbers`).
-//
-// Search can miss a repository: a renamed one is known to search only by its
-// new name, and the index can lag a new pull request. Each repository's facts
-// are read beside the search, and a repository search could not answer is read
-// on its own through `repository.pullRequests`.
 
-/** Rows per search and per listing page. GitHub's largest page. */
+
+
+
+
+
+
+
+
 export const ROWS_PER_PAGE = 100
-/** Repositories in one search. GitHub reads up to this many `repo:` qualifiers. */
 const REPOSITORIES_PER_SEARCH = 100
-/**
- * Connections of rows in one document. A connection of 100 rows asks for about
- * 30,000 nodes (labels, review requests, and assignees are 100 each), and
- * GitHub refuses a document past 500,000 nodes.
- */
 const ROW_CONNECTIONS_PER_DOCUMENT = 8
-/** Documents in flight at once. */
 const PARALLEL_REQUESTS = 4
 
-/** Where a repository's list continues. */
 type Cursor =
   | { kind: 'first' }
-  /** The next search page: rows updated at or before this time. */
   | { kind: 'search'; before: string }
-  /** The next page of `repository.pullRequests`. */
   | { kind: 'list'; after: string }
 
 function decodeCursor(cursor: string | null): Cursor {
@@ -60,7 +41,6 @@ function decodeCursor(cursor: string | null): Cursor {
   throw new Error('The pull request list cursor is not valid.')
 }
 
-/** How one repository is read: in a search of many, or on its own. */
 type Strategy = 'search' | 'listing' | 'repository-search'
 
 interface Target {
@@ -83,8 +63,6 @@ interface GqlRepository extends GithubRepositoryFacts {
 
 const answerSchema = z.record(z.string(), z.custom<GqlRepository | GqlRowConnection | null>())
 
-/** An invalid search can name a renamed repository. Keep the repository
- * facts so that the search can retry with its current name. */
 const invalidSearchAnswerSchema = z.object({
   data: answerSchema,
   errors: z.array(z.object({ type: z.literal('INVALID'), path: z.array(z.union([z.string(), z.number()])).optional() })).nonempty(),
@@ -92,13 +70,10 @@ const invalidSearchAnswerSchema = z.object({
 
 type Answer = z.infer<typeof answerSchema>
 
-/** One alias's answer; empty where GitHub gave none. */
 interface Slot {
   value?: GqlRepository | GqlRowConnection
 }
 
-/** The names search knows repositories by, learned from earlier answers. Keyed
- *  by the lowercase name a project uses. */
 const searchNames = new Map<string, string>()
 
 const slugOf = (repo: RepoRef): string => `${repo.owner}/${repo.repo}`
@@ -117,8 +92,6 @@ function statesLiteral(state: NonNullable<PrFilter['state']>): string {
   return '[OPEN, CLOSED, MERGED]'
 }
 
-/** The search text for these repositories. The list's state, the reader's
- *  text, and its author narrow it; `extra` adds the priority qualifiers. */
 export function pullRequestSearchQuery(
   slugs: string[],
   state: NonNullable<PrFilter['state']>,
@@ -136,8 +109,6 @@ export function pullRequestSearchQuery(
   ].filter(Boolean).join(' ')
 }
 
-/** One aliased field of a document. Every name and search text is a variable;
- *  only constants are written into the query. */
 interface Part {
   kind: 'list-search' | 'authored-search' | 'review-requested-search' | 'assigned-search' | 'facts' | 'listing'
   repositories: string[]
@@ -147,7 +118,6 @@ interface Part {
 
 const ROW_CONNECTION = `pageInfo { hasNextPage endCursor } nodes { ...NeedsReviewFields }`
 
-/** What a priority search asks of each match: which pull request, and whose. */
 const NUMBER_CONNECTION = `pageInfo { hasNextPage } nodes { ... on PullRequest { number baseRepository { nameWithOwner } } }`
 
 function searchPart(
@@ -225,9 +195,6 @@ const exhaustedQuerySchema = z.object({
   errors: z.array(z.object({ type: z.string() })),
 })
 
-/** Reduce failed gateway/resource reads before retrying. Keep auth and rate
- * failures with the shared request policy. Each reduction is bounded: 100
- * rows, then 50, then 25, then separate fields. */
 async function readAnswer(
   client: GitHubClient,
   parts: Part[],
@@ -282,7 +249,6 @@ async function readAnswer(
       return [...left, ...right]
     }
     const failed = new Set(partial.data.errors.map((failure) => failure.path?.[0]))
-    // An error with no alias is about the whole document.
     if (failed.has(undefined)) throw error
     answer = Object.fromEntries(Object.entries(partial.data.data).filter(([alias]) => !failed.has(alias)))
   }
@@ -307,7 +273,6 @@ function connectionOf(answer: Slot | undefined): GqlRowConnection | null {
   return value
 }
 
-/** Search can answer issues too; only a row with a number is a pull request. */
 function pullRequestNodes(connection: GqlRowConnection): GqlNeedsReviewPullRequest[] {
   return (connection.nodes ?? []).flatMap((node) => node?.number ? [node] : [])
 }
@@ -318,7 +283,6 @@ async function rowsFor(nodes: GqlNeedsReviewPullRequest[], repo: RepoRef, access
   return Promise.all(nodes.map(async (node) => toNeedsReviewPullRequest(node, repo, await accessFor(repo, node.author?.login ?? ''))))
 }
 
-/** A unit of a document: the parts it adds, and how to read its answers. */
 interface Block {
   parts: Part[]
   repositories: number
@@ -328,7 +292,6 @@ interface Block {
 
 interface RoundOutcome {
   pages: Map<number, PrListPage>
-  /** Targets read again, on their own or with the names search knows. */
   retry: Target[]
 }
 
@@ -342,7 +305,6 @@ function isUnsearched(filter: PrFilter | undefined): boolean {
   return !filter?.query?.trim() && !filter?.author && !filter?.head
 }
 
-/** Many repositories at the same place, read by one search. */
 function searchBlock(targets: Target[], request: Request, client: GitHubClient, accessFor: AccessFor): Block {
   const cursor = targets[0].cursor
   const before = cursor.kind === 'search' ? cursor.before : undefined
@@ -353,7 +315,6 @@ function searchBlock(targets: Target[], request: Request, client: GitHubClient, 
     author: request.filter?.author,
     before,
   }), slugs)]
-  // The count tells a repository search missed from one with nothing to show.
   const countStates = isFirstUnsearched ? statesLiteral(request.state) : null
   for (const target of targets) parts.push(factsPart(target.repo, countStates))
 
@@ -364,7 +325,6 @@ function searchBlock(targets: Target[], request: Request, client: GitHubClient, 
     settle: async (answers, outcome) => {
       const facts = targets.map((_target, index) => repositoryOf(answers[1 + index]))
       const rows = connectionOf(answers[0])
-      // A repository search knew by another name: say the new one next time.
       let renamed = false
       const byRepository = new Map<string, number>()
       targets.forEach((target, index) => {
@@ -377,11 +337,8 @@ function searchBlock(targets: Target[], request: Request, client: GitHubClient, 
         }
         byRepository.set(repository.nameWithOwner.toLowerCase(), index)
       })
-      // A repository this credential cannot see has no facts and no page.
       const visible = targets.filter((_target, index) => facts[index])
       if (!rows) {
-        // A search that named an old repository name fails whole. With the
-        // names learned it can be asked again; otherwise each is read alone.
         for (const target of visible) {
           outcome.retry.push({ ...target, strategy: renamed && !request.isRetry ? 'search' : soloStrategy(target, request) })
         }
@@ -396,8 +353,6 @@ function searchBlock(targets: Target[], request: Request, client: GitHubClient, 
         const repository = facts[index]
         if (!repository) return
         const found = split.get(index) ?? []
-        // Every match is in hand, yet fewer than the repository has: the
-        // index has not caught up. Its own listing is current.
         const total = repository.pullRequests?.totalCount
         if (isFirstUnsearched && !rows.pageInfo.hasNextPage && total !== undefined && found.length < total && !request.isRetry) {
           outcome.retry.push({ ...target, strategy: 'listing' })
@@ -411,8 +366,6 @@ function searchBlock(targets: Target[], request: Request, client: GitHubClient, 
   }
 }
 
-/** How a repository is read alone: its listing where the reader typed
- *  nothing, else a search of that repository by the name search knows. */
 function soloStrategy(target: Target, request: Request): Strategy {
   if (request.filter?.head) return 'listing'
   if (target.cursor.kind === 'search' || !isUnsearched(request.filter)) return 'repository-search'
@@ -431,7 +384,6 @@ function groupBy(nodes: GqlNeedsReviewPullRequest[], byRepository: Map<string, n
   return groups
 }
 
-/** One repository's own listing: `repository.pullRequests`, newest first. */
 function listingBlock(target: Target, request: Request, client: GitHubClient, accessFor: AccessFor): Block {
   const after = target.cursor.kind === 'list' ? target.cursor.after : null
   return {
@@ -459,10 +411,8 @@ function blocksOf(targets: Target[], request: Request, client: GitHubClient, acc
   const bySearchPlace = new Map<string, Target[]>()
   for (const target of targets) {
     if (target.strategy === 'listing') blocks.push(listingBlock(target, request, client, accessFor))
-    // One repository searched alone, by the name search knows it by.
     else if (target.strategy === 'repository-search') blocks.push(searchBlock([target], request, client, accessFor))
     else {
-      // Repositories at the same place share one search.
       const place = target.cursor.kind === 'search' ? target.cursor.before : ''
       const group = bySearchPlace.get(place) ?? []
       group.push(target)
@@ -477,7 +427,6 @@ function blocksOf(targets: Target[], request: Request, client: GitHubClient, acc
   return blocks
 }
 
-/** Blocks packed into documents, each inside GitHub's limits. */
 function documentsOf(blocks: Block[]): Block[][] {
   const documents: Block[][] = []
   let current: Block[] = []
@@ -498,7 +447,6 @@ function documentsOf(blocks: Block[]): Block[][] {
   return documents
 }
 
-/** Read every document of one round. Failures reach the shared request policy. */
 async function readRound(targets: Target[], request: Request, client: GitHubClient, accessFor: AccessFor): Promise<RoundOutcome> {
   const outcome: RoundOutcome = { pages: new Map(), retry: [] }
   const documents = documentsOf(blocksOf(targets, request, client, accessFor))
@@ -518,11 +466,6 @@ async function readRound(targets: Target[], request: Request, client: GitHubClie
   return outcome
 }
 
-/**
- * A page of each repository's pull requests, in the order asked, in as few
- * GraphQL documents as GitHub's limits allow. Null for a repository this
- * credential could not read; the caller reads that one alone.
- */
 export async function readPullRequestPages(
   client: GitHubClient,
   requests: PrPageRequest[],
@@ -544,18 +487,12 @@ export async function readPullRequestPages(
   return targets.map((target) => pages.get(target.index) ?? null)
 }
 
-/** A repository's numbers in one priority search, newest activity first. */
 function numbersOf(connection: GqlRowConnection, repository: string): number[] {
   return pullRequestNodes(connection)
     .filter((node) => node.baseRepository?.nameWithOwner.toLowerCase() === repository)
     .map((node) => node.number)
 }
 
-/**
- * Which pull requests of each repository are the viewer's, in the order asked,
- * with one document per 100 repositories. Null for a repository whose search
- * could not answer; the caller reads that one alone.
- */
 export async function readPriorityNumbers(
   client: GitHubClient,
   repos: RepoRef[],
@@ -571,7 +508,6 @@ export async function readPriorityNumbers(
       const slugs = repos.slice(start, start + REPOSITORIES_PER_SEARCH).map(searchSlugOf)
       const search = (searchState: NonNullable<PrFilter['state']>, extra: string, kind: Extract<Part['kind'], `${string}-search`>) =>
         searchPart(pullRequestSearchQuery(slugs, searchState, { extra }), slugs, kind, NUMBER_CONNECTION)
-      // A review request only stands on an open pull request.
       const withReviewSearches = state !== 'closed'
       const [authoredAnswer, requestedAnswer, assignedAnswer] = await readAnswer(client, [
         search(state, `author:${viewer}`, 'authored-search'),

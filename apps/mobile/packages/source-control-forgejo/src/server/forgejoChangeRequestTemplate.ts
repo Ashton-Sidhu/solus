@@ -3,7 +3,6 @@ import * as Option from "effect/Option";
 
 import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 
-// Forgejo's Markdown lookup order also preserves Gitea's root, .gitea, .github order.
 const TEMPLATE_PATHS = ["", ".forgejo/", ".gitea/", ".github/", "docs/"].flatMap((directory) => [
   `${directory}PULL_REQUEST_TEMPLATE.md`,
   `${directory}pull_request_template.md`,
@@ -27,7 +26,6 @@ export const detect = Effect.fn("forgejoChangeRequestTemplate.detect")(
       return Option.none();
     }
 
-    // Read only regular blobs from the target tree, including when the worktree has a symlink.
     const objectsByPath = new Map<string, string>();
     for (const record of listing.stdout.split("\0")) {
       const entry = /^100(?:644|755) blob ([0-9a-f]{40,64})\t(.+)$/.exec(record);

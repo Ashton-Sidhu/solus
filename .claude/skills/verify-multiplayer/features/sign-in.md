@@ -13,7 +13,6 @@ A person signs in to a Solus client through the system browser with the authoriz
 - Desktop: Settings → Account → Sign in (opens the system browser; loopback callback).
 - Mobile: Settings → Account → Sign in (system auth sheet; `solus://auth/callback`).
 - Web on the account origin: Sign in (redirect to `/auth/callback`).
-- CLI: `solus connect` (device grant).
 
 ## Driving it with the Lab
 
@@ -28,5 +27,5 @@ Preconditions:
 
 ## Gotchas
 
-- The Lab signs in with the website password over HTTP, then runs the real code flow; there is no browser. The browser step itself (loopback server, auth sheet) is covered by `tests/unit/loopback-authorizer.test.ts` and the mobile `auth-session-authorizer`, not here.
+- The Lab signs in with the website password over HTTP, then runs the real code flow; there is no browser.
 - Sign-up checks each new password with a breach service; `up` asks again after a 5xx. With no network, `up` fails at seeding.

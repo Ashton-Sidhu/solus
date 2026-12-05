@@ -1,8 +1,6 @@
 <script lang="ts">
   import { Skeleton } from "../ui/skeleton";
 
-  /** `canvasOnly` is the lens body alone, for a lens whose header and composer
-   *  are already there while its HTML still loads. */
   let { canvasOnly = false }: { canvasOnly?: boolean } = $props();
 </script>
 
@@ -20,8 +18,6 @@
   </div>
 {/snippet}
 
-<!-- The ready lens's geometry — header, canvas, edit composer — so the lens
-     lands in place instead of pushing the page around when it arrives. -->
 <div class="flex h-full min-h-0 w-full flex-col" role="status" aria-busy="true" aria-label="Loading lens">
   {#if canvasOnly}
     {@render canvas()}

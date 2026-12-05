@@ -28,10 +28,6 @@ class T3FoldPostureModule : Module() {
   }
 }
 
-/**
- * Reports a vertical hinge, in this view's dp coordinates, while the device is bent like a book.
- * The hinge sensor is only registered while a vertical fold is on screen.
- */
 class T3FoldPostureView(
   context: Context,
   appContext: AppContext
@@ -55,7 +51,6 @@ class T3FoldPostureView(
     observeFold()
   }
 
-  // The activity can be missing when the view first attaches, so layout passes retry.
   private fun observeFold() {
     if (scope != null || !isAttachedToWindow) return
     val activity = appContext.currentActivity ?: return
@@ -86,8 +81,6 @@ class T3FoldPostureView(
   }
 
   override fun onSensorChanged(event: SensorEvent) {
-    // Pixel foldables report the hinge in 5° steps and rest at 175° when nearly flat. Snapping at
-    // 170° and releasing at 175° keeps a resting hinge from flapping the layout.
     val angle = event.values[0]
     bent = if (bent) angle < 175f else angle <= 170f
     report()
@@ -108,7 +101,6 @@ class T3FoldPostureView(
 
   private fun report() {
     val feature = fold
-    // Without a hinge sensor, the platform's half-opened posture is the closest signal.
     val aligned = feature != null &&
       if (hingeSensor != null) bent else feature.state == FoldingFeature.State.HALF_OPENED
     val hinge = if (aligned && feature != null) {

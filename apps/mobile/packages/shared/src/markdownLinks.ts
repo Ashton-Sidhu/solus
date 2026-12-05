@@ -15,13 +15,10 @@ import {
 
 const RELATIVE_PATH_PREFIX_PATTERN = /^(~\/|\.{1,2}\/)/;
 
-// Names may use any script (`線性代數/考試.pdf`) and routing punctuation (`posts.$id.tsx`,
-// `(group)/[id]/+page.svelte`, `@scope/pkg`). The final segment is optional so an explicit
-// folder link may end in `/` (`patches/`, `docs/My Folder/`). A bare name with no slash still fails.
+
 const RELATIVE_FILE_PATH_PATTERN =
   /^(?:[\p{L}\p{M}\p{N}._$+@()[\]-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]-]+)*\/)+(?:[\p{L}\p{M}\p{N}._$+@()[\]-]+(?: +[\p{L}\p{M}\p{N}._$+@()[\]-]+)*(?::\d+(?::\d+|-\d+)?)?)?$/u;
 
-// No `@` here: `me@example.com` is an address, not a file.
 const RELATIVE_FILE_NAME_PATTERN =
   /^[\p{L}\p{M}\p{N}._$+()[\]-]+(?: +[\p{L}\p{M}\p{N}._$+()[\]-]+)*\.[\p{L}\p{M}\p{N}_-]+(?::\d+(?::\d+|-\d+)?)?$/u;
 
@@ -33,10 +30,8 @@ const POSITION_ONLY_PATTERN = /^\d+(?::\d+|-\d+)?$/;
 
 const INLINE_CODE_WHITESPACE_PATTERN = /\s/;
 
-// Inline code with spaces is a file only when it is absolute and every word is a plain name:
-// `/Users/me/Mobile Documents/a - b.md` is, `/usr/bin/python3 -m venv .venv` (a flag) is not.
-// A space only in the last segment reads as a command (`/usr/local/bin/node server.js`), so it
-// must sit under a user root, and nothing after a bin folder counts.
+
+
 const SPACED_ABSOLUTE_PATH_ROOT_PATTERN = /^(?:\/|~\/|[A-Za-z]:[\\/])/;
 const SPACED_PATH_BODY_PATTERN =
   /^(?:[\p{L}\p{M}\p{N}._$+@()[\]-]+(?: (?!-+\p{L})[\p{L}\p{M}\p{N}._$+@()[\]-]+)*(?:[\\/]|$))+$/u;
@@ -57,7 +52,6 @@ function isSpacedAbsoluteFilePath(text: string): boolean {
 }
 
 const PATH_SEPARATOR_PATTERN = /[\\/]/;
-// Agents shorten long paths with a `...` or `…` segment, which no file chip can open.
 const ELIDED_PATH_SEGMENT_PATTERN = /(?:^|[\\/])(?:\.{3,}|…)(?:[\\/]|$)/;
 
 const FILE_EXTENSION_PATTERN = /\.[A-Za-z0-9_-]+$/;
@@ -183,7 +177,6 @@ const COUNTRY_HOSTNAME_TLDS = new Set([
   "tr",
   "sg",
   "hk",
-  // C++ sources end in `.cc`, so `allocator.cc:217` names a file, not a host and port.
   "cc",
 ]);
 
@@ -217,8 +210,6 @@ export function inlineCodeFilePathCandidate(codeText: string): string | null {
     isWindowsAbsolutePath(candidate);
   if (!hasExplicitPathShape) {
     const withoutPosition = candidate.replace(POSITION_SUFFIX_PATTERN, "");
-    // Markdown destinations accept `patches/`. Inline code still needs a
-    // file-shaped final segment, so a trailing slash stays plain code.
     if (withoutPosition.endsWith("/")) return null;
     const firstSegment = withoutPosition.split("/")[0] ?? withoutPosition;
     if (looksLikeHostname(firstSegment, hasPosition)) return null;
@@ -230,7 +221,6 @@ export function inlineCodeFilePathCandidate(codeText: string): string | null {
     if (VERSION_SUFFIX_PATTERN.test(basename)) return null;
     if (!FILE_EXTENSION_PATTERN.test(basename)) {
       if (!hasPosition) return EXTENSIONLESS_FILE_NAMES.has(basename) ? candidate : null;
-      // A `:line` suffix alone does not make `I/W217:220` a file reference.
       if (
         withoutPosition.includes("/") &&
         !ANY_FILE_EXTENSION_PATTERN.test(basename) &&
@@ -270,10 +260,6 @@ export function splitMarkdownLinkSearchAndHash(value: string): {
   };
 }
 
-/**
- * The decoded path a markdown destination names on the host, before any workspace resolution, or
- * null for a `file:` URL that does not parse. Clients and the guest media route both read it here.
- */
 export function markdownDestinationHostPath(source: string): string | null {
   if (/^file:/i.test(source)) {
     const target = parseFileUrlHref(source);
@@ -301,7 +287,6 @@ function joinWorkspacePath(workspaceRoot: string, relativePath: string): string 
   return `${root}${separator}${path}`;
 }
 
-/** Rendering is not a click, so a network path loads only from the project's own share. */
 function hostFileSource(
   path: string,
   workspaceRoot: string | null | undefined,
@@ -311,10 +296,6 @@ function hostFileSource(
     : { _tag: "WorkspaceFile", path };
 }
 
-/**
- * Filesystem paths belong to the environment host and must never reach a
- * browser or native image component without first becoming a signed asset URL.
- */
 export function classifyMarkdownImageSource(
   value: string | null | undefined,
   workspaceRoot?: string | null,
@@ -380,7 +361,6 @@ export function isMarkdownFileLinkLabel(label: string, href: string): boolean {
   if (hashIndex >= 0) {
     const path = trimmed.slice(0, hashIndex);
     const anchored = splitFilePathPosition(path, trimmed.slice(hashIndex));
-    // A `:line` suffix before the hash wins in splitFilePathPosition; only a position from the anchor counts here.
     if (anchored.line !== undefined && anchored.path === path && matchesLabelPosition(anchored)) {
       return true;
     }
@@ -433,8 +413,6 @@ export function parseMarkdownFileLink(href: string): FilePathPosition | null {
   if (path.length === 0 || hasExternalScheme(path)) return null;
 
   const position = parseFilePathLink(path, hash);
-  // `src\a.ts` is Windows-relative. A link that already parses keeps its spelling, since POSIX
-  // names may contain `\`; a rooted `\\host` or `\foo` would change root if rewritten.
   if (position || /^[\\/]/.test(path) || isWindowsAbsolutePath(path)) return position;
   return path.includes("\\") ? parseFilePathLink(path.replaceAll("\\", "/"), hash) : null;
 }
@@ -477,9 +455,7 @@ function markdownRunEndFinder(markdown: string, delimiter: RegExp) {
 }
 
 function markdownLinkTailScanner(markdown: string) {
-  // A blank line ends the paragraph, so no part of a link's tail runs past one.
   const whitespaceEnd = markdownRunEndFinder(markdown, /\S|\n[ \t\r]*\n/g);
-  // Escape pairs (`\"`, `\\`) match so the finder can skip them.
   const doubleQuoteEnd = markdownRunEndFinder(markdown, /\\[\\"]|"|\n[ \t\r]*\n/g);
   const singleQuoteEnd = markdownRunEndFinder(markdown, /\\[\\']|'|\n[ \t\r]*\n/g);
   const parenthesisEnd = markdownRunEndFinder(markdown, /\\[\\()]|[()]|\n[ \t\r]*\n/g);
@@ -498,8 +474,7 @@ function markdownLinkTailScanner(markdown: string) {
   };
 }
 
-// micromark's own nesting limit. It also keeps link scanning linear: a scan only runs past another
-// link's opening parenthesis while that parenthesis counts toward this depth.
+
 const MAX_BARE_DESTINATION_PAREN_DEPTH = 32;
 
 function bareMarkdownLinkDestinationEnd(markdown: string, start: number): number | null {
@@ -525,7 +500,6 @@ function bareMarkdownLinkDestinationEnd(markdown: string, start: number): number
 export function markdownLinkDestinationScanner(markdown: string) {
   const whitespaceEnd = markdownRunEndFinder(markdown, /\S/g);
   const angleEnd = markdownRunEndFinder(markdown, /[>\n]/g);
-  // Separate caches keep scans moving forward when angle destinations fall back to bare ones.
   const angleTail = markdownLinkTailScanner(markdown);
   const bareTail = markdownLinkTailScanner(markdown);
   return (start: number) => {
@@ -545,8 +519,7 @@ export function markdownLinkDestinationScanner(markdown: string) {
   };
 }
 
-// Labels may nest balanced brackets (`[the [docs] guide](...)`), and the composer escapes them
-// (`[\[id\].tsx](...)`), so `\[` and `\]` never count. A blank line ends the paragraph and its labels.
+
 export function extractMarkdownLinkHrefs(markdown: string): string[] {
   const hrefs: string[] = [];
   const scanDestination = markdownLinkDestinationScanner(markdown);
@@ -563,7 +536,6 @@ export function extractMarkdownLinkHrefs(markdown: string): string[] {
       const image = openers.pop();
       const destination = scanDestination(match.index + 1);
       if (!destination) continue;
-      // A link cannot contain a link, but it can contain an image.
       if (!image) openers.length = 0;
       bracket.lastIndex = destination.end;
       const href = markdown.slice(destination.hrefStart, destination.hrefEnd).trim();
@@ -581,7 +553,6 @@ export function resolveMarkdownFileLinkTarget(
   return resolveMarkdownFileLink(href, cwd, baseDir)?.targetPath ?? null;
 }
 
-/** Resolves the displayed position and the editor target, which opens at the start line. */
 export function resolveMarkdownFileLink(
   href: string | undefined,
   cwd?: string,
@@ -609,8 +580,6 @@ function resolveParsedFileLinkTarget(
 ): string | null {
   const pathWithPosition = formatFilePathPosition(target);
   if (!isRelativeFilePath(pathWithPosition)) {
-    // Opening a network path makes Windows sign in to its host with the user's
-    // NTLM credentials, so only the project's own share becomes a file link.
     return isNetworkPath(target.path) && workspaceRelativeFilePath(target.path, cwd) === null
       ? null
       : pathWithPosition;
@@ -623,8 +592,7 @@ export function isWindowsDrivePathHref(href: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(safeDecodeURIComponent(href));
 }
 
-// Bare prose paths need a filesystem root or a position, so `/api/users.json` stays a route,
-// and a file-shaped last segment.
+
 export function absoluteFilePathMatches(text: string): Array<{ index: number; path: string }> {
   const paths: Array<{ index: number; path: string }> = [];
   for (const match of text.matchAll(/(^|[\s(["'])(\/[^\s<>"'`]+)/g)) {
@@ -646,14 +614,12 @@ export function absoluteFilePathMatches(text: string): Array<{ index: number; pa
       end -= 1;
     }
     const path = source.slice(0, end);
-    // Trimming `/tmp/a/....` to `/tmp/a/` would hide its elided segment.
     if (path.endsWith("/") && source.startsWith("...", end)) continue;
     if (
       !POSIX_FILE_ROOT_PREFIXES.some((prefix) => path.startsWith(prefix)) &&
       !POSITION_SUFFIX_PATTERN.test(path)
     )
       continue;
-    // Prose ends a path at whitespace, so `/Users/me/Library/Application Support/...` must not link.
     const basename = path.slice(path.lastIndexOf("/") + 1);
     if (
       !POSITION_SUFFIX_PATTERN.test(path) &&
@@ -667,5 +633,4 @@ export function absoluteFilePathMatches(text: string): Array<{ index: number; pa
   return paths;
 }
 
-// A drive path that has not reached whitespace yet: `C:`, `C:\Users\me`, `C:/work`.
 export const UNFINISHED_DRIVE_PATH = /(?:^|\W)[A-Za-z]:(?:[\\/]\S*)?$/;

@@ -8,8 +8,6 @@
   let { comment, tabId }: { comment: ReviewInlineComment; tabId?: string } = $props();
 </script>
 
-<!-- The diff panel's file card: its code surface, and the comment
-     anchored under the lines it is about, as the diff stream shows it. -->
 <div
   class="my-2 w-full overflow-hidden rounded-2xl border border-(--solus-art-border) bg-(--solus-art-surface)"
   data-testid="review-comment-card"

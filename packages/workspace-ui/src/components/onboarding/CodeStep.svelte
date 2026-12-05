@@ -1,20 +1,11 @@
 <script lang="ts">
-  /**
-   * Your code, step 3 of the cloud flow (docs/plans/one-page-onboarding.md
-   * decision 5): GitHub on the account, which is optional, and the
-   * repositories to clone onto the host. A project is a repository: "Clone and
-   * start" adds each chosen one to the organization, clones it where the
-   * agents run, and opens the new chat in the first one. GitHub signs in
-   * through a small window and this page changes the moment it reports back;
-   * the person never leaves the page.
-   */
   import { onMount } from "svelte";
   import Icon from "@iconify/svelte";
   import { Check as CheckIcon, LoaderCircle as SpinnerIcon, Search as SearchIcon } from "@lucide/svelte";
   import type { VaultOAuthProvider } from "@solus/contracts/vault";
   import { cloudConnectionsStore as connections } from "./cloud-connections.store.svelte";
   import { openSignInWindow } from "./lib/sign-in-popup";
-  import { serversStore, workspaceProjectsStore } from "../../contexts";
+  import { serversStore } from "../../contexts";
   import { Button } from "../ui/button";
   import { hostHasManagedCompute } from "../servers/lib/managed-host";
   import { cloudOnboardingStore as cloud } from "./cloud-onboarding.store.svelte";
@@ -24,8 +15,7 @@
   let query = $state("");
   const github = $derived(cloud.account?.github ?? null);
   const githubSignIn = $derived(connections.signIns.get("github"));
-  const projects = $derived(workspaceProjectsStore.projectsFor(cloud.workspaceServerId));
-  const rows = $derived(repositoryRows(projects, cloud.repositories ?? [], query));
+  const rows = $derived(repositoryRows(cloud.projectRepositories, cloud.repositories ?? [], query));
   const chosenSummary = $derived(chosenRepositoriesSummary([...cloud.chosenRepositoryKeys]));
   const preparation = $derived(cloud.repositoryPreparation);
   const preparationTitle = $derived.by(() => {
@@ -42,11 +32,9 @@
 
   onMount(() => {
     void readGithub();
-    // The sign-in window reports back the moment GitHub is connected.
     const stopWatching = connections.watch((provider) => {
       if (provider === "github") void readGithub();
     });
-    // A sign-in the browser opened in a tab instead: coming back asks again.
     const onFocus = () => void readGithub();
     window.addEventListener("focus", onFocus);
     return () => {
@@ -83,7 +71,6 @@
 {/if}
 
 {#if !github && githubSignIn?.step === "open"}
-  <!-- Where the repositories arrive: they load the moment GitHub reports back. -->
   <div class="flex flex-col gap-1 pl-8.5" aria-hidden="true">
     <div class="flex h-8.5 items-center gap-2 rounded-md border border-border px-3 text-[13px] text-(--solus-text-tertiary) opacity-60"><SearchIcon size={13} />Search repositories</div>
     {#each [0, 1] as index (index)}

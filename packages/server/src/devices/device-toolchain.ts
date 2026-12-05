@@ -9,20 +9,9 @@ import {
 } from '@solus/contracts/device-types'
 import { boundedDetail, type DeviceCommandRunner } from './device-process'
 
-/**
- * Pinned installs of the two external device tools, adapted from T3 Code
- * (MIT, pingdotgg/t3code@43bd667, apps/server/src/device/DeviceToolchain.ts).
- *
- * Each tool is npm-installed at its pinned version into
- * `<toolsDir>/<name>/<version>` and run from there with a resolved Node, never
- * `npx`. Install stages into a temporary sibling, writes a sentinel only after
- * npm exits 0, then renames into place: an entry file alone does not prove a
- * complete tree. There is no fallback to another installed version.
- */
 
 export type DeviceToolName = 'hub' | 'agent'
 
-/** Versions of the helpers running right now, when they are. */
 export interface RunningToolVersions {
   hub?: string
   agent?: string
@@ -54,7 +43,6 @@ export class DeviceToolInstallError extends Error {
 }
 
 export class DeviceToolchain {
-  /** One install per tool, shared by concurrent callers. */
   private readonly installs = new Map<DeviceToolName, Promise<DeviceToolPaths>>()
 
   constructor(
@@ -80,7 +68,6 @@ export class DeviceToolchain {
     return sentinel?.trim() === version
   }
 
-  /** Read completed installs. Never downloads or starts anything. */
   async versions(running: RunningToolVersions = {}): Promise<DeviceToolVersions> {
     const inspect = async (tool: DeviceToolName): Promise<DeviceToolVersion> => {
       const spec = SPECS[tool]
@@ -95,7 +82,6 @@ export class DeviceToolchain {
     return { hub: await inspect('hub'), agent: await inspect('agent') }
   }
 
-  /** Install the pinned version if it is missing. Concurrent callers share one job. */
   ensure(tool: DeviceToolName): Promise<DeviceToolPaths> {
     const existing = this.installs.get(tool)
     if (existing) return existing
@@ -134,7 +120,6 @@ export class DeviceToolchain {
       try {
         await rename(staging, paths.installDir)
       } catch (error) {
-        // Another Solus process may have published the same version first.
         if (!(await this.isInstalled(tool))) {
           throw new DeviceToolInstallError(tool, 'publishing the install', boundedDetail(String(error)))
         }

@@ -39,8 +39,6 @@ test.describe('Input focus behavior', () => {
   })
 
   test('message input is reachable by accessible name', async ({ page }) => {
-    // WHY: the primary composer must be discoverable to screen readers by
-    // role and name, independent of the visual placeholder layer.
     const app = new AppPage(page)
     await app.waitForAppReady()
 

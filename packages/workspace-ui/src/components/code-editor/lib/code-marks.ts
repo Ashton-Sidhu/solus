@@ -1,46 +1,31 @@
 import { StateEffect, StateField, type Range, type Text } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view'
 
-/**
- * The marks the shared code editor draws for its owner: a tinted line with
- * the words after it ("was 14", "default"), and a problem in a box under its
- * line with its quick fix. The owner reads its document and gives the marks;
- * the editor only draws them. ⌘. takes the quick fix of the line at the
- * cursor.
- */
 
-/** One way to fix a problem: the text that replaces the span of the problem. */
 export interface CodeFix {
-  /** The words of the fix, "Use 90". */
   label: string
   insert: string
 }
 
 export interface CodeProblem {
-  /** The first words, "Out of range." */
   title: string
-  /** One sentence: what is wrong, and what the text takes. */
   message: string
-  /** The line, from 1, and the span of the document the problem is about. */
   line: number
   from: number
   to: number
   fix: CodeFix | null
 }
 
-/** A line the owner marks: tinted when `isChanged`, and with words after it. */
 export interface CodeLineMark {
   line: number
   isChanged: boolean
   hint: string | null
-  /** A quiet hint, such as "default", is lighter than a change such as "was 14". */
   isQuietHint: boolean
 }
 
 export interface CodeMarks {
   problems: readonly CodeProblem[]
   lines: readonly CodeLineMark[]
-  /** The line a reader opened the document at: tinted until another line is marked. */
   focusLine: number | null
   applyFix: (problem: CodeProblem, fix: CodeFix) => void
 }
@@ -49,7 +34,6 @@ export const NO_MARKS: CodeMarks = { problems: [], lines: [], focusLine: null, a
 
 export const setCodeMarks = StateEffect.define<CodeMarks>()
 
-/** The words after a line: "was 14", or "default". */
 class HintWidget extends WidgetType {
   constructor(private readonly text: string, private readonly isQuiet: boolean) {
     super()
@@ -65,7 +49,6 @@ class HintWidget extends WidgetType {
   }
 }
 
-/** The problem box under its line, with its quick fix. */
 class ProblemWidget extends WidgetType {
   constructor(private readonly problem: CodeProblem, private readonly applyFix: CodeMarks['applyFix']) {
     super()
@@ -111,7 +94,6 @@ function decorationsFor(doc: Text, { problems, lines, focusLine, applyFix }: Cod
     if (mark.line < 1 || mark.line > doc.lines) continue
     const line = doc.line(mark.line)
     if (mark.isChanged || problemLines.has(mark.line)) ranges.push(Decoration.line({ class: 'cm-code-changed' }).range(line.from))
-    // A problem says more than a hint, so a line with a problem has no hint.
     if (mark.hint && !problemLines.has(mark.line)) ranges.push(Decoration.widget({ widget: new HintWidget(mark.hint, mark.isQuietHint), side: 1 }).range(line.to))
   }
   for (const problem of problems) {
@@ -136,7 +118,6 @@ export const codeMarksField = StateField.define<{ marks: CodeMarks; decorations:
   provide: (field) => EditorView.decorations.from(field, (value) => value.decorations),
 })
 
-/** ⌘.: the quick fix of the problem on the cursor's line. */
 export function fixAtCursor(view: EditorView): boolean {
   const { marks } = view.state.field(codeMarksField)
   const line = view.state.doc.lineAt(view.state.selection.main.head).number

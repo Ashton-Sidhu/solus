@@ -4,13 +4,6 @@ import { mcpTaskWake } from '@solus/contracts/integrations/mcp-task'
 import { resourceWatchWake } from '@solus/contracts/integrations/resource-watch'
 import type { Message } from '@solus/contracts/types'
 
-/**
- * A prompt the host sent as a caption about work the agent started — a
- * watched pull request's news, a background command that finished, an MCP
- * task that ended, a watched MCP resource that changed — rather than a person's words. Known by its origin while live, and by its text once
- * reloaded: a history row keeps no origin. An automation's prompt is not a
- * notice; it is the words someone scheduled, and it stays a bubble.
- */
 export type HostNoticeKind = 'pull-request-watch' | 'background-command' | 'mcp-task' | 'resource-watch'
 
 export function hostNoticeKind(message: Pick<Message, 'via' | 'content'>): HostNoticeKind | null {
@@ -22,7 +15,6 @@ export function hostNoticeKind(message: Pick<Message, 'via' | 'content'>): HostN
   return null
 }
 
-/** The monitor activity that T3 displays for a watch wake. */
 export function watchNotification(text: string, via?: Message['via']) {
   const watch = pullRequestWatchWake(text)
   if (watch) {

@@ -37,11 +37,7 @@ export class PlanStore {
   previewDescriptor = $state<PlanDescriptor | null>(null)
 
   private _saveTimers = new Map<string, ReturnType<typeof setTimeout>>()
-  /** The `updatedAt` each plan's annotations were last read at, by plan id: what a
-   *  save sends back, so the host reconciles the threads against the state this
-   *  client saw and deletes nothing it never showed. */
   private _annotationsReadAt = new Map<string, number>()
-  /** Which host owns each loaded or listed plan. */
   private hostByPlanId = new SvelteMap<string, string>()
 
   hostFor(planId: string): string | null {
@@ -95,7 +91,6 @@ export class PlanStore {
     }
   }
 
-  // ─── Loading ───
 
   upsertFromStream(opts: {
     serverId: string
@@ -231,9 +226,6 @@ export class PlanStore {
     if (serverId) this.rememberPlanHost(planId, serverId)
     const plan = this.plans[planId]
     if (!plan) return
-    // Flush any pending save first so disk reflects the latest in-memory state
-    // before we read it back. Otherwise a quick close/reopen can clobber an
-    // unsaved comment with stale annotations from disk.
     const pending = this._saveTimers.get(planId)
     if (pending) {
       clearTimeout(pending)
@@ -243,7 +235,6 @@ export class PlanStore {
     try {
       const ann = await this.apiForPlan(planId, serverId).loadPlanAnnotations(plan.sessionId, plan.planToolUseId)
       if (!ann) return
-      // A mutation scheduled a save during our read — in-memory is newer than disk.
       if (this._saveTimers.has(planId)) return
       const current = this.plans[planId]
       if (!current) return
@@ -257,7 +248,6 @@ export class PlanStore {
     }
   }
 
-  // ─── Mutations ───
 
   addComment(planId: string, comment: PlanComment): void {
     const plan = this.plans[planId]
@@ -285,14 +275,11 @@ export class PlanStore {
   addReply(planId: string, commentId: string, reply: PlanCommentReply): void {
     const comment = this.plans[planId]?.comments.find((c) => c.id === commentId)
     if (!comment) return
-    // In place: the replies array lives inside a $state proxy, so pushing
-    // notifies the one card instead of invalidating the whole rail.
     if (comment.replies) comment.replies.push(reply)
     else comment.replies = [reply]
     this.scheduleSave(planId)
   }
 
-  /** The host stamps who resolved it when the plan is saved. */
   setCommentResolved(planId: string, commentId: string, resolved: boolean): void {
     const comment = this.plans[planId]?.comments.find((c) => c.id === commentId)
     if (!comment) return
@@ -326,7 +313,6 @@ export class PlanStore {
     this.scheduleSave(planId)
   }
 
-  // ─── Bookmark ───
 
   async toggleBookmark(planId: string): Promise<void> {
     const plan = this.plans[planId]
@@ -367,7 +353,6 @@ export class PlanStore {
     }
   }
 
-  // ─── Preview (gallery) ───
 
   openPreview(planId: string): void {
     this.previewPlanId = planId
@@ -379,7 +364,6 @@ export class PlanStore {
     this.previewPlanId = null
   }
 
-  // ─── Descriptor cache (shared by the Workspace page + # autocomplete) ───
 
   cachedDescriptors = $state<PlanDescriptor[]>([])
   cachedDescriptorKey = $state<string | null>(null)
@@ -464,8 +448,6 @@ export class PlanStore {
     descriptors: PlanDescriptor[]
     failedServerIds: Set<string>
   }> {
-    // Plans live in provider transcripts on a machine. An organization's Solus
-    // API is connected too, but it is not a machine and has no plans to list.
     const catalogServerIds = serverConnections.serverIds().filter((serverId) => !isSolusApiId(serverId))
     const serverIds = catalogServerIds.filter(
       (serverId) => serverConnections.readinessFor(serverId).readiness === 'ready',
@@ -573,7 +555,6 @@ export class PlanStore {
     void this.refreshDescriptors(key, undefined, true, ctx, cached?.value).catch(() => {})
   }
 
-  /** Refresh the Workspace ledger after a catalog host becomes available. */
   refreshAllDescriptors(ctx?: IpcContext): Promise<PlanDescriptor[]> {
     const key = this.descriptorCacheKey(undefined, true)
     this.resetVisibleDescriptorsForKey(key)
@@ -581,9 +562,7 @@ export class PlanStore {
     return this.refreshDescriptors(key, undefined, true, ctx, cached, true)
   }
 
-  // ─── Persistence ───
 
-  /** The state a plan's annotations were just read at; a plan with none reads as never loaded. */
   private rememberAnnotationsReadAt(planId: string, ann: PlanAnnotations | null): void {
     this._annotationsReadAt.set(planId, ann?.updatedAt ?? 0)
   }
@@ -598,7 +577,6 @@ export class PlanStore {
     this._saveTimers.set(planId, timer)
   }
 
-  // ─── Content-save (plan body to disk) ───
 
   async flushContentSave(planId: string): Promise<void> {
     const plan = this.plans[planId]
@@ -622,7 +600,6 @@ export class PlanStore {
       comments: plan.comments,
       bookmarked: plan.bookmarked,
       bookmarkedAt: plan.bookmarkedAt,
-      // The state this copy was read at, not the clock: the host deletes only threads this client saw.
       updatedAt: this._annotationsReadAt.get(planId) ?? 0,
     }
     await this.apiForPlan(planId).savePlanAnnotations($state.snapshot(payload))

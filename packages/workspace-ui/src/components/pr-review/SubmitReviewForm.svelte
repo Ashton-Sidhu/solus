@@ -8,10 +8,6 @@
   import { Button } from "../ui/button";
   import type { PrFixFeedback } from "./lib/pr-input-drafts";
 
-  // The review popover body (decision #14): write a summary, pick a verdict,
-  // glance at the queued line comments, and fire one prSubmitReview anchored
-  // to the PR head SHA. It hangs from the Review button rather than covering
-  // the diff, so the change stays readable while the summary is written.
   let {
     pr,
     reviewDrafts,
@@ -28,20 +24,14 @@
     event?: DraftReview["event"];
     onClose: () => void;
     onSubmitted: () => void;
-    /** Submits the draft against the PR's own project. Injected so the form
-     *  composes a review without owning where one is posted. */
     submitReview: (review: DraftReview) => Promise<void>;
     onDraftFixes?: (feedback: PrFixFeedback) => void | Promise<void>;
-    /** Verdicts the host offers on this pull request; shown even when the
-     *  viewer may not use them, so a missing Approve is explained, not hidden. */
     supportedVerdicts: PrReviewVerdict[];
-    /** Verdicts this viewer may submit (e.g. an author may only comment). */
     allowedVerdicts: PrReviewVerdict[];
   } = $props();
   const drafts = $derived(reviewDrafts.drafts);
   const body = $derived(reviewDrafts.summary);
 
-  // The shared composer gives each verdict its color and icon.
   const EVENTS: {
     id: DraftReview["event"];
     label: string;
@@ -127,15 +117,10 @@
     }
   }
 
-  // GitHub rejects a COMMENT or REQUEST_CHANGES review that carries neither a
-  // summary body nor any inline comments with a bare 422 "Unprocessable Entity".
-  // Only APPROVE may be empty, so gate the rest on having a body or queued comments.
   const needsContent = $derived(event !== "APPROVE" && drafts.length === 0);
   const hasContent = $derived(body.trim().length > 0);
   const canSubmit = $derived(reviewDrafts.ready && !submitting && (!needsContent || hasContent));
 
-  // The form owns the second press: ⌥A first selects Approve, then confirms it.
-  // Its exclusive scope keeps the underlying diff panel from seeing the keystroke.
   useScope("pr-review", { exclusive: true });
   useKeybinding("pr-review.approve", () => {
     if (!allowedVerdicts.includes("approve")) return;
@@ -173,7 +158,6 @@
           class="flex max-h-48 flex-col gap-1 overflow-y-auto overscroll-contain"
         >
           {#each drafts as d (d.id)}
-            <!-- Long comments clamp to two lines; the tooltip carries the full text. -->
             <li class="flex min-w-0 items-baseline gap-2 px-1 py-1 text-workspace-chrome" title="{d.path}:{d.line}&#10;{d.body}">
               <span class="max-w-[40%] shrink-0 truncate font-mono text-muted-foreground">{d.path.split("/").pop()}:{d.line}</span>
               <span class="line-clamp-2 min-w-0 flex-1 break-words text-foreground">{d.body}</span>

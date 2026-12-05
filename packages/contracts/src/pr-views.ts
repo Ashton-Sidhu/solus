@@ -1,8 +1,5 @@
 import { z } from 'zod'
 
-/** The sorts T3 Code offers: time only. A sort an older build saved
- *  (`ready`, `blocked`, `smallest`, `largest`) reads as the default, so a
- *  saved view or a device preference that used it keeps its other choices. */
 const REMOVED_PR_SORTS = new Set(['ready', 'blocked', 'smallest', 'largest'])
 export const prSortSchema = z.preprocess(
   (value) => (typeof value === 'string' && REMOVED_PR_SORTS.has(value) ? 'updated' : value),

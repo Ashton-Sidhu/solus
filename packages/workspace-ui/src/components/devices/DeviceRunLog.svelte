@@ -9,20 +9,11 @@
   import { TerminalOutput } from "../ui/terminal-output";
   import { runStageLabel } from "@solus/client-core/device-builds";
 
-  /**
-   * One build-and-run's output under the device toolbar (plan 016, S02). The
-   * host keeps the newest part of the log; this reads it once a second while
-   * the build runs and the pane is visible, and once when it ends. It is one
-   * status row — stage, current step, issues, time — so the device keeps the
-   * room; the log opens below it on request, and by itself when a build fails.
-   */
   interface Props {
     serverId: string;
     runId: string;
     visible: boolean;
-    /** Without it the build has no close control. */
     onClose?: () => void;
-    /** Its frame: a band under the device toolbar by default, a card on the Builds page. */
     class?: string;
   }
 
@@ -36,9 +27,7 @@
   let text = $state("");
   let truncated = $state(false);
   let now = $state(Date.now());
-  /** What the reader picked; until then only a failed build opens its log. */
   let chosenOpen = $state<boolean | null>(null);
-  /** What the reader picked; until then a failed build with errors shows its issues. */
   let chosenView = $state<LogView | null>(null);
   let output = $state<HTMLElement | null>(null);
   const steps = $derived(readRunLog(text));
@@ -62,7 +51,6 @@
     const read = () => devicesStore.runLog(serverId, runId).then((log) => {
       if (stopped) return;
       const lines = log.text.split("\n");
-      // Follow new output only while the reader is at the end.
       const isAtEnd = !output || output.scrollHeight - output.scrollTop - output.clientHeight < 24;
       now = Date.now();
       text = lines.slice(-400).join("\n");
@@ -77,7 +65,6 @@
     };
   });
 
-  /** Open the log at its newest lines. */
   function openLog(next: LogView | null = chosenView) {
     chosenOpen = true;
     chosenView = next;
@@ -95,8 +82,6 @@
 
 {#if run}
   <section class="flex min-h-0 shrink-0 flex-col overflow-hidden {frame}" aria-label="Build" data-failed={run.stage === "failed" || undefined} data-testid="device-run-log">
-    <!-- The transcript card shell (docs/transcript-cards.md): the glyph carries
-         the state, so the title stays in the text colour. -->
     <header class="flex min-h-[var(--tx-card-head)] shrink-0 items-center gap-[var(--tx-card-gap)] py-1.5 pr-[var(--tx-card-pad-r)] pl-[var(--tx-card-pad-l)]">
       <span class="flex size-[var(--tx-card-glyph)] shrink-0 items-center justify-center" aria-hidden="true">
         {#if run.stage === "failed"}
@@ -134,8 +119,6 @@
       <p class="text-chrome-dense pr-3 pb-2.5 pl-[var(--tx-card-body-indent)] text-[color:color-mix(in_oklch,var(--destructive)_80%,var(--foreground))]">{run.error}</p>
     {/if}
     {#if isOpen}
-      <!-- The log reads like a tool row's detail in the transcript: a rule drops
-           from the glyph, and the steps and output sit beside it, unboxed. -->
       <div class="mx-3 flex min-h-0 flex-col border-t-[0.5px] border-[var(--solus-tx-rule)] pb-2">
         <div class="flex shrink-0 items-center gap-3 py-1.5 pl-6">
           {#if steps.length > 0}
@@ -152,9 +135,6 @@
           <Button size="icon-xs" variant="ghost" class="ml-auto text-(--solus-text-tertiary)" aria-label="Copy the build log" title="Copy the build log" disabled={!text} onclick={copyLog}><Copy /></Button>
         </div>
         {#if view === "raw"}
-          <!-- Raw output reads as a terminal: the theme's terminal panel, mono,
-               the tool's colours, and problem lines in colour. The cursor shows
-               while the run writes. -->
           <TerminalOutput
             output={text}
             label="Raw output"

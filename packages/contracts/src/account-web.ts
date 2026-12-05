@@ -2,7 +2,6 @@ import { z } from 'zod'
 import type { ThemeMode } from './settings'
 import { identityClaimsSchema } from './auth/clients'
 
-/** The HTML contract between the account server and the web client. */
 export const ACCOUNT_SHELL = {
   marker: 'solus-account-origin',
   identity: 'solus-account-identity',
@@ -21,7 +20,6 @@ export const ACCOUNT_SETTINGS_PATHS = {
 } as const
 export type AccountSettingsPageId = keyof typeof ACCOUNT_SETTINGS_PATHS
 
-/** Workspace tabs that the account origin exposes at stable public addresses. */
 export function accountSettingsDestination(pathname: string): 'appearance' | 'agent-profile' | undefined {
   const path = pathname.replace(/\/$/, '')
   if (path === ACCOUNT_SETTINGS_PATHS.appearance) return 'appearance'

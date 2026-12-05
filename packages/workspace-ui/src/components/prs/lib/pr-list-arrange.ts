@@ -1,17 +1,3 @@
-/**
- * The pull request list from loaded rows to what is drawn, in order:
- *
- *  1. **searched** — rows in the fetch scope that match the typed search. The
- *     typed text only narrows until the host has answered it (the host reads
- *     bodies and comments a row does not show); the qualifiers always hold.
- *  2. **filtered** — the page's State and Filters menus on top.
- *  3. **ordered** — the chosen sort; a search under the default sort,
- *     Recently updated, is ordered by how well each row answers it instead.
- *  4. **sections** — Authored, Review requested, Others for the unnarrowed
- *     list; one flat section otherwise.
- *
- * Pure, so the page reads it from one `$derived`.
- */
 import type { PullRequest } from '@solus/contracts/providers'
 import { filterPrFacets, filterPrs, sortPrs, type PrChecksState } from './pr-utils'
 import { matchesPrQualifiers, rankPrMatches, type PrSearchQuery } from './pr-search-query'

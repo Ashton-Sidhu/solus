@@ -1,9 +1,4 @@
 <script lang="ts">
-  /*
-   * One popover behind all three trigger characters. Categories and items are
-   * the same row geometry and differ only by their leading glyph and trailing
-   * slot: a count on a category, freshness or state on an item — never both.
-   */
   import FileIcon from "../ui/file-icon/FileIcon.svelte";
   import { getPopoverLayer } from "../popoverLayer.svelte";
   import { portal } from "../portal";
@@ -22,22 +17,17 @@
   interface Props {
     rows: MenuRow[];
     triggerChar: TriggerChar;
-    /** Index into the selectable rows only — labels and the header are skipped. */
     selectedIndex: number;
     anchorRect: DOMRect | null;
     onActivate: (row: SelectableRow) => void;
     onHover: (index: number, event: MouseEvent) => void;
-    /** The scope's parent row doubles as the way back out of a drill. */
     onBack: () => void;
     enterVerb: string;
     tabVerb: string;
     showTabHint: boolean;
     footer: string;
-    /** The selected session's opening prompt, empty everywhere it would read as
-     *  a stray paragraph. The controller decides; this only draws it. */
     sessionPreview: string;
     placement?: "up" | "down";
-    /** A press outside the menu, or focus leaving the window, closes it. */
     onDismiss: () => void;
   }
 
@@ -58,10 +48,6 @@
     onDismiss,
   }: Props = $props();
 
-  /* Capture phase, so a surface that stops propagation still closes the menu.
-     A press in the editor closes it too: the caret moves away from the trigger
-     the menu is anchored to, and the next keystroke re-reads the trigger. A
-     press in a native webview reaches no DOM listener, so window blur covers it. */
   function dismissOnPressOutside(menu: HTMLElement) {
     const onPointerDown = (event: PointerEvent) => {
       if (!(event.target instanceof Node && menu.contains(event.target)))
@@ -77,10 +63,6 @@
 
   const layer = getPopoverLayer();
 
-  /* The spec's 394px was drawn against a 780px composer. Rather than fix the
-     width and have it read narrow in a wide pane, the menu takes the composer's
-     own width — bounded so it neither cramps a metadata column nor runs the
-     rows so long that the trailing slot floats away from the title. */
   const MIN_WIDTH = 480;
   const MAX_WIDTH = 660;
   const titleWeight = $derived(
@@ -92,11 +74,9 @@
       MIN_WIDTH,
       Math.min(MAX_WIDTH, Math.round(anchorRect?.width ?? MIN_WIDTH)),
     );
-    // A narrow window wins over the floor: the menu must not run off-screen.
     return Math.min(preferred, window.innerWidth - 16);
   });
 
-  /** Pair each row with its selectable index so the caret and the DOM agree. */
   const indexed = $derived.by(() => {
     let next = -1;
     return rows.map((row) => ({
@@ -107,8 +87,6 @@
 
   let listEl: HTMLDivElement | null = $state(null);
 
-  // Selection always scrolled into view with a 4px margin — the one thing that
-  // moves without the user asking, so it stays minimal.
   $effect(() => {
     const el = listEl?.querySelector<HTMLElement>(
       `[data-row-index="${selectedIndex}"]`,
@@ -138,8 +116,6 @@
       ? `top:${anchorRect.bottom + 4}px`
       : `bottom:${window.innerHeight - anchorRect.top + 4}px`}"
   >
-    <!-- A fixed 12px, not the chrome rung: at 14px the mono rows read a size
-         larger than the composer they sit on. Every size inside is in `em`. -->
     <div
       class="unified-menu text-xs rounded-2xl bg-(--solus-popover-bg) p-1.5"
       style="box-shadow:var(--solus-popover-shadow), 0 0 0 0.03125rem var(--wash-ring);backdrop-filter:blur(1.25rem)"
@@ -239,8 +215,6 @@
 {/snippet}
 
 {#snippet header(text: string, meta: string, icon: string)}
-  <!-- The category stays on screen as the first row and doubles as the way
-       back, so the drill never loses its subject. -->
   <button
     type="button"
     class="flex h-[1.875rem] w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-[0.5625rem] text-left hover:bg-(--wash-hover)"
@@ -305,7 +279,6 @@
     {/if}
 
     {#if entry.type === "deadEnd"}
-      <!-- A dead end always offers a next move instead of an empty box. -->
       <span
         class="max-w-[20rem] shrink-0 overflow-hidden whitespace-nowrap {titleWeight} text-(--solus-text-tertiary)"
         >{entry.title}</span
@@ -321,8 +294,6 @@
           ? 'font-[450]'
           : titleWeight} {mono ? 'font-mono' : ''}"
       >
-        <!-- Matched characters light up in every row; a metadata-only match
-             lights nothing, because none of the title matched. -->
         {titlePrefix}{#each parts as part, i (i)}<span
             class="whitespace-pre"
             style={part.hit ? "color:var(--solus-accent)" : ""}
@@ -345,7 +316,6 @@
         {/if}
       {:else}
         <span class="flex-1"></span>
-        <!-- A category's trailing slot is its count, and nothing else. -->
         <span
           class="flex shrink-0 items-center gap-2 text-(--solus-text-tertiary)"
         >
@@ -360,8 +330,6 @@
 {/snippet}
 
 <style>
-  /* The design's foreground-percentage washes, resolved against Solus text so
-     they hold in both themes. */
   .unified-menu {
     --wash-selected: color-mix(
       in srgb,
