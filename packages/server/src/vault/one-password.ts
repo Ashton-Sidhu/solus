@@ -1,9 +1,14 @@
+import { execFile } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import {
   VAULT_ITEM_FIELDS_MAX,
   VAULT_ITEM_NAME_MAX,
   VAULT_VALUE_MAX,
+  type OnePasswordApp,
+  type OnePasswordAppAccount,
   type OnePasswordItemSummary,
   type OnePasswordMode,
   type VaultFieldValue,
@@ -11,6 +16,7 @@ import {
   type VaultOnePasswordConnectRequest,
   type VaultOnePasswordState,
 } from '@solus/contracts/vault-items'
+import { findOnPath, getCliPath, hostCliEnv } from '../cli-env'
 import { createLogger } from '../logger'
 import { appVersion, dataDir } from '../platform/paths'
 import { secretStore, type SecretStore } from '../platform/secrets'
@@ -117,11 +123,50 @@ function reasonOf(error: unknown, mode: OnePasswordMode): string {
   return '1Password did not answer.'
 }
 
+function appLibraryPaths(): string[] {
+  switch (process.platform) {
+    case 'darwin': return ['/Applications/1Password.app/Contents/Frameworks/libop_sdk_ipc_client.dylib', join(homedir(), 'Applications/1Password.app/Contents/Frameworks/libop_sdk_ipc_client.dylib')]
+    case 'linux': return ['/usr/bin/1password/libop_sdk_ipc_client.so', '/opt/1Password/libop_sdk_ipc_client.so', '/snap/bin/1password/libop_sdk_ipc_client.so']
+    case 'win32': return [join(homedir(), 'AppData/Local/1Password/op_sdk_ipc_client.dll'), 'C:/Program Files/1Password/app/8/op_sdk_ipc_client.dll', 'C:/Program Files (x86)/1Password/app/8/op_sdk_ipc_client.dll', join(homedir(), 'AppData/Local/1Password/app/8/op_sdk_ipc_client.dll')]
+    default: return []
+  }
+}
+
+const opAccountsSchema = z.array(z.object({ account_uuid: z.string().min(1), url: z.string().default(''), email: z.string().default('') }))
+
+export function parseOpAccounts(stdout: string): OnePasswordAppAccount[] {
+  try {
+    const parsed = opAccountsSchema.safeParse(JSON.parse(stdout))
+    return parsed.success ? parsed.data.map((account) => ({ id: account.account_uuid, address: account.url, email: account.email })) : []
+  } catch {
+    return []
+  }
+}
+
+export function listOpAccounts(): Promise<OnePasswordAppAccount[]> {
+  const op = findOnPath(process.platform === 'win32' ? 'op.exe' : 'op', getCliPath(), false)
+  if (!op) return Promise.resolve([])
+  return new Promise((resolve) => {
+    execFile(op, ['account', 'list', '--format=json'], { encoding: 'utf8', env: hostCliEnv(), timeout: 3000, windowsHide: true }, (error, stdout) => {
+      resolve(error ? [] : parseOpAccounts(stdout))
+    })
+  })
+}
+
+const APP_CHECK_MS = 5 * 60_000
+
 export class OnePasswordConnection implements OnePasswordSource {
   private client: Promise<OnePasswordClient> | null = null
   private failure: string | null = null
+  private accountsCheck: { at: number; accounts: Promise<OnePasswordAppAccount[]> } | null = null
 
-  constructor(private readonly deps: { secrets?: () => SecretStore; createClient?: OnePasswordClientFactory } = {}) {}
+  constructor(private readonly deps: {
+    secrets?: () => SecretStore
+    createClient?: OnePasswordClientFactory
+    appInstalled?: () => boolean
+    appAccounts?: () => Promise<OnePasswordAppAccount[]>
+    now?: () => number
+  } = {}) {}
 
   private get secrets(): SecretStore {
     return (this.deps.secrets ?? secretStore)()
@@ -137,6 +182,18 @@ export class OnePasswordConnection implements OnePasswordSource {
     const account = auth.mode === 'desktop' ? auth.account : null
     if (this.failure) return { status: 'unreachable', mode: auth.mode, account, reason: this.failure }
     return { status: 'connected', mode: auth.mode, account }
+  }
+
+  async app(): Promise<OnePasswordApp | null> {
+    if (this.state().status === 'connected') return null
+    const installed = (this.deps.appInstalled ?? (() => appLibraryPaths().some((path) => existsSync(path))))()
+    if (!installed) {
+      this.accountsCheck = null
+      return { installed: false, accounts: [] }
+    }
+    const now = (this.deps.now ?? Date.now)()
+    if (!this.accountsCheck || now - this.accountsCheck.at > APP_CHECK_MS) this.accountsCheck = { at: now, accounts: (this.deps.appAccounts ?? listOpAccounts)() }
+    return { installed: true, accounts: await this.accountsCheck.accounts }
   }
 
   /** Signs in and checks that 1Password answers before it keeps the sign-in. */
@@ -159,6 +216,7 @@ export class OnePasswordConnection implements OnePasswordSource {
     this.secrets.remove(STORE_KEY, electronPath())
     this.client = null
     this.failure = null
+    this.accountsCheck = null
     log.info('onepassword_disconnected')
   }
 

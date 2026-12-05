@@ -2,7 +2,7 @@
   import { tick } from "svelte";
   import { fly } from "svelte/transition";
   import { accountStore, getSettingsContext, getWorkspaceContext, serversStore } from "../../contexts";
-  import { itemsInScope, projectListStore, searchProjects, type ProjectScope } from "../../contexts/project-list";
+  import { canDeleteProject, itemsInScope, projectListStore, searchProjects, type ProjectItem, type ProjectScope } from "../../contexts/project-list";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { PAGE_SECONDARY_BTN } from "../../lib/page-chrome";
   import { ListEmpty, ListFilterBar, ListPage, ListSkeleton, ListSortMenu, type ListFilterSpec } from "../ui/list-page";
@@ -15,6 +15,7 @@
     saveDetailPanelWidth,
   } from "../ui/list-page/detail-panel-width";
   import NewProjectDialog from "./NewProjectDialog.svelte";
+  import ProjectContextMenu from "./ProjectContextMenu.svelte";
   import ProjectList from "./ProjectList.svelte";
   import ProjectPage from "./ProjectPage.svelte";
   import ProjectScopeStrip from "./ProjectScopeStrip.svelte";
@@ -30,6 +31,7 @@
   let sort = $state<ProjectSort>("name");
   let isNotSetUpOnly = $state(false);
   let isCreating = $state(false);
+  let rowMenu = $state<{ item: ProjectItem; x: number; y: number } | null>(null);
   let searchEl = $state<HTMLInputElement | null>(null);
   let pageWidth = $state(0);
   let contentHeight = $state(0);
@@ -58,6 +60,7 @@
   const rowContext = $derived({
     installationIdHere: projectListStore.installationIdHere,
     hostNameHere: projectListStore.hostNameHere,
+    hostNameOf: (installationId: string) => projectListStore.hostNameOf(installationId),
     organizationName: projectListStore.organizationName,
     teamName: (teamId: string | null) => projectListStore.teamName(teamId),
     now: Date.now(),
@@ -118,6 +121,31 @@
     }
   }
 
+  function openRowMenu(event: MouseEvent, rowId: string) {
+    const rowItem = projectListStore.itemOf(rowId);
+    if (!rowItem) return;
+    event.preventDefault();
+    rowMenu = { item: rowItem, x: event.clientX, y: event.clientY };
+  }
+
+  function rowMenuActions(target: ProjectItem) {
+    return {
+      onOpen: () => open(target.id),
+      onDelete: canDeleteProject(target) ? () => deleteProject(target) : null,
+    };
+  }
+
+  function deleteRow(rowId: string) {
+    const target = projectListStore.itemOf(rowId);
+    if (target && canDeleteProject(target)) deleteProject(target);
+  }
+
+  function deleteProject(target: ProjectItem) {
+    projectListStore.deleteWithUndo(settings, target);
+    if (target.id === selectedId) void closePanel();
+    else searchEl?.focus();
+  }
+
   function created(createdId: string) {
     isCreating = false;
     open(createdId);
@@ -158,17 +186,14 @@
     onkeydown={onListKeydown}
   >
     <ListPage
-      split={splitList}
       page="projects"
-      title={splitList ? "Projects" : undefined}
-      chromeHead={splitList}
       onRefresh={() => void projectListStore.load(true)}
       refreshing={projectListStore.isLoading}
       syncedAt={projectListStore.readAt}
-      primaryAction={splitList ? undefined : { label: "New project", run: () => (isCreating = true) }}
+      primaryAction={{ label: "New project", run: () => (isCreating = true) }}
       onClose={close}
       toolbarFilters
-      scopes={splitList || !accountStore.isSignedIn ? undefined : scopeStrip}
+      scopes={accountStore.isSignedIn ? scopeStrip : undefined}
       filters={filterBar}
       contentOwnsScroll
       bind:contentHeight
@@ -199,7 +224,7 @@
           {/if}
         </ListEmpty>
       {:else}
-        <ProjectList {groups} height={contentHeight} split={splitList} {selectedId} onOpen={(nextId) => open(nextId)} />
+        <ProjectList {groups} height={contentHeight} {selectedId} onOpen={(nextId) => open(nextId)} onContextMenu={openRowMenu} onDelete={deleteRow} />
       {/if}
     </ListPage>
   </div>
@@ -247,4 +272,15 @@
 
 {#if isCreating}
   <NewProjectDialog onClose={() => { isCreating = false; searchEl?.focus(); }} onCreated={created} />
+{/if}
+
+{#if rowMenu}
+  {@const actions = rowMenuActions(rowMenu.item)}
+  <ProjectContextMenu
+    x={rowMenu.x}
+    y={rowMenu.y}
+    onOpen={actions.onOpen}
+    onDelete={actions.onDelete}
+    onClose={() => (rowMenu = null)}
+  />
 {/if}

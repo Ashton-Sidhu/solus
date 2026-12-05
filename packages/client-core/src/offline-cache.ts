@@ -9,6 +9,7 @@ export interface OfflineCacheEntry {
 }
 
 export interface OfflineCacheDatabase {
+  getSync?(kind: OfflineCacheKind, hostId: string, key: string): { payload: string; updatedAt: number } | null
   get(kind: OfflineCacheKind, hostId: string, key: string): Promise<{ payload: string; updatedAt: number } | null>
   put(kind: OfflineCacheKind, hostId: string, entry: OfflineCacheEntry & { payload: string }): Promise<void>
   delete(kind: OfflineCacheKind, hostId: string, keys: readonly string[]): Promise<void>
@@ -82,6 +83,24 @@ export class OfflineCache {
     private readonly database: OfflineCacheDatabase,
     private readonly now: () => number = Date.now,
   ) {}
+
+  get supportsSyncRead(): boolean {
+    return Boolean(this.database.getSync)
+  }
+
+  readWithSizeSync<T>(hostId: string, key: string): { value: T; bytes: number } | null {
+    if (!this.database.getSync) return null
+    try {
+      const stored = `${FORMAT}:${key}`
+      const record = this.database.getSync('response', hostId, stored)
+      if (!record) return null
+      if (record.updatedAt < this.now() - OFFLINE_CACHE_LIMITS.maxAgeMs) return null
+      const bytes = this.responseEntries.get(hostId)?.get(stored)?.bytes ?? utf8Length(record.payload)
+      return { value: JSON.parse(record.payload), bytes }
+    } catch {
+      return null
+    }
+  }
 
   async read<T>(hostId: string, key: string): Promise<T | null> {
     return this.get<T>('response', hostId, key, true)
@@ -177,6 +196,10 @@ export function memoryOfflineCacheDatabase(): OfflineCacheDatabase {
   const records = new Map<string, OfflineCacheEntry & { payload: string; kind: OfflineCacheKind; hostId: string }>()
   const id = (kind: OfflineCacheKind, hostId: string, key: string) => `${kind}\u0000${hostId}\u0000${key}`
   return {
+    getSync: (kind, hostId, key) => {
+      const record = records.get(id(kind, hostId, key))
+      return record ? { payload: record.payload, updatedAt: record.updatedAt } : null
+    },
     get: async (kind, hostId, key) => {
       const record = records.get(id(kind, hostId, key))
       return record ? { payload: record.payload, updatedAt: record.updatedAt } : null

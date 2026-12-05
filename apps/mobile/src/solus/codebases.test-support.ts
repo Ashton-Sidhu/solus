@@ -61,9 +61,9 @@ export class FakeHost {
         this.memberReads += 1;
         const codebase = this.copies.get(codebaseId);
         if (!codebase) throw new Error("This host has no copy of the codebase.");
-        return codebase.roots
-          .filter((root) => root.installationId === this.installationId)
-          .flatMap((root) => {
+        const roots = codebase.roots.filter((root) => root.installationId === this.installationId);
+        return {
+          members: roots.flatMap((root) => {
             const folder = this.disk.get(root.path);
             return [
               member(root.path, root.path, folder?.state ?? "missing"),
@@ -71,7 +71,14 @@ export class FakeHost {
                 member(path, root.path, "git"),
               ),
             ];
-          });
+          }),
+          suggestions: roots.flatMap((root) =>
+            (this.disk.get(root.path)?.suggestions ?? []).map((suggestion) => ({
+              ...suggestion,
+              rootPath: root.path,
+            })),
+          ),
+        };
       },
       codebaseScanFolder: async (path) => this.scan(path),
     },

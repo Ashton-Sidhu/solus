@@ -16,6 +16,22 @@ export function useFormattingLocale(): string {
 }
 
 
+const PLURAL_RULES_LOCALE_DATA = {
+  de: () => { require("@formatjs/intl-pluralrules/locale-data/de"); },
+  es: () => { require("@formatjs/intl-pluralrules/locale-data/es"); },
+  fr: () => { require("@formatjs/intl-pluralrules/locale-data/fr"); },
+  ja: () => { require("@formatjs/intl-pluralrules/locale-data/ja"); },
+  ko: () => { require("@formatjs/intl-pluralrules/locale-data/ko"); },
+  "pt-BR": () => { require("@formatjs/intl-pluralrules/locale-data/pt"); },
+  ru: () => { require("@formatjs/intl-pluralrules/locale-data/ru"); },
+  sv: () => { require("@formatjs/intl-pluralrules/locale-data/sv"); },
+  zh: () => { require("@formatjs/intl-pluralrules/locale-data/zh"); },
+};
+
+function isPluralRulesLocaleKey(locale: string): locale is keyof typeof PLURAL_RULES_LOCALE_DATA {
+  return locale in PLURAL_RULES_LOCALE_DATA;
+}
+
 const CATALOGS: Readonly<Record<string, () => unknown>> = {
   es: () => require("./translations/es.json"),
   zh: () => require("./translations/zh.json"),
@@ -31,7 +47,12 @@ const CATALOGS: Readonly<Record<string, () => unknown>> = {
 initializeGT({
   defaultLocale: DEFAULT_LOCALE,
   locales: [...SUPPORTED_LOCALES],
-  loadTranslations: async (locale: string) => CATALOGS[locale]?.() ?? {},
+  loadTranslations: async (locale: string) => {
+    if ("Intl" in globalThis && "polyfilled" in Intl.PluralRules && isPluralRulesLocaleKey(locale)) {
+      PLURAL_RULES_LOCALE_DATA[locale]();
+    }
+    return CATALOGS[locale]?.() ?? {};
+  },
   cacheExpiryTime: null,
 });
 

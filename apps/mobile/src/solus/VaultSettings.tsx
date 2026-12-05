@@ -153,7 +153,7 @@ function OnePasswordSection(props: {
     <SettingsSection title="1Password">
       <Note>{onePasswordLine(onePassword)}</Note>
       {onePassword.status === "not-connected" ? (
-        <SettingsRow icon="link" label="Connect a service account" onPress={props.onConnect} />
+        <SettingsRow icon="link" label="Connect 1Password" onPress={props.onConnect} />
       ) : (
         <>
           {onePassword.status === "connected" ? (
@@ -162,7 +162,7 @@ function OnePasswordSection(props: {
               <SettingsRow icon="tray.and.arrow.down" label="Import from 1Password" onPress={props.onImport} />
             </>
           ) : (
-            <SettingsRow icon="arrow.clockwise" label="Connect with a service account token" onPress={props.onConnect} />
+            <SettingsRow icon="arrow.clockwise" label="Connect again" onPress={props.onConnect} />
           )}
           <SettingsRow icon="xmark" label="Disconnect" disabled={busy} onPress={disconnect} />
         </>

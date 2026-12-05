@@ -14,11 +14,12 @@ import {
   firstNativeLayoutMetrics,
 } from "../../../native/native-layout-metrics";
 import { loadPreferences, savePreferencesPatch } from "../../../persistence/imperative";
+import { loadPreferencesSync, type WorkspaceSelections } from "../../../persistence/mobile-preferences";
 import { rootStackState, type RootStackNavigation } from "../../../lib/root-stack-reset";
 import { workspaceRoutesOf } from "../workspace-overlay-routes";
-import type { WorkspaceSelections } from "../../../persistence/mobile-preferences";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentPresentations } from "../../../state/presentation";
+import { solus } from "../../../solus/runtime";
 import {
   environmentThreadShells,
   startOpeningEnvironmentThread,
@@ -36,6 +37,15 @@ const REMEMBERS = Platform.OS === "ios";
 let selections: WorkspaceSelections = {};
 let saved = selections;
 let hydration: Promise<void> | null = null;
+let appStateListening = false;
+
+function ensureSaveOnBackground() {
+  if (appStateListening) return;
+  appStateListening = true;
+  AppState.addEventListener("change", (status) => {
+    if (status !== "active") save();
+  });
+}
 
 function save() {
   const writing = selections;
@@ -69,15 +79,23 @@ function withoutRouteKeys(saved: WorkspaceSelections | undefined): WorkspaceSele
 
 export function hydrateWorkspaceSelections() {
   if (!REMEMBERS) return Promise.resolve();
-  hydration ??= loadPreferences()
-    .then((preferences) => {
-      selections = { ...withoutRouteKeys(preferences.workspaceSelections), ...selections };
+  if (!hydration) {
+    const syncPreferences = loadPreferencesSync();
+    if (syncPreferences !== null) {
+      selections = { ...withoutRouteKeys(syncPreferences.workspaceSelections), ...selections };
       saved = selections;
-      AppState.addEventListener("change", (status) => {
-        if (status !== "active") save();
-      });
-    })
-    .catch(() => undefined);
+      ensureSaveOnBackground();
+      hydration = Promise.resolve();
+    } else {
+      hydration = loadPreferences()
+        .then((preferences) => {
+          selections = { ...withoutRouteKeys(preferences.workspaceSelections), ...selections };
+          saved = selections;
+          ensureSaveOnBackground();
+        })
+        .catch(() => undefined);
+    }
+  }
   return hydration;
 }
 
@@ -129,17 +147,19 @@ export function settingsLinkPage() {
 }
 
 export async function launchWorkspaceURL(): Promise<string | null> {
-  if (!REMEMBERS) return null;
-  const metrics = firstNativeLayoutMetrics(NATIVE_METRICS_TIMEOUT_MS);
+  if (Platform.OS !== "ios" || !Platform.isPad) return null;
   await hydrateWorkspaceSelections();
   const thread = selections.threads;
   if (thread) {
+    solus.pressSession(thread.environmentId, thread.threadId);
     startOpeningEnvironmentThread(
       thread.environmentId as EnvironmentId,
       thread.threadId as ThreadId,
     );
   }
-  await metrics;
+  if (!workspaceHasColumns()) {
+    await firstNativeLayoutMetrics(NATIVE_METRICS_TIMEOUT_MS);
+  }
   if (!thread || !workspaceHasColumns() || !workspaceSelectionCheck.thread(thread)) return null;
   return `${Linking.createURL("/")}threads/${encodeURIComponent(thread.environmentId)}/${encodeURIComponent(thread.threadId)}`;
 }

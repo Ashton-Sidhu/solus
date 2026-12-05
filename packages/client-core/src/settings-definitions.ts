@@ -340,6 +340,10 @@ export const settingsDefinitions = {
     label: "Solus Cloud address",
     description: "The Solus Cloud that this device signs in to. Change it only when your organization hosts its own.",
   },
+  "account.section-hosts": {
+    label: "Hosts",
+    description: "The Solus account that each host acts for. A host acts for you only while you are signed in on it.",
+  },
   "account.section-sync": {
     label: "Sync",
     description: "Your settings and your agent profile sync through your account. Device settings, host settings, and credentials never sync.",

@@ -4,7 +4,6 @@
   import ProjectListRow from "./ProjectListRow.svelte";
   import {
     PROJECT_LIST_ROW_HEIGHT,
-    PROJECT_LIST_SPLIT_ROW_HEIGHT,
     type ProjectGroupSpec,
     type ProjectRowSpec,
   } from "./lib/project-rows";
@@ -12,11 +11,12 @@
   interface Props {
     groups: ProjectGroupSpec[];
     height: number;
-    split: boolean;
     selectedId: string | null;
     onOpen: (projectId: string) => void;
+    onContextMenu: (event: MouseEvent, projectId: string) => void;
+    onDelete: (projectId: string) => void;
   }
-  let { groups, height, split, selectedId, onOpen }: Props = $props();
+  let { groups, height, selectedId, onOpen, onContextMenu, onDelete }: Props = $props();
 
   const collapsedGroups = new SvelteSet<string>();
   const items = $derived(
@@ -32,8 +32,7 @@
 <VirtualList
   {items}
   {height}
-  itemSize={(index) =>
-    items[index].kind === "header" ? LIST_GROUP_HEADER_HEIGHT : split ? PROJECT_LIST_SPLIT_ROW_HEIGHT : PROJECT_LIST_ROW_HEIGHT}
+  itemSize={(index) => (items[index].kind === "header" ? LIST_GROUP_HEADER_HEIGHT : PROJECT_LIST_ROW_HEIGHT)}
   keyOf={(item) => item.key}
   {activeKey}
 >
@@ -49,7 +48,7 @@
           {#snippet children()}{/snippet}
         </ListGroup>
       {:else}
-        <ProjectListRow row={item.row} {split} selected={item.row.key === selectedId} onSelect={() => onOpen(item.row.key)} />
+        <ProjectListRow row={item.row} selected={item.row.key === selectedId} onSelect={() => onOpen(item.row.key)} onContextMenu={(event) => onContextMenu(event, item.row.key)} onDelete={() => onDelete(item.row.key)} />
       {/if}
     </div>
   {/snippet}

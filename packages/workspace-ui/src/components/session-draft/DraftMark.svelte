@@ -50,7 +50,7 @@
 
   .draft-mark-art {
     --draft-mark-size: clamp(17rem, min(43cqw, 56cqh), 49rem);
-    --draft-mark-bleed: calc(var(--draft-mark-size) * 0.083);
+    --draft-mark-bleed: calc(var(--draft-mark-size) * (0.083 + 1 / 18));
     right: calc(0px - var(--draft-mark-bleed));
     transition:
       --draft-mark-near var(--solus-sky-fade) ease-in-out,
@@ -63,15 +63,15 @@
     mask-image:
       linear-gradient(to bottom, transparent, black 3rem),
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 13.856'%3E%3Ccircle r='1.7'/%3E%3Ccircle cx='8' r='1.7'/%3E%3Ccircle cx='4' cy='6.928' r='1.7'/%3E%3Ccircle cy='13.856' r='1.7'/%3E%3Ccircle cx='8' cy='13.856' r='1.7'/%3E%3C/svg%3E"),
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Ccircle cx='9' cy='9' r='4.8'/%3E%3Cg fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M9,1 A8,8 0 0 1 17,9'/%3E%3Cpath d='M15.72,14.44 A8,8 0 0 1 6.44,16.68'/%3E%3Cpath d='M2.28,14.44 A8,8 0 0 1 1,6.44'/%3E%3C/g%3E%3C/svg%3E");
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1 -1 20 20'%3E%3Ccircle cx='9' cy='9' r='4.8'/%3E%3Cg fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M9,1 A8,8 0 0 1 17,9'/%3E%3Cpath d='M15.72,14.44 A8,8 0 0 1 6.44,16.68'/%3E%3Cpath d='M2.28,14.44 A8,8 0 0 1 1,6.44'/%3E%3C/g%3E%3C/svg%3E");
     mask-size:
       auto,
       0.5rem 0.866rem,
-      var(--draft-mark-size) var(--draft-mark-size);
+      calc(var(--draft-mark-size) * 20 / 18) calc(var(--draft-mark-size) * 20 / 18);
     mask-position:
       0 0,
       0 0,
-      right 0 bottom calc(var(--draft-mark-size) * -0.13);
+      right 0 bottom calc(var(--draft-mark-size) * (-0.13 - 1 / 18));
     mask-repeat: no-repeat, repeat, no-repeat;
     mask-composite: intersect, intersect, add;
   }

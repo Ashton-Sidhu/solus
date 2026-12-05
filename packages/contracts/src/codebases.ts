@@ -87,6 +87,15 @@ export interface CodebaseFolderSuggestion {
   name: string
 }
 
+export interface CodebaseRootSuggestion extends CodebaseFolderSuggestion {
+  rootPath: string
+}
+
+export interface CodebaseMembersRead {
+  members: CodebaseMember[]
+  suggestions: CodebaseRootSuggestion[]
+}
+
 export interface CodebaseFolderScan {
   path: string
   state: CodebaseMemberState

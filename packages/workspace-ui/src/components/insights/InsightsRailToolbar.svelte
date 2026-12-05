@@ -6,6 +6,7 @@
     X as XIcon,
   } from "@lucide/svelte";
   import * as DropdownMenu from "../ui/dropdown-menu";
+  import HostRowContent from "../servers/HostRowContent.svelte";
   import {
     TURN_SORT_CHOICES,
     TURN_STATUS_CHOICES,
@@ -158,7 +159,11 @@
         >
           {#each hostChoices as choice (choice.value)}
             <DropdownMenu.RadioItem value={choice.value}>
-              <span class="min-w-0 flex-1 truncate">{choice.label}</span>
+              {#if choice.row}
+                <HostRowContent row={choice.row} />
+              {:else}
+                <span class="min-w-0 flex-1 truncate">{choice.label}</span>
+              {/if}
               {#if choice.count !== null}<span class="text-muted-foreground tabular-nums">{choice.count}</span>{/if}
             </DropdownMenu.RadioItem>
           {/each}

@@ -10,7 +10,7 @@ export function presentAccountToLocalHost(
   session: Pick<AccountSession, 'current' | 'onChange' | 'accessToken' | 'cloudOrigin' | 'cloudRequest'>,
   host: LocalClient,
 ): () => void {
-  let isSignedIn = false
+  let isSignedIn: boolean | null = null
   const register = async (): Promise<void> => {
     const ticket = await issueEnrollmentTicket(session)
     if (!ticket || !isSignedIn) return

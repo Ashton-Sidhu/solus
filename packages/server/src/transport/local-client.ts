@@ -1,6 +1,7 @@
 import type { HostOwnerIdentity } from '@solus/contracts/uplink'
 import type { HostRegistrationRequest } from '@solus/contracts/uplink'
 import type { TokenVerdict } from '../admission/access-tokens'
+import { SOLUS_CLIENT_IDS } from '@solus/contracts/auth/clients'
 import { createLogger } from '../logger'
 import { delegateFromPresentedToken, type Delegations, type DelegationScope } from '../sync/delegations'
 
@@ -21,14 +22,13 @@ export interface LocalClientDeps {
   needsRegistration: () => boolean
   register: (request: HostRegistrationRequest) => Promise<void>
   verify: (token: string) => Promise<TokenVerdict>
-  delegations: () => Pick<Delegations, 'establish' | 'has' | 'forgetGrant'> | null
+  delegations: () => Pick<Delegations, 'establish' | 'has' | 'forgetClient'> | null
   organizationIds: () => string[]
   onEstablished: () => void
   onOwnerIdentity: (owner: HostOwnerIdentity | null) => void
 }
 
 export class LocalClientDoor implements LocalClient {
-  private readonly presentedGrants = new Set<string>()
   private readonly wantedListeners = new Set<() => Promise<void> | void>()
   private renewing: Promise<void> | null = null
 
@@ -59,7 +59,6 @@ export class LocalClientDoor implements LocalClient {
       log.info('local_client_token_rejected', { reason: 'delegated-token' })
       return
     }
-    this.presentedGrants.add(claims.grant_id)
     await delegateFromPresentedToken(verdict, token, [undefined, ...this.deps.organizationIds()], (subjectToken, scope) => delegations.establish(subjectToken, scope))
     this.deps.onEstablished()
   }
@@ -69,9 +68,7 @@ export class LocalClientDoor implements LocalClient {
   }
 
   signedOut(): void {
-    const delegations = this.deps.delegations()
-    for (const grantId of this.presentedGrants) delegations?.forgetGrant(grantId)
-    this.presentedGrants.clear()
+    this.deps.delegations()?.forgetClient(SOLUS_CLIENT_IDS.desktop)
   }
 
 

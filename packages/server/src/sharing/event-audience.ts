@@ -71,6 +71,7 @@ const GUEST_ONLY_HIDDEN = new Set<HostEvent['type']>([
   'metrics.insightPullChanged',
   'host.presenceChanged',
   'host.uplinkStatusChanged',
+  'host.accountChanged',
   'integration.changed',
 ])
 

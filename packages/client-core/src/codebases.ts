@@ -1,4 +1,4 @@
-import { CODEBASE_ROOTS_MAX, CODEBASE_WORKTREE_DEFAULT_MAX, hasEnoughFolders, isContainerScan, type Codebase, type CodebaseFolderScan, type CodebaseMember, type CodebaseRoot } from '@solus/contracts/codebases'
+import { CODEBASE_ROOTS_MAX, CODEBASE_WORKTREE_DEFAULT_MAX, hasEnoughFolders, isContainerScan, type Codebase, type CodebaseFolderScan, type CodebaseFolderSuggestion, type CodebaseMember, type CodebaseRoot, type CodebaseRootSuggestion } from '@solus/contracts/codebases'
 import { hostPathBaseName, hostPathKey, isInsideHostPath } from '@solus/contracts/host-path'
 import { hostKey } from './host-key'
 
@@ -166,4 +166,13 @@ export function codebaseRepositoryCheckouts<Host extends CodebaseRepositoryHost>
       return [{ host, path: checkout.path, name: checkout.name, repositoryKey }]
     }),
   ))
+}
+
+export function suggestionsByRoot(suggestions: readonly CodebaseRootSuggestion[]): Map<string, CodebaseFolderSuggestion[]> {
+  const byRoot = new Map<string, CodebaseFolderSuggestion[]>()
+  for (const { rootPath, ...suggestion } of suggestions) {
+    const key = hostPathKey(rootPath)
+    byRoot.set(key, [...byRoot.get(key) ?? [], suggestion])
+  }
+  return byRoot
 }

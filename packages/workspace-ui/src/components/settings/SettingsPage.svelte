@@ -67,6 +67,8 @@
   } from "./lib/settings-search-data";
   import { dataMatches, wordsMatch, settingsPageMatches, settingsPageQuery } from "./lib/settings-search";
   import RunOnPicker from "../servers/RunOnPicker.svelte";
+  import HostRowContent from "../servers/HostRowContent.svelte";
+  import { hostRowForId } from "../servers/lib/host-row";
   import { openFolder } from "../../contexts/workspace/run-location";
   import SettingsProjectScope from "./SettingsProjectScope.svelte";
   import { settingsHostPage, supportsProjectScope } from "./lib/settings-scope";
@@ -551,7 +553,7 @@
           </Button>
         {/snippet}
       </DropdownMenu.Trigger>
-      <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-[190px]">
+      <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-[min(16rem,calc(100vw-2rem))]">
         <DropdownMenu.RadioGroup value={showsAllServers ? "" : selectedSettingsHost.serverId}>
           {#if allowsAllServers && settingsHosts.length > 1}
             <DropdownMenu.RadioItem value="" onSelect={() => selectHost(null)}>All servers</DropdownMenu.RadioItem>
@@ -562,12 +564,7 @@
               value={host.serverId}
               onSelect={() => selectHost(host.serverId)}
             >
-              <span class="flex min-w-0 flex-col">
-                <span class="truncate">{host.label}</span>
-                {#if host.address}
-                  <span class="truncate text-xs text-muted-foreground">{host.address}</span>
-                {/if}
-              </span>
+              <HostRowContent row={{ ...hostRowForId(host.serverId, host.label, serversStore), detail: host.address }} />
             </DropdownMenu.RadioItem>
           {/each}
         </DropdownMenu.RadioGroup>

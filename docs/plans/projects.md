@@ -268,8 +268,9 @@ Repository names, paths, and commands use the UI font, not the monospace font.
   opens an issue:
   - When the page has room (`canSplitDetailPanel`), the list narrows to the
     left and the project opens in a panel on the right. The row stays marked.
-    The narrow list keeps its title, search, and filters; the scopes, Sort,
-    and **New project** go until the panel closes. The panel has a resize
+    The narrow list keeps its header, scopes, search, **New project**, and
+    62px rows, so nothing above or in the list moves when a project opens;
+    only Sort goes until the panel closes. The panel has a resize
     handle, and its width is kept (`detail-panel-width.ts`, key `projects`).
   - When the page is narrow, the panel covers the list.
   - The bar of the panel is `SubPageCrumbLine`: **Projects / <name>** (the
@@ -289,24 +290,35 @@ Repository names, paths, and commands use the UI font, not the monospace font.
     **Set up** are in the section
     header. **Add a folder** and **Paste a Git URL** are under the lines.
   - **Shared setup**: **Instructions**, **Setup script**, **MCP servers**
-    (with the sign-in state of the reader), and **Issue boards**, each with a
-    short summary and **Edit**.
-  - **Sharing**: who can use it and who can edit it.
+    (with the sign-in state of the reader), and **Issue boards**, one row
+    each in a `RowCard`: the label, up to two lines of the current value,
+    and **Edit**. **Edit** opens the row. Instructions and the setup script
+    open in `EditorField` (Markdown and Shell); ⌘↩ saves and Escape cancels.
+  - **Sharing**: a `RowCard` with **Who can use it** (a menu of Only you,
+    each team of the person, and Everyone, for an editor of a shared
+    project) and **Who can edit it**.
+- **Delete.** The panel menu has **Delete project** for each project that
+  the person can delete (`canDeleteProject`: any project that is not shared,
+  and a shared project that they can edit). A right-click on a row opens a
+  menu with **Open project** and **Delete project**. Neither asks first: the
+  project goes out of the list at once, and a toast gives **Undo**. Solus
+  deletes the project when the toast closes (`deleteWithUndo`). Delete
+  takes the project out of the picker too, and the folders stay on disk.
 - **New project.** A dialog over the list, opened from **New project**. It has:
   - the name, an optional description, and the badge: **Icon** (one or two
     letters, or one emoji; empty uses the two-letter initials of the name,
     `projectInitials`: "Payments" gives PA, "Edge gateway" gives EG) and
     **Colour** (**Automatic** takes a colour from the name, or one of the
     badge colours), with a live preview. These are the fields of
-    `CodebaseBadgeEditor.svelte`.
+    `CodebaseBadgeEditor.svelte`. Its help text shows only for an icon that
+    is not valid.
   - **Folders**: one plain line for each folder, as in the project panel,
     with a remove button on hover. The note of a line is its path, "Clones
     when you create the project", or "Only you see this folder". Under the
     lines are **Add a folder** and **Paste a Git URL**.
   - **Share with**: **Only me**, a team (the person's team by default), or
-    **Everyone** in the organization.
-  - **Create project**. The footer says that the shared setup is added after
-    the project exists.
+    **Everyone at <organization>**, as one line each with no explanation.
+  - **Cancel** and **Create project**, with a problem on the same line.
 
 ## 8. Migration
 
@@ -396,7 +408,7 @@ Repository names, paths, and commands use the UI font, not the monospace font.
   (`rootHeldElsewhere` in `client-core/src/codebases.ts`). The host refuses a
   save that adds such a root (`saveCodebase`; a root that the stored copy has
   already is not checked), and the client store, the folder picker, Set up,
-  `update_codebase`, and codebase formation refuse it first with the text
+  `update_project`, and codebase formation refuse it first with the text
   `"<path>" is in the project <name>. Remove it there first.` Set up does not
   use a checkout of a different project. When the project folder of a session
   is in a codebase, an attached repository goes into that codebase; formation
@@ -407,6 +419,22 @@ Repository names, paths, and commands use the UI font, not the monospace font.
   `lib/project-rows.ts`); the project panel beside the list; the New project
   dialog; and Your projects in the composer project picker. Settings →
   Codebases and the project switcher are removed.
+- **Agent tools.** The project tools use the model of the Projects page
+  (`execution/agents/tools/project-catalog.ts`): the codebases of the
+  person, the shared projects of the organization of the session, and each
+  folder of the host that no codebase holds. `list_projects` has the scopes
+  `yours`, `team`, and `all`. `read_project` gives the folders, the
+  `.solus/config.json` settings of each folder on the host, the shared setup,
+  and sharing. `create_project` takes folders, repositories, or a new Git
+  folder, and `share`. `update_project` changes the name, description,
+  folders, repositories, shared setup, sharing, and `folder_settings`. A
+  reader of a shared project can change only its folders on the host.
+  `delete_project` deletes the project. Agents do not run Set up on an
+  existing project; `create_project` clones its missing repositories. The
+  codebase tools and `clone_project` are removed. In the MCP server tools, the
+  scope `project` is a project, and `folder` is one folder. A session in no
+  organization sees no shared projects. "In your picker" is changed with
+  `update_config` (`pinnedProjectIds`).
 
 Not built yet:
 

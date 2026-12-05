@@ -254,6 +254,7 @@ export const RPC_PLANES = {
 
   uplinkRegister: 'collaboration',
   uplinkStatus: 'collaboration',
+  hostAccountGet: 'collaboration',
   hostSelfTest: 'collaboration',
 
   hostOrganizations: 'execution',

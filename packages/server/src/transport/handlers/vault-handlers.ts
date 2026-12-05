@@ -23,13 +23,22 @@ export function assertMachineOwner(ctx: Pick<HandlerCtx, 'principal'>): void {
   if (!isHostOwner(ctx.principal) || isApiMode() || machineKind() === 'cloud') throw new Error('Only the owner of this machine can use its vault.')
 }
 
+function isAtThisMachine(ctx: Pick<HandlerCtx, 'principal'>): boolean {
+  return ctx.principal.kind === 'owner' && ctx.principal.via === 'local'
+}
+
 export function registerVaultHandlers(server: SolusServer, deps: { vault: Vault; onePassword: OnePasswordConnection }): void {
   const { vault, onePassword } = deps
-  const state = async (): Promise<VaultState> => ({ items: await vault.list(), protection: secretProtection(), onePassword: onePassword.state() })
+  const state = async (ctx: Pick<HandlerCtx, 'principal'>): Promise<VaultState> => ({
+    items: await vault.list(),
+    protection: secretProtection(),
+    onePassword: onePassword.state(),
+    onePasswordApp: isAtThisMachine(ctx) ? await onePassword.app() : null,
+  })
 
   server.register('vaultList', (_args, ctx) => {
     assertMachineOwner(ctx)
-    return state()
+    return state(ctx)
   })
   server.register('vaultItemSave', ([input], ctx) => {
     assertMachineOwner(ctx)
@@ -48,18 +57,18 @@ export function registerVaultHandlers(server: SolusServer, deps: { vault: Vault;
     assertMachineOwner(ctx)
     const request = vaultOnePasswordConnectRequestSchema.parse(input)
     // The approval shows on this machine's screen: a person on another device cannot answer it (§5.1).
-    if (request.mode === 'desktop' && !(ctx.principal.kind === 'owner' && ctx.principal.via === 'local')) {
+    if (request.mode === 'desktop' && !isAtThisMachine(ctx)) {
       throw new Error('Desktop sign-in works only at this machine. Use a service account token from another device.')
     }
     await onePassword.connect(request)
     vault.changed([])
-    return state()
+    return state(ctx)
   })
   server.register('vaultOnePasswordDisconnect', (_args, ctx) => {
     assertMachineOwner(ctx)
     onePassword.disconnect()
     vault.changed([])
-    return state()
+    return state(ctx)
   })
   server.register('vaultOnePasswordItems', async (_args, ctx) => {
     assertMachineOwner(ctx)

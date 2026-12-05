@@ -5,8 +5,8 @@ import { recordScopeOf, type Principal } from '../admission/principal'
 import { workspaceToolAuthority } from '../admission/workspace-tool-authority'
 import { listCodebases } from '../data/codebases/codebases'
 import type { AgentTool, AgentToolContext, AgentToolResult } from '../execution/agents/tools/agent-tool'
-import { codebaseOfSession } from '../execution/agents/tools/codebase-tools'
-import { folderOf, personProjectHolding, personProjects } from '../execution/agents/tools/project-record-tools'
+import { personCall } from '../execution/agents/tools/person-rpc'
+import { codebaseOfSession, folderOf, personFolderHolding, personFolders, projectNamed, readCatalog } from '../execution/agents/tools/project-catalog'
 import { createLogger } from '../logger'
 import { resolveProjectKey } from '../project-config/project-config'
 import { currentPersonKey } from '../connection-credentials/acting-scope'
@@ -30,12 +30,12 @@ export function installMcpServerTools(next: McpServerToolsDeps | null): void {
   deps = next
 }
 
-const SCOPES = ['project', 'codebase', 'all_projects'] as const
+const SCOPES = ['folder', 'project', 'all_projects'] as const
 type Scope = (typeof SCOPES)[number]
 
 type ToolPlace =
-  | { kind: 'project'; path: string; name: string; key: string }
-  | { kind: 'codebase'; id: string; name: string; memberKeys: ReadonlySet<string> }
+  | { kind: 'folder'; path: string; name: string; key: string }
+  | { kind: 'project'; id: string; name: string; memberKeys: ReadonlySet<string> }
 
 interface ServerView {
   name: string
@@ -54,8 +54,8 @@ interface ServerView {
 }
 
 function availableIn(integration: Integration): Scope {
-  if (integration.codebaseId !== undefined) return 'codebase'
-  return integration.projectKey === undefined ? 'all_projects' : 'project'
+  if (integration.codebaseId !== undefined) return 'project'
+  return integration.projectKey === undefined ? 'all_projects' : 'folder'
 }
 
 function isForAll(integration: Integration): boolean {
@@ -74,7 +74,7 @@ function baseView(integration: Integration): ServerView {
 }
 
 function serversOf(integrations: readonly Integration[], place: ToolPlace): Integration[] {
-  if (place.kind === 'project') {
+  if (place.kind === 'folder') {
     return integrations.filter((integration) => integration.codebaseId === undefined && (integration.projectKey === undefined || integration.projectKey === place.key))
   }
   return integrations.filter((integration) => integration.codebaseId === place.id
@@ -82,15 +82,15 @@ function serversOf(integrations: readonly Integration[], place: ToolPlace): Inte
 }
 
 function isOnIn(integration: Integration, place: ToolPlace): boolean {
-  return place.kind === 'project' ? !(integration.offInProjects ?? []).includes(place.key) : !(integration.offInCodebases ?? []).includes(place.id)
+  return place.kind === 'folder' ? !(integration.offInProjects ?? []).includes(place.key) : !(integration.offInCodebases ?? []).includes(place.id)
 }
 
 function switchKeyOf(place: ToolPlace): { projectKey: string } | { codebaseId: string } {
-  return place.kind === 'project' ? { projectKey: place.key } : { codebaseId: place.id }
+  return place.kind === 'folder' ? { projectKey: place.key } : { codebaseId: place.id }
 }
 
 function recordPlaceOf(place: ToolPlace): NewRecordPlace {
-  return place.kind === 'project' ? { projectRoot: place.path } : { codebaseId: place.id, codebaseName: place.name }
+  return place.kind === 'folder' ? { projectRoot: place.path } : { codebaseId: place.id, codebaseName: place.name }
 }
 
 function placeViews(integrations: readonly Integration[], place: ToolPlace): ServerView[] {
@@ -98,7 +98,7 @@ function placeViews(integrations: readonly Integration[], place: ToolPlace): Ser
   const specific = new Set(servers.filter((integration) => !isForAll(integration) && isOnIn(integration, place)).map((integration) => integration.name.toLowerCase()))
   return servers.map((integration) => {
     const view: ServerView = { ...baseView(integration), enabled: isOnIn(integration, place) }
-    if (place.kind === 'codebase' && isForAll(integration) && specific.has(integration.name.toLowerCase())) view.replaced = true
+    if (place.kind === 'project' && isForAll(integration) && specific.has(integration.name.toLowerCase())) view.replaced = true
     return view
   })
 }
@@ -116,8 +116,8 @@ interface ConnectionAnswer {
 
 interface ServersAnswer {
   scope: Scope
-  project?: { path: string; name: string }
-  codebase?: { id: string; name: string }
+  folder?: { path: string; name: string }
+  project?: { id: string; name: string }
   servers: ServerView[]
   removed?: string
   switched?: string
@@ -131,7 +131,7 @@ interface ServersAnswer {
   connection?: ConnectionAnswer | string
 }
 
-type UpdateFacts = Omit<ServersAnswer, 'scope' | 'project' | 'codebase' | 'servers'>
+type UpdateFacts = Omit<ServersAnswer, 'scope' | 'folder' | 'project' | 'servers'>
 
 function json(answer: ServersAnswer): AgentToolResult {
   return { ok: true, format: 'json', text: JSON.stringify(answer) }
@@ -151,28 +151,30 @@ function personScope(): PersonScope | AgentToolResult {
   return { principal, personKey, tools: deps }
 }
 
-async function projectOfCall(toolName: string, path: string | undefined, context: AgentToolContext): Promise<ToolPlace | AgentToolResult> {
+function folderPlace(entry: ProjectEntry): ToolPlace {
+  return { kind: 'folder', path: entry.path, name: entry.folderName, key: resolveProjectKey(entry.path) }
+}
+
+async function folderOfCall(toolName: string, path: string | undefined, context: AgentToolContext): Promise<ToolPlace | AgentToolResult> {
   const folder = await folderOf(path, context)
-  const entry = await personProjectHolding(toolName, folder, context)
-  if (!entry) return { ok: false, text: `No project of this host that you can use holds ${folder}. Use list_projects.` }
-  return { kind: 'project', path: entry.path, name: entry.folderName, key: resolveProjectKey(entry.path) }
+  const entry = await personFolderHolding(toolName, folder, context)
+  if (!entry) return { ok: false, text: `No folder of this host that you can use holds ${folder}. Use list_projects.` }
+  return folderPlace(entry)
 }
 
-async function codebaseOfCall(principal: Principal, codebaseId: string | undefined, context: AgentToolContext): Promise<ToolPlace | AgentToolResult> {
-  const id = codebaseId ?? await codebaseOfSession(context.sessionId())
-  if (!id) return { ok: false, text: 'This session has no codebase. Give `codebase`, or use list_codebases.' }
-  try {
-    const place = await resolveIntegrationPlace(principal, { codebaseId: id })
-    if (place.kind !== 'codebase') return { ok: false, text: `No codebase ${id} on this host. Use list_codebases.` }
-    return { kind: 'codebase', id: place.codebaseId, name: place.name, memberKeys: new Set(place.members.map((member) => member.projectKey)) }
-  } catch {
-    return { ok: false, text: `No codebase ${id} on this host. Use list_codebases.` }
-  }
+async function projectOfCall(toolName: string, principal: Principal, named: string | undefined, context: AgentToolContext): Promise<ToolPlace> {
+  const person = personCall(toolName, context)
+  if ('error' in person) throw new Error(person.error)
+  const project = await projectNamed(await readCatalog(person.call, context), named, context)
+  if (project.folder) return folderPlace(project.folder)
+  const place = project.codebase ? await resolveIntegrationPlace(principal, { codebaseId: project.codebase.id }).catch(() => null) : null
+  if (place?.kind !== 'codebase') throw new Error(`${project.name} has no folder on this host. Set it up on the Projects page first.`)
+  return { kind: 'project', id: place.codebaseId, name: place.name, memberKeys: new Set(place.members.map((member) => member.projectKey)) }
 }
 
-async function placeOfScope(toolName: string, scope: Scope, input: { path?: string; codebase?: string }, principal: Principal, context: AgentToolContext): Promise<ToolPlace | null | AgentToolResult> {
+async function placeOfScope(toolName: string, scope: Scope, input: { path?: string; project?: string }, principal: Principal, context: AgentToolContext): Promise<ToolPlace | null | AgentToolResult> {
   if (scope === 'all_projects') return null
-  return scope === 'project' ? projectOfCall(toolName, input.path, context) : codebaseOfCall(principal, input.codebase, context)
+  return scope === 'folder' ? folderOfCall(toolName, input.path, context) : projectOfCall(toolName, principal, input.project, context)
 }
 
 async function guarded(run: () => Promise<AgentToolResult>): Promise<AgentToolResult> {
@@ -187,31 +189,31 @@ function isRefusal<T extends object>(value: T | AgentToolResult | null): value i
   return value !== null && 'ok' in value
 }
 
-const pathField = z.string().trim().min(1).optional().describe('A project folder on this host, or a folder inside one. Defaults to the project of this session.')
-const codebaseField = z.string().trim().min(1).optional().describe('A codebase id, from list_codebases. Defaults to the codebase of this session.')
+const pathField = z.string().trim().min(1).optional().describe('A folder on this host, or a folder inside one. Defaults to the folder of this session.')
+const projectField = z.string().trim().min(1).optional().describe('A project id or name, from list_projects. Defaults to the project of this session.')
 const scopeField = z.enum(SCOPES)
 
 
 function placeAnswer(scope: PersonScope, place: ToolPlace, facts: UpdateFacts = {}): AgentToolResult {
   const servers = placeViews(scope.tools.store.list(recordScopeOf(scope.principal), scope.personKey), place)
-  if (place.kind === 'project') return json({ scope: 'project', project: { path: place.path, name: place.name }, servers, ...facts })
-  return json({ scope: 'codebase', codebase: { id: place.id, name: place.name }, servers, ...facts })
+  if (place.kind === 'folder') return json({ scope: 'folder', folder: { path: place.path, name: place.name }, servers, ...facts })
+  return json({ scope: 'project', project: { id: place.id, name: place.name }, servers, ...facts })
 }
 
 async function allProjectsAnswer(scope: PersonScope, context: AgentToolContext, facts: UpdateFacts = {}): Promise<AgentToolResult> {
   const integrations = scope.tools.store.list(recordScopeOf(scope.principal), scope.personKey)
   const needsProjects = integrations.some((integration) => (integration.offInProjects ?? []).length > 0 || (integration.projectKey !== undefined && !integration.projectName))
   const needsCodebases = integrations.some((integration) => (integration.offInCodebases ?? []).length > 0)
-  const projects: ProjectEntry[] = needsProjects ? await personProjects('read_mcp_servers', context).catch(() => []) : []
+  const projects: ProjectEntry[] = needsProjects ? await personFolders('read_mcp_servers', context).catch(() => []) : []
   const projectNames = new Map(projects.map((project) => [resolveProjectKey(project.path), project.folderName]))
   const codebaseNames = new Map(needsCodebases ? (await listCodebases(recordScopeOf(scope.principal))).map((codebase) => [codebase.id, codebase.name]) : [])
   const servers = integrations.map((integration) => {
     const view = baseView(integration)
-    if (integration.projectKey !== undefined) view.place = integration.projectName ?? projectNames.get(integration.projectKey) ?? 'a project that is not on the list'
-    if (integration.codebaseId !== undefined) view.place = integration.codebaseName ?? codebaseNames.get(integration.codebaseId) ?? 'a codebase'
+    if (integration.projectKey !== undefined) view.place = integration.projectName ?? projectNames.get(integration.projectKey) ?? 'a folder that is not on the list'
+    if (integration.codebaseId !== undefined) view.place = integration.codebaseName ?? codebaseNames.get(integration.codebaseId) ?? 'a project'
     const offIn = [
-      ...(integration.offInProjects ?? []).map((key) => projectNames.get(key) ?? 'a project that is not on the list'),
-      ...(integration.offInCodebases ?? []).map((id) => codebaseNames.get(id) ?? 'a deleted codebase'),
+      ...(integration.offInProjects ?? []).map((key) => projectNames.get(key) ?? 'a folder that is not on the list'),
+      ...(integration.offInCodebases ?? []).map((id) => codebaseNames.get(id) ?? 'a deleted project'),
     ]
     if (offIn.length) view.offIn = offIn
     return view
@@ -220,21 +222,21 @@ async function allProjectsAnswer(scope: PersonScope, context: AgentToolContext, 
 }
 
 const readFields = {
-  scope: scopeField.optional().describe('`project` or `codebase`: the servers that can join the runs there, each with `enabled` there. `all_projects`: every server of the user, with where it is available and off. Default: the codebase of this session, else its project.'),
+  scope: scopeField.optional().describe('`project` or `folder`: the servers that can join the runs there, each with `enabled` there. `all_projects`: every server of the user, with where it is available and off. Default: the project of this session, else its folder.'),
   path: pathField,
-  codebase: codebaseField,
+  project: projectField,
 }
 
 export const readMcpServersAgentTool: AgentTool<typeof readFields> = {
   name: 'read_mcp_servers',
-  description: 'List the user\'s MCP servers. Each one is available in all projects, one project, or one codebase, and can be off in some projects and codebases. A session in a codebase gets the codebase\'s servers.',
+  description: 'List the user\'s MCP servers. Each one is available in all projects, one project, or one folder, and can be off in some projects and folders. A session in a project gets the project\'s servers and the servers of its folders. The MCP servers of a project\'s shared setup are in read_project.',
   inputFields: readFields,
   strictInput: true,
   requiresApproval: false,
   execute: (input, context) => guarded(async () => {
     const person = personScope()
     if (isRefusal(person)) return person
-    const scope = input.scope ?? (input.path === undefined && (input.codebase !== undefined || await codebaseOfSession(context.sessionId())) ? 'codebase' : 'project')
+    const scope = input.scope ?? (input.path === undefined && (input.project !== undefined || await codebaseOfSession(context.sessionId())) ? 'project' : 'folder')
     const place = await placeOfScope('read_mcp_servers', scope, input, person.principal, context)
     if (isRefusal(place)) return place
     return place ? placeAnswer(person, place) : allProjectsAnswer(person, context)
@@ -257,12 +259,12 @@ type ServerInput = z.infer<typeof serverSchema>
 
 const updateFields = {
   name: z.string().trim().min(1).max(200).describe('Server name or tool prefix.'),
-  scope: scopeField.describe('Where the change goes: `project` (at `path`), `codebase` (`codebase`), or `all_projects`.'),
+  scope: scopeField.describe('Where the change goes: `project` (at `project`), `folder` (at `path`), or `all_projects`.'),
   path: pathField,
-  codebase: codebaseField,
+  project: projectField,
   server: z.object({
-    enabled: z.boolean().optional().describe('`project` or `codebase` scope only: on or off there.'),
-    move_to: scopeField.optional().describe('Alone: move the server from `scope` to this scope; `path` or `codebase` names a new place.'),
+    enabled: z.boolean().optional().describe('`project` or `folder` scope only: on or off there.'),
+    move_to: scopeField.optional().describe('Alone: move the server from `scope` to this scope; `project` or `path` names a new place.'),
     url: z.string().optional().describe('HTTPS, or HTTP on localhost.'),
     auth: z.enum(['automatic', 'oauth', 'bearer', 'none']).optional(),
     header_names: z.array(z.string()).optional(),
@@ -284,7 +286,7 @@ function scopeRefusal(server: ServerInput, scope: Scope): string | null {
     if (Object.keys(server).length > 1) return 'Give `move_to` alone.'
     if (server.move_to === scope) return `The server is already in \`${scope}\` scope. Give \`scope\` as where the server is now, and \`move_to\` as where it goes.`
   }
-  if (server.enabled !== undefined && scope === 'all_projects') return 'A server for all projects has no switch for all projects. Give `scope: "project"` or `scope: "codebase"` to turn it off there, or `server: null` to remove it.'
+  if (server.enabled !== undefined && scope === 'all_projects') return 'A server for all projects has no switch for all projects. Give `scope: "project"` or `scope: "folder"` to turn it off there, or `server: null` to remove it.'
   return null
 }
 
@@ -335,7 +337,7 @@ async function removeServer(call: UpdateCall): Promise<AgentToolResult> {
   await call.tools.writes.remove(removing, call.principal)
   log.info('mcp_server_removed', { integrationId: removing.id, scope: call.scope })
   const facts: UpdateFacts = { removed: removing.name }
-  if (call.place?.kind === 'project' && call.forAll && !isOnIn(call.forAll, call.place)) facts.note = `${call.forAll.name} for all projects is still off in this project. To use it here again, give server: { enabled: true }.`
+  if (call.place?.kind === 'folder' && call.forAll && !isOnIn(call.forAll, call.place)) facts.note = `${call.forAll.name} for all projects is still off in this folder. To use it here again, give server: { enabled: true }.`
   return answerOf(call, facts)
 }
 
@@ -356,7 +358,7 @@ function switchHere(call: UpdateCall, place: ToolPlace, enabled: boolean): Promi
   return answerOf(call, { switched: switching.name, enabled })
 }
 
-async function moveServer(call: UpdateCall, to: Scope, input: { path?: string; codebase?: string }): Promise<AgentToolResult> {
+async function moveServer(call: UpdateCall, to: Scope, input: { path?: string; project?: string }): Promise<AgentToolResult> {
   const moving = target(call)
   if (!moving) return { ok: false, text: `No server named '${call.name}' is in \`${call.scope}\` scope. Use read_mcp_servers.` }
   const destination = await placeOfScope('update_mcp_server', to, input, call.principal, call.context)
@@ -364,7 +366,7 @@ async function moveServer(call: UpdateCall, to: Scope, input: { path?: string; c
   if (destination) {
     const servers = call.tools.store.list(recordScopeOf(call.principal), call.personKey)
     const taken = servers.find((integration) => integration.id !== moving.id && named(integration, call.name)
-      && (destination.kind === 'project' ? integration.projectKey === destination.key : integration.codebaseId === destination.id))
+      && (destination.kind === 'folder' ? integration.projectKey === destination.key : integration.codebaseId === destination.id))
     if (taken) return { ok: false, text: `${destination.name} already has its own server named ${taken.name}. Remove one of the two servers first.` }
   }
   await call.tools.writes.move(moving, destination ? recordPlaceOf(destination) : null, call.principal)
@@ -380,8 +382,8 @@ function saveCommand(call: UpdateCall, server: ServerInput & { command: string }
   const launch = { command: server.command, args: server.args ?? [] }
   if (!existing) {
     const request: IntegrationCommandCreateRequest = { name: call.name, launch, envNames: server.env_names ?? [] }
-    if (place?.kind === 'project') request.projectPath = place.path
-    const codebase = place?.kind === 'codebase' ? { codebaseId: place.id, codebaseName: place.name } : undefined
+    if (place?.kind === 'folder') request.projectPath = place.path
+    const codebase = place?.kind === 'project' ? { codebaseId: place.id, codebaseName: place.name } : undefined
     return { saved: call.tools.writes.addCommand(principal, call.personKey, request, codebase ? { codebase } : {}), added: true }
   }
   const cwd = existing.launch?.cwd
@@ -420,8 +422,8 @@ async function afterSave(call: UpdateCall, server: ServerInput, { saved, added }
 function serversNamed(servers: readonly Integration[], place: ToolPlace | null, name: string): Pick<UpdateCall, 'own' | 'member' | 'forAll'> {
   const ofName = servers.filter((integration) => named(integration, name))
   return {
-    own: place ? ofName.find((integration) => place.kind === 'project' ? integration.projectKey === place.key : integration.codebaseId === place.id) : undefined,
-    member: place?.kind === 'codebase' ? ofName.find((integration) => integration.projectKey !== undefined && place.memberKeys.has(integration.projectKey)) : undefined,
+    own: place ? ofName.find((integration) => place.kind === 'folder' ? integration.projectKey === place.key : integration.codebaseId === place.id) : undefined,
+    member: place?.kind === 'project' ? ofName.find((integration) => integration.projectKey !== undefined && place.memberKeys.has(integration.projectKey)) : undefined,
     forAll: ofName.find(isForAll),
   }
 }
@@ -448,13 +450,13 @@ async function updateServer(input: z.infer<z.ZodObject<typeof updateFields>>, co
   const save = command !== undefined ? saveCommand(call, { ...server, command })
     : url !== undefined ? await saveAddress(call, { ...server, url })
       : null
-  if (save === null) return place ? switchHere(call, place, server.enabled ?? true) : { ok: false, text: 'Give `scope: "project"` or `scope: "codebase"` to switch a server.' }
+  if (save === null) return place ? switchHere(call, place, server.enabled ?? true) : { ok: false, text: 'Give `scope: "project"` or `scope: "folder"` to switch a server.' }
   return isRefusal(save) ? save : afterSave(call, server, save)
 }
 
 export const updateMcpServerAgentTool: AgentTool<typeof updateFields> = {
   name: 'update_mcp_server',
-  description: 'Change one of the user\'s MCP servers in a scope: `project` (default: this session\'s), `codebase` (default: this session\'s), or `all_projects`. `server: null` removes the server of that scope. `{ enabled }` alone switches a server in a project or codebase. `{ move_to }` alone moves a server to another scope. `{ idle_stop }` alone sets when the host stops a command without use. `url` (+ `auth` or `header_names`) or `command` (+ `args`, `env_names`) adds or replaces the server of that scope. Give names only: the user enters values in a card.',
+  description: 'Change one of the user\'s MCP servers in a scope: `project` (default: this session\'s), `folder` (default: this session\'s), or `all_projects`. `server: null` removes the server of that scope. `{ enabled }` alone switches a server in a project or folder. `{ move_to }` alone moves a server to another scope. `{ idle_stop }` alone sets when the host stops a command without use. `url` (+ `auth` or `header_names`) or `command` (+ `args`, `env_names`) adds or replaces the server of that scope. Give names only: the user enters values in a card.',
   inputFields: updateFields,
   strictInput: true,
   requiresApproval: true,

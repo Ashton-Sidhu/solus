@@ -42,7 +42,7 @@ export function protectionLine(protection: VaultProtection): { text: string; isW
 
 /** The 1Password line. Not connected is an option, not an error. */
 export function onePasswordLine(state: VaultOnePasswordState): string {
-  if (state.status === "not-connected") return "Not connected. Connect a service account to link 1Password items.";
+  if (state.status === "not-connected") return "Link items, and their values stay in 1Password.";
   const how = state.mode === "service-account" ? "a service account" : "the 1Password app";
   const account = state.account ? ` · ${state.account}` : "";
   if (state.status === "connected") return `Connected with ${how}${account}`;

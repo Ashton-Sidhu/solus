@@ -5694,5 +5694,8 @@
   "ea366b83498f8308": "Poursuivi sur {host}",
   "e8793c5e9e2722da": "Resté ici",
   "f87dd16e3e3fc6a5": "1 autre fichier modifié reste ici.",
-  "34723660ad963456": "{count} autres fichiers modifiés restent ici."
+  "34723660ad963456": "{count} autres fichiers modifiés restent ici.",
+  "ec7b0cdfbad3781b": "Recherches récentes",
+  "864ca44018ff0359": "Effacer l'historique de recherche",
+  "023ea5007bca3f66": "Attendez la fin des modifications du brouillon avant d’enregistrer."
 }

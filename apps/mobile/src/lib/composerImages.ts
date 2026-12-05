@@ -22,8 +22,7 @@ import {
   isComposerAttachmentFileRetained,
   resolveOwnedComposerAttachmentFileUri,
 } from "./composerAttachmentFiles";
-import { imageMimeType } from "@t3tools/shared/image";
-import { imageMimeTypeFromBytes } from "@solus/contracts/media-types";
+import { imageMimeType, imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { videoMimeType } from "@t3tools/shared/video";
 import { fitComposerImage, renderPhoto } from "./composerImageFit";
 import { beginForegroundHandoff } from "./foreground-handoff";

@@ -22,7 +22,8 @@ import {
 } from '@solus/contracts/vault'
 import { isApiMode } from '../host/api-mode'
 import { machineKind } from '../host/machine-kind'
-import { cloudAccountOf, currentHostUser, isHostUserKey } from '../host/host-user'
+import { hostAccount } from '../host/host-account'
+import { cloudAccountOf, isHostUserKey } from '../host/host-user'
 import { createLogger } from '../logger'
 import { dataDir } from '../platform/paths'
 import { secretStore, type SecretStore } from '../platform/secrets'
@@ -60,8 +61,8 @@ export function isMachineOwner(personKey: string | null): boolean {
 export function credentialLocationOf(personKey: string | null): CredentialLocation {
   if (personKey === null) return isApiMode() ? { kind: 'none' } : { kind: 'host' }
   if (isMachineOwner(personKey)) {
-    const account = currentHostUser()?.account
-    return account ? { kind: 'account', accountId: account.accountId } : { kind: 'host' }
+    const accountId = hostAccount.accountId()
+    return accountId ? { kind: 'account', accountId } : { kind: 'host' }
   }
   const accountId = cloudAccountOf(personKey)
   return accountId ? { kind: 'account', accountId } : { kind: 'none' }

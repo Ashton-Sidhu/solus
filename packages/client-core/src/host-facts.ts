@@ -1,3 +1,4 @@
+import type { HostAccountState } from '@solus/contracts/host-account'
 import type { ConnectionsServerInfo } from '@solus/contracts/host-api'
 import { HostPolicies } from '@solus/contracts/host-policies'
 import type { HostLoad } from '@solus/contracts/host-resources'
@@ -33,6 +34,7 @@ export interface HostFactValues {
   tools: DetectedTools
   policy: HostPolicies
   load: HostLoad
+  account: HostAccountState
 }
 
 export type HostFactKey = keyof HostFactValues
@@ -83,6 +85,7 @@ export class HostFacts {
       source.events.subscribe('voice.modelStatusChanged', (status) => this.set('voiceModel', status)),
       source.events.subscribe('host.policyChanged', (policy) => this.set('policy', new HostPolicies(policy))),
       source.events.subscribe('host.loadChanged', (load) => this.set('load', load)),
+      source.events.subscribe('host.accountChanged', (account) => this.set('account', account)),
       source.events.subscribe('connection.memberWorkspaceReady', () => void this.refresh('serverInfo')),
     ]
   }
@@ -245,6 +248,8 @@ export class HostFacts {
           return { state: 'ready', value: await api.start() }
         case 'usage':
           return { state: 'ready', value: await this.readUsage(api, force) }
+        case 'account':
+          return { state: 'ready', value: await api.hostAccountGet() }
         case 'policy':
           return { state: 'ready', value: new HostPolicies(await api.hostPolicy()) }
         case 'load': {

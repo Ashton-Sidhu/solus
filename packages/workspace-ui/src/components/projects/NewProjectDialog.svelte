@@ -41,6 +41,7 @@
 
   const mark = $derived(codebaseMark({ name: name.trim() || "Project", badge }));
   const problem = $derived(newProjectProblem(name, folders));
+  const shownProblem = $derived(failure ?? (hasTriedCreate ? problem : null));
 
   function addFolder(serverId: string, scan: CodebaseFolderScan) {
     const installationId = codebasesStore.hosts.find((host) => host.serverId === serverId)?.installationId;
@@ -72,14 +73,13 @@
 
 <ProjectDialog title="New project" wide {onClose}>
   <div class="flex items-start gap-3">
-    <span class="mt-0.5 inline-flex size-9 shrink-0"><CodebaseBadge {mark} /></span>
+    <span class="inline-flex size-9 shrink-0"><CodebaseBadge {mark} /></span>
     <div class="flex min-w-0 flex-1 flex-col gap-2">
       <Input bind:value={name} autofocus class="h-9 text-workspace-chrome" placeholder="Project name" aria-label="Project name" maxlength={200} submitOn="enter" onSubmit={() => void create()} />
-      <Input bind:value={description} class="h-8 text-workspace-chrome" placeholder="Description (optional)" aria-label="Description" maxlength={2000} />
+      <Input bind:value={description} class="h-9 text-workspace-chrome" placeholder="Description (optional)" aria-label="Description" maxlength={2000} />
+      <CodebaseBadgeEditor name={name.trim() || "Project"} {badge} onChange={(next) => (badge = next)} />
     </div>
   </div>
-
-  <CodebaseBadgeEditor name={name.trim() || "Project"} {badge} onChange={(next) => (badge = next)} />
 
   <div class="flex flex-col gap-1">
     <h3 class="m-0 text-workspace-chrome font-semibold">Folders</h3>
@@ -126,19 +126,12 @@
   {/if}
 
   {#snippet footer()}
-    <div class="flex flex-col gap-3">
-      {#if failure}
-        <p class="m-0 text-chrome-dense text-destructive" role="alert">{failure}</p>
-      {:else if hasTriedCreate && problem}
-        <p class="m-0 text-chrome-dense text-destructive" role="alert">{problem}</p>
-      {/if}
-      <div class="flex items-center gap-3">
-        <p class="m-0 min-w-0 flex-1 text-chrome-dense text-muted-foreground">Add the shared setup after the project exists.</p>
-        <Button variant="ghost" size="sm" class="text-workspace-chrome pointer-coarse:min-h-11" onclick={onClose}>Cancel</Button>
-        <Button size="sm" class="text-workspace-chrome pointer-coarse:min-h-11" disabled={isCreating} onclick={() => void create()}>
-          {isCreating ? "Creating…" : "Create project"}
-        </Button>
-      </div>
+    <div class="flex items-center gap-3">
+      <p class="m-0 min-w-0 flex-1 truncate text-chrome-dense text-destructive" role="alert" title={shownProblem ?? undefined}>{shownProblem ?? ""}</p>
+      <Button variant="ghost" size="sm" class="text-workspace-chrome pointer-coarse:min-h-11" onclick={onClose}>Cancel</Button>
+      <Button size="sm" class="text-workspace-chrome pointer-coarse:min-h-11" disabled={isCreating} onclick={() => void create()}>
+        {isCreating ? "Creating…" : "Create project"}
+      </Button>
     </div>
   {/snippet}
 </ProjectDialog>

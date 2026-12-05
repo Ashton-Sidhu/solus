@@ -54,7 +54,8 @@ export interface AppBarConfirm {
 
 export interface AppBarSearch {
   readonly inputRef?: RefObject<TextInputInstance | null>;
-  readonly onSubmit?: (query: string) => void;
+  readonly onSubmit?: () => void;
+  readonly onClear?: () => void;
   readonly value: string;
   readonly onChangeText: (value: string) => void;
   readonly placeholder: string;

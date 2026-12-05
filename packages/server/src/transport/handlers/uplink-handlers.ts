@@ -1,6 +1,7 @@
 import { isOrganizationTicket } from '@solus/contracts/uplink'
 import type { HostSelfTest } from '@solus/contracts/host-connection'
 import type { HostRegistrationRequest, UplinkStatus } from '@solus/contracts/uplink'
+import { hostAccount } from '../../host/host-account'
 import type { HostRegistrar } from '../../host/host-registration'
 import type { SolusServer } from '../server'
 import { registerAndLink, type UplinkLinkManager } from '../uplink/link'
@@ -16,6 +17,7 @@ export interface UplinkHandlerDeps {
 
 export function registerUplinkHandlers(server: SolusServer, deps: UplinkHandlerDeps): void {
   server.register('uplinkStatus', () => deps.status())
+  server.register('hostAccountGet', () => hostAccount.current())
   server.register('hostSelfTest', () => deps.selfTest())
   server.register('uplinkRegister', async (args) => {
     const [request] = args

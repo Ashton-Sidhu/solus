@@ -1,7 +1,10 @@
+import { z } from 'zod'
+import { hostListingSchema } from '@solus/contracts/host-list'
 import { mergeRoutes, routeForUrl } from '@solus/contracts/host-routes'
 import type { DiscoveredServer, HostOperatingSystem } from '@solus/contracts/types'
+import { directoryHostSchema, directoryWorkspaceSchema } from '@solus/contracts/uplink'
 import type { AdvertisedHost } from '@solus/client-core/host-link'
-import { HostCatalog, type AnswerState, type HostDirectoryReader, type PairOutcome } from '@solus/client-core/host-catalog'
+import { HostCatalog, type AnswerState, type CachedHostCatalogSnapshot, type HostDirectoryReader, type PairOutcome } from '@solus/client-core/host-catalog'
 import { decodeCredentials, encodeCredentials, type HostCredential, type HostCredentialStorage } from '@solus/client-core/host-credentials'
 import type { HostListSource } from '@solus/client-core/host-list-source'
 import type { KnownHost } from '@solus/client-core/known-host'
@@ -13,7 +16,23 @@ import type { KeyValueStore, SecretStore } from '../../platform/ports'
 
 const CREDENTIALS_KEY = 'solus.mobile.hostCredentials'
 const RETIRED_HOSTS_KEY = 'solus.mobile.hosts.v1'
+const CATALOG_CACHE_KEY = 'solus.mobile.hostCatalogCache.v1'
 const tokenKey = (hostId: string) => `solus.mobile.hostToken.${hostId}`
+
+const cachedWorkspaceSchema = directoryWorkspaceSchema.extend({
+  directoryUrl: z.string(),
+})
+
+const cachedCatalogSchema = z.object({
+  scope: z.string(),
+  listings: z.array(hostListingSchema).nullable().optional(),
+  directory: z.object({
+    directoryUrl: z.string(),
+    hosts: z.array(directoryHostSchema),
+    workspaces: z.array(cachedWorkspaceSchema),
+    sessionCloudSync: z.boolean().optional(),
+  }).nullable().optional(),
+})
 
 export function keychainCredentials(storage: KeyValueStore, secrets: SecretStore): HostCredentialStorage {
   const readRecords = (): Map<string, HostCredential> => {
@@ -74,6 +93,7 @@ export class HostRegistry {
   readonly changes = new Listeners()
   private readonly removedListeners = new Set<HostRemovedListener>()
   private shownIds = new Set<string>()
+  private savedCatalogRaw: string | null = null
 
   constructor(private readonly storage: KeyValueStore, secrets: SecretStore, directory: () => HostDirectoryReader | null) {
     this.catalog = new HostCatalog({ credentials: keychainCredentials(storage, secrets), directory, clientOrigin: () => '' })
@@ -91,6 +111,39 @@ export class HostRegistry {
 
   load(): Promise<void> {
     return this.catalog.load()
+  }
+
+  restoreCached(scope: string): boolean {
+    const raw = this.storage.getItem(CATALOG_CACHE_KEY)
+    if (!raw) return false
+    try {
+      const decoded = cachedCatalogSchema.safeParse(JSON.parse(raw))
+      if (!decoded.success || decoded.data.scope !== scope) return false
+      this.savedCatalogRaw = raw
+      const snapshot: CachedHostCatalogSnapshot = {
+        listings: decoded.data.listings ?? null,
+        directory: decoded.data.directory ?? null,
+      }
+      this.catalog.seedCached(snapshot)
+      return true
+    } catch {
+      this.storage.removeItem(CATALOG_CACHE_KEY)
+      return false
+    }
+  }
+
+  clearCached(): void {
+    this.catalog.clearCached()
+  }
+
+  saveCached(scope: string): void {
+    if (this.catalog.listState() !== 'ready' && this.catalog.directoryState() !== 'ready') return
+    const snapshot = this.catalog.cachedSnapshot()
+    if (!snapshot.listings && !snapshot.directory) return
+    const payload = JSON.stringify({ scope, listings: snapshot.listings, directory: snapshot.directory })
+    if (payload === this.savedCatalogRaw) return
+    this.savedCatalogRaw = payload
+    this.storage.setItem(CATALOG_CACHE_KEY, payload)
   }
 
   hosts = (): readonly KnownHost[] => this.catalog.hosts()

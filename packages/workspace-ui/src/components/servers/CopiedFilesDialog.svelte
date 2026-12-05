@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { useScope } from "../../lib/keybindings/use-keybinding.svelte";
   import { Dialog } from "bits-ui";
   import { X } from "@lucide/svelte";
@@ -28,7 +29,7 @@
   });
   $effect(() => {
     if (!open || !codebaseId) return;
-    return codebasesStore.watchMembers(codebaseId);
+    return untrack(() => codebasesStore.watchMembers(codebaseId));
   });
   const repositories = $derived(copiedFilesRepositories(codebaseId ? codebasesStore.membersOf(codebaseId) : [], serverId, cwd));
   const isCodebase = $derived(repositories.length > 1);

@@ -63,16 +63,36 @@ export type VaultProtection = 'app' | 'keychain' | 'libsecret' | 'file'
 
 export type OnePasswordMode = 'service-account' | 'desktop'
 
+export const ONE_PASSWORD_SERVICE_ACCOUNT_URL = 'https://my.1password.com/developer-tools/infrastructure-secrets/serviceaccount/'
+
+export function isOnePasswordServiceAccountToken(text: string): boolean {
+  return /^ops_\S{20,}$/.test(text.trim())
+}
+
 export type VaultOnePasswordState =
   | { status: 'not-connected' }
   | { status: 'connected'; mode: OnePasswordMode; account: string | null }
   /** Connected before, but 1Password does not answer now; `reason` is for the person. */
   | { status: 'unreachable'; mode: OnePasswordMode; account: string | null; reason: string }
 
+export interface OnePasswordAppAccount {
+  id: string
+  address: string
+  email: string
+}
+
+export interface OnePasswordApp {
+  installed: boolean
+  accounts: OnePasswordAppAccount[]
+}
+
+export const ONE_PASSWORD_DOWNLOAD_URL = 'https://1password.com/downloads/'
+
 export interface VaultState {
   items: VaultItem[]
   protection: VaultProtection
   onePassword: VaultOnePasswordState
+  onePasswordApp: OnePasswordApp | null
 }
 
 /**

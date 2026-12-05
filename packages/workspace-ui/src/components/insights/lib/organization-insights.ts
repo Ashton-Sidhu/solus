@@ -2,6 +2,7 @@ import type { MetricsTurnSortField } from '@solus/contracts/observability-types'
 import type { OrganizationInsightsSummary } from '@solus/contracts/organization-insights'
 import type { AccountResponse } from '@solus/contracts/uplink'
 import { DAY } from '../../../lib/duration'
+import type { HostRow } from '../../servers/lib/host-row'
 import { shortId } from './format'
 import type { TimeRange } from './time-range'
 import { turnHostChoices, type TurnHostChoice } from './turn-hosts'
@@ -36,10 +37,13 @@ export const ORGANIZATION_SORT_FIELDS = {
   user: 'user',
 } as const satisfies Record<TurnSortKey, MetricsTurnSortField>
 
-export function organizationHostChoices(summary: OrganizationInsightsSummary | null): TurnHostChoice[] {
+export function organizationHostChoices(
+  summary: OrganizationInsightsSummary | null,
+  rowOf: (hostId: string | null, label: string) => HostRow,
+): TurnHostChoice[] {
   return turnHostChoices(
     (summary?.hosts ?? []).map((host) => ({ hostId: host.id, hostname: host.label, count: host.count })),
-    (host) => host.hostname ?? (host.hostId ? shortId(host.hostId) : 'Unknown host'),
+    (host) => rowOf(host.hostId, host.hostname ?? (host.hostId ? shortId(host.hostId) : 'Unknown host')),
   )
 }
 

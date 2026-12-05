@@ -20,14 +20,16 @@ type PreferencesUpdate =
 
 export function createMobilePreferencesState(
   runtime: Atom.AtomRuntime<MobilePreferences.MobilePreferencesStore>,
+  options?: { readonly initialPreferences?: MobilePreferences.Preferences | null },
 ) {
+  const initialPreferences = options?.initialPreferences ?? null;
   const storedPreferencesAtom = runtime
     .atom(
       MobilePreferences.MobilePreferencesStore.pipe(
         Effect.flatMap((store) => store.load),
         Effect.catch((error) =>
           Effect.logWarning("Could not load mobile preferences.", error).pipe(
-            Effect.as<MobilePreferences.Preferences>({}),
+            Effect.as<MobilePreferences.Preferences>(initialPreferences ?? {}),
           ),
         ),
       ),
@@ -48,6 +50,13 @@ export function createMobilePreferencesState(
     const stored = get(storedPreferencesAtom);
     const confirmed = get(confirmedPreferencesAtom);
     const optimistic = get(optimisticPatchAtom);
+    if (initialPreferences !== null && AsyncResult.isInitial(stored)) {
+      return AsyncResult.success<MobilePreferences.Preferences>({
+        ...initialPreferences,
+        ...confirmed,
+        ...optimistic.values,
+      });
+    }
     return AsyncResult.map(stored, (preferences) => ({
       ...preferences,
       ...confirmed,
@@ -116,7 +125,9 @@ export function createMobilePreferencesState(
 }
 
 const mobilePreferencesRuntime = Atom.runtime(Runtime.layer);
-const mobilePreferencesState = createMobilePreferencesState(mobilePreferencesRuntime);
+const mobilePreferencesState = createMobilePreferencesState(mobilePreferencesRuntime, {
+  initialPreferences: MobilePreferences.loadPreferencesSync(),
+});
 
 export const mobilePreferencesAtom = mobilePreferencesState.preferencesAtom;
 export const saveMobilePreferences = mobilePreferencesState.savePreferences;

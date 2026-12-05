@@ -1,198 +1,179 @@
 import { z } from 'zod'
-import type { ProjectConfig, ProjectEntry } from '@solus/contracts/types'
-import { codebaseNamingSchema, type Codebase } from '@solus/contracts/codebases'
-import { worktreeBranchNamingSchema } from '@solus/contracts/worktree-branch-naming'
-import { isInsideHostPath } from '@solus/contracts/host-path'
-import { codebasesHolding, isContainerRoot } from '@solus/client-core/codebases'
-import { getInstallationId } from '../../../admission/auth'
-import { workspaceToolContext } from '../../../data/workspace/tool-context'
-import { resolveHomePath } from '../../../platform/paths'
-import type { AgentTool, AgentToolContext } from './agent-tool'
+import type { CodebaseRoot } from '@solus/contracts/codebases'
+import type { ProjectConfig } from '@solus/contracts/types'
+import { nextUpdatedAt } from '@solus/client-core/codebases'
+import type { AgentTool } from './agent-tool'
 import { asPerson, type PersonCall } from './person-rpc'
-import { findSession } from './session-tools'
+import {
+  canEdit,
+  hereText,
+  isOnYourHosts,
+  projectNamed,
+  readCatalog,
+  rootsHere,
+  sameRepository,
+  sharingOf,
+  type CatalogProject,
+  type ProjectCatalog,
+} from './project-catalog'
 
 
 const LIST_MAX = 200
-const SESSION_SAMPLE = 20
+const SCOPES = ['yours', 'team', 'all'] as const
 
-async function codebasesOf(call: PersonCall): Promise<Codebase[]> {
-  return call('codebaseList').catch(() => [])
-}
-
-async function visibleProjects(call: PersonCall): Promise<ProjectEntry[]> {
-  const [projects, codebases] = await Promise.all([call('listProjects'), codebasesOf(call)])
-  const installationId = getInstallationId()
-  return projects.filter((project) => !isContainerRoot(codebases, { installationId, path: project.path }))
-}
-
-function projectHolding(projects: readonly ProjectEntry[], folder: string): ProjectEntry | null {
-  return projects
-    .filter((project) => isInsideHostPath(project.path, folder))
-    .sort((a, b) => b.path.length - a.path.length)[0] ?? null
-}
-
-export async function personProjectHolding(toolName: string, folder: string, context: AgentToolContext): Promise<ProjectEntry | null> {
-  return projectHolding(await personProjects(toolName, context), folder)
-}
-
-export async function personProjects(toolName: string, context: AgentToolContext): Promise<ProjectEntry[]> {
-  let found: ProjectEntry[] = []
-  const result = await asPerson(toolName, context, async (call) => {
-    found = await visibleProjects(call)
-    return { ok: true, text: '' }
-  })
-  if (!result.ok) throw new Error(result.text)
-  return found
-}
-
-export async function folderOf(path: string | undefined, context: AgentToolContext): Promise<string> {
-  if (path?.trim()) return resolveHomePath(path.trim())
-  const sessionId = context.sessionId()
-  const projectPath = sessionId ? (await findSession(sessionId))?.projectPath : undefined
-  return resolveHomePath(projectPath || context.cwd)
-}
+export const projectField = z.string().trim().min(1).optional().describe('A project id or name, from list_projects. Defaults to the project of this session.')
 
 interface ProjectRow {
-  path: string
+  id: string
   name: string
-  repository: string | null
-  lastUsedAt: string
+  folders: string[]
+  onThisHost: string
+  sharedWith: string
+  canEdit: boolean
+  inYourPicker: boolean
 }
 
-interface ProjectPage {
-  projects: ProjectRow[]
-  nextCursor?: string
+function folderNames(project: CatalogProject): string[] {
+  const names = [
+    ...project.repositories.map((repository) => repository.name),
+    ...(project.codebase?.roots ?? []).filter((root) => !project.repositories.some((repository) => root.repositoryKey && sameRepository(repository.repositoryKey, root.repositoryKey))).map((root) => root.name),
+  ]
+  if (project.folder && names.length === 0) names.push(project.folder.folderName)
+  return [...new Set(names.filter(Boolean))]
 }
 
-function projectRow(project: ProjectEntry): ProjectRow {
-  return { path: project.path, name: project.folderName, repository: project.repositoryKey, lastUsedAt: project.lastUsedAt }
+function projectRow(catalog: ProjectCatalog, project: CatalogProject): ProjectRow {
+  return {
+    id: project.id,
+    name: project.name,
+    folders: folderNames(project),
+    onThisHost: hereText(project, catalog.installationId),
+    ...sharingOf(project, catalog.teams),
+    inYourPicker: isOnYourHosts(project) || catalog.pinnedIds.includes(project.id),
+  }
 }
 
-const pathField = z.string().trim().min(1).optional().describe('A project folder on this host, or a folder inside one. Defaults to the project of this session.')
+function inScope(catalog: ProjectCatalog, scope: (typeof SCOPES)[number]): CatalogProject[] {
+  if (scope === 'all') return catalog.projects
+  if (scope === 'team') {
+    const memberTeamIds = new Set(catalog.teams.filter((team) => team.isMember).map((team) => team.id))
+    return catalog.projects.filter((project) => project.shared?.visibility === 'team' && !!project.shared.teamId && memberTeamIds.has(project.shared.teamId))
+  }
+  return catalog.projects.filter((project) => isOnYourHosts(project) || catalog.pinnedIds.includes(project.id))
+}
+
+function matches(project: CatalogProject, query: string): boolean {
+  const text = [project.name, project.description, ...folderNames(project), ...project.repositories.map((repository) => repository.repositoryKey)].join(' ').toLowerCase()
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((word) => text.includes(word))
+}
 
 
 const listFields = {
+  scope: z.enum(SCOPES).optional().describe('`yours` (default): the projects in your project picker, which are the projects on your hosts and the shared projects you added. `team`: the projects of your teams. `all`: every project you can see.'),
+  query: z.string().trim().min(1).max(200).optional().describe('Words to find in the name, description, folders, or repositories.'),
   limit: z.number().int().min(1).max(LIST_MAX).optional().describe(`Max projects, 1 to ${LIST_MAX}. Defaults to 50.`),
   cursor: z.string().regex(/^\d+$/).optional().describe('nextCursor from the last page.'),
 }
 
 export const listProjectsAgentTool: AgentTool<typeof listFields> = {
   name: 'list_projects',
-  description: 'List the projects on this host, most recently used first. Page with cursor. A folder that holds repositories is a codebase: list_codebases.',
+  description: 'List projects, as the Projects page does. A project is one or more folders and repositories with a shared setup. It is only yours, or shared with a team or the organization. Each row has its id, folders, state on this host, and sharing.',
   inputFields: listFields,
   strictInput: true,
   requiresApproval: false,
   execute: (input, context) => asPerson('list_projects', context, async (call) => {
-    const projects = await visibleProjects(call)
+    const catalog = await readCatalog(call, context)
+    const found = inScope(catalog, input.scope ?? 'yours').filter((project) => !input.query || matches(project, input.query))
     const start = Number(input.cursor ?? 0)
     const end = start + (input.limit ?? 50)
-    const page: ProjectPage = { projects: projects.slice(start, end).map(projectRow) }
-    if (end < projects.length) page.nextCursor = String(end)
+    const page: ProjectPage = { projects: found.slice(start, end).map((project) => projectRow(catalog, project)) }
+    if (end < found.length) page.nextCursor = String(end)
+    if (catalog.sharedProblem) page.note = catalog.sharedProblem
     return { ok: true, text: JSON.stringify(page), format: 'json' }
   }),
 }
 
 
-const readFields = { path: pathField }
+interface ProjectPage {
+  projects: ProjectRow[]
+  nextCursor?: string
+  note?: string
+}
+
+interface FolderView {
+  path: string
+  host: string
+  repository: string | null
+  container?: true
+  settings?: ProjectConfig
+}
+
+async function folderViews(call: PersonCall, catalog: ProjectCatalog, project: CatalogProject): Promise<FolderView[]> {
+  const roots: CodebaseRoot[] = project.folder ? rootsHere(project, catalog.installationId) : project.codebase?.roots ?? []
+  return Promise.all(roots.map(async (root) => {
+    const isHere = root.installationId === catalog.installationId
+    const view: FolderView = { path: root.path, host: isHere ? 'this host' : root.installationId, repository: root.repositoryKey ?? null }
+    if (root.container) view.container = true
+    if (isHere) view.settings = await call('projectConfigLoad', root.path).catch(() => null) ?? { version: 1 }
+    return view
+  }))
+}
+
+const readFields = { project: projectField }
 
 export const readProjectAgentTool: AgentTool<typeof readFields> = {
   name: 'read_project',
-  description: 'Read one project (default: this session\'s): folder, repository, .solus/config.json settings, and its codebases.',
+  description: 'Read one project (default: this session\'s): description, repositories, folders by host with the .solus/config.json settings of each folder on this host, the repositories found in its folders, the shared setup (instructions, setup script, MCP servers, issue boards), and sharing.',
   inputFields: readFields,
   strictInput: true,
   requiresApproval: false,
   execute: (input, context) => asPerson('read_project', context, async (call) => {
-    const folder = await folderOf(input.path, context)
-    const project = projectHolding(await visibleProjects(call), folder)
-    if (!project) return { ok: false, text: `No project of this host holds ${folder}. Use list_projects.` }
-    const [settings, codebases] = await Promise.all([call('projectConfigLoad', project.path), codebasesOf(call)])
-    const holders = codebasesHolding(codebases, { installationId: getInstallationId(), path: project.path })
+    const catalog = await readCatalog(call, context)
+    const project = await projectNamed(catalog, input.project, context)
+    const rootKeysHere = rootsHere(project, catalog.installationId).flatMap((root) => root.repositoryKey ?? [])
+    const hasRootHere = rootsHere(project, catalog.installationId).length > 0
+    const members = project.codebase && hasRootHere ? (await call('codebaseMembers', project.codebase.id).catch(() => null))?.members ?? [] : []
     return { ok: true, format: 'json', text: JSON.stringify({
-      ...projectRow(project),
-      addedAt: project.addedAt,
-      settings: settings ?? { version: 1 },
-      codebases: holders.map((codebase) => ({ id: codebase.id, name: codebase.name })),
+      ...projectRow(catalog, project),
+      description: project.description,
+      createdBy: project.shared?.createdByName ?? null,
+      repositories: project.repositories.map((repository) => ({
+        repository: repository.repositoryKey,
+        name: repository.name,
+        defaultBranch: repository.defaultBranch,
+        onThisHost: rootKeysHere.some((key) => sameRepository(key, repository.repositoryKey)),
+      })),
+      folders: await folderViews(call, catalog, project),
+      foundInFolders: members.filter((member) => member.discovered).map((member) => ({ path: member.path, name: member.name, state: member.state, repository: member.repositoryKey })),
+      setup: project.setup,
     }) }
   }),
 }
 
 
-const clears = 'null removes the setting.'
-const updateFields = {
-  path: pathField,
-  task_done_on_merge: z.boolean().nullable().optional().describe(`Move a task to done when its linked pull request merges. ${clears}`),
-  worktree_branch_naming: worktreeBranchNamingSchema.nullable().optional().describe(`Overrides the host's worktree branch naming. ${clears}`),
-  codebase_naming: codebaseNamingSchema.nullable().optional().describe(`How Solus names a codebase that it makes from this project and a second one. ${clears}`),
-  server_urls: z.array(z.string()).nullable().optional().describe(`Local preview addresses (http://localhost:...). Replaces the list. ${clears}`),
-  ignore_repositories: z.array(z.string().min(1)).nullable().optional().describe(`Repositories inside this folder that a codebase does not cover, relative to the folder. Replaces the list. ${clears}`),
-  worktree_layout: z.object({ create: z.string().trim().min(1), remove: z.string().trim().min(1).optional() }).nullable().optional()
-    .describe(`Shell commands that make and remove the task folder of a session in this folder. ${clears}`),
-}
-type SettingKey = Exclude<keyof ProjectConfig, 'version'>
+const deleteFields = { project: z.string().trim().min(1).describe('A project id or name, from list_projects.') }
 
-function applySetting<K extends SettingKey>(config: ProjectConfig, key: K, value: ProjectConfig[K] | null | undefined): boolean {
-  if (value === undefined) return false
-  if (value === null) delete config[key]
-  else config[key] = value
-  return true
-}
-
-export const updateProjectAgentTool: AgentTool<typeof updateFields> = {
-  name: 'update_project',
-  description: 'Change a project\'s .solus/config.json settings (default: this session\'s project). Omitted fields keep their value; null removes one. The change shows in Git.',
-  inputFields: updateFields,
-  strictInput: true,
-  requiresApproval: true,
-  execute: (input, context) => asPerson('update_project', context, async (call) => {
-    const folder = await folderOf(input.path, context)
-    const project = projectHolding(await visibleProjects(call), folder)
-    if (!project) return { ok: false, text: `No project of this host holds ${folder}. Use list_projects.` }
-    const next: ProjectConfig = { ...await call('projectConfigLoad', project.path) ?? { version: 1 } }
-    const named = [
-      applySetting(next, 'taskDoneOnMerge', input.task_done_on_merge),
-      applySetting(next, 'worktreeBranchNaming', input.worktree_branch_naming),
-      applySetting(next, 'codebaseNaming', input.codebase_naming),
-      applySetting(next, 'serverUrls', input.server_urls),
-      applySetting(next, 'ignoreRepositories', input.ignore_repositories),
-      applySetting(next, 'worktreeLayout', input.worktree_layout),
-    ]
-    if (!named.includes(true)) return { ok: false, text: 'Give at least one setting to change.' }
-    const settings = await call('projectConfigSave', project.path, next)
-    return { ok: true, text: JSON.stringify({ path: project.path, settings }), format: 'json' }
-  }),
-}
-
-
-const deleteFields = {
-  path: z.string().trim().min(1).describe('The project folder on this host, as list_projects gives it.'),
-  force: z.boolean().optional().describe('Required when sessions work in the project. The sessions stay.'),
-}
-
-async function sessionsInProject(projectPath: string, callerSessionId: string | undefined): Promise<number> {
-  const { operations, context } = await workspaceToolContext(callerSessionId)
-  const page = await operations.listSessions(context, { scope: 'all', projectPath, includeWorktrees: 'true', limit: SESSION_SAMPLE })
-  return page.items.length
+async function deleteCodebase(call: PersonCall, project: CatalogProject): Promise<void> {
+  const current = project.codebase
+  if (!current) return
+  const deletedAt = nextUpdatedAt(current, Date.now())
+  const kept = await call('codebaseSave', { ...current, updatedAt: deletedAt, deletedAt })
+  if (kept.deletedAt === null) throw new Error('A newer copy of this project came from a different host. Read it again with read_project, then try again.')
 }
 
 export const deleteProjectAgentTool: AgentTool<typeof deleteFields> = {
   name: 'delete_project',
-  description: 'Remove a project from this host\'s list. Its folder, sessions, and tasks stay. Needs force: true when it has sessions.',
+  description: 'Delete a project. A shared project is deleted for everyone, and only a person who can edit it can delete it. The folders on disk and the sessions stay.',
   inputFields: deleteFields,
   strictInput: true,
   requiresApproval: true,
   execute: (input, context) => asPerson('delete_project', context, async (call) => {
-    const folder = resolveHomePath(input.path)
-    const project = projectHolding(await visibleProjects(call), folder)
-    if (!project) return { ok: false, text: `No project of this host holds ${folder}. Use list_projects.` }
-    if (project.path !== folder) return { ok: false, text: `${folder} is inside the project ${project.path}. Give the project folder as path.` }
-    if (!input.force) {
-      const sessions = await sessionsInProject(project.path, context.sessionId())
-      if (sessions > 0) {
-        const count = sessions >= SESSION_SAMPLE ? `${SESSION_SAMPLE} or more sessions` : `${sessions} session${sessions === 1 ? '' : 's'}`
-        return { ok: false, text: `${count} work in ${project.path}. The sessions stay after the delete. To remove the project, call again with force: true.` }
-      }
-    }
-    await call('untrackProject', project.path)
-    return { ok: true, text: JSON.stringify({ path: project.path, deleted: true, folderKept: true }), format: 'json' }
+    const catalog = await readCatalog(call, context)
+    const project = await projectNamed(catalog, input.project, context)
+    if (!canEdit(project)) return { ok: false, text: project.shared ? 'You cannot delete this project. Its creator, its team, and the organization owners and admins can delete it.' : 'Solus cannot read this shared project now. Try again later.' }
+    if (project.folder) await call('untrackProject', project.folder.path)
+    if (project.shared && catalog.organizationId) await call('sharedProjectDelete', catalog.organizationId, project.shared.id)
+    await deleteCodebase(call, project)
+    return { ok: true, text: JSON.stringify({ id: project.id, deleted: true, foldersKept: true }), format: 'json' }
   }),
 }

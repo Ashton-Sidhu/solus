@@ -54,6 +54,8 @@ export interface HostConnectionsDeps {
   healthNonce?: () => string
   setTimeoutFn?: typeof setTimeout
   clearTimeoutFn?: typeof clearTimeout
+  isCredentialsReady?: () => boolean
+  credentialsReady?: () => Promise<void>
 }
 
 export class HostConnection {
@@ -64,6 +66,7 @@ export class HostConnection {
   readonly supervisor: HostSupervisor
   readonly facts: HostFacts
   hostVersion: string | null = null
+  isDisposed = false
   private readonly resetListeners = new Set<() => void>()
   private readonly acceptedListeners = new Set<() => void>()
   private readonly stopReset: () => void
@@ -114,6 +117,7 @@ export class HostConnection {
   }
 
   dispose(): void {
+    this.isDisposed = true
     this.stopReset()
     this.resetListeners.clear()
     this.acceptedListeners.clear()
@@ -240,7 +244,13 @@ export class HostConnections {
     })
     created.pairings.subscribe(() => this.notifyPairings())
     this.connections.set(host.id, created)
-    link.start()
+    if (this.deps.isCredentialsReady && !this.deps.isCredentialsReady() && this.deps.credentialsReady) {
+      void this.deps.credentialsReady().then(() => {
+        if (!created.isDisposed && this.connections.get(host.id) === created) link.start()
+      })
+    } else {
+      link.start()
+    }
     return created
   }
 

@@ -1,4 +1,4 @@
-import type { AgentUsageLimits } from '@solus/contracts/types'
+import type { AgentId, AgentUsageLimits } from '@solus/contracts/types'
 import type { ProviderInstance } from '@solus/contracts/provider-instances'
 import type { Seat } from '@solus/contracts/seats'
 import type { SessionRuntime } from '../../execution/session-runtime'
@@ -35,6 +35,41 @@ interface SeatRead {
   lastRequestAt: number
   snapshots: AgentUsageLimits[]
   pending: Promise<AgentUsageLimits[]> | null
+  progress: () => AgentUsageLimits[]
+}
+
+function usageKey(limits: Pick<AgentUsageLimits, 'provider' | 'instanceId'>): string {
+  return limits.instanceId ?? limits.provider
+}
+
+function readingPlaceholder(provider: AgentId, instance: ProviderInstance | undefined): AgentUsageLimits {
+  const placeholder: AgentUsageLimits = {
+    provider,
+    fiveHour: null,
+    weekly: null,
+    planType: null,
+    fetchedAt: 0,
+    stale: false,
+    reading: true,
+  }
+  if (instance) {
+    placeholder.instanceId = instance.id
+    placeholder.instanceLabel = instance.displayName
+  }
+  return placeholder
+}
+
+function markReading(snapshots: readonly AgentUsageLimits[], reading: ReadonlyMap<string, AgentUsageLimits>): AgentUsageLimits[] {
+  const present = new Set<string>()
+  const marked = snapshots.map((snapshot) => {
+    const key = usageKey(snapshot)
+    present.add(key)
+    return reading.has(key) ? { ...snapshot, reading: true } : snapshot
+  })
+  for (const [key, placeholder] of reading) {
+    if (!present.has(key)) marked.push(placeholder)
+  }
+  return marked
 }
 
 function hasInstanceRuntimeOverrides(instance: ProviderInstance): boolean {
@@ -89,8 +124,6 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
     const key = seatKey(seat)
     const cached = reads.get(key)
     if (cached?.pending) return cached.pending
-    const entry: SeatRead = { seat, at: cached?.at ?? 0, lastRequestAt: cached?.lastRequestAt ?? Date.now(), snapshots: cached?.snapshots ?? [], pending: null }
-    reads.set(key, entry)
     const capableAgents = deps.sessionRuntime.history.usageCapableAgents()
     const instances = configuredInstances()
     const extraInstances = instances.filter(
@@ -100,6 +133,32 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
         (instance.provider === 'claude-code' || instance.provider === 'codex') &&
         capableAgents.includes(instance.provider),
     )
+
+    const reading = new Map<string, AgentUsageLimits>()
+    for (const agentId of capableAgents) {
+      const builtIn = instances.find((instance) => instance.id === agentId)
+      if (builtIn && !builtIn.enabled) continue
+      reading.set(agentId, readingPlaceholder(agentId, builtIn))
+    }
+    for (const instance of extraInstances) reading.set(instance.id, readingPlaceholder(instance.provider, instance))
+
+    const values = new Map((cached?.snapshots ?? []).map((snapshot) => [usageKey(snapshot), snapshot]))
+    const progress = (): AgentUsageLimits[] => {
+      if (!isHostLogin) return markReading([...values.values()], reading)
+      const extras = [...values.values()].filter((snapshot) => usageKey(snapshot) !== snapshot.provider)
+      return markReading([...store.snapshot(), ...extras], reading)
+    }
+
+    const entry: SeatRead = { seat, at: cached?.at ?? 0, lastRequestAt: cached?.lastRequestAt ?? Date.now(), snapshots: cached?.snapshots ?? [], pending: null, progress }
+    reads.set(key, entry)
+
+    const settle = (readKey: string, result: AgentUsageLimits | null): void => {
+      if (reads.get(key) !== entry) return
+      reading.delete(readKey)
+      if (result) values.set(readKey, result)
+      else values.delete(readKey)
+      if (reading.size > 0) publish(seat, progress())
+    }
 
     const recordPrimaryResult = (agentId: Parameters<SessionRuntime['history']['readUsageLimits']>[0], labeled: AgentUsageLimits | null): void => {
       if (isHostLogin) {
@@ -155,9 +214,12 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
       }
     }
 
-    const primaryTask = Promise.all(capableAgents.map(readPrimaryAgent))
+    const primaryTask = Promise.all(capableAgents.map((agentId) => readPrimaryAgent(agentId).then((result) => {
+      settle(agentId, result)
+      return result
+    })))
 
-    const extraTask = Promise.all(extraInstances.map(async (instance): Promise<AgentUsageLimits | null> => {
+    const readExtraInstance = async (instance: ProviderInstance): Promise<AgentUsageLimits | null> => {
       const turnSeat = await turnSeatFor(seat, instance.provider)
       if (turnSeat === null && !instance.homePath) return null
       try {
@@ -196,7 +258,12 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
           stale: true,
         }
       }
-    }))
+    }
+
+    const extraTask = Promise.all(extraInstances.map((instance) => readExtraInstance(instance).then((result) => {
+      settle(instance.id, result)
+      return result
+    })))
 
     const pending = Promise.all([primaryTask, extraTask]).then(([primaryResults, extraResults]) => {
       const latest = reads.get(key)
@@ -259,15 +326,10 @@ export function registerUsageHandlers(server: SolusServer, deps: UsageHandlerDep
       schedule()
       return readSeat(seat).catch(() => current)
     }
-    if (!cached || Date.now() - cached.at >= REFRESH_MS) {
-      const pending = readSeat(seat).catch(() => current)
-      if (current.length === 0) {
-        schedule()
-        return pending
-      }
-    }
+    if (!cached || Date.now() - cached.at >= REFRESH_MS) void readSeat(seat).catch(() => current)
     schedule()
-    return current
+    const read = reads.get(seatKey(seat))
+    return read?.pending ? read.progress() : current
   }
 
   server.register('usageLimits', async (args, ctx) => answer(seatFor(ctx.actor), args[0]?.force === true))

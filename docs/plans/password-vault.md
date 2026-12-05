@@ -112,6 +112,33 @@ Rules for the new backends:
 | Service account | The person pastes a service account token on the Vault page. It is kept in `secretStore()` as the entry `onepassword`, which holds the mode and the token (or, for desktop sign-in, the account name). The host calls `createClient({ auth: token, integrationName: 'Solus', integrationVersion })`. | Every host, every client, and unattended runs |
 | Desktop app sign-in | The host calls `createClient({ auth: new DesktopAuth(accountName), … })`. The person must turn on the SDK integration option in the 1Password app. | Only where the 1Password app runs on the host and the person sits at it. On a remote host the prompt shows on a machine that the person cannot reach, so the read fails, and the Vault page says why. |
 
+Connecting has no dialog. The 1Password card on the Vault page (and the
+1Password row of an empty vault) opens a short form in place, and the host
+chooses the method:
+
+- **At the host, with the 1Password app installed.** The host finds the app's SDK
+  library (the paths that the SDK looks in) and lists the app's accounts with
+  `op account list --format=json` when the `op` command is on its path. The
+  vault list gives them as `onePasswordApp` only to a client at the host
+  (`principal.via === 'local'`), and only while 1Password is not connected. The
+  account list is kept for 5 minutes. With one account, "Connect with 1Password" signs
+  in at once, and 1Password asks the person to approve. With more accounts, the
+  person picks one. With no `op`, the person types the account name. "Use a
+  service account token" is a link under the form.
+- **At the host, with no 1Password app.** The vault list says so
+  (`onePasswordApp.installed` is false). The form first offers the app: "Get
+  1Password" opens the download page, and "I installed it" looks again. The
+  host checks for the app at each vault list; it keeps only the account list
+  for 5 minutes. "Use a service account token" is a link under the form.
+- **Anywhere else.** The form takes a service account token. A pasted `ops_…`
+  token connects with no other step. A link opens the 1Password page that makes
+  a service account. On the phone, "Paste token" reads the clipboard and
+  connects.
+- **Connect again.** For a desktop sign-in that stopped answering, "Connect
+  again" signs in again with the same account, at once.
+
+Escape closes the form. An error shows in the form.
+
 Facts about the SDK (checked in `@1password/sdk` 0.6.0, the `latest` and
 `stable` tag on 2026-12-05):
 
@@ -330,6 +357,35 @@ States to show:
 - An item that apps use.
 - Key protection: file only.
 - The host is offline.
+- No item matches the search or the filter.
+
+The item list on desktop and web is made for a vault of hundreds of items:
+
+- A search field (`/` puts the cursor in it) finds an item by its name, its
+  field names, or the apps and app secrets that use it. The matching part of the
+  name is bold.
+- Filter chips show a count for each filter: All, Saved, 1Password, Used by
+  apps, and Always allowed. The counts follow the search.
+- One flat list, with no letter headers. It sorts by name, or by the last change
+  (`updatedAt`). The host does not record when an item was last used, so the
+  list has no "last used" column.
+- Each row has a checkbox, as the task and pull request lists do (`ListSelection`,
+  `ListBulkBar`). `x` selects the row, Shift-click selects a range, `⌘A` selects
+  all shown items, and Escape clears the selection.
+- The bulk bar has "Always allow", "Ask each time", and "Delete". A bulk delete
+  keeps the items that apps use, and says so. Deleting a linked item removes the
+  link only; the item stays in 1Password.
+- A click on a row opens the item in a side sheet: its fields with reveal and
+  copy, "Always allow agents", the apps that use it and the secret each one
+  gets, and Edit (Rename for a linked item) and Delete. Delete is off while an
+  app uses the item, and the sheet names the apps.
+- Above the list, two cards show where the values are: the key protection of
+  the host, and the 1Password connection with its count of linked items. The
+  1Password card has Connect (the form in §5.1 opens in the card), or Link
+  item with Import items and Disconnect in its menu.
+- An empty vault shows how an agent uses an item, then three ways to start: add
+  an item, connect 1Password (or link an item when it is connected), and import
+  a CSV file.
 
 ## 11. Steps
 

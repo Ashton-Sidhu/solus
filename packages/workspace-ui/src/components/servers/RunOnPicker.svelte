@@ -8,11 +8,10 @@
   } from "@lucide/svelte";
   import { mergeProps } from "bits-ui";
   import { LOCAL_SERVER_ID } from "@solus/client-core/known-host";
-  import type { HostOperatingSystem, RunConfig } from "@solus/contracts/types";
+  import type { RunConfig } from "@solus/contracts/types";
   import {
     getClientShellContext,
     getWorkspaceContext,
-    hostAffinityGlyph,
     hosts,
     projectsStore,
   } from "../../contexts";
@@ -31,16 +30,12 @@
     runHasProject,
     runOnHostAction,
     runOnHostLocation,
-    hostOrganizationMarks,
     type RunOnHostAction,
   } from "./lib/run-on-hosts";
-  import {
-    canRunOnHost,
-    hostIsCloud,
-    isCloudHost,
-    managedHostStateLabel,
-  } from "./lib/managed-host";
+  import { canRunOnHost, hostIsCloud } from "./lib/managed-host";
+  import { hostRowOf, type HostRow } from "./lib/host-row";
   import HostOperatingSystemIcon from "./HostOperatingSystemIcon.svelte";
+  import HostRowContent from "./HostRowContent.svelte";
   import MarkdownAlert from "../ui/MarkdownAlert.svelte";
   import { continueHostList, pickContinueHost, type ContinueHostRow } from "./lib/continue-on-host-picker";
   import { codebaseOf, pendingClone, projectHome, projectRoot, refusesCodebase, runHost, checkoutHost, homeHost, runDirectoryName, checkoutRoot } from "../../contexts/workspace/run-location";
@@ -289,40 +284,13 @@
   }
 </script>
 
-{#snippet hostRow(row: { label: string; os?: HostOperatingSystem; cloud?: boolean; affinity?: ReturnType<typeof hostAffinityGlyph>; marks: ReturnType<typeof hostOrganizationMarks>; reason?: string | null; isCurrent: boolean; disabled: boolean }, select: () => void)}
+{#snippet hostRow(row: HostRow & { isCurrent: boolean; disabled: boolean }, select: () => void)}
   <DropdownMenu.Item
     data-menu-current={row.isCurrent ? "" : undefined}
     disabled={row.disabled}
     onSelect={select}
   >
-    {#if row.affinity}
-      {@const HostIcon = row.affinity.icon}
-      <HostIcon size={14} class="shrink-0 {row.affinity.className}" />
-    {:else if row.os || row.cloud}
-      <HostOperatingSystemIcon
-        os={row.os}
-        cloud={row.cloud}
-        size={14}
-        class="shrink-0 text-(--solus-text-tertiary)"
-      />
-    {:else}
-      <DesktopTowerIcon
-        size={14}
-        class="shrink-0 text-(--solus-text-tertiary)"
-      />
-    {/if}
-    <span class="min-w-0 flex-1 {variant === 'scope' ? 'whitespace-normal break-words' : 'truncate'}">{row.label}</span>
-    {#if row.reason}
-      <span class="shrink-0 text-chrome-dense text-(--solus-text-tertiary)">{row.reason}</span>
-    {/if}
-    {#each row.marks as organization (organization.organizationId)}
-      <span
-        title={organization.name}
-        aria-label={organization.name}
-        class="flex size-4 shrink-0 items-center justify-center rounded-[4px] bg-(--solus-surface-hover) text-[10px] font-medium leading-none text-(--solus-text-secondary)"
-        >{organization.initial}</span
-      >
-    {/each}
+    <HostRowContent {row} wrap={variant === "scope"} />
     {#if row.isCurrent}
       <CheckIcon size={14} class="shrink-0 text-(--solus-accent)" />
     {/if}
@@ -331,16 +299,11 @@
 
 {#snippet serverRow(server: ServerItem)}
   {@const action = actionFor(server)}
-  {@const isReady = server.readiness === "ready"}
   {@render hostRow({
+    ...hostRowOf(server, serversStore),
     label: hostLabel(server),
-    os: server.local ? undefined : server.os,
-    cloud: !server.local && isCloudHost(server.uplink),
-    affinity: hostAffinityGlyph(server, serversStore.readinessFor(server.id)),
-    marks: hostOrganizationMarks(server.uplink?.organizationIds, serversStore.organizations),
-    reason: isReady ? managedHostStateLabel(server.uplink) : serversStore.readinessLabelFor(server.id),
     isCurrent: action.kind === "current",
-    disabled: !isReady || !canRunOnHost(server.uplink) || (!!identitiesLoadingHostId && action.kind !== "current"),
+    disabled: server.readiness !== "ready" || !canRunOnHost(server.uplink) || (!!identitiesLoadingHostId && action.kind !== "current"),
   }, () => chooseServer(server))}
 {/snippet}
 
@@ -511,7 +474,7 @@
               </DropdownMenu.Item>
             {:else}
               {#each continueList.rows as row (row.hostId)}
-                {@render hostRow({ ...row, marks: [], disabled: row.reason !== null }, () => chooseContinueHost(row))}
+                {@render hostRow({ ...row, disabled: row.reason !== null }, () => chooseContinueHost(row))}
               {/each}
               {#if continueList.rows.length === 1}
                 <p class="truncate px-2 py-1.5 text-chrome-dense text-(--solus-text-tertiary)">No other host</p>

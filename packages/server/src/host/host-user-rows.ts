@@ -1,11 +1,10 @@
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'
-import type { HostOwnerIdentity } from '@solus/contracts/uplink'
 import type { Db } from '../db/database'
 import { createLogger } from '../logger'
 import { connectionCredentials } from '../connection-credentials/connection-credentials'
-import { currentHostUser, hostUserKey, useHostUser } from './host-user'
-import { setHostUserSettings, type HostUserSettings } from './settings'
+import { hostAccount } from './host-account'
+import { currentHostUser, hostUserKey } from './host-user'
 
 const log = createLogger('main', 'host-user')
 
@@ -17,33 +16,20 @@ async function connectedIntegrations(db: Db, userKey: string): Promise<string[]>
     .map((row) => row.integration_id)
 }
 
-let following: Promise<void> = Promise.resolve()
-
-export function followHostAccount(db: Db, owner: HostOwnerIdentity | null): Promise<void> {
-  following = following
-    .then(() => followAccount(db, owner))
-    .catch((error) => log.warn('host_user_link_failed', { error: error instanceof Error ? error.message : String(error) }))
-  return following
+export function followHostAccountLinks(db: Db): () => void {
+  let following: Promise<void> = Promise.resolve()
+  return hostAccount.onChanged((next, previous) => {
+    const accountId = next.kind === 'signed-in' ? next.accountId : null
+    if (accountId === (previous.kind === 'signed-in' ? previous.accountId : null) || !currentHostUser()) return
+    const key = hostUserKey()
+    log.info(accountId ? 'host_user_linked' : 'host_user_unlinked', { userKey: key })
+    following = following
+      .then(() => accountId ? connectionCredentials().settleLinked(key) : unlink(db, key))
+      .catch((error) => log.warn('host_user_link_failed', { error: error instanceof Error ? error.message : String(error) }))
+  })
 }
 
-async function followAccount(db: Db, owner: HostOwnerIdentity | null): Promise<void> {
-  const current = currentHostUser()
-  if (!current) return
-  const next: HostUserSettings = { localId: current.localId }
-  if (owner) {
-    next.account = { accountId: owner.userId }
-    if (owner.name) next.account.displayName = owner.name
-    if (owner.email) next.account.email = owner.email
-  }
-  if (JSON.stringify(next.account) === JSON.stringify(current.account)) return
-  const key = hostUserKey()
-  setHostUserSettings(next)
-  useHostUser(next)
-  log.info(owner ? 'host_user_linked' : 'host_user_unlinked', { userKey: key })
-  if (owner) {
-    await connectionCredentials().settleLinked(key)
-    return
-  }
+async function unlink(db: Db, key: string): Promise<void> {
   const connected = await connectedIntegrations(db, key)
   await db.run(sql`DELETE FROM integration_connection WHERE user_id = ${key}`)
   connectionCredentials().forgetPerson(key, connected)

@@ -32,7 +32,7 @@ import type { SessionMergeBackPrompt, SessionTree } from './session-digest'
 import type { SessionChange, SessionChanged } from './session-state'
 import type { ListMySessionsResponse, SessionTurnDiff } from './session-repositories'
 import type { ProjectSetUpRequest, ProjectSetUpResult, SharedProject, SharedProjectDirectory, SharedProjectDraft, SharedProjectSaveResult } from './shared-projects'
-import type { Codebase, CodebaseFolderScan, CodebaseListOptions, CodebaseMember, SessionFolder, TaskFolder } from './codebases'
+import type { Codebase, CodebaseFolderScan, CodebaseListOptions, CodebaseMember, CodebaseMembersRead, SessionFolder, TaskFolder } from './codebases'
 import type { SessionSubagentRequest, SessionHistoryPageRequest, SessionHistoryPage, SessionMessageWindow, SessionMessageWindowRequest, SessionPreviewResult, WireSessionLoadMessage, SessionToolInputsRequest, SessionToolInput, ArtifactFrameHeightReport } from './session-history'
 import type { AttentionEntry } from './attention-types'
 import type { ReviewContext, ReviewGuide, ReviewState, ReviewGuideStatusEvent, ReviewGuideRequestOptions, PrGuideMetadata, PrGuideMetadataRequest, PrGuideStatusRequest, ReviewGuideTarget, ReviewTarget, ReviewLensSnapshot, ReviewLensGenerateRequest, ReviewLensEditRequest, ReviewLensCommentChange, ReviewLensCommentsResult } from './review'
@@ -99,6 +99,7 @@ import type {
   WebhookWithUrl,
 } from './webhooks'
 import type { WebhookAdminList, WebhookAdminOutcome, WebhookAdminRef } from './webhook-admin'
+import type { HostAccountState } from './host-account'
 import type { AccountResponse, HostKind, ManagedHostLifecycle, ManagedHostSpecChangeRequest, ManagedHostSpecRequest, OrganizationDirectory, UplinkDirectory, HostRegistrationRequest, UplinkStatus } from './uplink'
 import type { HostRoute } from './host-routes'
 import type { HostSelfTest } from './host-connection'
@@ -346,7 +347,7 @@ export interface SolusAPI {
   sessionRecordUpsert(record: SessionRecordUpsert): Promise<SessionRecord>
   codebaseList(options?: CodebaseListOptions): Promise<Codebase[]>
   codebaseSave(codebase: Codebase): Promise<Codebase>
-  codebaseMembers(codebaseId: string): Promise<CodebaseMember[]>
+  codebaseMembers(codebaseId: string): Promise<CodebaseMembersRead>
   codebaseScanFolder(path: string): Promise<CodebaseFolderScan>
   sharedProjectDirectory(organizationId: string, options?: { refresh?: boolean }): Promise<SharedProjectDirectory>
   sharedProjectCreate(organizationId: string, draft: SharedProjectDraft): Promise<SharedProject>
@@ -451,6 +452,7 @@ export interface SolusAPI {
   hostIntroductionAllow(args: { installationId: string }): Promise<{ allowed: boolean }>
   uplinkRegister(args: HostRegistrationRequest): Promise<UplinkStatus>
   uplinkStatus(): Promise<UplinkStatus>
+  hostAccountGet(): Promise<HostAccountState>
   hostSelfTest(): Promise<HostSelfTest>
   hostOrganizations(): Promise<HostOrganizationsStatus>
   hostPolicy(): Promise<PolicySet>

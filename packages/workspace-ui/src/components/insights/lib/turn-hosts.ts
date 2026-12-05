@@ -1,4 +1,5 @@
 import type { MetricsTurnHost } from '@solus/contracts/observability-types'
+import type { HostRow } from '../../servers/lib/host-row'
 import { shortId } from './format'
 
 
@@ -29,6 +30,7 @@ export interface TurnHostChoice {
   value: string
   hostId: string | null | undefined
   label: string
+  row: HostRow | null
   count: number | null
 }
 
@@ -37,11 +39,14 @@ const valueOf = (hostId: string | null): string => hostId === null ? 'this' : `h
 
 export function turnHostChoices(
   hosts: readonly MetricsTurnHost[],
-  label: (host: MetricsTurnHost) => string,
+  rowOf: (host: MetricsTurnHost) => HostRow,
 ): TurnHostChoice[] {
   return [
-    { value: ALL_HOSTS, hostId: undefined, label: 'All hosts', count: null },
-    ...hosts.map((host) => ({ value: valueOf(host.hostId), hostId: host.hostId, label: label(host), count: host.count })),
+    { value: ALL_HOSTS, hostId: undefined, label: 'All hosts', row: null, count: null },
+    ...hosts.map((host) => {
+      const row = rowOf(host)
+      return { value: valueOf(host.hostId), hostId: host.hostId, label: row.label, row, count: host.count }
+    }),
   ]
 }
 

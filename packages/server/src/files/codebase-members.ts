@@ -1,7 +1,7 @@
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { z } from 'zod'
-import { CONTAINER_REPOSITORIES_MIN, type Codebase, type CodebaseFolderScan, type CodebaseFolderSuggestion, type CodebaseMember, type CodebaseMemberState } from '@solus/contracts/codebases'
+import { CONTAINER_REPOSITORIES_MIN, type Codebase, type CodebaseFolderScan, type CodebaseFolderSuggestion, type CodebaseMember, type CodebaseMemberState, type CodebaseMembersRead } from '@solus/contracts/codebases'
 import { hostPathKey } from '@solus/contracts/host-path'
 import { repositoryKeyFromRemoteUrl } from '@solus/contracts/repository-key'
 import { primaryRemoteUrlOf } from '../git/git-helpers'
@@ -189,4 +189,13 @@ export async function scanFolder(path: string): Promise<CodebaseFolderScan> {
     members,
     suggestions: state === 'missing' ? [] : await workspaceSuggestions(resolved),
   }
+}
+
+export async function membersReadOf(codebase: Codebase, installationId: string): Promise<CodebaseMembersRead> {
+  const members = await membersOf(codebase, installationId)
+  const roots = members.filter((member) => !member.discovered && member.state !== 'missing')
+  const suggestions = await runBounded(roots.map((root) => async () => {
+    return (await workspaceSuggestions(root.path)).map((suggestion) => ({ ...suggestion, rootPath: root.path }))
+  }), FOLDER_READS)
+  return { members, suggestions: suggestions.flat() }
 }

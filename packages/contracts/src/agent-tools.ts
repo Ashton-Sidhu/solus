@@ -149,16 +149,11 @@ export const SOLUS_TOOL_GROUPS = [
     'attach_folder',
   ] },
   { id: 'projects', label: 'Projects', tools: [
-    'create_project',
-    'clone_project',
     'list_projects',
     'read_project',
+    'create_project',
     'update_project',
     'delete_project',
-    'list_codebases',
-    'read_codebase',
-    'update_codebase',
-    'delete_codebase',
   ] },
   { id: 'tasks', label: 'Issues', tools: [
     'list_issues',

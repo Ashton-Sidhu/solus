@@ -110,6 +110,31 @@ class VaultStore {
     if (value) this.adopt(serverId, { ...value, items: value.items.filter((item) => item.id !== itemId) })
   }
 
+  async setAlwaysAllow(serverId: string, items: readonly VaultItem[], alwaysAllowAgents: boolean): Promise<string[]> {
+    const failed: string[] = []
+    for (const item of items) {
+      try {
+        this.showSaved(serverId, await this.save(serverId, { id: item.id, name: item.name, alwaysAllowAgents }))
+      } catch {
+        failed.push(item.name)
+      }
+    }
+    return failed
+  }
+
+  async deleteMany(serverId: string, items: readonly VaultItem[]): Promise<string[]> {
+    const failed: string[] = []
+    for (const item of items) {
+      try {
+        await this.delete(serverId, item.id)
+        this.showDeleted(serverId, item.id)
+      } catch {
+        failed.push(item.name)
+      }
+    }
+    return failed
+  }
+
   /** One value, for its caller only: it is not kept. */
   reveal(serverId: string, itemId: string, field: string): Promise<string> {
     return this.api(serverId).vaultItemReveal({ id: itemId, field })

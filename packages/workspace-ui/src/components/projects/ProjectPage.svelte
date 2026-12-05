@@ -3,17 +3,18 @@
     Check as CheckIcon,
     Ellipsis as MenuIcon,
     Plus as PlusIcon,
-    RotateCw as RefreshIcon,
     Share2 as ShareIcon,
     Trash2 as DeleteIcon,
   } from "@lucide/svelte";
   import { accountStore, getSettingsContext } from "../../contexts";
-  import { isOnYourHosts, projectListStore, type BoardsQuestion, type ProjectItem } from "../../contexts/project-list";
+  import { canDeleteProject, isOnYourHosts, projectListStore, type BoardsQuestion, type ProjectItem } from "../../contexts/project-list";
   import { PAGE_PILL_ICON_BTN } from "../../lib/page-chrome";
   import { Button } from "../ui/button";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import { Input } from "../ui/input";
   import { SUB_PAGE_CHIP, SubPageCrumbLine } from "../ui/list-page";
+  import { codebaseMark } from "@solus/contracts/codebase-badge";
+  import CodebaseBadge from "../codebases/CodebaseBadge.svelte";
   import ProjectFolders from "./ProjectFolders.svelte";
   import ProjectQuestionDialog from "./ProjectQuestionDialog.svelte";
   import ProjectSharedSetup from "./ProjectSharedSetup.svelte";
@@ -41,7 +42,6 @@
   let descriptionDraft = $state<string | null>(null);
   let problem = $state<string | null>(null);
   let boardsQuestion = $state<BoardsQuestion>(null);
-  let isAskingDelete = $state(false);
   let isAskingRemove = $state(false);
   let isSharing = $state(false);
   let sharingSection = $state<HTMLElement | null>(null);
@@ -102,16 +102,9 @@
     else if (question === "remove") projectListStore.dropBoards(settings, item);
   }
 
-  async function answerDelete(isYes: boolean) {
-    isAskingDelete = false;
-    if (!isYes) return;
-    try {
-      if (isPinned) projectListStore.setPinned(settings, item, false);
-      await projectListStore.delete(item);
-      onDeleted();
-    } catch (error) {
-      problem = error instanceof Error ? error.message : "Solus could not delete the project.";
-    }
+  function deleteProject() {
+    projectListStore.deleteWithUndo(settings, item);
+    onDeleted();
   }
 
   function share() {
@@ -155,17 +148,10 @@
       {/snippet}
     </DropdownMenu.Trigger>
     <DropdownMenu.Content side="bottom" align="end" sideOffset={6} class="w-[min(15rem,calc(100vw-2rem))]">
-      <DropdownMenu.Item onSelect={() => void projectListStore.load(true)}>
-        <RefreshIcon size={16} aria-hidden="true" />
-        Read the shared projects again
+      <DropdownMenu.Item variant="destructive" onSelect={deleteProject}>
+        <DeleteIcon size={16} aria-hidden="true" />
+        Delete project
       </DropdownMenu.Item>
-      {#if !item.folder && (item.canEdit || !item.sharedProject)}
-        <DropdownMenu.Separator />
-        <DropdownMenu.Item variant="destructive" onSelect={() => (isAskingDelete = true)}>
-          <DeleteIcon size={16} aria-hidden="true" />
-          Delete project…
-        </DropdownMenu.Item>
-      {/if}
     </DropdownMenu.Content>
   </DropdownMenu.Root>
 {/snippet}
@@ -176,19 +162,21 @@
     onOpenPage={onClose}
     leaf={item.name}
     {actions}
-    {tools}
+    tools={canDeleteProject(item) ? tools : undefined}
     stepper={{ onPrevious, onNext, itemLabel: "project" }}
     {onClose}
     divided={false}
   />
 
   <div class="min-h-0 flex-1 overflow-y-auto overscroll-y-contain">
-    <div class="mx-auto flex w-full max-w-[44rem] flex-col gap-8 px-10 pt-5 pb-12 @max-[42rem]:px-6 @max-[30rem]:px-4">
-      <header class="flex flex-col gap-1">
+    <div class="mx-auto flex w-full max-w-[44rem] flex-col gap-9 px-10 pt-8 pb-14 @max-[42rem]:px-6 @max-[30rem]:px-4">
+      <header class="flex items-start gap-4">
+        <span class="mt-0.5 inline-flex size-12 shrink-0 @max-[30rem]:size-10"><CodebaseBadge mark={codebaseMark(item)} /></span>
+        <div class="flex min-w-0 flex-1 flex-col gap-1">
         {#if item.canEdit}
           <Input
             bind:value={() => nameDraft ?? item.name, (next) => (nameDraft = next)}
-            class="h-auto border-transparent bg-transparent px-1 -mx-1 text-[length:calc(var(--text-workspace-chrome)+8px)] font-semibold tracking-[-0.015em] shadow-none hover:border-border focus-visible:border-ring dark:bg-transparent"
+            class="h-auto border-transparent bg-transparent px-1 -mx-1 text-[length:calc(var(--text-workspace-chrome)+12px)] leading-8 font-semibold tracking-[-0.01em] shadow-none hover:border-border focus-visible:border-ring dark:bg-transparent"
             aria-label="Project name"
             maxlength={200}
             submitOn="enter"
@@ -198,7 +186,7 @@
           />
           <Input
             bind:value={() => descriptionDraft ?? item.description, (next) => (descriptionDraft = next)}
-            class="h-auto border-transparent bg-transparent px-1 -mx-1 text-workspace-chrome text-muted-foreground shadow-none hover:border-border focus-visible:border-ring dark:bg-transparent"
+            class="h-auto border-transparent bg-transparent px-1 -mx-1 text-[length:calc(var(--text-workspace-chrome)+1px)] text-(--solus-text-secondary) shadow-none hover:border-border focus-visible:border-ring dark:bg-transparent"
             placeholder="Add a description"
             aria-label="Description"
             maxlength={2000}
@@ -208,10 +196,10 @@
             onkeydown={revertOnEscape}
           />
         {:else}
-          <h1 class="m-0 text-[length:calc(var(--text-workspace-chrome)+8px)] font-semibold tracking-[-0.015em]">{item.name}</h1>
-          {#if item.description}<p class="m-0 text-workspace-chrome text-muted-foreground">{item.description}</p>{/if}
+          <h1 class="m-0 text-[length:calc(var(--text-workspace-chrome)+12px)] leading-8 font-semibold tracking-[-0.01em]">{item.name}</h1>
+          {#if item.description}<p class="m-0 text-[length:calc(var(--text-workspace-chrome)+1px)] text-(--solus-text-secondary)">{item.description}</p>{/if}
         {/if}
-        {#if metaLine}<p class="m-0 text-chrome-dense text-muted-foreground">{metaLine}</p>{/if}
+        {#if metaLine}<p class="m-0 pt-0.5 text-[length:calc(var(--text-workspace-chrome)-1px)] text-muted-foreground">{metaLine}</p>{/if}
         {#if item.isShared && !item.sharedProject}
           <p class="m-0 text-chrome-dense text-muted-foreground">
             {accountStore.isSignedIn
@@ -220,6 +208,7 @@
           </p>
         {/if}
         {#if problem}<p class="m-0 text-chrome-dense text-destructive" role="alert">{problem}</p>{/if}
+        </div>
       </header>
 
       <ProjectFolders {item} />
@@ -249,25 +238,12 @@
   />
 {/if}
 
-{#if isAskingDelete}
-  <ProjectQuestionDialog
-    title="Delete {item.name}?"
-    text={item.sharedProject
-      ? "Each person who uses this project loses it. The folders on each computer stay."
-      : `The project goes away. The folders on ${projectListStore.hostNameHere} stay.`}
-    yesLabel="Delete project"
-    noLabel="Cancel"
-    isDestructive
-    onAnswer={(isYes) => void answerDelete(isYes)}
-  />
-{/if}
-
 {#if isAskingRemove}
   <ProjectQuestionDialog
     title="Remove {item.name} from your picker?"
     text={item.isShared
       ? "Solus forgets which folders on your computers hold this project. The project stays for the people it is shared with, and the folders stay on disk."
-      : `The project goes away. The folders on ${projectListStore.hostNameHere} stay.`}
+      : "The project goes away. Its folders stay on disk."}
     yesLabel="Remove"
     noLabel="Cancel"
     isDestructive

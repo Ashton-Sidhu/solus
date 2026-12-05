@@ -220,15 +220,17 @@ export async function downloadAttachmentForPreview(input: {
       const [, header = "", payload = ""] = inline;
       cached.file.create();
       if (/;\s*base64\s*$/i.test(header)) {
-        cached.file.write(decodeURIComponent(payload), { encoding: "base64" });
+        await cached.file.write(decodeURIComponent(payload), { encoding: "base64" });
       } else {
         const encoder = new TextEncoder();
-        const bytes = payload.split(/(%[\da-f]{2})/i).flatMap((part) =>
-          /^%[\da-f]{2}$/i.test(part)
-            ? [Number.parseInt(part.slice(1), 16)]
-            : [...encoder.encode(part)],
-        );
-        cached.file.write(Uint8Array.from(bytes));
+        const bytes = payload
+          .split(/(%[\da-f]{2})/i)
+          .flatMap((part) =>
+            /^%[\da-f]{2}$/i.test(part)
+              ? [Number.parseInt(part.slice(1), 16)]
+              : [...encoder.encode(part)],
+          );
+        await cached.file.write(Uint8Array.from(bytes));
       }
     } else {
       await File.downloadFileAsync(input.url, cached.file, { signal: input.signal });

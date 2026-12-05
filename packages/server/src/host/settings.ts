@@ -39,7 +39,6 @@ const persistedServerSettingsSchema = z.object({
   hostConfig: z.looseObject({}).optional(),
   hostUser: z.object({
     localId: z.string().min(1),
-    account: z.object({ accountId: z.string().min(1), displayName: z.string().optional(), email: z.string().optional() }).optional(),
   }).optional(),
 }).strip()
 
@@ -56,7 +55,6 @@ export interface ServerSettings {
 
 export interface HostUserSettings {
   localId: string
-  account?: { accountId: string; displayName?: string; email?: string }
 }
 
 const DEFAULT_SETTINGS: ServerSettings = {
@@ -196,11 +194,6 @@ export function hostUserSettings(): HostUserSettings {
   persistSettings(_settings)
   log.info('host_local_user_minted', { localId: hostUser.localId })
   return hostUser
-}
-
-export function setHostUserSettings(hostUser: HostUserSettings): void {
-  _settings = { ...getServerSettings(), hostUser }
-  persistSettings(_settings)
 }
 
 export function setHostConfig(patch: HostConfigPatch): HostConfigSnapshot {

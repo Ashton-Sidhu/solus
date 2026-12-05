@@ -5700,5 +5700,8 @@
   "ea366b83498f8308": "Fortsatte på {host}",
   "e8793c5e9e2722da": "Stannade här",
   "f87dd16e3e3fc6a5": "1 annan ändrad fil stannar här.",
-  "34723660ad963456": "{count} andra ändrade filer stannar här."
+  "34723660ad963456": "{count} andra ändrade filer stannar här.",
+  "ec7b0cdfbad3781b": "Senaste sökningar",
+  "864ca44018ff0359": "Rensa sökhistorik",
+  "023ea5007bca3f66": "Vänta tills ändringarna i utkastet är klara innan du sparar."
 }

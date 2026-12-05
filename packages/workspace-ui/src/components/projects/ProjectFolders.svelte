@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { X as RemoveIcon } from "@lucide/svelte";
   import type { CodebaseFolderScan, CodebaseRoot } from "@solus/contracts/codebases";
   import { projectHereText, type ProjectRepository } from "@solus/contracts/shared-projects";
@@ -7,7 +8,7 @@
   import { Button } from "../ui/button";
   import ProjectFolderAdd from "./ProjectFolderAdd.svelte";
   import ProjectFolderLine from "./ProjectFolderLine.svelte";
-  import { folderLinePlace, folderNote, setUpProblems } from "./lib/project-view";
+  import { folderDetail, folderLinePlace, folderPath, setUpProblems } from "./lib/project-view";
 
   interface Props {
     item: ProjectItem;
@@ -27,9 +28,19 @@
   const hereState = $derived(hereStateOf(item.repositories, roots, installationIdHere));
   const needsSetUp = $derived(!!hereState && hereState.kind !== "ready");
 
-  $effect(() => {
-    const codebaseId = codebase?.id;
-    if (codebaseId) return codebasesStore.watchMembers(codebaseId);
+  let watchedCodebaseId: string | null = null;
+  let stopWatchingMembers: (() => void) | null = null;
+
+  function watchMembers(codebaseId: string) {
+    if (codebaseId === watchedCodebaseId) return;
+    stopWatchingMembers?.();
+    watchedCodebaseId = codebaseId;
+    stopWatchingMembers = codebasesStore.watchMembers(codebaseId);
+  }
+
+  onMount(() => {
+    if (codebase) watchMembers(codebase.id);
+    return () => stopWatchingMembers?.();
   });
 
   async function run(task: () => Promise<ProjectSaveResult | void>) {
@@ -47,6 +58,7 @@
     problems = [];
     try {
       const result = await projectListStore.setUp(item.sharedProject ? { sharedProjectId: item.id } : { codebaseId: codebase?.id ?? item.id });
+      watchMembers(result.codebaseId);
       problems = setUpProblems(result);
     } catch (error) {
       problems = [error instanceof Error ? error.message : `Solus could not set up the project on ${projectListStore.hostNameHere}.`];
@@ -79,14 +91,14 @@
   }
 </script>
 
-<section class="flex flex-col gap-2" aria-labelledby="project-folders-heading">
-  <div class="flex min-h-8 items-center gap-3">
-    <h2 id="project-folders-heading" class="m-0 text-workspace-chrome font-semibold text-foreground">Folders</h2>
-    <span class="min-w-0 flex-1 truncate text-chrome-dense text-muted-foreground">
+<section class="flex flex-col gap-3" aria-labelledby="project-folders-heading">
+  <div class="flex items-center gap-3">
+    <h2 id="project-folders-heading" class="m-0 text-[length:calc(var(--text-workspace-chrome)+1px)] font-semibold text-foreground">Folders</h2>
+    <span class="min-w-0 flex-1 truncate text-right text-[length:calc(var(--text-workspace-chrome)-1px)] text-muted-foreground">
       {#if hereState}{projectHereText(hereState, projectListStore.hostNameHere)}{/if}
     </span>
     {#if needsSetUp}
-      <Button size="sm" class="text-workspace-chrome pointer-coarse:min-h-11" disabled={isSettingUp || !projectListStore.hostId} onclick={() => void setUp()}>
+      <Button variant="outline" size="sm" class="text-workspace-chrome pointer-coarse:min-h-11" disabled={isSettingUp || !projectListStore.hostId} onclick={() => void setUp()}>
         {isSettingUp ? "Setting up…" : "Set up"}
       </Button>
     {/if}
@@ -95,9 +107,9 @@
   {#if lines.length === 0}
     <p class="m-0 px-2 text-workspace-chrome text-muted-foreground">This project has no folders. Add a folder, or paste a Git URL.</p>
   {:else}
-    <div class="-mx-2 flex flex-col">
+    <div class="-mx-2 flex flex-col gap-0.5">
       {#each lines as line (line.key)}
-        <ProjectFolderLine isRepository={line.kind !== "folder"} name={line.name} note={folderNote(line)} place={folderLinePlace(line, projectListStore.hostId)}>
+        <ProjectFolderLine isRepository={line.kind !== "folder"} name={line.name} note={folderDetail(line, projectListStore.hostNameHere)} path={folderPath(line)} place={folderLinePlace(line, projectListStore.hostId)}>
           {#snippet trailing()}
             {#if line.kind === "clone"}
               <Button variant="outline" size="sm" class="text-workspace-chrome pointer-coarse:min-h-11" disabled={isSettingUp || !projectListStore.hostId} onclick={() => void setUp()}>Clone</Button>

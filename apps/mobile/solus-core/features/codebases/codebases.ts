@@ -14,6 +14,7 @@ import {
   rootInstallationIds,
   rootRefusal,
   rootRemovalRefusal,
+  suggestionsByRoot,
 } from '@solus/client-core/codebases'
 import {
   hasEnoughRoots,
@@ -586,18 +587,9 @@ export class Codebases {
     try {
       const kept = this.copiesByHost.get(host.hostId)?.find((copy) => copy.id === codebase.id)
       if ((kept?.updatedAt ?? -1) < codebase.updatedAt) await this.send(host.hostId, codebase)
-      const members = await connection.api.codebaseMembers(codebase.id)
+      const read = await connection.api.codebaseMembers(codebase.id)
       if (!isCurrent()) return
-      const answered: MemberRead = { members, suggestions: previous.suggestions, state: 'ready', isStale: false, hasAnswer: true, error: null, rootsKey }
-      this.setMemberRead(key, answered)
-      const suggestions = new Map<string, CodebaseFolderSuggestion[]>()
-      for (const member of members) {
-        if (member.discovered || member.state === 'missing') continue
-        const scan = await connection.api.codebaseScanFolder(member.path).catch(() => null)
-        if (!isCurrent()) return
-        if (scan?.suggestions.length) suggestions.set(hostPathKey(member.path), scan.suggestions)
-      }
-      this.setMemberRead(key, { ...answered, suggestions })
+      this.setMemberRead(key, { members: read.members, suggestions: suggestionsByRoot(read.suggestions), state: 'ready', isStale: false, hasAnswer: true, error: null, rootsKey })
     } catch (error) {
       if (!isCurrent()) return
       this.setMemberRead(key, {
