@@ -143,7 +143,7 @@ export const settingsDefinitions = {
   },
   "appearance.sidebar-places": {
     label: "Sidebar places",
-    description: "The places and pinned apps in the column at the left of the sidebar, and their order. Right-click the column to change them there.",
+    description: "Choose the places, pinned apps, and order in your sidebar. Use Hide on this device to hide or restore places on this device.",
   },
   "appearance.sidebar-rows": {
     label: "Session rows",

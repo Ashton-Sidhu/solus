@@ -1,3 +1,5 @@
+import { useAtomValue } from "@effect/atom-react";
+import { AsyncResult } from "effect/reactivity";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { Platform, Pressable } from "react-native";
 
@@ -5,7 +7,12 @@ import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Menu } from "../../../components/ui/Menu";
 import { useAndroidControlSizing } from "../../../components/ui/useAndroidControlSizing";
-import { isSharedSlotTab, type SharedSlotTab } from "./navigation-tab-order";
+import { mobilePreferencesAtom } from "../../../state/preferences";
+import {
+  isSharedSlotTab,
+  resolveHiddenNavigationTabs,
+  type SharedSlotTab,
+} from "./navigation-tab-order";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 
 const TITLES = {
@@ -18,6 +25,23 @@ export function SharedSlotTitle(props: { readonly tab: SharedSlotTab }) {
   const messages = useMessages();
   const selectTab = useSelectWorkspaceTab();
   const { scale } = useAndroidControlSizing();
+  const preferences = useAtomValue(mobilePreferencesAtom);
+  const hidden = resolveHiddenNavigationTabs(
+    AsyncResult.isSuccess(preferences) ? preferences.value.hiddenNavigationTabs : undefined,
+  );
+  const otherTab = props.tab === "issues" ? "pullRequests" : "issues";
+  const title = (
+    <Text
+      allowFontScaling={Platform.OS === "ios"}
+      maxFontSizeMultiplier={1.4}
+      numberOfLines={1}
+      className="font-t3-bold text-foreground"
+      style={{ fontSize: 20 * scale, letterSpacing: -0.4 * scale }}
+    >
+      {messages(TITLES[props.tab])}
+    </Text>
+  );
+  if (hidden.includes(otherTab)) return title;
   return (
     <Menu
       actions={Object.entries(TITLES).map(([id, title]) => ({
@@ -27,7 +51,7 @@ export function SharedSlotTitle(props: { readonly tab: SharedSlotTab }) {
       }))}
       onPressAction={({ nativeEvent }) => {
         const id = nativeEvent.event;
-        if (isSharedSlotTab(id) && id !== props.tab) selectTab(id);
+        if (isSharedSlotTab(id) && id !== props.tab && !hidden.includes(id)) selectTab(id);
       }}
     >
       <Pressable
@@ -36,15 +60,7 @@ export function SharedSlotTitle(props: { readonly tab: SharedSlotTab }) {
         hitSlop={8}
         className="flex-row items-center gap-1.5"
       >
-        <Text
-          allowFontScaling={Platform.OS === "ios"}
-          maxFontSizeMultiplier={1.4}
-          numberOfLines={1}
-          className="font-t3-bold text-foreground"
-          style={{ fontSize: 20 * scale, letterSpacing: -0.4 * scale }}
-        >
-          {messages(TITLES[props.tab])}
-        </Text>
+        {title}
         <SymbolView
           name="chevron.down"
           size={Math.round(12 * scale)}

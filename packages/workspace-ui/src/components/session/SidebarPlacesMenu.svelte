@@ -13,6 +13,7 @@
     withAppPinned,
     withPlaceMoved,
     withPlaceShown,
+    type SidebarPlaceId,
     type SidebarPlacesMenuTarget,
   } from "../../lib/sidebar-places";
   import type { PanelMenuAnchor } from "../project-panel/lib/panel-items";
@@ -38,6 +39,7 @@
 
   const settings = getSettingsContext();
   const layout = $derived(settings.sidebarPlaces);
+  const hiddenOnDevice = $derived(settings.sidebarPlacesHiddenOnDevice);
   const pins = $derived(settings.sidebarApps);
   const appRows = $derived(appsStore.rows);
   const hasSeveralHosts = $derived(new Set(appRows.map((row) => row.serverId)).size > 1);
@@ -60,6 +62,12 @@
   function removeTarget() {
     if (target?.kind === "place") settings.setPersonal("sidebarPlaces", withPlaceShown(layout, target.id, false));
     else if (target?.kind === "app") settings.setPersonal("sidebarApps", withAppPinned(pins, target.pin, false));
+  }
+
+  function setPlaceHiddenOnDevice(id: SidebarPlaceId, hidden: boolean) {
+    const next = hiddenOnDevice.filter((placeId) => placeId !== id);
+    if (hidden) next.push(id);
+    settings.setLayout("sidebarPlacesHiddenOnDevice", next);
   }
 </script>
 
@@ -85,12 +93,18 @@
     {#if target}
       <DropdownMenu.Item disabled={!target.above} onSelect={() => moveTarget("up")}>Move up</DropdownMenu.Item>
       <DropdownMenu.Item disabled={!target.below} onSelect={() => moveTarget("down")}>Move down</DropdownMenu.Item>
+      {#if target.kind === "place"}
+        {@const place = target}
+        <DropdownMenu.Item onSelect={() => setPlaceHiddenOnDevice(place.id, true)}>
+          <span class="truncate">Hide {place.label} on this device</span>
+        </DropdownMenu.Item>
+      {/if}
       <DropdownMenu.Item onSelect={removeTarget}>
-        <span class="min-w-0 flex-1 truncate">{target.kind === "place" ? `Hide ${target.label}` : `Unpin ${target.label}`}</span>
+        <span class="min-w-0 flex-1 truncate">{target.kind === "place" ? `Hide ${target.label} in personal settings` : `Unpin ${target.label}`}</span>
       </DropdownMenu.Item>
       <DropdownMenu.Separator />
     {/if}
-    <DropdownMenu.Label>Places</DropdownMenu.Label>
+    <DropdownMenu.Label>Personal places</DropdownMenu.Label>
     {#each orderedPlaces(layout) as place (place.id)}
       <DropdownMenu.CheckboxItem
         closeOnSelect={false}
@@ -116,6 +130,29 @@
       </DropdownMenu.CheckboxItem>
     {/each}
     <DropdownMenu.Separator />
+    <DropdownMenu.Sub>
+      <DropdownMenu.SubTrigger>Hide on this device</DropdownMenu.SubTrigger>
+      <DropdownMenu.SubContent class="w-[min(16rem,calc(100vw-2rem))]">
+        {#each orderedPlaces(layout) as place (place.id)}
+          <DropdownMenu.CheckboxItem
+            closeOnSelect={false}
+            bind:checked={
+              () => hiddenOnDevice.includes(place.id),
+              (hidden) => setPlaceHiddenOnDevice(place.id, hidden)
+            }
+          >
+            {place.label}
+          </DropdownMenu.CheckboxItem>
+        {/each}
+        <DropdownMenu.Separator />
+        <DropdownMenu.Item
+          disabled={hiddenOnDevice.length === 0}
+          onSelect={() => settings.setLayout("sidebarPlacesHiddenOnDevice", [])}
+        >
+          Reset device visibility
+        </DropdownMenu.Item>
+      </DropdownMenu.SubContent>
+    </DropdownMenu.Sub>
     <DropdownMenu.Sub>
       <DropdownMenu.SubTrigger>
         <span class="min-w-0 flex-1 truncate">Pinned apps</span>

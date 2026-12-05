@@ -165,7 +165,7 @@ export const appearanceSettings: SettingItem[] = [
   {
     id: "sidebar-places",
     ...settingsDefinitions["appearance.sidebar-places"],
-    keywords: ["places", "column", "pin", "apps", "hide", "order", "reorder", "workspace", "automations", "insights", "tasks"],
+    keywords: ["places", "column", "pin", "apps", "hide", "restore", "reset", "navigation", "order", "reorder", "workspace", "automations", "insights", "pull requests", "issues", "tasks"],
   },
   {
     id: "sidebar-rows",

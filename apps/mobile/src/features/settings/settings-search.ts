@@ -69,6 +69,8 @@ const SETTINGS_SEARCH_TERMS = {
     msg("tab order", { $context: "settings search keyword" }),
     msg("reorder", { $context: "settings search keyword" }),
     msg("hide tabs", { $context: "settings search keyword" }),
+    msg("PRs", { $context: "navigation tab, pull requests" }),
+    msg("Issues", { $context: "navigation tab, issues from an issue tracker" }),
   ],
   SettingsKeyboard: [
     msg("return key", { $context: "settings search keyword" }),
