@@ -277,6 +277,7 @@ export function registerWorktreeHandlers(server: SolusServer, deps: WorktreeDeps
         backend: writerBackend,
         textGenerator,
         instructions: policy.pullRequestInstructions,
+        allowCustomBody: policy.allowCustomPullRequestBody,
         followPullRequestTemplate: policy.followPullRequestTemplate,
       },
       generateCommitSubject: (targetCwd) => generateCommitSubject(
