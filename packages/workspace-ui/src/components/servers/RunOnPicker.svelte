@@ -38,6 +38,7 @@
     canRunOnHost,
     hostIsCloud,
     isCloudHost,
+    managedHostStateLabel,
   } from "./lib/managed-host";
   import HostOperatingSystemIcon from "./HostOperatingSystemIcon.svelte";
   import MarkdownAlert from "../ui/MarkdownAlert.svelte";
@@ -387,14 +388,16 @@
 
 {#snippet serverRow(server: ServerItem)}
   {@const action = actionFor(server)}
+  {@const isReady = server.readiness === "ready"}
   {@render hostRow({
     label: hostLabel(server),
     os: server.local ? undefined : server.os,
     cloud: !server.local && isCloudHost(server.uplink),
     affinity: hostAffinityGlyph(server, serversStore.readinessFor(server.id)),
     marks: hostOrganizationMarks(server.uplink?.organizationIds, serversStore.organizations),
+    reason: isReady ? managedHostStateLabel(server.uplink) : serversStore.readinessLabelFor(server.id),
     isCurrent: action.kind === "current",
-    disabled: !canRunOnHost(server.uplink) || (!!identitiesLoadingHostId && action.kind !== "current"),
+    disabled: !isReady || !canRunOnHost(server.uplink) || (!!identitiesLoadingHostId && action.kind !== "current"),
   }, () => chooseServer(server))}
 {/snippet}
 
