@@ -1545,3 +1545,11 @@ module boundary test reported the same diagnostics as the clean base.
 The production Expo exports use `sh.solus.mobile` on iOS and Android.
 
 Personal hosts use direct pairing or a network address. Add over SSH keeps the forward on the host that ran SSH. Outside-app setup uses the addresses that the host reports.
+
+## Add an image preview to chat
+
+The Android image viewer offers **Add to chat** for the current gallery image,
+following T3 Code PR #47797. Solus routes the image through its existing host
+composer attachment intake. iOS uses the existing native viewer toolbar because
+the upstream change supplies no iOS action. Both viewers stay open. Browser
+captures keep their separate **Attach to chat** action in the conversation.

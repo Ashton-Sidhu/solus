@@ -1,4 +1,5 @@
 <script lang="ts">
+  import PreviewImageAttachButton from "../files/PreviewImageAttachButton.svelte";
   import { tick } from "svelte";
   import {
     getMarkdownImageContext,
@@ -138,6 +139,11 @@
     }}
   >
     {#if expanded}
+      <div class="sticky top-0 z-10 flex h-0 justify-end pe-2">
+        <div class="mt-2 h-fit rounded-md bg-background">
+          <PreviewImageAttachButton {src} name={fileName ?? "Media"} {hostRequest} />
+        </div>
+      </div>
       <button
         type="button"
         class="block outline-none {zoomed

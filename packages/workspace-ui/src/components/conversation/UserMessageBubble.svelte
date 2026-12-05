@@ -1,6 +1,5 @@
 <script lang="ts">
   import FileIcon from "../ui/file-icon/FileIcon.svelte";
-  import { fly } from "svelte/transition";
   import { parseReviewCommentMessageSegments } from "@solus/contracts/review-comment";
   import ReviewCommentCard from "./ReviewCommentCard.svelte";
   import SvelteMarkdown from "@humanspeak/svelte-markdown";
@@ -28,8 +27,8 @@
   import { hostImageSources } from "./lib/host-image-src.svelte";
   import { HostVideoPlayer } from "../ui/video-player";
   import { isVideoAttachment, videoAttachmentPath } from "../../lib/video-attachment";
-  import { requestFilePreview } from "../../lib/filePreview";
-  import { portal } from "../portal";
+  import { requestFilePreview, type FilePreviewRequest } from "../../lib/filePreview";
+  import MediaFileModal from "../files/MediaFileModal.svelte";
   import { formatMessageTime } from "../../lib/sessionUtils";
   import { requestInputFocus } from "../../lib/inputFocus";
   import { formatWaited } from "./lib/queued-prompts";
@@ -247,7 +246,27 @@
     }
   }
 
-  let browserSrc = $state<string | null>(null);
+  let imagePreview = $state<FilePreviewRequest | null>(null);
+  function openImage(attachment: NonNullable<Message['attachments']>[number]) {
+    const serverId = imageHost(attachment);
+    const path = attachment.dataUrl ?? attachment.hostPath;
+    if (!path) return;
+    const imageNames = new Map<string, string>();
+    for (const image of imageAttachments) {
+      const href = image.dataUrl ?? image.hostPath;
+      if (href && (image.dataUrl || imageHost(image) === serverId)) {
+        imageNames.set(href, attachmentDownloadName(image));
+      }
+    }
+    imagePreview = {
+      path,
+      mediaKind: "image",
+      gallery: [...imageNames.keys()],
+      imageNames,
+      tabId: attachmentTabId,
+      source: { serverId, ctx: session?.ctxFor(attachmentTabId) },
+    };
+  }
   function videoRequest(attachment: NonNullable<Message['attachments']>[number]) {
     const path = videoAttachmentPath(attachment);
     if (!path) return null;
@@ -259,15 +278,6 @@
     };
   }
 
-
-  $effect(() => {
-    if (!browserSrc) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") browserSrc = null;
-    };
-    window.addEventListener("keydown", handler);
-    return () => window.removeEventListener("keydown", handler);
-  });
 
 </script>
 
@@ -346,7 +356,7 @@
             <button
               type="button"
               aria-label="Open {attachmentLabel(a) || 'image'}"
-              onclick={() => (browserSrc = src)}
+              onclick={() => openImage(a)}
               class="block size-full cursor-zoom-in"
             >
               <img
@@ -548,24 +558,8 @@
     {/if}
   {/if}
 
-  {#if browserSrc}
-    <!-- svelte-ignore a11y_click_events_have_key_events -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div
-      data-solus-ui
-      use:portal={document.body}
-      onclick={() => (browserSrc = null)}
-      transition:fly={{ duration: 150 }}
-      style="position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,0.5);display:flex;align-items:center;justify-content:center;cursor:zoom-out"
-    >
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <img
-        src={browserSrc}
-        onclick={(e) => e.stopPropagation()}
-        style="max-width:90vw;max-height:90vh;border-radius:1rem;object-fit:contain;cursor:default;box-shadow:0 0.5rem 2.5rem rgba(0,0,0,0.6)"
-        alt="browser"
-      />
-    </div>
+  {#if imagePreview}
+    <MediaFileModal request={imagePreview} onclose={() => (imagePreview = null)} />
   {/if}
 {/snippet}
 

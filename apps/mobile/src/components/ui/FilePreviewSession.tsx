@@ -2,11 +2,12 @@ import { AssetWorkspaceAssetNotFoundError } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { msg, useGT } from "gt-react-native";
 import * as Dialog from "./Dialog";
-import { useContext, useEffect, useEffectEvent, useState, type ComponentType } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useState, type ComponentType } from "react";
 
 import { loadLocalAttachmentPreview } from "../../lib/localAttachmentPreview";
 import {
   downloadAndShareAttachment,
+  downloadAttachmentForPreview,
   nativeViewerErrorMessage,
   shareLocalAttachment,
 } from "../../lib/attachmentDownload";
@@ -22,11 +23,15 @@ import {
 import { FilePreviewGallery } from "./FilePreviewGallery";
 import type { MediaActionsSource } from "../../lib/mediaActionsSource";
 import type {
+  AttachPreviewImage,
+  FilePreviewImage,
   FilePreviewItem,
   FilePreviewModalProps,
   FilePreviewSource,
   FilePreviewViewerProps,
 } from "./FilePreviewModal.types";
+
+export const PreviewImageAttachment = createContext<AttachPreviewImage | undefined>(undefined);
 
 interface FilePreviewSessionOptions {
   readonly progressiveGallery: boolean;
@@ -105,6 +110,7 @@ function pdfActionsSource(item: FilePreviewItem): MediaActionsSource {
 function ResolvedFilePreview(
   props: FilePreviewSessionOptions & {
     readonly source: FilePreviewSource;
+    readonly attachImage?: AttachPreviewImage | undefined;
     readonly onRequestClose: () => void;
     readonly onOpenError?: (error: unknown) => void;
     readonly onPresent: (isFinished: () => boolean) => void;
@@ -157,7 +163,7 @@ function ResolvedFilePreview(
   const selected = { ...items[selectedIndex]!, name: filePreviewName(items[selectedIndex]!) };
   if (selected.kind === "image") {
     if (!progressiveGallery && uris.some((uri) => uri === undefined)) return null;
-    const images = items.map((item, index) => {
+    const images: FilePreviewImage[] = items.map((item, index) => {
       const uri = uris[index];
       return {
         ...item,
@@ -166,9 +172,37 @@ function ResolvedFilePreview(
         ...(uri ? { uri } : uri === null ? { failed: true } : {}),
       };
     });
+    const attach = props.attachImage;
+    const onAttachImage = (image: FilePreviewImage) => {
+      const index = images.indexOf(image);
+      const item = items[index];
+      if (!attach || !item || !image.uri || image.failed) return;
+      void attach("resource" in item ? item.environmentId : undefined, async (signal) => {
+        const resolved = await resolvePreviewUri(item, signal);
+        if (!resolved) return null;
+        const { uri, dispose } = resolved;
+        if (signal.aborted) {
+          dispose?.();
+          return null;
+        }
+        const name = filePreviewName(item);
+        if (/^(file|content):/i.test(uri)) return { uri, name, dispose: dispose ?? (() => {}) };
+        try {
+          const downloaded = await downloadAttachmentForPreview({
+            url: uri,
+            attachment: { name, mimeType: item.mimeType ?? "image/*" },
+            signal,
+            allowInlineImage: true,
+          });
+          return downloaded && { uri: downloaded.uri, name, dispose: downloaded.dispose };
+        } finally {
+          dispose?.();
+        }
+      });
+    };
     return (
       <Viewer
-        source={{ kind: "image", images, selectedIndex }}
+        source={{ kind: "image", images, selectedIndex, onAttachImage: attach ? onAttachImage : undefined }}
         onRequestClose={props.onRequestClose}
         onPresent={props.onPresent}
         {...(props.onOpenError ? { onOpenError: props.onOpenError } : {})}
@@ -224,6 +258,7 @@ function ResolvedFilePreview(
 
 export function FilePreviewSession(props: FilePreviewModalProps & FilePreviewSessionOptions) {
   const group = useContext(FilePreviewGallery);
+  const attachImage = useContext(PreviewImageAttachment);
   const source =
     props.source === null
       ? null
@@ -259,6 +294,7 @@ export function FilePreviewSession(props: FilePreviewModalProps & FilePreviewSes
     <ResolvedFilePreview
       key={`${opening.count}:${filePreviewKey(source)}`}
       source={source}
+      attachImage={props.allowAttach === false ? undefined : attachImage}
       onRequestClose={props.onRequestClose}
       progressiveGallery={props.progressiveGallery}
       Viewer={props.Viewer}

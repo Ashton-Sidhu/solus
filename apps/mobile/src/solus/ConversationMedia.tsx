@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Image, Pressable, View } from "react-native";
 import type { ConversationStore } from "@solus-mobile/features/conversation/conversation-store";
-import { hostRequest, type Source } from "./session-media";
+import { conversationImagePreview, hostRequest, type Source } from "./session-media";
 export { conversationImageSource, resolveConversationImage } from "./session-media";
 import {
   useHostMediaUrl,
@@ -17,17 +17,20 @@ export function ConversationMedia({
   source,
   label,
   file = false,
+  allowAttach = true,
 }: {
   store: ConversationStore;
   source: Source;
   label: string;
   file?: boolean;
+  allowAttach?: boolean;
 }) {
   const { hostId } = store.controller;
   const [open, setOpen] = useState(false);
   const [failed, setFailed] = useState(false);
   const request = hostRequest(store, source);
-  const { state, refresh } = useHostMediaUrl(solus.connections.connection(hostId), request);
+  const connection = solus.connections.connection(hostId);
+  const { state, refresh } = useHostMediaUrl(connection, request);
   const uri = "uri" in source ? source.uri : state.kind === "ready" ? state.url : null;
   if (failed || (!uri && state.kind === "failed"))
     return (
@@ -74,11 +77,10 @@ export function ConversationMedia({
       </Pressable>
       {open && (
         <FilePreviewModal
-          source={{
-            uri,
-            name: label,
-            kind: file ? (/\.pdf$/i.test(label) ? "pdf" : "document") : "image",
-          }}
+          source={file
+            ? { uri, name: label, kind: /\.pdf$/i.test(label) ? "pdf" : "document" }
+            : conversationImagePreview(store, source, uri, label, allowAttach)}
+          allowAttach={allowAttach}
           onRequestClose={() => setOpen(false)}
           onOpenError={() => {
             setOpen(false);

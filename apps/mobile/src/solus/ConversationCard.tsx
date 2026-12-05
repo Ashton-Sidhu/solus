@@ -135,6 +135,7 @@ export function ConversationCard({ store, id }: { store: ConversationStore; id: 
           <ConversationMedia
             store={store}
             label={browserSnapshotLabel(item.snapshot)}
+            allowAttach={false}
             source={{ assetId: item.snapshot.assetId }}
           />
           {store.controller.mayDrive && (

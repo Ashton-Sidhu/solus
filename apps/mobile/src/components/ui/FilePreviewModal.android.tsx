@@ -154,7 +154,20 @@ function ImagePreviewPageHeader(header: { readonly imageIndex: number }) {
     <View className="bg-black/70" style={{ paddingTop: insets.top }}>
       <MediaPreviewHeader
         title={source?.name ?? gt("Image")}
-        media={mediaActions}
+        media={{
+          ...mediaActions,
+          actions: [
+            ...(source && props.source.onAttachImage
+              ? [{
+                  id: "add-to-chat" as const,
+                  title: gt("Add to chat"),
+                  disabled: !source.uri,
+                  run: () => props.source.onAttachImage?.(source),
+                }]
+              : []),
+            ...mediaActions.actions,
+          ],
+        }}
         closeAccessibilityLabel={gt("Close image")}
         onClose={props.onRequestClose}
       />
@@ -208,7 +221,7 @@ function AndroidFilePreview(props: FilePreviewViewerProps) {
   const selected = source.images[source.selectedIndex]!;
   const images = source.images.filter((image) => !image.failed);
   const gallery = { ...source, images, selectedIndex: images.indexOf(selected) };
-  if (selected.actionsSource)
+  if (selected.actionsSource || source.onAttachImage)
     return <ImagePreview source={gallery} onRequestClose={props.onRequestClose} />;
   return (
     <ImageViewing

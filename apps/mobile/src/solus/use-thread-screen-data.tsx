@@ -71,7 +71,7 @@ import { Alert } from "react-native";
 import { File } from "expo-file-system";
 import { KeyboardController } from "react-native-keyboard-controller";
 import { useNavigation } from "@react-navigation/native";
-import { CommandId, EnvironmentId, MessageId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import { CommandId, EnvironmentId, MessageId, PROVIDER_SEND_TURN_MAX_ATTACHMENTS, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
 import { AGENT_LABELS, isSessionBusyStatus, isSteerableStatus, requestExpiryText, type SessionStatus } from "@solus/contracts/types";
 import { queueAfterTurnPlaceholder } from "@solus-mobile/features/conversation/lib/turn-author";
 import { seatProviderSchema } from "@solus/contracts/seats";
@@ -263,8 +263,9 @@ export function useThreadScreenData({
     cancelQueuedRunEdit, onChangeDraftMessage, onRemoveQueuedEditAttachment, isSavingQueuedEdit,
   } = useThreadComposerInput(key, inputKey);
   const editedModel = edit?.hostModelSelection ?? edit?.hostInitialModel;
-  const [editUploads, setEditUploads] = useState<(QueueAttachment & { previewUri: string })[]>([]);
+  const [editUploads, setEditUploads] = useState<(QueueAttachment & { previewUri: string; draftAttachmentId?: string })[]>([]);
   const [pickingEdit, setPickingEdit] = useState(false);
+  const attachingPreview = useRef<string | null>(null);
   const editRunId = edit?.runId;
   useEffect(() => {
     setEditUploads([]);
@@ -276,7 +277,7 @@ export function useThreadScreenData({
     return () => { activeComposer.current = null; };
   }, [composerKey]);
   const pickFiles = async (
-    pick: (isCurrent: () => boolean) => Promise<{
+    pick: (isCurrent: () => boolean, signal: AbortSignal) => Promise<{
       files: Awaited<ReturnType<typeof pickComposerFiles>>;
       error?: string | null;
     }>,
@@ -284,7 +285,7 @@ export function useThreadScreenData({
     onPreviewReady?: () => void,
   ) => {
     if (!controller.mayDrive) return false;
-    if (edit && pickingEdit) return false;
+    if (edit && (pickingEdit || isSavingQueuedEdit)) return false;
     if (edit) setPickingEdit(true);
     const operation = startComposerDraftOperation(composerKey);
     const isCurrent = () => !operation.signal.aborted &&
@@ -297,7 +298,7 @@ export function useThreadScreenData({
     }
     let ok = false;
     try {
-      const { files, error } = await pick(isCurrent);
+      const { files, error } = await pick(isCurrent, operation.signal);
       if (isCurrent()) {
         if (error) Alert.alert(errorTitle, error);
         if (files.length) {
@@ -306,7 +307,7 @@ export function useThreadScreenData({
             if (isCurrent()) {
               setEditUploads((old) => [
                 ...old,
-                ...uploads.map((file, i) => ({ ...file, previewUri: files[i]!.uri })),
+                ...uploads.map((file, i) => ({ ...file, previewUri: files[i]!.uri, draftAttachmentId: files[i]!.draftAttachmentId })),
               ]);
               if (onPreviewReady) onPreviewReady();
               ok = !error;
@@ -588,7 +589,7 @@ export function useThreadScreenData({
       if (edit) {
         if (
           !controller.mayDrive ||
-          pickingEdit ||
+          pickingEdit || attachingPreview.current === composerKey ||
           (!draft.text.trim() && !draft.context?.records.length && !draft.attachments.length &&
            !keptQueuedEditAttachments(edit, draft.context).length && !editUploads.length)
         )
@@ -611,7 +612,7 @@ export function useThreadScreenData({
             return null;
           }
           return saveHostQueuedRunEdit(store, edit, draft, [
-            ...draftUploads, ...editUploads.map(({ previewUri, ...file }) => file),
+            ...draftUploads, ...editUploads.map(({ previewUri: _previewUri, draftAttachmentId: _draftAttachmentId, ...file }) => file),
           ]).then(() => {
             const current = scope === hostQueryScope(hostId);
             if (!finish(current) || !current) return null;
@@ -767,6 +768,47 @@ export function useThreadScreenData({
       const result = await convertPastedImagesToAttachments({ uris, existingCount: existingMediaCount() });
       return { files: await takeComposerMedia(result.attachments, isCurrent), error: result.error };
     }, "Could not paste images", onPreviewReady),
+    onAttachPreviewImage: controller.mayDrive && !isSavingQueuedEdit ? async (sourceEnvironmentId, load) => {
+      if (sourceEnvironmentId && sourceEnvironmentId !== environmentId) return;
+      if (attachingPreview.current === composerKey || composerKey !== currentDraftKey() ||
+        activeComposer.current !== composerKey || connectionScope !== hostQueryScope(hostId)) return;
+      attachingPreview.current = composerKey;
+      try {
+        await pickFiles(async (isCurrent, signal) => {
+          const image = await load(signal);
+          if (!image) return { files: [] };
+          try {
+            if (!isCurrent()) return { files: [] };
+            const result = await convertPastedImagesToAttachments({
+              uris: [image.uri],
+              previewNames: [image.name],
+            });
+            const files = await takeComposerMedia(result.attachments, isCurrent);
+            const current = store.metaSnapshotOf();
+            const alreadyAttached = edit
+              ? editUploads.map((file) => file.draftAttachmentId)
+              : [
+                  ...current.attachments.map((file) => file.id),
+                  ...current.pendingImages.map((file) => file.id),
+                  ...current.failedAttachments.map((file) => file.id),
+                ];
+            const file = files[0];
+            if (!file) return { files, error: result.error };
+            const duplicate = alreadyAttached.includes(file.draftAttachmentId);
+            if (!duplicate && existingMediaCount() < PROVIDER_SEND_TURN_MAX_ATTACHMENTS) {
+              return { files, error: result.error };
+            }
+            const cached = new File(file.uri);
+            if (cached.exists) cached.delete();
+            return { files: [], error: duplicate ? null : `You can attach up to ${PROVIDER_SEND_TURN_MAX_ATTACHMENTS} attachments.` };
+          } finally {
+            image.dispose();
+          }
+        }, "Could not add the image to chat");
+      } finally {
+        if (attachingPreview.current === composerKey) attachingPreview.current = null;
+      }
+    } : undefined,
     onNativePasteText: async (paste) =>
       setComposerDraftText(composerKey, getComposerDraftSnapshot(composerKey).text + paste.text),
     onSaveHostDraftImage: controller.mayDrive ? async (original, replacement, editorIsCurrent) => {

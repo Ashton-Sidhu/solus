@@ -33,6 +33,11 @@ const NativeControls = requireNativeModule<{
   ): Promise<void>;
   updateFile(identifier: string, index: number, uri: string | null): Promise<void>;
   dismissFile(identifier: string): Promise<void>;
+  setFilePreviewAttachTitle?(identifier: string, title: string | null): Promise<void>;
+  addListener(
+    event: "filePreviewAttach",
+    listener: (event: { identifier: string; index: number }) => void,
+  ): { remove(): void };
   isFilePreviewFinished(identifier: string): boolean;
 }>("T3NativeControls");
 
@@ -92,6 +97,25 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
       void NativeControls.dismissFile(identifier).catch(() => undefined);
     };
   }, [presented, identifier]);
+
+  const attachImage = useEffectEvent((index: number) => {
+    if (props.source.kind !== "image") return;
+    const image = props.source.images[index];
+    if (image) props.source.onAttachImage?.(image);
+  });
+  const canAttach = props.source.kind === "image" && props.source.onAttachImage !== undefined;
+  const attachTitle = canAttach ? gt("Add to chat") : null;
+  useEffect(() => {
+    if (!NativeControls.setFilePreviewAttachTitle || attachTitle === null) return;
+    const subscription = NativeControls.addListener("filePreviewAttach", (event) => {
+      if (event.identifier === identifier) attachImage(event.index);
+    });
+    void NativeControls.setFilePreviewAttachTitle(identifier, attachTitle).catch(() => undefined);
+    return () => {
+      subscription.remove();
+      void NativeControls.setFilePreviewAttachTitle?.(identifier, null).catch(() => undefined);
+    };
+  }, [attachTitle, identifier]);
 
   const images = props.source.kind === "image" ? props.source.images : undefined;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- hands image URLs that resolve after opening to the native viewer

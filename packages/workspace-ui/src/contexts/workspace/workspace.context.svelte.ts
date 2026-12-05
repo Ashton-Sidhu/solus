@@ -1975,4 +1975,4 @@ export class WorkspaceContext implements SurfaceContext {
 
 }
 
-export const [getWorkspaceContext, setWorkspaceContext] = createAppContext<WorkspaceContext>('workspace')
+export const [getWorkspaceContext, setWorkspaceContext, hasWorkspaceContext] = createAppContext<WorkspaceContext>('workspace')

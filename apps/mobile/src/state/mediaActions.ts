@@ -155,7 +155,7 @@ export function useMediaActions(
   const reference = source?.reference;
   const relativePath = reference?.kind === "file" ? reference.relativePath : undefined;
   const threadId = source && "threadId" in source ? source.threadId : undefined;
-  const actions: { id: MediaActionId; title: string; run: () => void; disabled?: boolean }[] =
+  const actions: { id: MediaActionId | "add-to-chat"; title: string; run: () => void; disabled?: boolean }[] =
     source
       ? [
           ...(reference?.kind === "file"

@@ -15,7 +15,7 @@ public final class T3NativeControlsModule: Module {
   private var finishedFilePreview: String?
 
   public func definition() -> ModuleDefinition {
-    Events("videoPlaybackChange")
+    Events("videoPlaybackChange", "filePreviewAttach")
     Constants {
       if #available(iOS 26.0, *) {
         return [
@@ -101,6 +101,13 @@ public final class T3NativeControlsModule: Module {
       )
       self.imageViewer = viewer
       viewer.present(urls: urls, titles: titles, selectedIndex: selectedIndex, from: presenter)
+    }.runOnQueue(.main)
+
+    AsyncFunction("setFilePreviewAttachTitle") { (identifier: String, title: String?) in
+      guard let viewer = self.imageViewer, viewer.identifier == identifier else { return }
+      viewer.setAttachAction(title: title) { [weak self] index in
+        self?.sendEvent("filePreviewAttach", ["identifier": identifier, "index": index])
+      }
     }.runOnQueue(.main)
 
     Function("isFilePreviewFinished") { (identifier: String) -> Bool in
