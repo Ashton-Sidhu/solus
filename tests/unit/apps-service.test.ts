@@ -218,7 +218,7 @@ describeWithNode('an app on a host', () => {
     const { app } = await ship(apps, project(NOTES))
     expect((await call(apps, app.id, appOperationCallName('whoAndWhat'))).token).toBeNull()
     const state = await apps.secretSet(owner, app.id, 'token', 's3cret')
-    expect(state.secrets).toEqual([{ name: 'token', label: 'API token', description: '', isSet: true }])
+    expect(state.secrets).toEqual([{ name: 'token', label: 'API token', description: '', isSet: true, item: null }])
     expect(JSON.stringify(state)).not.toContain('s3cret')
     expect(await call(apps, app.id, appOperationCallName('whoAndWhat'))).toEqual({ caller: { kind: 'ui', role: 'owner' }, token: 's3cret' })
     await expect(apps.secretSet(owner, app.id, 'other', 'x')).rejects.toThrow('This app declares no secret named other.')

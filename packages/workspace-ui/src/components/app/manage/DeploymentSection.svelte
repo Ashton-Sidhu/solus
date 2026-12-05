@@ -24,6 +24,7 @@
     publishAgainRequest,
     publishRefusalText,
     sameSubjects,
+    secretUpdateText,
     versionToPublish,
     type DeploymentChange,
     type DeploymentChoices,
@@ -167,6 +168,16 @@
     {#if deployment}
       {@const view = deployment}
       {@const addressNote = deploymentAddressNote(view)}
+      {@const secretUpdate = secretUpdateText(view.secretUpdate)}
+      {#if secretUpdate}
+        <div data-testid="app-deployment-secret-update">
+          <MarkdownAlert alertType={secretUpdate.tone}>
+            {#snippet content()}
+              <p class="m-0 text-[13px] leading-5 text-pretty text-foreground select-text" role="status">{secretUpdate.text}</p>
+            {/snippet}
+          </MarkdownAlert>
+        </div>
+      {/if}
       <SettingsSection>
         <SettingsRow
           label={deploymentStateText(view)}
@@ -267,6 +278,17 @@
             {/snippet}
           </SettingsRow>
         {/each}
+
+        <SettingsRow label="Update when secrets change" description="When a vault item that a secret of the app uses changes, Solus publishes the copy again with the new value." testId="app-deployment-secret-updates">
+          {#snippet control()}
+            <Switch
+              checked={view.updateOnSecretChange}
+              disabled={isBusy}
+              aria-label="Update when secrets change"
+              onCheckedChange={(isOn) => change({ kind: "secret-updates", isOn })}
+            />
+          {/snippet}
+        </SettingsRow>
 
         {#if offersTailscaleAddress(view.platform)}
           <SettingsRow label="Tailscale address" description={view.host || places.hasTailscaleKey || view.tailscaleAddress ? "An address on your tailnet, with HTTPS, that your other devices open." : "An address on your tailnet. This host has no Tailscale auth key: set it in Settings, on the host's page."}>

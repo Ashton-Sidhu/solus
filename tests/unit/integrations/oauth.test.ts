@@ -19,8 +19,8 @@ mock.module('node:sqlite', () => ({ DatabaseSync }))
 const { IntegrationOAuth } = await import('@solus/server/integrations/oauth')
 const { IntegrationConnections } = await import('@solus/server/integrations/connections')
 const { IntegrationConnectionStore } = await import('@solus/server/integrations/connection-store')
-const { Vault, mcpCredentialRef } = await import('@solus/server/vault/vault')
-const { withActingScope } = await import('@solus/server/vault/acting-scope')
+const { ConnectionCredentials, mcpCredentialRef } = await import('@solus/server/connection-credentials/connection-credentials')
+const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
 const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
 const { dataDir } = await import('@solus/server/platform/paths')
 const db = await import('@solus/server/db')
@@ -42,7 +42,7 @@ let integration: Integration
 function setup(now = () => Date.now(), fetchImpl?: typeof fetch, loopbackPort = 0) {
   const store = new IntegrationConnectionStore()
   const secrets = memorySecretStore()
-  const vault = new Vault({ secrets })
+  const vault = new ConnectionCredentials({ secrets })
   const clients = memoryClients()
   /** The access token the vault holds on this host for a person. */
   const hostToken = async (personKey: string) => {
@@ -59,8 +59,8 @@ function setup(now = () => Date.now(), fetchImpl?: typeof fetch, loopbackPort = 
   /** The client IDs the host reported for the record, as boot writes them on it. */
   const registered: string[] = []
   const recordRegisteredClient = (_integration: Integration, clientId: string) => { registered.push(clientId) }
-  const oauth = new IntegrationOAuth({ connections: store, integrations, vault, clients, events, now, fetch: fetchImpl, loopbackPort, recordRegisteredClient })
-  const connections = new IntegrationConnections({ store, integrations, vault, clients, oauth, events })
+  const oauth = new IntegrationOAuth({ connections: store, integrations, credentials: vault, clients, events, now, fetch: fetchImpl, loopbackPort, recordRegisteredClient })
+  const connections = new IntegrationConnections({ store, integrations, credentials: vault, clients, oauth, events })
   return { hostToken, store, oauth, connections, clients, registered, changed, finished }
 }
 

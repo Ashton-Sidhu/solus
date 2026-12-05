@@ -4,7 +4,7 @@ import type { GithubDelegatedCredential } from '@solus/contracts/types'
 import { createLogger } from '../../logger'
 import { dataDir } from '../../platform/paths'
 import { secretStore } from '../../platform/secrets'
-import { EncryptionUnavailableError } from '../../vault/vault'
+import { EncryptionUnavailableError } from '../../connection-credentials/connection-credentials'
 
 /**
  * The GitHub credentials that `solus git-credential` serves from its own process,

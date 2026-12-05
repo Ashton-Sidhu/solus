@@ -27,7 +27,7 @@ import { discoverCookieSources, requestCookieAccess } from '../../browser/cookie
 import { browserProfilePartition, type BrowserProfileSet } from '@solus/contracts/browser-types'
 import { setBrowserSpanRecorder } from '../../browser/browser-emitter'
 import { endSolusSpan, startSolusSpan } from '../../execution/observability/tracer'
-import { currentPersonKey } from '../../vault/acting-scope'
+import { currentPersonKey } from '../../connection-credentials/acting-scope'
 
 const captureSessionId = z.string().min(1).max(256)
 

@@ -1,5 +1,5 @@
-import { usesAccountIntegration } from '../vault/vault'
-import { accountConnectionsUrl } from '../vault/account-reads'
+import { usesAccountIntegration } from '../connection-credentials/connection-credentials'
+import { accountConnectionsUrl } from '../connection-credentials/account-reads'
 import { z } from 'zod'
 import {
   CONNECTION_LABELS,
@@ -13,7 +13,7 @@ import { loadCredential as loadAtlassianCredential } from '../atlassian/token-st
 import { githubCredentials } from '../providers/github/credentials'
 import { ANY_ORGANIZATION } from '../admission/principal'
 import { integrationGateway } from '../integrations/integration-tools'
-import { currentPersonKey } from '../vault/acting-scope'
+import { currentPersonKey } from '../connection-credentials/acting-scope'
 import type { AgentTool, AgentToolResult } from '../execution/agents/tools/agent-tool'
 
 /**

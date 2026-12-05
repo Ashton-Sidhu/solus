@@ -139,7 +139,7 @@ null. D1's retry after a 401 is wrong there, and what is left to share is one
 401 or 404 from the directory keeps its present meaning in each owner (the
 registration is gone); only the request moves.
 
-`runner-delivery.ts` and `vault/account-reads.ts` send a delegated token per
+`runner-delivery.ts` and `connection-credentials/account-reads.ts` send a delegated token per
 person. They build an `httpClient` per request with that token and no refresh.
 
 ### D5 One host HTTP module

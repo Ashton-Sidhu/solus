@@ -17,7 +17,7 @@ import { checkpointCommit, writeCheckpointCodeBundle, writeTurnCodeBundle, type 
 import { getSessionBaseSha, getSessionPaths, listTurnSnapshots, snapshotLiveTree } from '../../git/session-snapshots'
 import { createLogger } from '../../logger'
 import { resolveHomePath } from '../../platform/paths'
-import { captureActingScope, withActingScope, withUserScope } from '../../vault/acting-scope'
+import { captureActingScope, withActingScope, withUserScope } from '../../connection-credentials/acting-scope'
 import { emptySessionManifest, checkpointIsNewer, lastHeadOf, THREAD_PIECE_BYTES, type SessionManifest, type SessionManifestCheckpointCode, type SessionManifestCodeBundle, type SessionManifestRepositoryCode, type SessionManifestThreadFile, type SessionManifestUnchangedMember, type SessionManifestTurn } from './session-manifest'
 import { fileDigest } from './session-repository'
 import type { GitFileEntry } from '../git-storage/git-repository'

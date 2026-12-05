@@ -34,6 +34,7 @@ import {
   appMenuBarPageSize,
   type AppUpdate,
   type AppVersionDiff,
+  type AppSecretState,
   type AppVersionView,
 } from '@solus/contracts/apps'
 import type { AppServiceTool, AppUiIdentity, AppVersionPush } from '@solus/contracts/app-deployments'
@@ -92,7 +93,8 @@ import {
 import { AppRevisionConflict, type AppRepositories } from './app-repository'
 import { AppOperationError, type AppRun, type AppRunnerHost, type AppRunners } from './app-runners'
 import { scheduleTriggerProblem } from './app-schedules'
-import { readAppSecrets, removeAppSecrets, writeAppSecret, type AppSecretValues } from './app-secrets'
+import { vault } from '../vault/vault'
+import { readAppSecretBindings, removeAppSecrets, resolveAppSecrets, writeAppSecret, type AppSecretBinding, type AppSecretValues } from './app-secrets'
 import type { AppArrivedSignal, AppSignalSource } from './app-signals'
 import type { AppStorage, StoredValue } from './app-storage'
 import { appIconHash } from './app-icon'
@@ -595,7 +597,7 @@ export class Apps {
     log.info('app_deployed', { appId: app.id, version: number, sessionId: input.sessionId ?? null })
     const summary = await appSummaryOf(await this.reload(app.id))
     emitAppsChanged(input.sessionId ? { kind: 'saved', app: summary, deployedBySessionId: input.sessionId } : { kind: 'saved', app: summary })
-    const secrets = readAppSecrets(app.id)
+    const secrets = readAppSecretBindings(app.id)
     return {
       app: summary,
       version: number,
@@ -696,12 +698,24 @@ export class Apps {
     return deleted
   }
 
-  /** Sets or clears one secret the active version declares. The runner starts again with the new values on its next call. */
-  async secretSet(authority: AppAuthority, idOrSlug: string, name: string, value: string | null): Promise<AppState> {
+  /**
+   * Sets one secret the active version declares to a typed value or a vault
+   * item and field, or clears it. The runner starts again with the new values
+   * on its next call.
+   */
+  async secretSet(authority: AppAuthority, idOrSlug: string, name: string, value: string | null, item?: { id: string; field: string }): Promise<AppState> {
     const app = await this.app(authority, idOrSlug)
     const declared = (await this.activeVersion(app))?.descriptor.secrets.some((secret) => secret.name === name)
-    if (!declared && value !== null) throw new Error(`This app declares no secret named ${name}.`)
-    writeAppSecret(app.id, name, value)
+    if (!declared && (value !== null || item)) throw new Error(`This app declares no secret named ${name}.`)
+    if (item) {
+      const found = await vault().item(item.id)
+      if (!found) throw new Error('This item is not in the vault.')
+      if (!found.fieldNames.some((field) => field === item.field)) throw new Error(`${found.name} has no field named ${item.field}.`)
+      writeAppSecret(app.id, name, { item: item.id, field: item.field })
+      log.info('app_secret_bound', { appId: app.id, secret: name, itemId: item.id })
+    } else {
+      writeAppSecret(app.id, name, value === null ? null : { value })
+    }
     return this.changed(app.id, authority)
   }
 
@@ -948,14 +962,16 @@ export class Apps {
    * build that this Solus made of the active version (decision 6), the config
    * the app runs with here, and the values of the secrets it declares.
    */
-  async published(authority: AppAuthority, idOrSlug: string): Promise<{ app: AppRecord; push: AppVersionPush; secrets: AppSecretValues }> {
+  /** The active version for a publish, or `versionNumber`: a secret change pushes the version that is published, not a newer one (docs/plans/password-vault.md §8.2). */
+  async published(authority: AppAuthority, idOrSlug: string, versionNumber?: number): Promise<{ app: AppRecord; push: AppVersionPush; secrets: AppSecretValues }> {
     const app = await this.app(authority, idOrSlug)
-    const version = await this.requireActiveVersion(app)
+    const version = versionNumber === undefined ? await this.requireActiveVersion(app) : await loadVersion(app.id, versionNumber)
+    if (!version) throw new Error(`This app has no version ${versionNumber}.`)
     const build = await this.build(app, version)
     const ui = version.hasUi ? (await this.deps.repositories.readFile(app.repository, version.buildCommit, UI_FILE))?.toString('utf8') ?? null : null
     return {
       app,
-      secrets: await this.declaredSecrets(app),
+      secrets: await resolveAppSecrets(app.id, version.descriptor.secrets.map((secret) => secret.name)),
       push: {
         app: { id: app.id, slug: app.slug },
         number: version.number,
@@ -987,8 +1003,8 @@ export class Apps {
   private async run(app: AppRecord, version: AppVersionRecord, loadedBuild?: LoadedBuild): Promise<AppRun> {
     const build = loadedBuild ?? await this.build(app, version)
     if (build.backend === null) throw new Error('This app has no backend.')
-    const secrets = readAppSecrets(app.id)
-    const declared = Object.fromEntries(version.descriptor.secrets.flatMap((secret) => (secrets[secret.name] ? [[secret.name, secrets[secret.name]]] : [])))
+    // A bound item is read now: a changed item changes the signature, so the app reloads (docs/plans/password-vault.md §7.1).
+    const declared = await resolveAppSecrets(app.id, version.descriptor.secrets.map((secret) => secret.name))
     const config = await this.configOf(app.id, version.descriptor)
     return {
       appId: app.id,
@@ -1038,13 +1054,6 @@ export class Apps {
   /** The config the app runs with: the owner's values that the declaration takes, and the defaults. Empty with no active version. */
   private async configOf(appId: string, descriptor: AppDescriptor | null): Promise<{ [name: string]: AppConfigValue }> {
     return descriptor ? resolveAppConfig(descriptor.config, await this.deps.storage.config(appId)) : {}
-  }
-
-  /** The values of the secrets that the active version declares and the owner gave. */
-  private async declaredSecrets(app: AppRecord): Promise<AppSecretValues> {
-    const secrets = readAppSecrets(app.id)
-    const declared = (await this.activeVersion(app))?.descriptor.secrets ?? []
-    return Object.fromEntries(declared.flatMap((secret) => (secrets[secret.name] ? [[secret.name, secrets[secret.name]]] : [])))
   }
 
   private async runStorage(appId: string, operation: AppStorageOperation, input: CallInput): Promise<StoredValue> {
@@ -1098,14 +1107,14 @@ export class Apps {
 
   private async state(app: AppRecord, authority: AppAuthority): Promise<AppState> {
     const version = await this.activeVersion(app)
-    const secrets = readAppSecrets(app.id)
+    const secrets = readAppSecretBindings(app.id)
     const config = await this.configOf(app.id, version?.descriptor ?? null)
     return {
       app: await appSummaryOf(app),
       descriptor: version?.descriptor ?? null,
       operationAgentSettings: app.operationAgentSettings,
       roles: version ? await this.integrationCalls.roles(app, version.descriptor, authority) : [],
-      secrets: (version?.descriptor.secrets ?? []).map((secret) => ({ ...secret, isSet: Boolean(secrets[secret.name]) })),
+      secrets: await Promise.all((version?.descriptor.secrets ?? []).map(async (secret) => ({ ...secret, isSet: Boolean(secrets[secret.name]), item: await boundItemOf(secrets[secret.name]) }))),
       config: (version?.descriptor.config ?? []).map((field) => ({ ...field, value: config[field.name] ?? field.default, isDefault: config[field.name] === field.default })),
       network: version?.descriptor.permissions.network ?? [],
       permissionsNotice: version ? describeAppPermissions(version.descriptor.permissions, version.hasBackend) : null,
@@ -1127,4 +1136,11 @@ export function mayUseApps(principal: Principal): boolean {
 
 function assertMayUse(principal: Principal): void {
   if (!mayUseApps(principal)) throw new Error('Only the owner of this host can use its apps.')
+}
+
+/** The vault item a secret is bound to, as the Manage page shows it: name and kind, never a value. */
+async function boundItemOf(binding: AppSecretBinding | undefined): Promise<AppSecretState['item']> {
+  if (!binding || !('item' in binding)) return null
+  const item = await vault().item(binding.item)
+  return item ? { id: item.id, name: item.name, kind: item.kind, field: binding.field } : null
 }

@@ -3,7 +3,7 @@ import { readPullRequestWatches, startPullRequestWatch } from '../data/sessions/
 import { readSessionPullRequests } from '../data/sessions/session-pull-requests'
 import { settledSessionIds } from '../data/sessions/session-states'
 import { initialWatchState } from './pr-watch-rules'
-import { currentPersonKey } from '../vault/acting-scope'
+import { currentPersonKey } from '../connection-credentials/acting-scope'
 
 /** What starting a watch did (docs/plans/pr-watch.md §4). */
 export type WatchStartOutcome = 'started' | 'already-watching' | 'not-linked' | 'session-settled' | 'merged' | 'closed' | 'missing'

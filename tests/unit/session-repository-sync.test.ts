@@ -7,7 +7,7 @@ import { SessionBundleDivergedError, SessionRepositories, sessionRepositoryName 
 import { emptySessionManifest } from '@solus/server/sync/sessions/session-manifest'
 
 mock.module('@solus/server/cli-env', () => ({ hostCliEnv: (extra: NodeJS.ProcessEnv) => ({ ...process.env, ...extra }) }))
-mock.module('@solus/server/vault/acting-scope', () => ({ withUserScope: (_key: null, run: () => Promise<string>) => run() }))
+mock.module('@solus/server/connection-credentials/acting-scope', () => ({ withUserScope: (_key: null, run: () => Promise<string>) => run() }))
 
 const root = mkdtempSync(join(tmpdir(), 'solus-session-repository-sync-'))
 const previousDataDir = process.env.SOLUS_DATA_DIR

@@ -21,7 +21,7 @@ bun run build:test  # deterministic mock backends; no API keys or real sessions
 Start the server from the worktree root as a background Bash task. Keep the captured task/PID for the whole verification loop; do not relaunch it every turn.
 
 ```bash
-SOLUS_DATA_DIR="$PWD/.solus-local" SOLUS_PORT=0 SOLUS_NO_LAN_DISCOVERY=1 \
+SOLUS_DATA_DIR="$PWD/.solus-local" SOLUS_SECRET_STORE=file SOLUS_PORT=0 SOLUS_NO_LAN_DISCOVERY=1 \
   node dist/main/standalone.js --data-dir "$PWD/.solus-local"
 ```
 

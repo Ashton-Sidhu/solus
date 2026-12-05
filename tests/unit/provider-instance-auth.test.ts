@@ -9,7 +9,7 @@ import { ProviderInstanceAuth } from '@solus/server/execution/seats/provider-ins
 import { privateProviderInstances } from '@solus/server/execution/seats/provider-instances'
 import type { SeatConnector } from '@solus/server/execution/seats/seat-connect'
 import type { SeatStore } from '@solus/server/execution/seats/seat-manager'
-import { withActingScope } from '@solus/server/vault/acting-scope'
+import { withActingScope } from '@solus/server/connection-credentials/acting-scope'
 
 // Claude Code on macOS keys its keychain login by CLAUDE_CONFIG_DIR, so naming
 // even the default directory hides the host login. The fake CLI records the

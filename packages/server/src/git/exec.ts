@@ -2,7 +2,7 @@ import { execFile as execFileCb } from 'child_process'
 import { resolve as resolvePath } from 'path'
 import { promisify } from 'util'
 import { launchOptions, launchedProcess } from '../cli-env'
-import { currentIdentity } from '../vault/acting-scope'
+import { currentIdentity } from '../connection-credentials/acting-scope'
 import { GitUnavailableError, isGitUsable } from './git-availability'
 import { runGit, runGitSync, type GitRun, type SyncGitPolicy } from './git-process'
 

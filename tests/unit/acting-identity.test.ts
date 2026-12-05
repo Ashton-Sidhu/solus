@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Seat } from '@solus/contracts/seats'
@@ -9,7 +9,7 @@ import { ActingIdentities, HOST_IDENTITY, withHostScope } from '@solus/server/ex
 import { claudeEnv } from '@solus/server/execution/agents/claude/claude-agent'
 import { memberHomeDirectory } from '@solus/server/execution/seats/seat-manager'
 import { GITHUB_CREDENTIAL_KEY } from '@solus/server/providers/github/git-credential'
-import { withActingScope } from '@solus/server/vault/acting-scope'
+import { withActingScope } from '@solus/server/connection-credentials/acting-scope'
 
 /**
  * plans/019-acting-identity.md: on a host several people use, every process a
@@ -254,4 +254,24 @@ test('a secret file for a member goes in their own folders, never in the host\'s
   // Where a member has a secrets folder in memory, the file goes there and not to the home a backup reads.
   const isolated = new ActingIdentities({ ...deps, memberSecrets: () => join(root, 'memory') })
   expect(isolated.for(member('alice')).secretFilesFolder()).toBe(join(root, 'memory', 'secret-files'))
+})
+
+test('boot removes the secret files that a restart left in every member home', async () => {
+  // WHY: a secret file lives 24 hours, and only a timer in memory removes it.
+  // After a restart nothing removes a member's file, so the value stays on disk
+  // for good (docs/plans/password-vault.md §11).
+  const { removeMemberSecretFiles } = await import('@solus/server/execution/seats/acting-identity')
+  const root = temporaryDirectory()
+  const deps = { memberToken: async () => null, fetchLogin: async () => '', memberHome: (seat: Extract<Seat, { kind: 'user' }>) => memberHomeDirectory(root, seat), gitHelper: () => null, now: () => 0 }
+  const identities = new ActingIdentities(deps)
+  const folders = ['alice', 'bob'].map((name) => identities.for(member(name)).secretFilesFolder())
+  for (const folder of folders) {
+    mkdirSync(folder, { recursive: true })
+    writeFileSync(join(folder, 'token'), 'value')
+  }
+  const kept = join(memberHomeDirectory(root, member('alice')), 'notes.txt')
+  writeFileSync(kept, 'mine')
+  removeMemberSecretFiles(root, null)
+  for (const folder of folders) expect(existsSync(folder)).toBe(false)
+  expect(existsSync(kept)).toBe(true)
 })

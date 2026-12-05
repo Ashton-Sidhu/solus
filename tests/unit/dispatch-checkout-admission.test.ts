@@ -195,7 +195,7 @@ describe('a Run on send on a cloud machine', () => {
     // The copy the launcher asks for later lands where admission said it would.
     expect(existsSync(checkoutPath)).toBe(false)
     const repositoryRun = runs[0].repository!
-    const { withUserScope } = await import('@solus/server/vault/acting-scope')
+    const { withUserScope } = await import('@solus/server/connection-credentials/acting-scope')
     const prepared = await withUserScope(null, () => setup.prepareDispatchCheckout(repositoryRun.repository, { principal: BOB, deviceId: repositoryRun.deviceId }, { onOutput: () => {}, signal: new AbortController().signal }))
     expect(prepared).toBe(checkoutPath)
     expect(existsSync(join(checkoutPath, 'README.md'))).toBe(true)

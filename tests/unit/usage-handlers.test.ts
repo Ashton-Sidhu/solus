@@ -7,7 +7,7 @@ import type { HandlerCtx } from '@solus/server/transport/server'
 import { registerUsageHandlers } from '@solus/server/transport/handlers/usage-handlers'
 import { SolusServer } from '@solus/server/transport/server'
 import { UsageLimitsStore } from '@solus/server/usage/usage-store'
-import { withActingScope } from '@solus/server/vault/acting-scope'
+import { withActingScope } from '@solus/server/connection-credentials/acting-scope'
 import { identityFor } from '@solus/server/execution/seats/acting-identity'
 import { installTestIdentities } from './helpers/acting-identities'
 

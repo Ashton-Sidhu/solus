@@ -398,7 +398,7 @@ describe('the profile RPCs act for the caller alone', () => {
     const { registerBrowserHandlers } = await import('@solus/server/transport/handlers/browser-handlers')
     const { BrowserFrameChannel } = await import('@solus/server/browser/browser-frame-channel')
     const { actAsHostForTests } = await import('@solus/server/execution/seats/acting-identity')
-    const { captureActingScope, withActingScope } = await import('@solus/server/vault/acting-scope')
+    const { captureActingScope, withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
     const surface = await import('@solus/server/browser/surface-driver')
     actAsHostForTests()
     const host = captureActingScope()

@@ -2,7 +2,7 @@ import type { AppDeployPreflight, AppDescriptor, AppNameChanges } from '@solus/c
 import { listVersions, loadVersion, type AppRecord } from '../data/apps/app-store'
 import { AppBuildError, type AppBuilder } from './app-builder'
 import type { AppRepositories } from './app-repository'
-import { readAppSecrets, type AppSecretValues } from './app-secrets'
+import { readAppSecretBindings, type AppSecretBindings } from './app-secrets'
 import type { AppAuthority, AppLifecyclePart, Apps } from './apps'
 
 /**
@@ -58,7 +58,7 @@ type DeclaredLists = ReturnType<typeof declared>
 const NOTHING_DECLARED: DeclaredLists = { network: [], readPaths: [], writePaths: [], models: [], integrations: [], operations: [], workflows: [], schedules: [], webhooks: [], signals: [] }
 
 /** What `next` changes against `live`, the active version's descriptor; with no active version, everything is new. */
-export function deployPreflight(commit: string, against: { number: number; descriptor: AppDescriptor } | null, declaration: RevisionDeclaration, secrets: AppSecretValues): AppDeployPreflight {
+export function deployPreflight(commit: string, against: { number: number; descriptor: AppDescriptor } | null, declaration: RevisionDeclaration, secrets: AppSecretBindings): AppDeployPreflight {
   const isBuilt = 'descriptor' in declaration
   // A revision that does not build declares nothing the host can read: nothing is named as a change.
   const before = against && isBuilt ? declared(against.descriptor) : NOTHING_DECLARED
@@ -85,7 +85,7 @@ export class AppDeployPreflights implements AppLifecyclePart {
   /** `<app id>/<commit>`: what the revision declares. A read in progress is kept too, so two asks build once. */
   private readonly declarations = new Map<string, Promise<RevisionDeclaration>>()
 
-  constructor(private readonly deps: AppDeployPreflightDeps, private readonly secretsOf: (appId: string) => AppSecretValues = readAppSecrets) {}
+  constructor(private readonly deps: AppDeployPreflightDeps, private readonly secretsOf: (appId: string) => AppSecretBindings = readAppSecretBindings) {}
 
   async preflight(authority: AppAuthority, idOrSlug: string, commit: string): Promise<AppDeployPreflight> {
     const app = await this.deps.apps.record(authority, idOrSlug)

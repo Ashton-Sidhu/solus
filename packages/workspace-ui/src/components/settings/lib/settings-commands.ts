@@ -1,4 +1,4 @@
-import { Building2, Cloud, FileSearch, FolderGit2, Gauge, RefreshCw, Share2, ShieldCheck, SquareTerminal, Webhook } from '@lucide/svelte'
+import { Building2, Cloud, FileSearch, FolderGit2, Gauge, KeyRound, RefreshCw, Share2, ShieldCheck, SquareTerminal, Webhook } from '@lucide/svelte'
 import type { Via } from '@solus/contracts/analytics-events'
 import type { Command } from '../../command-palette/lib/commands'
 import type { SettingsTab } from '../../../contexts/workspace/routing/route-registry'
@@ -84,6 +84,18 @@ export function webhookCommands(shell: { showSettings(tab: SettingsTab, via: Via
     icon: Webhook,
     keywords: ['webhook', 'hook', 'create', 'sender', 'trigger'],
     run: () => shell.showSettings('webhooks', 'palette', serializeWebhooksView({ ...EMPTY_WEBHOOKS_VIEW, open: { kind: 'new', serverId: null } })),
+  }]
+}
+
+/** The palette entry for Settings → Vault (docs/plans/password-vault.md §10), shared by desktop and web. */
+export function vaultCommands(shell: { showSettings(tab: SettingsTab, via: Via): void }): Command[] {
+  return [{
+    id: 'open-vault',
+    label: 'Open vault settings',
+    group: 'General',
+    icon: KeyRound,
+    keywords: ['vault', 'secret', 'credential', 'password', 'token', 'api key', '1password', 'import'],
+    run: () => shell.showSettings('vault', 'palette'),
   }]
 }
 

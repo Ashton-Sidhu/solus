@@ -872,10 +872,16 @@ export interface QuestionItem {
   header?: string
   options: QuestionOption[]
   multiSelect: boolean
-  /** A `request_secret` card only: `file` saves this secret to a private file that the agent's commands read (docs/plans/webhooks.md §3.6). */
-  secretDelivery?: 'file'
+  /** A `request_secret` card only: `file` saves this secret to a private file that the agent's commands read (docs/plans/webhooks.md §3.6); `app` binds it to the app secret `secretApp` names (docs/plans/password-vault.md §7.2). */
+  secretDelivery?: 'file' | 'app'
   /** A `request_secret` card only: the http(s) page where the person gets this secret, such as a sign-in link. */
   secretUrl?: string
+  /** A `request_secret` card only: the vault item the agent expects, such as "Stripe". The card selects it if it exists. */
+  secretItem?: string
+  /** A `request_secret` card only: the card may offer the vault, because the session is the machine owner's (docs/plans/password-vault.md §6). */
+  secretVault?: true
+  /** A `request_secret` card only, with `secretDelivery: 'app'`: the app and the secret it declares. */
+  secretApp?: { appId: string; appName: string; secret: string }
 }
 
 export interface QuestionAnswer {

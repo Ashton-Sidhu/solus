@@ -134,6 +134,15 @@ const PERMISSION_OF_METHOD = {
   vaultKeyStatus: HOST_USE,
   vaultKeySave: 'host.admin.connections',
   vaultKeyDisconnect: 'host.admin.connections',
+  // The vault is the machine owner's alone; the handler also refuses anyone who is not the owner.
+  vaultList: 'host.admin',
+  vaultItemSave: 'host.admin',
+  vaultItemDelete: 'host.admin',
+  vaultItemReveal: 'host.admin',
+  vaultOnePasswordConnect: 'host.admin',
+  vaultOnePasswordDisconnect: 'host.admin',
+  vaultOnePasswordItems: 'host.admin',
+  vaultImport: 'host.admin',
   
   
   atlassianStartOAuth: 'host.admin.connections',

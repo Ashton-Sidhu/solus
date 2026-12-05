@@ -1,5 +1,5 @@
 import { privateProviderInstances } from './provider-instances'
-import { captureActingScope } from '../../vault/acting-scope'
+import { captureActingScope } from '../../connection-credentials/acting-scope'
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { DatabaseSync } from 'node:sqlite'

@@ -11,8 +11,8 @@ import {
 import { McpOAuth, OAuthClientRequiredError, OAuthGrantRefusedError, OAuthSignInError, OAUTH_CLIENT_REQUIRED_MESSAGE, type OAuthClient, type OAuthMetadata, type OAuthSignInOptions, type OAuthToken } from '@solus/contracts/integrations/oauth-protocol'
 import { ANY_ORGANIZATION } from '../admission/principal'
 import { createLogger } from '../logger'
-import { currentPersonKey, requirePersonKey } from '../vault/acting-scope'
-import { EncryptionUnavailableError, mcpCredentialRef, type Vault } from '../vault/vault'
+import { currentPersonKey, requirePersonKey } from '../connection-credentials/acting-scope'
+import { EncryptionUnavailableError, mcpCredentialRef, type ConnectionCredentials } from '../connection-credentials/connection-credentials'
 import type { IntegrationClients, IntegrationConnectionStore } from './connection-store'
 import type { IntegrationStore } from './integration-store'
 import { readServerIdentity, ServerCredentialRefusedError } from './server-identity'
@@ -145,7 +145,7 @@ export interface IntegrationOAuthDeps {
   connections: IntegrationConnectionStore
   integrations: Pick<IntegrationStore, 'get'>
   /** Where a sign-in's token is saved: the person's, on this host. */
-  vault: Pick<Vault, 'save'>
+  credentials: Pick<ConnectionCredentials, 'save'>
   clients: IntegrationClients
   events: IntegrationConnectionEvents
   /** The loopback callback's port; tests pass 0 for one the system picks. */
@@ -499,7 +499,7 @@ export class IntegrationOAuth {
       const token = await this.protocol.exchange({ tokenEndpoint: flow.tokenEndpoint, client: flow.client, code, redirectUri: flow.redirectUri, verifier: flow.verifier, resource: flow.resource })
       token.issuer = flow.issuer
       const label = await identityLabel(integration, token.accessToken, this.fetch)
-      this.deps.vault.save(user, mcpCredentialRef(integration), token)
+      this.deps.credentials.save(user, mcpCredentialRef(integration), token)
       const connection = this.deps.connections.upsert(integrationId, user, {
         status: 'connected',
         label,
@@ -529,7 +529,7 @@ export class IntegrationOAuth {
       const refreshed = await this.protocol.refresh({ tokenEndpoint: metadata.tokenEndpoint, client: this.clientForToken(integration, token), refreshToken, resource: signInFor(integration).resource })
       refreshed.issuer = metadata.issuer
       try {
-        this.deps.vault.save(personKey, mcpCredentialRef(integration), refreshed)
+        this.deps.credentials.save(personKey, mcpCredentialRef(integration), refreshed)
       } catch (error) {
         // A refresh cannot ask anyone; the token in hand still works for this call.
         log.warn('integration_token_persist_failed', { integrationId, error: errorText(error) })

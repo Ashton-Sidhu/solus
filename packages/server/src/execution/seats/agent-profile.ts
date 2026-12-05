@@ -35,7 +35,7 @@ import { planProfileFiles, readProfileFiles, resolvedHome, sha256Hex, writeProfi
 import { applyMemberFiles } from './member-files'
 import type { ProcessUser } from '../../cli-env'
 import { hostClaudeDir, hostCodexHome } from './seat-login'
-import type { AccountReads } from '../../vault/account-reads'
+import type { AccountReads } from '../../connection-credentials/account-reads'
 
 
 const log = createLogger('seats', 'agent-profile.ts')

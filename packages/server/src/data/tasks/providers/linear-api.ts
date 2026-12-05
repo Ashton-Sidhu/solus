@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { linearDeliverySchema } from '@solus/contracts/vault'
-import { currentPersonKey } from '../../../vault/acting-scope'
-import { LINEAR_REF, vault } from '../../../vault/vault'
+import { currentPersonKey } from '../../../connection-credentials/acting-scope'
+import { LINEAR_REF, connectionCredentials } from '../../../connection-credentials/connection-credentials'
 import { TaskProviderError } from './types'
 
 export interface LinearInput {
@@ -67,7 +67,7 @@ export async function linearRequest<Schema extends z.ZodType>(
 ): Promise<z.infer<Schema>> {
   const saved = key
     ? { key }
-    : await vault().read(currentPersonKey(), LINEAR_REF, linearDeliverySchema)
+    : await connectionCredentials().read(currentPersonKey(), LINEAR_REF, linearDeliverySchema)
   if (!saved) throw new TaskProviderError('not_connected', 'Connect Linear to read these tasks.')
   const response = await fetcher('https://api.linear.app/graphql', {
     method: 'POST',

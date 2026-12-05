@@ -3,7 +3,7 @@ import type { ReviewGuide, ReviewGuideRequestOptions, ReviewGuideStatus, ReviewG
 import type { IpcContext } from '@solus/contracts/types'
 import type { AgentDispatcher } from '../execution/agents/agent-runner'
 import type { SeatResolver } from '../execution/seats/seat-manager'
-import { requireActingScope, withActingScope } from '../vault/acting-scope'
+import { requireActingScope, withActingScope } from '../connection-credentials/acting-scope'
 import type { GeneratedGuide } from './guide-producer'
 
 

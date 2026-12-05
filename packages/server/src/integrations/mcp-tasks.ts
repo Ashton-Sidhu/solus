@@ -9,7 +9,7 @@ import type { AgentToolImage, AgentToolResult } from '../execution/agents/tools/
 import { mcpElicitResult, mcpElicitationResponse, normalizeMcpElicitationRequest } from '../execution/agents/codex/codex-permissions'
 import type { SessionWake } from '../execution/sessions/session-wake'
 import { createLogger } from '../logger'
-import { withUserScope } from '../vault/acting-scope'
+import { withUserScope } from '../connection-credentials/acting-scope'
 import type { IntegrationGateway } from './gateway'
 import { isUnknownTask, ServerStoppedError, ServerTask, type HeldMcpTask, type McpTaskCalls, type McpTaskState } from './mcp-task-requests'
 import type { McpTaskRow, McpTaskStore } from './mcp-task-store'

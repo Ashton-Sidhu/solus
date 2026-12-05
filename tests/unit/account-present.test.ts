@@ -11,7 +11,7 @@ import { hostAudience, tokenEndpoint, type AccessTokenClaims } from '@solus/cont
 import { clientCredential, generateHostKey } from '@solus/server/host/host-credential'
 import { Delegations } from '@solus/server/sync/delegations'
 import { LocalClientDoor } from '@solus/server/transport/local-client'
-import { AccountReads } from '@solus/server/vault/account-reads'
+import { AccountReads } from '@solus/server/connection-credentials/account-reads'
 import { VAULT_PATH } from '@solus/contracts/vault'
 import type { HandshakeCredential } from '@solus/contracts/uplink'
 import { dialTestSocket, handshake } from './helpers/socket-handshake'

@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { IssueRef, IssueSource, IssueStatusCategory } from '@solus/contracts/task-sources'
 import type { IssueAssigneeCandidate, IssueUpdatePatch } from '@solus/contracts/task-types'
 import type { TaskInvolvement } from '@solus/contracts/task-data'
-import { currentPersonKey } from '../../../vault/acting-scope'
+import { currentPersonKey } from '../../../connection-credentials/acting-scope'
 import { assetReferencesIn } from '../task-assets'
 import { LINEAR_PROVIDER_FIELDS, linearInspectionSchema, linearProviderData } from './linear-inspection'
 import {

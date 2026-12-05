@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { ATLASSIAN_CLI_SERVER_ADDRESS, ATLASSIAN_CLI_SERVER_ID } from '@solus/contracts/atlassian-cli'
 import type { IntegrationEnvValue } from '@solus/contracts/integration-types'
 import { ANY_ORGANIZATION } from '../../admission/principal'
-import type { McpCredentialRef, Vault } from '../../vault/vault'
+import type { McpCredentialRef, ConnectionCredentials } from '../../connection-credentials/connection-credentials'
 import type { IntegrationConnectionStore } from '../connection-store'
 import type { IntegrationStore } from '../integration-store'
 import type { IntegrationConnectionEvents } from '../oauth'
@@ -70,7 +70,7 @@ function recordOf(values: IntegrationEnvValue[]): CliConnectionRecord | null {
 }
 
 export interface CliConnectionsDeps {
-  vault: Pick<Vault, 'saveEnvironment' | 'readEnvironment' | 'removeEnvironment'>
+  credentials: Pick<ConnectionCredentials, 'saveEnvironment' | 'readEnvironment' | 'removeEnvironment'>
   rows: Pick<IntegrationConnectionStore, 'get' | 'upsert'>
   integrations: Pick<IntegrationStore, 'list'>
   events: Pick<IntegrationConnectionEvents, 'connectionChanged'>
@@ -80,11 +80,11 @@ export interface CliConnectionsDeps {
 export function cliConnectionStore(deps: CliConnectionsDeps): CliConnectionStore {
   return {
     read(personKey) {
-      const values = deps.vault.readEnvironment(personKey, VAULT_REF)
+      const values = deps.credentials.readEnvironment(personKey, VAULT_REF)
       return values && recordOf(values)
     },
     save(personKey, record) {
-      deps.vault.saveEnvironment(personKey, VAULT_REF, valuesOf(record))
+      deps.credentials.saveEnvironment(personKey, VAULT_REF, valuesOf(record))
       // The connection works once it has a site: then each of the person's `cli` records reads as connected.
       if (!record.site) return
       for (const integration of deps.integrations.list(ANY_ORGANIZATION, personKey)) {
@@ -97,7 +97,7 @@ export function cliConnectionStore(deps: CliConnectionsDeps): CliConnectionStore
     },
     remove(personKey) {
       // The person's rows go with the disconnect that asked for this (`IntegrationConnections.disconnect`).
-      deps.vault.removeEnvironment(personKey, VAULT_REF)
+      deps.credentials.removeEnvironment(personKey, VAULT_REF)
     },
   }
 }

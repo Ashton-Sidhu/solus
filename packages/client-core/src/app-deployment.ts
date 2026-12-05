@@ -121,6 +121,8 @@ export type DeploymentChange =
   | { kind: 'people'; subjects: AppAccessSubject[] }
   | { kind: 'tailscale'; isOn: boolean }
   | { kind: 'new-link' }
+  /** "Update when secrets change" (docs/plans/password-vault.md §8.2). */
+  | { kind: 'secret-updates'; isOn: boolean }
 
 /** A publish to a deployment that is there: it keeps what the deployment has, with the one thing the person changed. */
 export function publishAgainRequest(
@@ -137,6 +139,7 @@ export function publishAgainRequest(
     case 'people': return { ...request, access: 'people', subjects: change.subjects }
     case 'tailscale': return { ...request, tailscaleAddress: change.isOn }
     case 'new-link': return { ...request, newLink: true }
+    case 'secret-updates': return { ...request, updateOnSecretChange: change.isOn }
   }
 }
 
@@ -213,6 +216,8 @@ export function deploymentChangeQuestion(change: DeploymentChange, deployment: P
       }
     case 'new-link':
       return { title: 'Make a new link?', detail: `The old link stops, and each visitor who came in with it is out.${also}`, confirm: 'New link' }
+    case 'secret-updates':
+      return version === null ? null : { title: change.isOn ? 'Update the copy when a secret changes?' : 'Stop updates when a secret changes?', detail: `The setting is saved with a publish.${also}`, confirm: 'Change' }
   }
 }
 
@@ -333,4 +338,11 @@ export function subjectsSummary(subjects: readonly AppAccessSubject[]): string {
 /** True when two lists name the same subjects at the same roles. */
 export function sameSubjects(a: readonly AppAccessSubject[], b: readonly AppAccessSubject[]): boolean {
   return a.length === b.length && a.every((entry) => b.some((other) => sameSubject(entry.subject, other.subject) && entry.role === other.role))
+}
+
+/** What the copy shows about a vault item that changed (docs/plans/password-vault.md §8.2), or null. */
+export function secretUpdateText(update: AppDeploymentView['secretUpdate']): { tone: 'warning' | 'error'; text: string } | null {
+  if (!update) return null
+  if (update.status === 'pending') return { tone: 'warning', text: 'A secret changed. Publish again to send it to the copy.' }
+  return { tone: 'error', text: `Secret update failed: ${update.reason} The copy runs with the secrets it had.` }
 }

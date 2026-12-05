@@ -317,7 +317,7 @@ This plan adds no daemon, no timer and no long-running process.
 
 ### What was built
 
-- `vault/acting-scope.ts` replaces `credential-scope.ts`. The scope holds the
+- `connection-credentials/acting-scope.ts` replaces `credential-scope.ts`. The scope holds the
   `ActingIdentity` and the `credentialUserId`. `requireActingScope`,
   `currentIdentity` and `currentCredentialUserId` throw `NoActingScopeError`
   and log `acting_scope_missing` when no scope is set. `withUserScope` serves

@@ -4,7 +4,7 @@ import { useGitHubCredentials } from '@solus/server/providers/github/credentials
 import { runGitCredentialHelper } from '@solus/server/providers/github/git-credential'
 import type { GithubCredentialSource } from '@solus/server/providers/github/credentials'
 import { useHostUser } from '@solus/server/host/host-user'
-import { withUserScope } from '@solus/server/vault/acting-scope'
+import { withUserScope } from '@solus/server/connection-credentials/acting-scope'
 import { installTestIdentities } from './helpers/acting-identities'
 import { fakeGithubCredentials, type FakeGithubSources } from './helpers/github-credentials'
 

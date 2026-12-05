@@ -5,7 +5,7 @@ import { INTERNAL_PRINCIPAL, type Principal } from '../admission/principal'
 import { workspaceToolAuthority } from '../admission/workspace-tool-authority'
 import type { AgentTool, AgentToolResult } from '../execution/agents/tools/agent-tool'
 import { createLogger } from '../logger'
-import { currentPersonKey } from '../vault/acting-scope'
+import { currentPersonKey } from '../connection-credentials/acting-scope'
 import type { FoundServers } from './found-servers'
 
 const log = createLogger('integrations', 'add-mcp-server-tool.ts')

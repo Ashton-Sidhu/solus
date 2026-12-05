@@ -22,7 +22,7 @@ let sessionPrs: typeof import('@solus/server/data/sessions/session-pull-requests
 let states: typeof import('@solus/server/data/sessions/session-states')
 let closeDb: typeof import('@solus/server/db')['closeDb']
 let acting: typeof import('@solus/server/execution/seats/acting-identity')
-let actingScope: typeof import('@solus/server/vault/acting-scope')
+let actingScope: typeof import('@solus/server/connection-credentials/acting-scope')
 let start: typeof import('@solus/server/prs/start-pull-request-watch')
 const previousDataDir = process.env.SOLUS_DATA_DIR
 let dataDir = ''
@@ -42,7 +42,7 @@ beforeAll(async () => {
   states = await import('@solus/server/data/sessions/session-states')
   ;({ closeDb } = await import('@solus/server/db'))
   acting = await import('@solus/server/execution/seats/acting-identity')
-  actingScope = await import('@solus/server/vault/acting-scope')
+  actingScope = await import('@solus/server/connection-credentials/acting-scope')
   start = await import('@solus/server/prs/start-pull-request-watch')
   // An agent tool call runs in its turn's scope; these calls are the host's.
   acting.actAsHostForTests()

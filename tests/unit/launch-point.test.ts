@@ -8,7 +8,7 @@ import { launchedProcess, launchOptions, type ProcessUser } from '@solus/server/
 import { ActingIdentities, HOST_IDENTITY } from '@solus/server/execution/seats/acting-identity'
 import { claudeLaunch } from '@solus/server/execution/agents/claude/claude-agent'
 import { memberHomeDirectory } from '@solus/server/execution/seats/seat-manager'
-import { withActingScope } from '@solus/server/vault/acting-scope'
+import { withActingScope } from '@solus/server/connection-credentials/acting-scope'
 
 /**
  * docs/plans/member-isolation.md §3: every process started for a person gets its

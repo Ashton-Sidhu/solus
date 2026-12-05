@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { SolusServer, type HandlerCtx } from '@solus/server/transport/server'
 import type { Principal } from '@solus/server/admission/principal'
-import { currentPersonKey, currentIdentity, NoActingScopeError, withUserScope } from '@solus/server/vault/acting-scope'
+import { currentPersonKey, currentIdentity, NoActingScopeError, withUserScope } from '@solus/server/connection-credentials/acting-scope'
 import { installTestIdentities } from './helpers/acting-identities'
 
 // plans/019-acting-identity.md: who a call acts as is decided once, at the edge.

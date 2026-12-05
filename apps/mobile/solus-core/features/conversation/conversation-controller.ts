@@ -4,6 +4,7 @@ import type { MobileSessionCache } from "../threads/session-cache"
 import type { IssueSnapshot } from '@solus/contracts/task-types'
 import { startsHistoryTurn, type HistoryFindRequest, type SessionHistoryPage } from '@solus/contracts/session-history'
 import type { SolusAPI } from '@solus/contracts/host-api'
+import type { SecretAnswerValue } from '@solus/contracts/secret-request'
 import { agentForProject } from '@solus/contracts/provider-instance-models'
 import type { SendOutbox } from '@solus/client-core/send-outbox'
 import { searchTargetMatches } from '@solus/contracts/session-search'
@@ -1744,8 +1745,8 @@ export class ConversationController {
     return this.afterAnswer(accepted)
   }
 
-  /** Answers a `request_secret` card: one value per secret, null for each declined one. The values go only to the host. */
-  async answerSecretRequest(questionId: string, values: (string | null)[]): Promise<boolean> {
+  /** Answers a `request_secret` card: one value or vault item per secret, null for each declined one. The values go only to the host. */
+  async answerSecretRequest(questionId: string, values: (SecretAnswerValue | null)[]): Promise<boolean> {
     const accepted = await this.callWithContext(() =>
       this.answerOrExpire(questionId, this.deps.connection.api.secretRequestAnswer(this.run.sessionId, questionId, values)))
     return this.afterAnswer(accepted)

@@ -80,7 +80,7 @@ describe('Stop on a Codex agent that ignores it', () => {
   // The turn must end as whoever ran it.
   test('a turn stopped from outside any acting scope ends as whoever ran it', async () => {
     const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
-    const { captureActingScope, withActingScope } = await import('@solus/server/vault/acting-scope')
+    const { captureActingScope, withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
     const runner = { identity: HOST_IDENTITY, personKey: 'person-who-ran-it' }
     const { backend, exits } = await withActingScope(runner, () => runningTurn(60_000))
     const endedAs: Array<string | null | undefined> = []

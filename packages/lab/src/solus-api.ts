@@ -70,6 +70,8 @@ export async function bootLabSolusApi(options: LabSolusApiOptions): Promise<LabS
     ...process.env,
     ...options.environment,
     SOLUS_DATA_DIR: dataDir,
+    // A test host never writes the developer's keychain.
+    SOLUS_SECRET_STORE: 'file',
     SOLUS_PORT: String(options.port ?? 0),
     SOLUS_NO_LAN_DISCOVERY: '1',
     // Never the developer's own home (`~/.claude`, `~/.codex`) or dev.log.

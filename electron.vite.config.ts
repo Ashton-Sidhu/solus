@@ -93,6 +93,9 @@ export default defineConfig(({ mode }) => {
           // Following it would pull a browser driver into the desktop bundle
           // and make an absent package a build failure instead of a state.
           'playwright-core',
+          // The vault's 1Password client loads its WebAssembly core from its own folder (docs/plans/password-vault.md §5).
+          '@1password/sdk',
+          '@1password/sdk-core',
         ]
       }
     }

@@ -1,10 +1,10 @@
-import { usesAccountIntegration } from '../vault/vault'
+import { usesAccountIntegration } from '../connection-credentials/connection-credentials'
 import { createHash, randomBytes } from 'crypto'
 import { createServer, type Server } from 'http'
 import { z } from 'zod'
 import type { AtlassianOAuthCompleted } from '@solus/contracts/atlassian'
 import { createLogger } from '../logger'
-import { currentPersonKey, requireActingScope, withActingScope, type ActingScope } from '../vault/acting-scope'
+import { currentPersonKey, requireActingScope, withActingScope, type ActingScope } from '../connection-credentials/acting-scope'
 import { ATLASSIAN_CLIENT_ID } from './client-id'
 import { ATLASSIAN_CLIENT_SECRET } from './client-secret'
 import {

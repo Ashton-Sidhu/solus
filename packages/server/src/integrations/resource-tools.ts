@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { HOST_USE } from '@solus/contracts/permissions'
 import type { AgentTool, AgentToolResult } from '../execution/agents/tools/agent-tool'
-import { currentPersonKey } from '../vault/acting-scope'
+import { currentPersonKey } from '../connection-credentials/acting-scope'
 import type { CommandStarter } from './command-admission'
 import type { IntegrationGateway } from './gateway'
 import { readAsContent } from './resource-lists'

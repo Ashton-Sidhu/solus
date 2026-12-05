@@ -1,567 +1,315 @@
+import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { integrationEnvValueSchema, type Integration, type IntegrationEnvValue } from '@solus/contracts/integration-types'
-import { oauthTokenSchema, type OAuthToken } from '@solus/contracts/integrations/oauth-protocol'
-import { parseUserKey } from '@solus/contracts/user'
 import {
-  VAULT_PATH,
-  mcpDeliverySchema,
-  typesafeDeliverySchema,
-  vaultCredentialHeldBodySchema,
-  vaultUploadResponseSchema,
-  type CredentialRef,
-  type LinearRef,
-  type McpDelivery,
-  type McpRef,
-  type ProviderRef,
-  type TypesafeRef,
-  type UploadMaterial,
-  type VaultDelivery,
-  type VaultProvider,
-  type VaultReadRequest,
-  type VaultUploadRequest,
-} from '@solus/contracts/vault'
-import { isApiMode } from '../host/api-mode'
-import { machineKind } from '../host/machine-kind'
-import { cloudAccountOf, currentHostUser, isHostUserKey } from '../host/host-user'
+  primaryFieldName,
+  sameVaultItemName,
+  vaultImportRequestSchema,
+  vaultItemSaveRequestSchema,
+  type VaultChangedEvent,
+  type VaultFieldValue,
+  type VaultImportRequest,
+  type VaultImportResult,
+  type VaultItem,
+  type VaultItemSaveRequest,
+  type VaultItemSource,
+  type VaultItemUse,
+  type VaultOnePasswordState,
+} from '@solus/contracts/vault-items'
+import { getDb, withTx } from '../db'
 import { createLogger } from '../logger'
 import { dataDir } from '../platform/paths'
 import { secretStore, type SecretStore } from '../platform/secrets'
-import { currentPersonKey } from './acting-scope'
-import { accountReads, type AccountReads } from './account-reads'
+
+const log = createLogger('vault', 'vault.ts')
 
 /**
- * The vault (docs/plans/access-model.md §2.6, docs/plans/cloud-vault.md §2.5): the
- * one module that holds and reads a person's credentials. A caller names a person
- * and a credential ref (`@solus/contracts/vault`); the vault decides where the
- * credential is, and the location rule is written here once
- * (`credentialLocationOf`): signed in means the account.
- *
- * - The host's user before this host is linked to their account: this host's store.
- * - The host's user once linked, and every member: their account, read with their
- *   delegated token through `POST /v1/vault`.
- * - A guest: nothing (D1).
- *
- * An MCP connection also has a host copy while the reconcile has not moved it into
- * the account yet (a sign-in made on this host); the host reads that copy until then.
- *
- * Refresh stays with the code that speaks the protocol on the host (Google,
- * Atlassian, MCP OAuth): it reads here, refreshes, and saves here. In the account,
- * the cloud refreshes.
- *
- * Not here: seat logins, delegations, ticket and signing keys, uplink tokens.
- * They are the host's infrastructure, not a person's credentials.
+ * The vault (docs/plans/password-vault.md): the credentials that the machine
+ * owner keeps on this host, for agents and apps. This class owns the
+ * `vault_items` rows and the values of saved items; it never decides who may
+ * call it. The RPC handlers and `request_secret` check that the caller is the
+ * machine owner first.
  */
 
-const log = createLogger('main', 'vault')
-
-export type { CredentialRef }
-
-/**
- * The host keeps an MCP credential by integration; the account vault by the
- * server's name (its slug). Two servers at one address are two names, so each
- * keeps its own account.
- */
-export type McpCredentialRef = McpRef & { integrationId: string }
-
-export function mcpCredentialRef(integration: Pick<Integration, 'id' | 'slug' | 'url'>): McpCredentialRef {
-  return { kind: 'mcp', integrationId: integration.id, slug: integration.slug, serverUrl: integration.url }
+/** An app secret bound to an item, with the item it names. */
+export interface VaultBinding extends VaultItemUse {
+  itemId: string
 }
 
-export const TYPESAFE_REF: TypesafeRef = { kind: 'typesafe' }
-export const LINEAR_REF: LinearRef = { kind: 'provider', provider: 'linear' }
-
-/** Raised when the OS keyring is unavailable; we never write a token in
- *  plaintext. Shared by every provider that stores a credential. */
-export class EncryptionUnavailableError extends Error {
-  constructor() {
-    super('Secure storage is unavailable on this system, so the token cannot be saved safely.')
-    this.name = 'EncryptionUnavailableError'
-  }
-}
-
-// ── The location rule ───────────────────────────────────────────────────────
-
-export type CredentialLocation = { kind: 'host' } | { kind: 'account'; accountId: string } | { kind: 'none' }
-
-/**
- * Where a person's credentials are. The host's own work (null) uses this host's
- * store; the Solus API has none. An MCP connection of the host's own work does not
- * exist (`hasMcpCredentials`).
- */
-/** The person is the owner of this machine: its host user, on a host that is somebody's machine (not a cloud machine or the Solus API). */
-export function isMachineOwner(personKey: string | null): boolean {
-  return personKey !== null && !isApiMode() && machineKind() !== 'cloud' && isHostUserKey(personKey)
-}
-
-export function credentialLocationOf(personKey: string | null): CredentialLocation {
-  if (personKey === null) return isApiMode() ? { kind: 'none' } : { kind: 'host' }
-  // The host's user: this machine's store until the host is linked to their account.
-  if (isMachineOwner(personKey)) {
-    const account = currentHostUser()?.account
-    return account ? { kind: 'account', accountId: account.accountId } : { kind: 'host' }
-  }
-  // Any other person's logins are their account's; the host's user on a managed host is the account it is linked to.
-  const accountId = cloudAccountOf(personKey)
-  return accountId ? { kind: 'account', accountId } : { kind: 'none' }
-}
-
-/** The current person's logins are not this host's to change: they are in their account, or they have none here. */
-export function usesAccountIntegration(): boolean {
-  return credentialLocationOf(currentPersonKey()).kind !== 'host'
-}
-
-// ── Reads of a person's account ─────────────────────────────────────────────
-
-/**
- * A person's credential read where the account plane runs in this process: the
- * Solus API inside solus-cloud reads its vault there, with no request and no
- * delegation. It answers what `POST /v1/vault` would, or null when the person
- * has no usable connection.
- */
-export type AccountCredentialSource = (userId: string, ref: CredentialRef) => Promise<VaultDelivery | null>
-
-let accountCredentialSource: AccountCredentialSource | null = null
-
-/** Install the in-process read of a person's vault; null removes it. */
-export function useAccountCredentialSource(source: AccountCredentialSource | null): void {
-  accountCredentialSource = source
-}
-
-/** A cached MCP token with less than this left is read again before use. */
-const RENEWAL_MARGIN_MS = 60_000
-
-/** An MCP credential read from the person's account (cloud-vault.md §2.3). */
-export type CloudCredentialRead =
-  | { kind: 'ok'; delivery: McpDelivery }
-  /** The account holds no connection for this person and server: the person signs in. */
-  | { kind: 'not-connected' }
-  /** The cloud's refresh was refused: the person signs in again. */
-  | { kind: 'reconnect-required' }
-  /** This host cannot ask: unlinked, or no delegation for the person. */
-  | { kind: 'no-executor' }
-  | { kind: 'unreachable' }
-
-export type CloudCredentialUpload =
-  | { kind: 'uploaded'; version: number }
-  /** The account already holds one: it wins. */
-  | { kind: 'held'; currentVersion: number | null }
-  /** The cloud could not prove the material works (422): the host keeps its copy. */
-  | { kind: 'refused' }
-  | { kind: 'no-executor' }
-  | { kind: 'unreachable' }
-
-/** The account's answer for an MCP connection. When the cloud does not answer, a token still in the cache is `cached`. */
-export type AccountCredentialRead = CloudCredentialRead | { kind: 'cached'; delivery: McpDelivery }
-
-/** What the vault has for a person's MCP connection. */
-export type McpCredential =
-  /** A pasted key or an OAuth token this host holds. The caller refreshes an OAuth token when due and saves the new one. */
-  | { location: 'host'; token: OAuthToken }
-  | { location: 'account'; read: AccountCredentialRead }
-
-type AccountCall = { kind: 'response'; response: Response } | { kind: 'no-executor' } | { kind: 'unreachable' }
-
-// ── The host's store ────────────────────────────────────────────────────────
-
-const PROVIDER_HOST_KEYS = {
-  github: 'github-oauth',
-  atlassian: 'atlassian-oauth',
-  linear: 'linear-api-key',
-} satisfies Record<VaultProvider, string>
-const TYPESAFE_HOST_KEY = 'typesafe'
-
-function hostKeyOf(ref: ProviderRef | TypesafeRef): string {
-  return ref.kind === 'typesafe' ? TYPESAFE_HOST_KEY : PROVIDER_HOST_KEYS[ref.provider]
-}
-
-/** `integration-token-<integrationId>-<person>`; the person's key is encoded so it is a safe file name. */
-function mcpHostKey(integrationId: string, personKey: string): string {
-  return `integration-token-${integrationId}-${Buffer.from(personKey).toString('base64url')}`
-}
-
-/**
- * `integration-env-<integrationId>-<person>`: the environment
- * values of a `stdio` integration (docs/plans/mcp-first-class.md §7.1). Only
- * this host keeps them: the command runs here, and its record is not in the
- * account.
- */
-function envHostKey(integrationId: string, personKey: string): string {
-  return mcpHostKey(integrationId, personKey).replace(/^integration-token-/, 'integration-env-')
-}
-
-const envValuesSchema = z.array(integrationEnvValueSchema)
-
-/** The ref as the cloud reads it: an MCP ref names the server and its address, never this host's record. */
-function cloudRefOf(ref: ProviderRef | TypesafeRef | McpRef): CredentialRef {
-  return ref.kind === 'mcp' ? { kind: 'mcp', slug: ref.slug, serverUrl: ref.serverUrl } : ref
-}
-
-/** The host's own GitHub login, read from the secret store directly: what `solus git-credential` serves, a process with no person. */
-export function readHostCredential<T>(provider: VaultProvider, schema: z.ZodType<T>): T | null {
-  const key = PROVIDER_HOST_KEYS[provider]
-  return secretStore().loadJson(key, join(dataDir(), `${key}.bin`), schema)
+/** What the vault reads from 1Password (§5). The values stay in memory for one use. */
+export interface OnePasswordSource {
+  state(): VaultOnePasswordState
+  /** One item's title, field names, and `updatedAt`. The SDK returns values too; they stop here. */
+  itemFields(vaultId: string, itemId: string): Promise<{ title: string; fieldNames: string[]; updatedAt: number }>
+  /** One field's value, read at the moment of use. */
+  resolve(reference: string, field: string): Promise<string>
 }
 
 export interface VaultDeps {
-  /** Reads of a person's account; the reads this process installed by default. */
-  reads?: Pick<AccountReads, 'fetch'>
-  /** The host secret store; a test passes its own. */
-  secrets?: SecretStore
+  secrets?: () => SecretStore
   now?: () => number
+  /** Every app binding, for "used by" and a refused delete (§7). */
+  bindings?: () => Promise<VaultBinding[]>
+  onePassword?: () => OnePasswordSource | null
 }
+
+const rowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(['saved', 'linked']),
+  reference: z.string().nullable(),
+  field_names: z.string(),
+  always_allow_agents: z.number(),
+  source: z.enum(['manual', 'request', '1password-link', '1password-import', 'csv-import']),
+  source_updated_at: z.number().nullable(),
+  created_at: z.number(),
+  updated_at: z.number(),
+})
+type ItemRow = z.infer<typeof rowSchema>
+
+const storedValuesSchema = z.object({ fields: z.array(z.object({ name: z.string(), value: z.string() })) })
+
+const COLUMNS = 'id, name, kind, reference, field_names, always_allow_agents, source, source_updated_at, created_at, updated_at'
+
+function secretKey(id: string): string {
+  return `vault-item-${id}`
+}
+
+function electronPath(id: string): string {
+  const dir = join(dataDir(), 'vault-items')
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  return join(dir, `${id}.bin`)
+}
+
+export function onePasswordReference(vaultId: string, itemId: string): string {
+  return `op://${vaultId}/${itemId}`
+}
+
+/** The person's words for a failure that names no value. */
+export class VaultError extends Error {}
 
 export class Vault {
-  /** MCP tokens the account delivered, by person and server, until a minute before they expire. */
-  private readonly cache = new Map<string, McpDelivery>()
-  private readonly reading = new Map<string, Promise<CloudCredentialRead>>()
-  /** Deliveries a server refused: the next read for each asks the account to refresh now. */
-  private readonly refusedDeliveries = new Set<string>()
+  private readonly listeners = new Set<(event: VaultChangedEvent) => void>()
+  private readonly secrets: () => SecretStore
+  private readonly now: () => number
+  private readonly bindings: () => Promise<VaultBinding[]>
+  private readonly onePassword: () => OnePasswordSource | null
 
-  constructor(private readonly deps: VaultDeps = {}) {}
-
-  /** The person's credential where the vault keeps it; null when they have none there. */
-  read<T>(personKey: string | null, ref: ProviderRef | TypesafeRef, schema: z.ZodType<T>): Promise<T | null>
-  read(personKey: string | null, ref: McpCredentialRef): Promise<McpCredential | null>
-  async read<T>(personKey: string | null, ref: ProviderRef | TypesafeRef | McpCredentialRef, schema?: z.ZodType<T>): Promise<T | McpCredential | null> {
-    if (ref.kind === 'mcp') return this.readMcp(personKey, ref)
-    if (!schema) throw new Error('A provider credential is read with its schema.')
-    return this.readLogin(personKey, ref, schema)
+  constructor(deps: VaultDeps = {}) {
+    this.secrets = deps.secrets ?? secretStore
+    this.now = deps.now ?? Date.now
+    this.bindings = deps.bindings ?? (async () => [])
+    this.onePassword = deps.onePassword ?? (() => null)
   }
 
-  /**
-   * Keeps a credential made on this host. A login (GitHub, Google, Atlassian,
-   * TypeSafe) is saved only where the host keeps it; an MCP sign-in is saved on
-   * the host for the person, and for a person with an account the reconcile moves
-   * it into their account.
-   */
-  save<T>(personKey: string | null, ref: ProviderRef | TypesafeRef, value: T): void
-  save(personKey: string | null, ref: McpCredentialRef, token: OAuthToken): void
-  save<T>(personKey: string | null, ref: ProviderRef | TypesafeRef | McpCredentialRef, value: T | OAuthToken): void {
-    if (ref.kind !== 'mcp') {
-      if (credentialLocationOf(personKey).kind !== 'host') throw new Error('Manage this connection on the account website.')
-      this.saveHost(hostKeyOf(ref), value)
-      return
-    }
-    if (!hasMcpCredentials(personKey)) throw new Error('Only a person who is not a guest connects an MCP server.')
-    this.saveHost(mcpHostKey(ref.integrationId, personKey), value)
+  onChange(listener: (event: VaultChangedEvent) => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
   }
 
-  /**
-   * Removes what this host holds. For an MCP connection, that is the host's
-   * token and any token cached from the account; the removed host token is
-   * returned so the caller can revoke it.
-   */
-  remove(personKey: string | null, ref: ProviderRef | TypesafeRef): void
-  remove(personKey: string | null, ref: McpCredentialRef): OAuthToken | null
-  remove(personKey: string | null, ref: ProviderRef | TypesafeRef | McpCredentialRef): OAuthToken | null | void {
-    if (ref.kind !== 'mcp') {
-      if (credentialLocationOf(personKey).kind !== 'host') throw new Error('Disconnect this account on the account website.')
-      this.removeHost(hostKeyOf(ref))
-      return
-    }
-    if (!hasMcpCredentials(personKey)) return null
-    this.forget(personKey, ref)
-    const key = mcpHostKey(ref.integrationId, personKey)
-    const token = this.loadHost(key, oauthTokenSchema)
-    this.removeHost(key)
-    return token
-  }
-
-  /**
-   * Link and unlink: the person's key changed. Their MCP tokens on this host
-   * move to the new key; a token the new key already holds wins, and the old one
-   * goes either way. Never throws.
-   */
-  move(fromKey: string, toKey: string, integrationIds: string[]): void {
-    for (const integrationId of integrationIds) {
+  /** Tells every listener; also for a 1Password change, with no item ids. */
+  changed(itemIds: string[]): void {
+    for (const listener of this.listeners) {
       try {
-        const token = this.loadHost(mcpHostKey(integrationId, fromKey), oauthTokenSchema)
-        if (token && !this.loadHost(mcpHostKey(integrationId, toKey), oauthTokenSchema)) this.saveHost(mcpHostKey(integrationId, toKey), token)
-        this.removeHost(mcpHostKey(integrationId, fromKey))
-        const values = this.loadHost(envHostKey(integrationId, fromKey), envValuesSchema)
-        if (values && !this.loadHost(envHostKey(integrationId, toKey), envValuesSchema)) this.saveHost(envHostKey(integrationId, toKey), values)
-        this.removeHost(envHostKey(integrationId, fromKey))
+        listener({ itemIds })
       } catch (error) {
-        // The row moved: without its token it reads as not connected, and the person signs in again.
-        log.warn('integration_token_move_failed', { integrationId, error: error instanceof Error ? error.message : String(error) })
+        log.warn('vault_listener_failed', { error: error instanceof Error ? error.message : String(error) })
       }
     }
   }
 
-  /**
-   * Link (cloud-vault.md §2.5): the host's user now has an account, so this host
-   * keeps no login of theirs. Their pasted keys (TypeSafe, Linear) move into the
-   * account, where a key the account holds already wins; GitHub, Google, and
-   * Atlassian are made again on the website, since a token belongs to the client
-   * that issued it. Their MCP connections move by the reconcile. A key the cloud
-   * did not take stays, unread, until the next try (the next delegation) or the unlink.
-   */
-  async settleLinked(personKey: string): Promise<void> {
-    // SAFETY: PROVIDER_HOST_KEYS satisfies Record<VaultProvider, string>, so its keys are VaultProvider.
-    for (const provider of Object.keys(PROVIDER_HOST_KEYS) as VaultProvider[])
-      if (provider !== 'linear') this.removeHost(PROVIDER_HOST_KEYS[provider])
-    for (const ref of [TYPESAFE_REF, LINEAR_REF]) {
-      const hostKey = hostKeyOf(ref)
-      const held = this.loadHost(hostKey, typesafeDeliverySchema)
-      if (!held) continue
-      const result = await this.upload(personKey, ref, { kind: 'key', key: held.key }, null)
-      if (result.kind !== 'uploaded' && result.kind !== 'held') {
-        log.info('host_key_kept_until_upload', { credential: hostKey, reason: result.kind })
-        continue
+  async list(): Promise<VaultItem[]> {
+    const rows = rowSchema.array().parse(getDb().prepare(`SELECT ${COLUMNS} FROM vault_items ORDER BY name COLLATE NOCASE`).all())
+    const bindings = await this.bindings()
+    return rows.map((row) => this.toItem(row, bindings))
+  }
+
+  async item(id: string): Promise<VaultItem | null> {
+    const row = this.row(id)
+    return row ? this.toItem(row, await this.bindings()) : null
+  }
+
+  async itemNamed(name: string): Promise<VaultItem | null> {
+    const row = this.rowNamed(name)
+    return row ? this.toItem(row, await this.bindings()) : null
+  }
+
+  /** Linked items with the `updatedAt` of their last read, for the watcher (§8.2). */
+  linkedItems(): { id: string; reference: string; sourceUpdatedAt: number | null }[] {
+    return rowSchema.array().parse(getDb().prepare(`SELECT ${COLUMNS} FROM vault_items WHERE kind = 'linked'`).all())
+      .map((row) => ({ id: row.id, reference: row.reference ?? '', sourceUpdatedAt: row.source_updated_at }))
+  }
+
+  /** Records a newer 1Password `updatedAt`; the caller then tells the listeners. */
+  markLinkedUpdated(id: string, sourceUpdatedAt: number): void {
+    getDb().prepare('UPDATE vault_items SET source_updated_at = ?, updated_at = ? WHERE id = ?').run(sourceUpdatedAt, this.now(), id)
+  }
+
+  async save(input: VaultItemSaveRequest, source: VaultItemSource = 'manual'): Promise<VaultItem> {
+    const request = vaultItemSaveRequestSchema.parse(input)
+    const existing = request.id ? this.row(request.id) : null
+    if (request.id && !existing) throw new VaultError('This item is not in the vault.')
+    const named = this.rowNamed(request.name)
+    if (named && named.id !== existing?.id) throw new VaultError(`An item named "${named.name}" is already in the vault.`)
+    const now = this.now()
+
+    if (existing) {
+      if (request.link) throw new VaultError('A link is set when the item is made.')
+      if (request.fields && existing.kind === 'linked') throw new VaultError('A linked item keeps its values in 1Password.')
+      if (request.fields) this.writeValues(existing.id, request.fields)
+      const fieldNames = request.fields ? request.fields.map((field) => field.name) : parseFieldNames(existing.field_names)
+      const alwaysAllowAgents = request.alwaysAllowAgents ?? existing.always_allow_agents === 1
+      getDb().prepare('UPDATE vault_items SET name = ?, field_names = ?, always_allow_agents = ?, updated_at = ? WHERE id = ?')
+        .run(request.name, JSON.stringify(fieldNames), alwaysAllowAgents ? 1 : 0, now, existing.id)
+      log.info('vault_item_changed', { itemId: existing.id, values: !!request.fields })
+      this.changed([existing.id])
+      return (await this.item(existing.id))!
+    }
+
+    const id = randomUUID()
+    if (request.link) {
+      const onePassword = this.onePassword()
+      if (!onePassword || onePassword.state().status === 'not-connected') throw new VaultError('Connect 1Password first.')
+      const reference = onePasswordReference(request.link.vaultId, request.link.itemId)
+      const fields = await onePassword.itemFields(request.link.vaultId, request.link.itemId)
+      if (!fields.fieldNames.length) throw new VaultError('This 1Password item has no fields with a value.')
+      this.insert({ id, name: request.name, kind: 'linked', reference, fieldNames: fields.fieldNames, alwaysAllowAgents: request.alwaysAllowAgents ?? false, source: '1password-link', sourceUpdatedAt: fields.updatedAt, now })
+    } else {
+      if (!request.fields) throw new VaultError('Give the item at least one value.')
+      this.writeValues(id, request.fields)
+      this.insert({ id, name: request.name, kind: 'saved', reference: null, fieldNames: request.fields.map((field) => field.name), alwaysAllowAgents: request.alwaysAllowAgents ?? false, source, sourceUpdatedAt: null, now })
+    }
+    log.info('vault_item_made', { itemId: id, source })
+    this.changed([id])
+    return (await this.item(id))!
+  }
+
+  async delete(id: string): Promise<void> {
+    const row = this.row(id)
+    if (!row) return
+    const users = (await this.bindings()).filter((binding) => binding.itemId === id)
+    if (users.length) {
+      const apps = [...new Set(users.map((binding) => binding.appName))].join(', ')
+      throw new VaultError(`${row.name} is used by ${apps}. Change those app secrets first.`)
+    }
+    getDb().prepare('DELETE FROM vault_items WHERE id = ?').run(id)
+    if (row.kind === 'saved') this.secrets().remove(secretKey(id), electronPath(id))
+    log.info('vault_item_deleted', { itemId: id })
+    this.changed([id])
+  }
+
+  /** Every field's value of one item, for one use. A linked item is read from 1Password now. */
+  async values(id: string): Promise<VaultFieldValue[]> {
+    const row = this.row(id)
+    if (!row) throw new VaultError('This item is not in the vault.')
+    if (row.kind === 'saved') {
+      const stored = this.secrets().loadJson(secretKey(id), electronPath(id), storedValuesSchema)
+      if (!stored) throw new VaultError(`The values of ${row.name} cannot be read on this host.`)
+      return stored.fields
+    }
+    const onePassword = this.onePassword()
+    if (!onePassword || onePassword.state().status === 'not-connected') throw new VaultError(`${row.name} is in 1Password, and 1Password is not connected.`)
+    const fields: VaultFieldValue[] = []
+    for (const name of parseFieldNames(row.field_names)) fields.push({ name, value: await onePassword.resolve(row.reference ?? '', name) })
+    return fields
+  }
+
+  /** One field's value; with no field named, the secret part of the item (`primaryFieldName`). */
+  async value(id: string, field?: string): Promise<string> {
+    const row = this.row(id)
+    if (!row) throw new VaultError('This item is not in the vault.')
+    const names = parseFieldNames(row.field_names)
+    const name = field ? names.find((candidate) => candidate.toLowerCase() === field.toLowerCase()) : primaryFieldName(names)
+    if (!name) throw new VaultError(`${row.name} has no field named ${field ?? 'value'}.`)
+    if (row.kind === 'linked') {
+      const onePassword = this.onePassword()
+      if (!onePassword || onePassword.state().status === 'not-connected') throw new VaultError(`${row.name} is in 1Password, and 1Password is not connected.`)
+      return await onePassword.resolve(row.reference ?? '', name)
+    }
+    const found = (await this.values(id)).find((candidate) => candidate.name === name)
+    if (!found) throw new VaultError(`${row.name} has no value for ${name}.`)
+    return found.value
+  }
+
+  /** Saved items from a parsed file. A name that is taken gets a number. */
+  import(input: VaultImportRequest): VaultImportResult {
+    const request = vaultImportRequestSchema.parse(input)
+    let renamed = 0
+    const ids: string[] = []
+    const now = this.now()
+    withTx(() => {
+      for (const item of request.items) {
+        const name = this.freeName(item.name)
+        if (name !== item.name) renamed += 1
+        const id = randomUUID()
+        this.insert({ id, name, kind: 'saved', reference: null, fieldNames: item.fields.map((field) => field.name), alwaysAllowAgents: false, source: request.source, sourceUpdatedAt: null, now })
+        ids.push(id)
       }
-      this.removeHost(hostKey)
-      log.info('host_key_moved_to_account', { credential: hostKey, outcome: result.kind })
-    }
-  }
-
-  /**
-   * Unlink (cloud-vault.md §2.5): this host keeps nothing for the person who was
-   * its user. Their logins, a key that never reached the account, their MCP tokens
-   * of each integration in `integrationIds`, and every token the account delivered go.
-   */
-  forgetPerson(personKey: string, integrationIds: string[]): void {
-    for (const key of [...Object.values(PROVIDER_HOST_KEYS), TYPESAFE_HOST_KEY]) this.removeHost(key)
-    for (const integrationId of integrationIds) {
-      this.removeHost(mcpHostKey(integrationId, personKey))
-      this.removeHost(envHostKey(integrationId, personKey))
-    }
-    this.forgetAll()
-  }
-
-  /**
-   * An executor's upload into the person's account (cloud-vault.md §2.2): once, with
-   * `expectedVersion: null`, so a connection the account holds already wins.
-   */
-  async upload(personKey: string, ref: McpCredentialRef | TypesafeRef | LinearRef, material: UploadMaterial, label: string | null): Promise<CloudCredentialUpload> {
-    const body: VaultUploadRequest = { ref: cloudRefOf(ref), material, expectedVersion: null, label }
-    const call = await this.callAccount(personKey, 'PUT', VAULT_PATH, body)
-    if (call.kind !== 'response') return call
-    const response = call.response
-    const answer: unknown = await response.json().catch(() => null)
-    if (response.status === 201 || response.status === 200) {
-      const parsed = vaultUploadResponseSchema.safeParse(answer)
-      if (parsed.success) {
-        log.info('vault_credential_uploaded', { personKey, kind: ref.kind, version: parsed.data.version })
-        return { kind: 'uploaded', version: parsed.data.version }
-      }
-    }
-    if (response.status === 409) {
-      const parsed = vaultCredentialHeldBodySchema.safeParse(answer)
-      return { kind: 'held', currentVersion: parsed.success ? parsed.data.currentVersion : null }
-    }
-    if (response.status === 422) return { kind: 'refused' }
-    log.warn('vault_credential_upload_failed', { personKey, kind: ref.kind, status: response.status })
-    return { kind: 'unreachable' }
-  }
-
-  /** The server refused a token the account delivered: the next call reads the account again. */
-  /**
-   * The server refused the delivery this host holds, though it may not be due: the
-   * copy goes, and the next read tells the account, which refreshes now or marks the
-   * connection `needs-sign-in` (cloud `POST /v1/vault` with `refused`).
-   */
-  markRefused(personKey: string, ref: McpCredentialRef): void {
-    const key = cacheKey(personKey, ref)
-    this.cache.delete(key)
-    this.refusedDeliveries.add(key)
-  }
-
-  forget(personKey: string, ref: McpCredentialRef): void {
-    this.cache.delete(cacheKey(personKey, ref))
-  }
-
-  // ── Environment values of a `stdio` integration (mcp-first-class.md §7.1) ──
-
-  /**
-   * Keeps one person's values for one account of a `stdio` integration, in this
-   * host's store only, whoever the person is: the command runs on this host. The
-   * values go into that server's process alone, never into a record, a log, an
-   * answer to a client, or the agent's process.
-   */
-  saveEnvironment(personKey: string | null, ref: McpCredentialRef, values: IntegrationEnvValue[]): void {
-    if (!hasMcpCredentials(personKey)) throw new Error('Only a person who is not a guest connects an MCP server.')
-    this.saveHost(envHostKey(ref.integrationId, personKey), envValuesSchema.parse(values))
-  }
-
-  /** The person's saved values, or null when they gave none. */
-  readEnvironment(personKey: string | null, ref: McpCredentialRef): IntegrationEnvValue[] | null {
-    if (!hasMcpCredentials(personKey)) return null
-    return this.loadHost(envHostKey(ref.integrationId, personKey), envValuesSchema)
-  }
-
-  /** True when there were values to remove. */
-  removeEnvironment(personKey: string | null, ref: McpCredentialRef): boolean {
-    if (!hasMcpCredentials(personKey)) return false
-    const key = envHostKey(ref.integrationId, personKey)
-    const held = this.loadHost(key, envValuesSchema) !== null
-    this.removeHost(key)
-    return held
-  }
-
-  /** A delegation ended (sign-out, removal): no credential it brought may be used again; the next call reads the account. */
-  forgetAll(): void {
-    this.cache.clear()
-  }
-
-  // ── Logins: GitHub, Google, Atlassian, TypeSafe ──
-
-  private async readLogin<T>(personKey: string | null, ref: ProviderRef | TypesafeRef, schema: z.ZodType<T>): Promise<T | null> {
-    const location = credentialLocationOf(personKey)
-    if (location.kind === 'none') return null
-    if (location.kind === 'host') return this.loadHost(hostKeyOf(ref), schema)
-    if (accountCredentialSource) {
-      const delivery = await accountCredentialSource(location.accountId, ref)
-      return delivery ? schema.parse(delivery) : null
-    }
-    // The person's connection, read with their delegated token (ADR 0001 §2.2 rule 7).
-    const body: VaultReadRequest = { ref }
-    const response = await this.reads().fetch(location.accountId, null, VAULT_PATH, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify(body),
     })
-    if (!(response instanceof Response)) throw new Error(response.message)
-    if (response.status === 404) return null
-    if (response.status === 409) throw new Error('Your account connection needs you to sign in again. Open Connections on the account website.')
-    if (!response.ok) throw new Error('Your account connection is unavailable. Open Connections on the account website.')
-    return schema.parse(await response.json())
+    // Values after the rows: a failed write leaves a row with no values, which reads as an error, never a wrong value.
+    request.items.forEach((item, index) => this.writeValues(ids[index], item.fields))
+    log.info('vault_items_imported', { source: request.source, imported: ids.length, renamed })
+    this.changed(ids)
+    return { imported: ids.length, renamed }
   }
 
-  // ── MCP ──
-
-  private async readMcp(personKey: string | null, ref: McpCredentialRef): Promise<McpCredential | null> {
-    if (!hasMcpCredentials(personKey)) return null
-    const location = credentialLocationOf(personKey)
-    if (location.kind === 'none') return null
-    // The host's user before the link; or, for a person with an account, a sign-in made here that the reconcile has not moved yet.
-    const token = this.loadHost(mcpHostKey(ref.integrationId, personKey), oauthTokenSchema)
-    if (token) return { location: 'host', token }
-    if (location.kind === 'host') return null
-    const read = await this.readAccountMcp(personKey, { kind: 'mcp', slug: ref.slug, serverUrl: ref.serverUrl })
-    if (read.kind === 'unreachable') {
-      const cached = this.cache.get(cacheKey(personKey, ref))
-      if (cached && (cached.expiresAt === null || cached.expiresAt > this.now())) return { location: 'account', read: { kind: 'cached', delivery: cached } }
+  private freeName(name: string): string {
+    if (!this.rowNamed(name)) return name
+    for (let number = 2; ; number += 1) {
+      const candidate = `${name.slice(0, 90)} (${number})`
+      if (!this.rowNamed(candidate)) return candidate
     }
-    return { location: 'account', read }
   }
 
-  /** The cached token while it lasts, else the account's answer; one request per person and server at a time. */
-  private readAccountMcp(personKey: string, ref: McpRef): Promise<CloudCredentialRead> {
-    const key = cacheKey(personKey, ref)
-    const cached = this.cache.get(key)
-    if (cached && (cached.expiresAt === null || cached.expiresAt - this.now() > RENEWAL_MARGIN_MS)) {
-      return Promise.resolve({ kind: 'ok', delivery: cached })
-    }
-    const pending = this.reading.get(key)
-    if (pending) return pending
-    const read = this.fetchDelivery(personKey, ref).finally(() => this.reading.delete(key))
-    this.reading.set(key, read)
-    return read
+  private writeValues(id: string, fields: VaultFieldValue[]): void {
+    this.secrets().saveJson(secretKey(id), electronPath(id), { fields })
   }
 
-  private async fetchDelivery(personKey: string, ref: McpRef): Promise<CloudCredentialRead> {
-    const key = cacheKey(personKey, ref)
-    const request: VaultReadRequest = { ref }
-    const refused = this.refusedDeliveries.delete(key)
-    if (refused) request.refused = true
-    const call = await this.callAccount(personKey, 'POST', VAULT_PATH, request)
-    if (call.kind !== 'response') {
-      // Not told yet: the next read tells it.
-      if (refused) this.refusedDeliveries.add(key)
-      return call
-    }
-    const response = call.response
-    const body: unknown = await response.json().catch(() => null)
-    if (response.ok) {
-      const parsed = mcpDeliverySchema.safeParse(body)
-      if (parsed.success) {
-        this.cache.set(key, parsed.data)
-        return { kind: 'ok', delivery: parsed.data }
-      }
-      log.warn('integration_credential_unreadable', { personKey })
-      return { kind: 'unreachable' }
-    }
-    if (response.status === 404) {
-      this.cache.delete(key)
-      return { kind: 'not-connected' }
-    }
-    if (response.status === 409) {
-      this.cache.delete(key)
-      return { kind: 'reconnect-required' }
-    }
-    log.warn('integration_credential_read_failed', { personKey, status: response.status })
-    return { kind: 'unreachable' }
+  private insert(item: { id: string; name: string; kind: 'saved' | 'linked'; reference: string | null; fieldNames: string[]; alwaysAllowAgents: boolean; source: VaultItemSource; sourceUpdatedAt: number | null; now: number }): void {
+    getDb().prepare(`INSERT INTO vault_items (${COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      item.id, item.name, item.kind, item.reference, JSON.stringify(item.fieldNames), item.alwaysAllowAgents ? 1 : 0, item.source, item.sourceUpdatedAt, item.now, item.now,
+    )
   }
 
-  /** One executor call to the person's vault, with their delegated token. */
-  private async callAccount(personKey: string, method: 'POST' | 'PUT', path: string, body: VaultReadRequest | VaultUploadRequest): Promise<AccountCall> {
-    const location = credentialLocationOf(personKey)
-    // A person with no account (the host's user before the link) has no account to ask.
-    if (location.kind !== 'account') return { kind: 'no-executor' }
-    const response = await this.reads().fetch(location.accountId, null, path, {
-      method,
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify(body),
-    })
-    if (response instanceof Response) return { kind: 'response', response }
-    if (response.refused !== 'UNREACHABLE') return { kind: 'no-executor' }
-    log.warn('vault_cloud_unreachable', { error: response.message })
-    return { kind: 'unreachable' }
+  private row(id: string): ItemRow | null {
+    const row = getDb().prepare(`SELECT ${COLUMNS} FROM vault_items WHERE id = ?`).get(id)
+    return row ? rowSchema.parse(row) : null
   }
 
-  // ── The host secret store ──
-
-  private secrets(): SecretStore {
-    return this.deps.secrets ?? secretStore()
+  private rowNamed(name: string): ItemRow | null {
+    const rows = rowSchema.array().parse(getDb().prepare(`SELECT ${COLUMNS} FROM vault_items WHERE name = ? COLLATE NOCASE`).all(name.trim()))
+    return rows.find((row) => sameVaultItemName(row.name, name)) ?? null
   }
 
-  private reads(): Pick<AccountReads, 'fetch'> {
-    return this.deps.reads ?? accountReads()
-  }
-
-  private now(): number {
-    return (this.deps.now ?? Date.now)()
-  }
-
-  private loadHost<T>(key: string, schema: z.ZodType<T>): T | null {
-    return this.secrets().loadJson(key, join(dataDir(), `${key}.bin`), schema)
-  }
-
-  private saveHost<T>(key: string, value: T): void {
-    const store = this.secrets()
-    if (!store.canSave()) throw new EncryptionUnavailableError()
-    store.saveJson(key, join(dataDir(), `${key}.bin`), value)
-  }
-
-  private removeHost(key: string): void {
-    try {
-      this.secrets().remove(key, join(dataDir(), `${key}.bin`))
-    } catch (error) {
-      log.warn('vault_secret_remove_failed', { error: error instanceof Error ? error.message : String(error) })
+  private toItem(row: ItemRow, bindings: VaultBinding[]): VaultItem {
+    return {
+      id: row.id,
+      name: row.name,
+      kind: row.kind,
+      fieldNames: parseFieldNames(row.field_names),
+      alwaysAllowAgents: row.always_allow_agents === 1,
+      source: row.source,
+      reference: row.reference,
+      usedBy: bindings.filter((binding) => binding.itemId === row.id).map(({ itemId: _itemId, ...use }) => use),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
     }
   }
 }
 
-/** A guest and the host's own work have no MCP credentials (docs/plans/access-model.md D1). */
-function hasMcpCredentials(personKey: string | null): personKey is string {
-  return personKey !== null && parseUserKey(personKey).kind !== 'guest'
+function parseFieldNames(text: string): string[] {
+  const parsed = z.array(z.string()).safeParse(JSON.parse(text))
+  return parsed.success ? parsed.data : []
 }
-
-function cacheKey(personKey: string, ref: Pick<McpRef, 'slug'>): string {
-  return `${personKey}\u0000${ref.slug}`
-}
-
-// ── This process's vault ────────────────────────────────────────────────────
 
 let installed: Vault | null = null
 
-/** Installed by the server at boot; null removes it. */
+/** Installs this process's vault; null removes it (tests). */
 export function useVault(next: Vault | null): void {
   installed = next
 }
 
-/** The vault this process installed; before boot, one with the process's account reads. */
 export function vault(): Vault {
   installed ??= new Vault()
   return installed

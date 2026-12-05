@@ -261,6 +261,7 @@ export function TranscriptQuestion({ store, question, answers }: {
       {question.kind === "secret" && (
         <PendingSecretCard
           request={question}
+          hostId={store.controller.hostId}
           responding={responding !== null}
           mayDrive={mayDrive}
           onSubmit={(values) =>

@@ -37,7 +37,7 @@ mock.module('@solus/server/execution/seats/provider-instances', () => ({
 let ClaudeBackend: typeof import('@solus/server/execution/agents/claude/claude-backend')['ClaudeBackend']
 let SessionHistory: typeof import('@solus/server/execution/sessions/session-history')['SessionHistory']
 let HistoryPrewarm: typeof import('@solus/server/execution/sessions/history-prewarm')['HistoryPrewarm']
-let withActingScope: typeof import('@solus/server/vault/acting-scope')['withActingScope']
+let withActingScope: typeof import('@solus/server/connection-credentials/acting-scope')['withActingScope']
 
 beforeAll(async () => {
   process.env.SOLUS_DATA_DIR = join(root, 'data')
@@ -45,7 +45,7 @@ beforeAll(async () => {
   ;({ ClaudeBackend } = await import('@solus/server/execution/agents/claude/claude-backend'))
   ;({ SessionHistory } = await import('@solus/server/execution/sessions/session-history'))
   ;({ HistoryPrewarm } = await import('@solus/server/execution/sessions/history-prewarm'))
-  ;({ withActingScope } = await import('@solus/server/vault/acting-scope'))
+  ;({ withActingScope } = await import('@solus/server/connection-credentials/acting-scope'))
 })
 
 afterAll(async () => {

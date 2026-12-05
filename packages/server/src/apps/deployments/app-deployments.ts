@@ -29,7 +29,8 @@ import {
   type AppVersionPush,
 } from '@solus/contracts/app-deployments'
 import { SECRET_SCHEMES } from '@solus/contracts/webhooks'
-import { isHostOwner } from '../../admission/principal'
+import { actorFor } from '../../admission/actor'
+import { INTERNAL_PRINCIPAL, isHostOwner } from '../../admission/principal'
 import type { AppRecord } from '../../data/apps/app-store'
 import { readWebhookSecrets } from '../../data/webhooks/webhook-secrets'
 import { createLogger } from '../../logger'
@@ -77,6 +78,9 @@ const recordSchema = z.object({
   version: z.number().int().positive(),
   /** What the container's env vars were made from: a publish with other secrets starts the container again. */
   secretsDigest: z.string(),
+  /** Push again by itself when a bound vault item changes (docs/plans/password-vault.md §8.2). */
+  updateOnSecretChange: z.boolean().default(true),
+  secretUpdate: z.union([z.object({ status: z.literal('pending') }), z.object({ status: z.literal('failed'), reason: z.string() })]).nullable().default(null),
   createdAt: z.number(),
   publishedAt: z.number(),
 })
@@ -117,6 +121,8 @@ export interface AppDeploymentsOptions {
   }
   root?: () => string
   now?: () => number
+  /** How long after a secret change the push waits for more changes. */
+  secretPushDelayMs?: number
 }
 
 function digest(text: string): Buffer {
@@ -171,7 +177,12 @@ function assertMayPublish(authority: AppAuthority): void {
   if (authority.principal.kind !== 'system' && !isHostOwner(authority.principal)) throw new Error('Only the owner of this host can publish its apps.')
 }
 
+/** Changes that come within this time of each other give one push. */
+const SECRET_PUSH_DELAY_MS = 2_000
+
 export class AppDeployments implements AppLifecyclePart {
+  private readonly pendingSecretPushes = new Set<string>()
+  private secretPushTimer: ReturnType<typeof setTimeout> | null = null
   /** The digest of each app key, by app id: the service API finds the app of a key without a read of the secret store. */
   private keyDigests: Map<string, Buffer> | null = null
   private readonly root: () => string
@@ -274,9 +285,9 @@ export class AppDeployments implements AppLifecyclePart {
    * only when its env vars changed: the app's secrets, or where it runs. A
    * version that does not start there leaves the version before it running.
    */
-  async publish(authority: AppAuthority, input: AppPublishRequest): Promise<AppPublishReceipt> {
+  async publish(authority: AppAuthority, input: AppPublishRequest, versionNumber?: number): Promise<AppPublishReceipt> {
     const asked = appPublishRequestSchema.parse(input)
-    const { app, push, secrets } = await this.apps.published(authority, asked.appId)
+    const { app, push, secrets } = await this.apps.published(authority, asked.appId, versionNumber)
     const existing = await this.record(app.id)
     const stored = existing ? this.secretsOf(app.id) : null
     const request = publishChoices(asked, existing)
@@ -309,7 +320,7 @@ export class AppDeployments implements AppLifecyclePart {
       await this.discard(current)
       throw new Error(`The app did not start in its deployment: ${receipt.error ?? 'no reason given'}`)
     }
-    const next: DeploymentRecord = { ...current, access: request.access, role: request.role, subjects: request.subjects }
+    const next: DeploymentRecord = { ...current, access: request.access, role: request.role, subjects: request.subjects, updateOnSecretChange: asked.updateOnSecretChange ?? existing?.updateOnSecretChange ?? true, secretUpdate: null }
     if (receipt.active) {
       next.webhooks = push.build.descriptor.webhooks.map((webhook) => webhook.name)
       next.version = push.number
@@ -340,6 +351,7 @@ export class AppDeployments implements AppLifecyclePart {
       tailscaleAddress: request.tailscaleAddress, access: request.access, role: request.role,
       subjects: existing?.subjects ?? [], signIn: existing?.signIn ?? null, webhooks: existing?.webhooks ?? [],
       origin: endpoint.origin, address: endpoint.address, version: existing?.version ?? version, secretsDigest,
+      updateOnSecretChange: existing?.updateOnSecretChange ?? true, secretUpdate: existing?.secretUpdate ?? null,
       createdAt: existing?.createdAt ?? at, publishedAt: existing?.publishedAt ?? at,
     }
   }
@@ -403,6 +415,52 @@ export class AppDeployments implements AppLifecyclePart {
       createdAt: record.createdAt,
       running,
       status,
+      updateOnSecretChange: record.updateOnSecretChange,
+      secretUpdate: record.secretUpdate,
+    }
+  }
+
+  /**
+   * Bound vault items of these apps changed (docs/plans/password-vault.md §8.2).
+   * A deployment with "Update when secrets change" pushes again; another one
+   * shows that a secret changed. The values are resolved before the container
+   * is touched, so an item that cannot be read leaves the old container running.
+   * Changes that come together give one push for each app.
+   */
+  secretsChanged(appIds: string[]): void {
+    for (const appId of appIds) this.pendingSecretPushes.add(appId)
+    if (this.secretPushTimer) return
+    this.secretPushTimer = setTimeout(() => {
+      this.secretPushTimer = null
+      const appIds = [...this.pendingSecretPushes]
+      this.pendingSecretPushes.clear()
+      void this.pushChangedSecrets(appIds)
+    }, this.options.secretPushDelayMs ?? SECRET_PUSH_DELAY_MS)
+    this.secretPushTimer.unref?.()
+  }
+
+  private async pushChangedSecrets(appIds: string[]): Promise<void> {
+    const authority: AppAuthority = { principal: INTERNAL_PRINCIPAL, actor: actorFor(INTERNAL_PRINCIPAL) }
+    for (const appId of appIds) {
+      const record = await this.record(appId)
+      if (!record) continue
+      if (!record.updateOnSecretChange) {
+        await this.save({ ...record, secretUpdate: { status: 'pending' } })
+        emitAppActivity(appId, 'deployment')
+        continue
+      }
+      try {
+        // The version that is published goes again with the new values: a deploy in Solus is not a publish.
+        const receipt = await this.publish(authority, { appId }, record.version)
+        if (!receipt.active) throw new Error(receipt.error ?? 'The app did not start with the new secrets.')
+        log.info('app_secrets_pushed', { appId })
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        const latest = await this.record(appId)
+        if (latest) await this.save({ ...latest, secretUpdate: { status: 'failed', reason } })
+        emitAppActivity(appId, 'deployment')
+        log.warn('app_secrets_push_failed', { appId, error: reason })
+      }
     }
   }
 

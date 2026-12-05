@@ -154,7 +154,7 @@ describe('the gateway and a solus integration', () => {
 
   test('opens the Solus server in the host and lists its tools for the person', async () => {
     const { IntegrationGateway } = await import('@solus/server/integrations/gateway')
-    const { withActingScope } = await import('@solus/server/vault/acting-scope')
+    const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
     const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
     const integration = {
       id: 'int-forms', organizationId: 'local', ownerKey: 'member-1', kind: 'solus' as const, slug: 'google-forms', name: 'Google Forms',

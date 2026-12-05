@@ -19,7 +19,7 @@ process.env.SOLUS_DATA_DIR = dataDir
 
 const { initBrowserRegistry, browserRegistry } = await import('@solus/server/browser/browser-registry')
 const { actAsHostForTests } = await import('@solus/server/execution/seats/acting-identity')
-const { captureActingScope, withActingScope } = await import('@solus/server/vault/acting-scope')
+const { captureActingScope, withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
 const { browserProfilePartition, BROWSER_UNSAVED_PARTITION_PREFIX } = await import('@solus/contracts/browser-types')
 
 actAsHostForTests()

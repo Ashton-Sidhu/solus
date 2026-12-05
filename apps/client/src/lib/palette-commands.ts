@@ -14,7 +14,7 @@ import { fleetPaletteCommands } from "@solus/workspace-ui/components/fleet/fleet
 import { sharingAccessRoute } from "@solus/workspace-ui/components/connections/lib/sharing-access";
 import { deviceCommands } from "@solus/workspace-ui/components/devices/lib/device-entry";
 import { sidebarViewCommand } from "@solus/workspace-ui/components/session/lib/sidebar-view-command";
-import { codebaseCommands, mcpCommands, settingsOwnerCommands, sharingAccessCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
+import { codebaseCommands, mcpCommands, settingsOwnerCommands, sharingAccessCommands, vaultCommands, webhookCommands } from "@solus/workspace-ui/components/settings/lib/settings-commands";
 import { repositoryCommands } from "@solus/workspace-ui/components/project-panel/lib/repository-commands";
 import { continueOnHostCommands } from "@solus/workspace-ui/components/servers/lib/continue-on-host-commands";
 import { browserRecordingCommands } from "@solus/workspace-ui/components/browser/lib/recording-actions";
@@ -152,6 +152,7 @@ export function webPaletteCommands(deps: WebPaletteDeps): Command[] {
   ...settingsOwnerCommands(session),
   sidebarViewCommand(deps.settings),
   ...webhookCommands(session),
+  ...vaultCommands(session),
   ...sharingAccessCommands(session),
   ...codebaseCommands(session),
   ...repositoryCommands(session),

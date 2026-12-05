@@ -259,6 +259,7 @@ function useSettingsIndexSections(): SettingsListSection[] {
         page("SettingsUsage", "waveform.path.ecg", gt("Usage")),
         page("SettingsThreads", "text.bubble", gt("Sessions")),
         page("SettingsScheduledTasks", "workflow", gt("Scheduled tasks")),
+        serverPage("SettingsVault", { ios: "key", android: "lock" }, gt("Vault")),
       ],
     },
     {

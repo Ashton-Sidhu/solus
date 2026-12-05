@@ -1,7 +1,7 @@
 import type { GithubDelegatedCredential } from '@solus/contracts/types'
 import { GitHubCredentials, type GitHubCredentialsDeps } from '@solus/server/providers/github/credentials'
 import type { SecretStore } from '@solus/server/platform/secrets'
-import { Vault } from '@solus/server/vault/vault'
+import { ConnectionCredentials } from '@solus/server/connection-credentials/connection-credentials'
 
 /**
  * `GitHubCredentials` over scripted sources: no keyring, no `gh`, no database.
@@ -39,14 +39,14 @@ export function fakeGithubCredentials(sources: FakeGithubSources = {}): FakeGith
     saveJson: () => {},
     remove: () => {},
   }
-  const vault = new Vault({
+  const vault = new ConnectionCredentials({
     secrets,
     reads: {
       fetch: async (accountId) => sources.account?.(accountId) ?? new Response('not connected', { status: 404 }),
     },
   })
   const deps: GitHubCredentialsDeps = {
-    vault: () => vault,
+    credentials: () => vault,
     ghToken: async (host) => {
       ghCalls.push(host)
       const token = sources.gh?.get(host)

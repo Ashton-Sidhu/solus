@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { currentPersonKey } from '../vault/acting-scope'
-import { vault } from '../vault/vault'
+import { currentPersonKey } from '../connection-credentials/acting-scope'
+import { connectionCredentials } from '../connection-credentials/connection-credentials'
 import type { ProviderRef } from '@solus/contracts/vault'
 import { atlassianApiTokenCredentialSchema, type AtlassianApiTokenCredential } from '@solus/contracts/atlassian-api-token'
 
@@ -60,15 +60,15 @@ export function grantsScope(credential: AtlassianStoredCredential, scope: string
 const ATLASSIAN: ProviderRef = { kind: 'provider', provider: 'atlassian' }
 
 export function loadCredential(): Promise<AtlassianStoredCredential | null> {
-  return vault().read(currentPersonKey(), ATLASSIAN, atlassianStoredCredentialSchema)
+  return connectionCredentials().read(currentPersonKey(), ATLASSIAN, atlassianStoredCredentialSchema)
 }
 
 export async function persistCredential(credential: AtlassianStoredCredential): Promise<void> {
-  vault().save(currentPersonKey(), ATLASSIAN, credential)
+  connectionCredentials().save(currentPersonKey(), ATLASSIAN, credential)
 }
 
 export async function clearCredential(): Promise<void> {
-  vault().remove(currentPersonKey(), ATLASSIAN)
+  connectionCredentials().remove(currentPersonKey(), ATLASSIAN)
 }
 
 // Consumers load through `currentCredential()` in oauth.ts, which refreshes

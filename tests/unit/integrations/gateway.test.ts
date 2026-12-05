@@ -16,7 +16,7 @@ import type { CallClock } from '@solus/server/integrations/call-progress'
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
 const { IntegrationGateway } = await import('@solus/server/integrations/gateway')
-const { withActingScope } = await import('@solus/server/vault/acting-scope')
+const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
 const { HOST_IDENTITY, HOST_SCOPE } = await import('@solus/server/execution/seats/acting-identity')
 const { InputRequests } = await import('@solus/server/execution/sessions/input-requests')
 const { integrationToolbox, setIntegrationGateway } = await import('@solus/server/integrations/integration-tools')

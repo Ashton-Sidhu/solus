@@ -226,7 +226,7 @@ export function portableSessionPathNote(from: string, to: string): string {
 }
 
 /** The one rule for credentials across Solus tools: a tool takes a `secretRef`, never a secret; a shell command reads a private file. */
-const SECRET_REF_INSTRUCTIONS = 'A secret: call `request_secret` yourself and pass its `secretRef` to the tool that needs it, or use `delivery: "file"` for a shell command and read the file inside the command. Never ask for a secret in chat and never invent one. Sudo: if `sudo -n <cmd>` says a password is required, call `request_secret` with `delivery: "file"` and run `sudo -S -p \'\' <cmd> < "$file"`; stdin carries the password, so give other input as a file argument.'
+const SECRET_REF_INSTRUCTIONS = 'A secret: call `request_secret` yourself and pass its `secretRef` to the tool that needs it, or use `delivery: "file"` for a shell command and read the file inside the command. Never ask for a secret in chat and never invent one. Give `item` when the credential has an obvious name, such as "Stripe": the person may keep it in their vault. Sudo: if `sudo -n <cmd>` says a password is required, call `request_secret` with `delivery: "file"` and run `sudo -S -p \'\' <cmd> < "$file"`; stdin carries the password, so give other input as a file argument.'
 
 /** `save_app` and `deploy_app` load behind tool search, and "an app" also reads as a web
  *  project to scaffold, so the prompt says which is which (docs/plans/apps.md §7). */

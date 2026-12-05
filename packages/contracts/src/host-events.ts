@@ -5,6 +5,7 @@ import type { RunningServer } from './running-servers'
 import type { PolicySet } from './policy'
 import type { WebhookChangedEvent, WebhookDeliverySummary } from './webhooks'
 import type { AppActivityEvent, AppSignalOccurredEvent, AppsChangedEvent } from './apps'
+import type { VaultChangedEvent } from './vault-items'
 import type { DeviceState } from './device-types'
 import type { ForwardedHost, SshAddProgress } from './remote-machines'
 import type { PairApprovalRequest } from './add-machine'
@@ -123,6 +124,8 @@ export interface HostEventMap {
   'apps.activity': AppActivityEvent
   /** One occurrence of an app's signal, when the app emits it and again when its actions end: the live tail of the Signals section. */
   'apps.signalOccurred': AppSignalOccurredEvent
+  /** An item of the vault was made, changed, or deleted, or the 1Password state changed (docs/plans/password-vault.md). No values. */
+  'vault.changed': VaultChangedEvent
   /** A short summary of one delivery, never the body (docs/plans/webhooks.md §5). */
   'webhook.delivery': WebhookDeliverySummary
   'provider.deviceCodeReceived': DeviceCodePrompt
@@ -327,6 +330,7 @@ export const HOST_EVENT_DEFINITIONS = {
   'webhook.changed': { owner: 'webhooks', category: 'delta', recovery: 'reload', description: 'A webhook was saved or deleted.' },
   'apps.changed': { owner: 'apps', category: 'delta', recovery: 'reload', description: 'An app was deployed, changed, stopped, started, or deleted.' },
   'apps.dataChanged': { owner: 'apps', category: 'invalidation', recovery: 'reload', description: "A mutation changed an app's data." },
+  'vault.changed': { owner: 'vault', category: 'invalidation', recovery: 'reload', description: 'A vault item or the 1Password state changed; `vaultList` reads it again.' },
   'apps.activity': { owner: 'apps', category: 'invalidation', recovery: 'reload', description: "An app's call log, runs, occurrences, or files changed." },
   'apps.signalOccurred': { owner: 'apps', category: 'stream', recovery: 'reload', description: 'An app emitted a signal, or the actions of an occurrence ended.' },
   'webhook.delivery': { owner: 'webhooks', category: 'delta', recovery: 'reload', description: 'A webhook delivery arrived or its actions finished.' },

@@ -30,7 +30,7 @@ let watcherModule: typeof import('@solus/server/prs/pr-watcher')
 let sessionStates: typeof import('@solus/server/data/sessions/session-states')
 let wakeModule: typeof import('@solus/server/execution/sessions/session-wake')
 let rateLimit: typeof import('@solus/server/providers/github/rate-limit')
-let actingScope: typeof import('@solus/server/vault/acting-scope')
+let actingScope: typeof import('@solus/server/connection-credentials/acting-scope')
 const previousDataDir = process.env.SOLUS_DATA_DIR
 
 beforeAll(async () => {
@@ -44,7 +44,7 @@ beforeAll(async () => {
   sessionStates = await import('@solus/server/data/sessions/session-states')
   wakeModule = await import('@solus/server/execution/sessions/session-wake')
   rateLimit = await import('@solus/server/providers/github/rate-limit')
-  actingScope = await import('@solus/server/vault/acting-scope')
+  actingScope = await import('@solus/server/connection-credentials/acting-scope')
   installTestIdentities()
 })
 

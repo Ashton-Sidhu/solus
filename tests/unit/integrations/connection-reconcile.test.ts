@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { Integration, IntegrationConnection } from '@solus/contracts/integration-types'
 import type { OAuthClient, OAuthToken } from '@solus/contracts/integrations/oauth-protocol'
-import type { CloudCredentialRead, CloudCredentialUpload, McpCredentialRef, Vault } from '@solus/server/vault/vault'
+import type { CloudCredentialRead, CloudCredentialUpload, McpCredentialRef, ConnectionCredentials } from '@solus/server/connection-credentials/connection-credentials'
 import type { IntegrationConnectionStore } from '@solus/server/integrations/connection-store'
 import { IntegrationConnections } from '@solus/server/integrations/connections'
 import type { IntegrationOAuth } from '@solus/server/integrations/oauth'
@@ -45,7 +45,7 @@ function host(options: { integrations: Integration[]; rows: Map<string, Integrat
       return token
     },
     upload: async (_user: string, ref: McpCredentialRef) => { log.push(`upload:${ref.serverUrl}`); return options.upload(ref.serverUrl) },
-  } as unknown as Vault
+  } as unknown as ConnectionCredentials
   const oauth = {
     revoke: async (each: Integration) => { log.push(`revoke:${each.slug}`) },
     tokenEndpointOf: async () => new URL('https://auth.example/token'),
@@ -56,7 +56,7 @@ function host(options: { integrations: Integration[]; rows: Map<string, Integrat
   const connections = new IntegrationConnections({
     store: store as IntegrationConnectionStore,
     integrations: { get: (id) => options.integrations.find((each) => each.id === id) ?? null, list: (_scope, viewer) => { listedFor.push(viewer); return options.integrations } },
-    vault,
+    credentials: vault,
     clients: { removeClient: () => undefined },
     oauth,
     events: { connectionChanged: () => undefined, authFinished: () => undefined },
@@ -155,7 +155,7 @@ describe('a cloud connection’s status says why it cannot be used', () => {
     const vault = {
       read: async () => ({ location: 'account', read: answer() }),
       forget: () => undefined,
-    } as unknown as Vault
+    } as unknown as ConnectionCredentials
     const connections = new IntegrationConnections({
       store: {
         get: (id: string) => rows.get(id) ?? null,
@@ -163,7 +163,7 @@ describe('a cloud connection’s status says why it cannot be used', () => {
         list: () => [...rows.values()],
       } as unknown as IntegrationConnectionStore,
       integrations: { get: (id) => (id === linear.id ? linear : null), list: () => [linear] },
-      vault,
+      credentials: vault,
       clients: { removeClient: () => undefined },
       oauth: {} as IntegrationOAuth,
       events: { connectionChanged: () => undefined, authFinished: () => undefined },
@@ -203,7 +203,7 @@ describe('a cloud connection’s status says why it cannot be used', () => {
         return { location: 'account', read: { kind: 'ok', delivery: { authorization: copy, expiresAt: null, label: null } } }
       },
       forget: () => { copy = null },
-    } as unknown as Vault
+    } as unknown as ConnectionCredentials
     const connections = new IntegrationConnections({
       store: {
         get: (id: string) => rows.get(id) ?? null,
@@ -211,7 +211,7 @@ describe('a cloud connection’s status says why it cannot be used', () => {
         list: () => [...rows.values()],
       } as unknown as IntegrationConnectionStore,
       integrations: { get: (id) => (id === linear.id ? linear : null), list: () => [linear] },
-      vault,
+      credentials: vault,
       clients: { removeClient: () => undefined },
       oauth: {} as IntegrationOAuth,
       events: { connectionChanged: (_person, event) => { changed.push(event.integrationId) }, authFinished: () => undefined },

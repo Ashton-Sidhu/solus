@@ -3,7 +3,7 @@ import { ProtocolError, SdkError, SdkErrorCode, type GetPromptResult, type SdkHt
 import { DEFAULT_IDLE_STOP_MINUTES, type Integration, type IntegrationConnectNeeded, type IntegrationCustomServerNeeded, type IntegrationEnvValue, type IntegrationFacts, type IntegrationProcessFacts, type IntegrationStopReason, type IntegrationToolSummary } from '@solus/contracts/integration-types'
 import { ANY_ORGANIZATION } from '../admission/principal'
 import { createLogger } from '../logger'
-import { currentPersonKey } from '../vault/acting-scope'
+import { currentPersonKey } from '../connection-credentials/acting-scope'
 import type { AgentToolContext, AgentToolResult } from '../execution/agents/tools/agent-tool'
 import type { AtlassianCliCalls } from './atlassian-cli/atlassian-cli-server'
 import type { IntegrationCredentials } from './connections'

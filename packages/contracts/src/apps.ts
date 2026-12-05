@@ -468,6 +468,8 @@ export interface AppSecretState {
   label: string
   description: string
   isSet: boolean
+  /** Bound to a vault item: its name and kind, never a value (docs/plans/password-vault.md §7.3). Null for a typed value or none. */
+  item: { id: string; name: string; kind: 'saved' | 'linked'; field: string } | null
 }
 
 /** One field of the app's config, with the value the app runs with. */
@@ -1148,8 +1150,12 @@ export const appScheduleCalendarRequestSchema = appRequestSchema.extend({
   .refine(({ edges }) => edges[edges.length - 1] - edges[0] <= APP_SCHEDULE_CALENDAR_MAX_MS, { message: 'A calendar is at most five weeks long.' })
 export type AppScheduleCalendarRequest = z.infer<typeof appScheduleCalendarRequestSchema>
 
-/** `value: null` clears the secret. */
-export const appSecretSetRequestSchema = appRequestSchema.extend({ name: declaredNameSchema, value: z.string().min(1).max(8192).nullable() })
+/** `value: null` clears the secret. `item` binds it to a vault item and field in place of a value (docs/plans/password-vault.md §7). */
+export const appSecretSetRequestSchema = appRequestSchema.extend({
+  name: declaredNameSchema,
+  value: z.string().min(1).max(8192).nullable(),
+  item: z.object({ id: z.string().min(1).max(64), field: z.string().min(1).max(64) }).strict().optional(),
+})
 export type AppSecretSetRequest = z.infer<typeof appSecretSetRequestSchema>
 
 /** `value: null` gives the field its default again. */

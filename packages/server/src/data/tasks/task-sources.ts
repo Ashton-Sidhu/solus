@@ -1,7 +1,7 @@
 import { issueSourceKey, type IssueSource } from '@solus/contracts/task-sources'
 import type { IssueSourceState } from '@solus/contracts/task-types'
 import { createLogger } from '../../logger'
-import { captureActingScope, withActingScope, type ActingScope } from '../../vault/acting-scope'
+import { captureActingScope, withActingScope, type ActingScope } from '../../connection-credentials/acting-scope'
 import { classifyProviderFailure } from './providers/failures'
 import { taskAdapters } from './providers/registry'
 import { notifyTaskAssignments } from './task-assignment'

@@ -1,7 +1,7 @@
 import type { TypeSafeKeyStatus } from '@solus/contracts/host-config'
 import { typesafeDeliverySchema } from '@solus/contracts/vault'
-import { currentPersonKey } from '../vault/acting-scope'
-import { credentialLocationOf, TYPESAFE_REF, vault } from '../vault/vault'
+import { currentPersonKey } from '../connection-credentials/acting-scope'
+import { credentialLocationOf, TYPESAFE_REF, connectionCredentials } from '../connection-credentials/connection-credentials'
 
 /**
  * A person's TypeSafe key (docs/plans/cloud-vault.md §2.5). The vault decides
@@ -20,15 +20,15 @@ export async function typeSafeKeyStatus(): Promise<TypeSafeKeyStatus> {
 /** Saves or (with null) removes the caller's key on this host. Only where the host keeps it. */
 export function setTypeSafeApiKey(apiKey: string | null): void {
   const personKey = currentPersonKey()
-  if (apiKey === null) vault().remove(personKey, TYPESAFE_REF)
-  else vault().save(personKey, TYPESAFE_REF, typesafeDeliverySchema.parse({ key: apiKey.trim() }))
+  if (apiKey === null) connectionCredentials().remove(personKey, TYPESAFE_REF)
+  else connectionCredentials().save(personKey, TYPESAFE_REF, typesafeDeliverySchema.parse({ key: apiKey.trim() }))
 }
 
 /** The acting person's key and where it is. Never return `apiKey` to a client. */
 export async function typeSafeKey(): Promise<TypeSafeKeyStatus & { apiKey?: string }> {
   const personKey = currentPersonKey()
   const location = credentialLocationOf(personKey).kind
-  const saved = await vault().read(personKey, TYPESAFE_REF, typesafeDeliverySchema)
+  const saved = await connectionCredentials().read(personKey, TYPESAFE_REF, typesafeDeliverySchema)
   if (saved) return { location, source: 'saved', apiKey: saved.key }
   // The launching shell's key is a machine credential, like `gh`: only where the
   // host keeps the person's logins, never a member's.

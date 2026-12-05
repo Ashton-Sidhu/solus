@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { newProviderInstance } from '@solus/contracts/provider-instances'
 import { HOST_LOGIN_SEAT } from '@solus/contracts/seats'
 import { ActingIdentity } from '@solus/server/execution/seats/acting-identity'
-import { withActingScope } from '@solus/server/vault/acting-scope'
+import { withActingScope } from '@solus/server/connection-credentials/acting-scope'
 import { instanceRuntime, prepareProviderHome, providerHistoryReference, providerHistoryInstanceId } from '@solus/server/execution/seats/provider-runtime'
 
 function usingHome(run: (home: string) => void) {

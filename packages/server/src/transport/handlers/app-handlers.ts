@@ -172,7 +172,7 @@ export function registerAppHandlers(server: SolusServer, { apps, schedules, webh
   })
   server.register('appSecretSet', ([input], ctx) => {
     const request = appSecretSetRequestSchema.parse(input)
-    return apps.secretSet(ctx, request.appId, request.name, request.value)
+    return apps.secretSet(ctx, request.appId, request.name, request.value, request.item)
   })
   server.register('appConfigSet', ([input], ctx) => {
     const request = appConfigSetRequestSchema.parse(input)

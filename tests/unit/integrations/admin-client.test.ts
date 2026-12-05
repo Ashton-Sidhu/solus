@@ -18,14 +18,14 @@ mock.module('node:sqlite', () => ({ DatabaseSync }))
 
 const { IntegrationOAuth } = await import('@solus/server/integrations/oauth')
 const { IntegrationConnectionStore } = await import('@solus/server/integrations/connection-store')
-const { Vault } = await import('@solus/server/vault/vault')
+const { ConnectionCredentials } = await import('@solus/server/connection-credentials/connection-credentials')
 const { IntegrationStore } = await import('@solus/server/integrations/integration-store')
 const { registerIntegrationHandlers } = await import('@solus/server/transport/handlers/integration-handlers')
 const { IntegrationWrites } = await import('@solus/server/integrations/integration-create')
 const { SolusServer } = await import('@solus/server/transport/server')
 const { ANY_ORGANIZATION } = await import('@solus/server/admission/principal')
 const { actorFor, ownerKeyOf } = await import('@solus/server/admission/actor')
-const { withActingScope } = await import('@solus/server/vault/acting-scope')
+const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
 const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
 const { dataDir } = await import('@solus/server/platform/paths')
 const db = await import('@solus/server/db')
@@ -47,9 +47,9 @@ function setup(fetchImpl?: typeof fetch, now?: () => number, loopbackPort = 0) {
   const store = new IntegrationStore()
   const events = { connectionChanged: () => undefined, authFinished: () => undefined }
   const connections = new IntegrationConnectionStore()
-  const vault = new Vault({ secrets: memorySecretStore() })
+  const vault = new ConnectionCredentials({ secrets: memorySecretStore() })
   // Port 0: a test never takes the fixed loopback port another test file may hold.
-  const oauth = new IntegrationOAuth({ connections, integrations: store, vault, clients: secrets, events, fetch: fetchImpl, now, loopbackPort })
+  const oauth = new IntegrationOAuth({ connections, integrations: store, credentials: vault, clients: secrets, events, fetch: fetchImpl, now, loopbackPort })
   const server = new SolusServer()
   const changed: IntegrationChangedEvent[] = []
   const invalidated: string[] = []

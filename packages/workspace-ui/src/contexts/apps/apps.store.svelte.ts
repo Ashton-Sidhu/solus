@@ -575,8 +575,9 @@ export class AppsStore {
   }
 
   /** Gives a secret its value; null clears it. The value is never read back. */
-  async setSecret(serverId: string, appId: string, name: string, value: string | null): Promise<void> {
-    this.acceptState(serverId, await serverConnections.apiFor(serverId).appSecretSet({ appId, name, value }))
+  /** A typed value, a vault item and its field (`value` null), or null with no item to clear it. */
+  async setSecret(serverId: string, appId: string, name: string, value: string | null, item?: { id: string; field: string }): Promise<void> {
+    this.acceptState(serverId, await serverConnections.apiFor(serverId).appSecretSet(item ? { appId, name, value: null, item } : { appId, name, value }))
     // The preflight names the secrets with no value.
     this.deployPreflight.reloadIfLoaded(serverId, appId)
   }

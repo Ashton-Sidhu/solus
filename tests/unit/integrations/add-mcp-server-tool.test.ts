@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'bun:test'
 import type { FoundServer, Integration, IntegrationFoundAddRequest, IntegrationFoundAddResult } from '@solus/contracts/integration-types'
 import { addMcpServerAgentTool, installAddMcpServerTool } from '@solus/server/integrations/add-mcp-server-tool'
 import { runtimeInstructions } from '@solus/server/execution/agents/runtime-instructions'
-import { withActingScope } from '@solus/server/vault/acting-scope'
+import { withActingScope } from '@solus/server/connection-credentials/acting-scope'
 import { HOST_IDENTITY } from '@solus/server/execution/seats/acting-identity'
 
 /**

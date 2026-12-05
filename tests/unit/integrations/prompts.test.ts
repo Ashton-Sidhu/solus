@@ -19,7 +19,7 @@ mock.module('node:sqlite', () => ({ DatabaseSync }))
 
 const { IntegrationGateway } = await import('@solus/server/integrations/gateway')
 const { integrationPromptList, integrationPromptText } = await import('@solus/server/integrations/integration-prompts')
-const { withActingScope } = await import('@solus/server/vault/acting-scope')
+const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
 const { HOST_IDENTITY, HOST_SCOPE } = await import('@solus/server/execution/seats/acting-identity')
 const { HOST_ACTOR } = await import('@solus/server/admission/actor')
 const { resolveProjectKey } = await import('@solus/server/project-config/project-config')

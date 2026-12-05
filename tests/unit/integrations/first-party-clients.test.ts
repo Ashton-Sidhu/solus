@@ -50,7 +50,7 @@ describe('the registry', () => {
     const calls: string[] = []
     const oauth = new IntegrationOAuth({
       // SAFETY: revoke reaches none of these for a first-party Google token.
-      connections: {} as never, integrations: { get: () => null }, vault: { save: () => {} }, clients: {} as never,
+      connections: {} as never, integrations: { get: () => null }, credentials: { save: () => {} }, clients: {} as never,
       events: { connectionChanged: () => {}, authFinished: () => {} },
       fetch: async (input) => { calls.push(String(input)); return new Response('{}') },
     })
@@ -85,13 +85,13 @@ describe('a signed-out sign-in to a Google Workspace server', () => {
   test('runs on the host with the build\'s Workspace client, Google\'s scopes, and no resource', async () => {
     const { IntegrationOAuth } = await import('@solus/server/integrations/oauth')
     const { googleWorkspaceAuth } = await import('@solus/server/integrations/google-workspace')
-    const { withActingScope } = await import('@solus/server/vault/acting-scope')
+    const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
     const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
     const url = 'https://gmailmcp.googleapis.com/mcp/v1'
     const gmail: Integration = { ...GITHUB_MCP, id: 'int-gmail', slug: 'gmail', name: 'Gmail', url, auth: googleWorkspaceAuth(url)! }
     const oauth = new IntegrationOAuth({
       // SAFETY: a start reads only the saved client (none), the record, and discovery; nothing is saved before the callback.
-      connections: {} as never, integrations: { get: () => gmail }, vault: { save: () => {} }, clients: { client: () => null } as never,
+      connections: {} as never, integrations: { get: () => gmail }, credentials: { save: () => {} }, clients: { client: () => null } as never,
       events: { connectionChanged: () => {}, authFinished: () => {} },
       fetch: async () => Response.json({ issuer: 'https://accounts.google.com', authorization_endpoint: 'https://accounts.google.com/o/oauth2/v2/auth', token_endpoint: 'https://oauth2.googleapis.com/token', response_types_supported: ['code'] }),
     })
@@ -113,7 +113,7 @@ describe('a signed-out sign-in to a Google Workspace server', () => {
     const refreshes: URLSearchParams[] = []
     const oauth = new IntegrationOAuth({
       // SAFETY: a refresh reads the saved client (none), the record, and discovery, then saves the new token.
-      connections: { get: () => null } as never, integrations: { get: () => gmail }, vault: { save: () => {} }, clients: { client: () => null } as never,
+      connections: { get: () => null } as never, integrations: { get: () => gmail }, credentials: { save: () => {} }, clients: { client: () => null } as never,
       events: { connectionChanged: () => {}, authFinished: () => {} },
       fetch: async (input, init) => {
         if (String(input) !== 'https://oauth2.googleapis.com/token') return Response.json({ issuer: 'https://accounts.google.com', authorization_endpoint: 'https://accounts.google.com/o/oauth2/v2/auth', token_endpoint: 'https://oauth2.googleapis.com/token', response_types_supported: ['code'] })
@@ -157,7 +157,7 @@ describe('first-party clients on this host', () => {
 
   test('Solus\'s Google app wins over the Client ID Metadata Document', async () => {
     const { IntegrationOAuth } = await import('@solus/server/integrations/oauth')
-    const { withActingScope } = await import('@solus/server/vault/acting-scope')
+    const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
     const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
     const { SOLUS_CLIENT_ID_URL, SOLUS_CLIENT_METADATA } = await import('@solus/contracts/integrations/client-metadata-document')
     const { memoryClients } = await import('./memory-secrets')
@@ -172,7 +172,7 @@ describe('first-party clients on this host', () => {
     }
     const oauth = new IntegrationOAuth({
       // SAFETY: a sign-in start reaches only the clients and the fetch.
-      connections: {} as never, integrations: { get: () => null }, vault: { save: () => {} }, clients: memoryClients(),
+      connections: {} as never, integrations: { get: () => null }, credentials: { save: () => {} }, clients: memoryClients(),
       events: { connectionChanged: () => {}, authFinished: () => {} },
       loopbackPort: 0,
       fetch: async (input) => String(input) === discover ? Response.json(google) : String(input) === SOLUS_CLIENT_ID_URL ? Response.json(SOLUS_CLIENT_METADATA) : new Response(null, { status: 404 }),
@@ -206,7 +206,7 @@ describe('GitHub through the Solus GitHub connection', () => {
       // SAFETY: the tests below reach only `get` and `upsert` of the store.
       store: store as never,
       integrations: { get: () => GITHUB_MCP, list: () => [GITHUB_MCP] },
-      vault: { read: async () => null, save: () => {}, remove: () => null, upload: async () => ({ kind: 'unreachable' as const }), forget: () => {} },
+      credentials: { read: async () => null, save: () => {}, remove: () => null, upload: async () => ({ kind: 'unreachable' as const }), forget: () => {} },
       clients: { removeClient: () => {} },
       // SAFETY: a GitHub first-party connection never reaches the OAuth flow.
       oauth: {} as never,

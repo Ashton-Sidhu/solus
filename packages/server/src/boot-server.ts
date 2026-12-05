@@ -30,9 +30,9 @@ import { installWorkspaceToolOperations, type RemoteToolOperations } from './dat
 import { solusApiSettings } from './host/solus-api-settings'
 import { createWorkspaceOperations } from './data/workspace/service'
 import { refreshingSessionIndexOnList } from './transport/solus-api/session-index-refresh'
-import { AccountReads, PresentedTokens, useAccountReads } from './vault/account-reads'
-import { useVault, Vault } from './vault/vault'
-import { ANY_ORGANIZATION, CREDENTIAL_FREE_PRINCIPAL, recordScopeOf, scopeAdmits, type Principal } from './admission/principal'
+import { AccountReads, PresentedTokens, useAccountReads } from './connection-credentials/account-reads'
+import { useConnectionCredentials, ConnectionCredentials } from './connection-credentials/connection-credentials'
+import { ANY_ORGANIZATION, CREDENTIAL_FREE_PRINCIPAL, INTERNAL_PRINCIPAL, recordScopeOf, scopeAdmits, type Principal } from './admission/principal'
 import type { ShareResource } from '@solus/contracts/sharing'
 import { HOST_LOGIN_SEAT, type Seat } from '@solus/contracts/seats'
 import { workOrganizationId } from './data/works/works'
@@ -165,7 +165,7 @@ import { PresenceManager } from './presence/presence-manager'
 import { SeatManager, memberHomeDirectory, seatKey } from './execution/seats/seat-manager'
 import { CodexBackend } from './execution/agents/codex/codex-backend'
 import { getCodexAppServerClient } from './execution/agents/codex/codex-agent'
-import { ActingIdentities, hostSecretFilesFolder, identityFor, useActingIdentities, withHostScope } from './execution/seats/acting-identity'
+import { ActingIdentities, hostSecretFilesFolder, identityFor, removeMemberSecretFiles, useActingIdentities, withHostScope } from './execution/seats/acting-identity'
 import { actorFor, HOST_ACTOR, memberSeat, seatFor, type Actor } from './admission/actor'
 import { currentHostUser, hostUserKey, isHostUserKey, useHostUser } from './host/host-user'
 import { parseUserKey } from '@solus/contracts/user'
@@ -177,7 +177,7 @@ import { solusPluginsDir, syncBundledPlugins } from './execution/agents/plugins'
 import { setupProjectsRoot } from './workspace'
 import { fetchLogin } from './providers/github/auth'
 import { githubCredentials } from './providers/github/credentials'
-import { withUserScope } from './vault/acting-scope'
+import { withUserScope } from './connection-credentials/acting-scope'
 import { solusGitHelper } from './providers/github/git-credential'
 import { SeatConnector } from './execution/seats/seat-connect'
 import { AgentAuthFlows } from './execution/seats/agent-auth'
@@ -290,7 +290,11 @@ import { liveCheckouts, sessionFolderCheckouts } from './prs/pr-sync-interest'
 import { PrWatcher } from './prs/pr-watcher'
 import { isPullRequestMergeWake, SessionWake } from './execution/sessions/session-wake'
 import { registerAtlassianHandlers } from './transport/handlers/atlassian-handlers'
+import { registerKeyConnectionHandlers } from './transport/handlers/key-connection-handlers'
 import { registerVaultHandlers } from './transport/handlers/vault-handlers'
+import { OnePasswordConnection, watchOnePassword } from './vault/one-password'
+import { useVault, Vault } from './vault/vault'
+import { appsBindingItems, appVaultBindings, forgetVaultValues } from './apps/app-secrets'
 import { setOAuthCompletedListener as setAtlassianOAuthCompletedListener } from './atlassian/oauth'
 import { reportIntegrationConnection, setConnectionConnectNeededListener } from './connections/connection-tools'
 import { setConfigToolHost } from './execution/agents/tools/config-tools'
@@ -682,6 +686,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   rmSync(join(dataDir(), 'git-credentials'), { recursive: true, force: true })
   // The secret files request_secret saved for the last process's runs: no timer of this process removes them.
   rmSync(hostSecretFilesFolder(), { recursive: true, force: true })
+  removeMemberSecretFiles(seats.seatsRoot, memberUsers?.all() ?? null)
   // Every member folder on this host — projects, seats, homes, dispatch checkouts — is named after its member.
   useMemberFolders(new MemberFolders({ db: getDb(), roots: () => [setupProjectsRoot(), join(seats.seatsRoot, 'claude'), join(seats.seatsRoot, 'codex'), join(seats.seatsRoot, 'home')] }))
   // A task folder that no session names is a creation the previous process did not finish. A new creation waits for this.
@@ -1188,6 +1193,24 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     onAppActivity((event) => events.broadcast('apps.activity', event)),
     onAppSignalOccurred((event) => events.broadcast('apps.signalOccurred', event)),
   )
+  // The vault (docs/plans/password-vault.md): the machine owner's credentials for agents and apps.
+  const vaultOnePassword = new OnePasswordConnection()
+  // The host's own reads, for "used by" and for the apps a changed item reloads (§7, §8.2).
+  const appsOfHost = async () => (await apps.list({ principal: INTERNAL_PRINCIPAL, actor: actorFor(INTERNAL_PRINCIPAL) })).map((app) => ({ id: app.id, name: app.name }))
+  const hostVault = new Vault({ onePassword: () => vaultOnePassword, bindings: async () => appVaultBindings(await appsOfHost()) })
+  useVault(hostVault)
+  registerVaultHandlers(server, { vault: hostVault, onePassword: vaultOnePassword })
+  domainEventUnsubscribes.push(
+    hostVault.onChange((event) => events.broadcast('vault.changed', event)),
+    // A changed item reloads each app that binds it (its run signature changes) and pushes its deployment again (§8.2).
+    hostVault.onChange((event) => {
+      forgetVaultValues(event.itemIds)
+      if (!event.itemIds.length) return
+      void appsOfHost().then((list) => appDeployments.secretsChanged(appsBindingItems(list, event.itemIds)))
+        .catch((error) => log.warn('vault_change_apps_failed', { error: error instanceof Error ? error.message : String(error) }))
+    }),
+    watchOnePassword(hostVault, vaultOnePassword),
+  )
   setIntegrationGateway(integrationGateway)
   integrationGateway.onToolsChanged((integrationId) => { void events.broadcast('integration.changed', { integrationId, change: 'tools' }) })
   integrationGateway.onFactsChanged((integrationId) => { void events.broadcast('integration.changed', { integrationId, change: 'facts' }) })
@@ -1232,10 +1255,10 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     read: (userId) => accountReadsOfServer.fetch(userId, null, ACCOUNT_SETTINGS_PATH),
   })
   // The one place a person's credentials are kept and read (docs/plans/access-model.md §2.6).
-  const credentialVault = new Vault({ reads: accountReadsOfServer })
-  useVault(credentialVault)
+  const connectionCredentials = new ConnectionCredentials({ reads: accountReadsOfServer })
+  useConnectionCredentials(connectionCredentials)
   const integrationOAuth = new IntegrationOAuth({
-    connections: integrationConnectionStore, integrations, vault: credentialVault, clients: hostIntegrationClients, events: integrationConnectionEvents,
+    connections: integrationConnectionStore, integrations, credentials: connectionCredentials, clients: hostIntegrationClients, events: integrationConnectionEvents,
     // The writes are made below; a registration happens only once the host serves.
     recordRegisteredClient: (integration, clientId) => integrationWrites.recordRegisteredClient(integration, clientId),
   })
@@ -1248,14 +1271,14 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
     fetch,
     solusVersion: appVersion(),
     host: hostEnvironment(),
-    connections: cliConnectionStore({ vault: credentialVault, rows: integrationConnectionStore, integrations, events: integrationConnectionEvents }),
+    connections: cliConnectionStore({ credentials: connectionCredentials, rows: integrationConnectionStore, integrations, events: integrationConnectionEvents }),
     publish: (personKey, setup) => { void events.publish(personConnections.of(personKey), 'integration.cliSetupChanged', { setup }) },
     // A refusal is on the row of one of the person's `cli` records.
     needsSignIn: (personKey) => integrations.list(ANY_ORGANIZATION, personKey)
       .some((integration) => integration.auth.kind === 'cli' && integrationConnectionStore.get(integration.id, personKey)?.status === 'needs-sign-in'),
   })
   const integrationConnections = new IntegrationConnections({
-    store: integrationConnectionStore, integrations, vault: credentialVault, clients: hostIntegrationClients, oauth: integrationOAuth, events: integrationConnectionEvents,
+    store: integrationConnectionStore, integrations, credentials: connectionCredentials, clients: hostIntegrationClients, oauth: integrationOAuth, events: integrationConnectionEvents,
     cliSetups: atlassianCliSetups,
     // The Solus GitHub app's token, read as the person, is GitHub's MCP server's credential (§13.1).
     firstPartyCredential: async (_client, personKey) => {
@@ -1641,7 +1664,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
   registerTaskOutboxApplier()
   registerWorkOutboxApplier()
   registerAtlassianHandlers(server)
-  registerVaultHandlers(server)
+  registerKeyConnectionHandlers(server)
   setAtlassianOAuthCompletedListener((event) => events.broadcast('atlassian.oauthCompleted', event))
   setConnectionConnectNeededListener((request) => events.broadcast('connection.connectNeeded', request))
   // A config write from an agent tool converges every mounted client the same
@@ -2136,7 +2159,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         // The owner's client in this process presents again once the delegation is gone: another grant of theirs that is still signed in makes it again.
         queueMicrotask(() => localClient.standingChanged(hostOrganizations.owner()?.userId ?? null))
         // Credentials the delegation brought, and sessions opened with them, end with it (ADR 0001 rule 5).
-        credentialVault.forgetAll()
+        connectionCredentials.forgetAll()
         void integrationGateway.close()
         if (scope === 'personal') {
           sessionPusher?.signedOut()
@@ -2162,7 +2185,7 @@ export async function bootServer(opts: BootOptions): Promise<BootedServer> {
         void integrationConnections.recheckCloud(userId)
         // The owner's account can be read now: what the link could not upload yet moves into it (docs/plans/cloud-vault.md §2.5).
         if (currentHostUser()?.account?.accountId === userId) {
-          void credentialVault.settleLinked(userId)
+          void connectionCredentials.settleLinked(userId)
           void profiles.pullQuietly({ kind: 'owner' })
         }
       },

@@ -12,7 +12,7 @@ mock.module('node:sqlite', () => ({ DatabaseSync }))
 const { IntegrationOAuth } = await import('@solus/server/integrations/oauth')
 const { IntegrationConnections } = await import('@solus/server/integrations/connections')
 const { IntegrationConnectionStore } = await import('@solus/server/integrations/connection-store')
-const { Vault } = await import('@solus/server/vault/vault')
+const { ConnectionCredentials } = await import('@solus/server/connection-credentials/connection-credentials')
 const { dataDir } = await import('@solus/server/platform/paths')
 const { hostUserKey } = await import('@solus/server/host/host-user')
 const db = await import('@solus/server/db')
@@ -34,13 +34,13 @@ function record(id: string, auth: Integration['auth']): Integration {
 function setup(integrations: Integration[]) {
   const store = new IntegrationConnectionStore()
   const secrets = memorySecretStore()
-  const vault = new Vault({ secrets })
+  const vault = new ConnectionCredentials({ secrets })
   const clients = memoryClients()
   const changed: Array<{ user: string | null; event: IntegrationConnectionChangedEvent }> = []
   const events = { connectionChanged: (user: string | null, event: IntegrationConnectionChangedEvent) => { changed.push({ user, event }) }, authFinished: () => {} }
   const lookup = { get: (id: string) => integrations.find((each) => each.id === id) ?? null }
-  const oauth = new IntegrationOAuth({ connections: store, integrations: lookup, vault, clients, events })
-  return { secrets, store, changed, connections: new IntegrationConnections({ store, integrations: lookup, vault, clients, oauth, events }) }
+  const oauth = new IntegrationOAuth({ connections: store, integrations: lookup, credentials: vault, clients, events })
+  return { secrets, store, changed, connections: new IntegrationConnections({ store, integrations: lookup, credentials: vault, clients, oauth, events }) }
 }
 
 beforeAll(async () => {

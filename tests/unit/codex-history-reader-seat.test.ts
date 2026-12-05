@@ -6,7 +6,7 @@ import { DatabaseSync } from './helpers/bun-sqlite'
 import type { CodexAppServerClient } from '@solus/server/execution/agents/codex/codex-agent'
 import { HOST_LOGIN_SEAT } from '@solus/contracts/seats'
 import { ActingIdentity } from '@solus/server/execution/seats/acting-identity'
-import { withActingScope } from '@solus/server/vault/acting-scope'
+import { withActingScope } from '@solus/server/connection-credentials/acting-scope'
 import { providerHistoryReference } from '@solus/server/execution/seats/provider-runtime'
 import type { TurnSeat } from '@solus/server/execution/seats/seat-manager'
 

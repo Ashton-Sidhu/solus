@@ -3,7 +3,7 @@ import { ACCOUNT_AUDIENCE, SOLUS_API_AUDIENCE } from '@solus/contracts/uplink'
 import { VAULT_PATH } from '@solus/contracts/vault'
 import { AGENT_PROFILE_PATH } from '@solus/contracts/agent-profile'
 import { DelegationError, type DelegationScope } from '@solus/server/sync/delegations'
-import { AccountReads, PresentedTokens } from '@solus/server/vault/account-reads'
+import { AccountReads, PresentedTokens } from '@solus/server/connection-credentials/account-reads'
 
 // docs/adr/0001-standard-authentication.md §2.2 rule 7, §3.4: every read of a person's
 // account carries one token as `Authorization: Bearer`, and nothing else: a host's

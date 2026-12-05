@@ -1,9 +1,73 @@
-import type { SolusServer } from '../server'
-import { KeyConnections } from '../../vault/key-connections'
+import { z } from 'zod'
+import {
+  vaultImportRequestSchema,
+  vaultItemRevealRequestSchema,
+  vaultItemSaveRequestSchema,
+  vaultOnePasswordConnectRequestSchema,
+  type VaultState,
+} from '@solus/contracts/vault-items'
+import { isHostOwner } from '../../admission/principal'
+import { isApiMode } from '../../host/api-mode'
+import { machineKind } from '../../host/machine-kind'
+import { secretProtection } from '../../platform/secrets'
+import type { OnePasswordConnection } from '../../vault/one-password'
+import type { Vault } from '../../vault/vault'
+import type { HandlerCtx, SolusServer } from '../server'
 
-export function registerVaultHandlers(server: SolusServer): void {
-  const connections = new KeyConnections()
-  server.register('vaultKeyStatus', ([ref]) => connections.status(ref))
-  server.register('vaultKeySave', ([input]) => connections.save(input))
-  server.register('vaultKeyDisconnect', ([ref]) => connections.disconnect(ref))
+/**
+ * The vault's methods (docs/plans/password-vault.md §9). The vault is the
+ * machine owner's alone (decision 1): every method refuses anyone else, and a
+ * cloud machine or the Solus API has no vault.
+ */
+export function assertMachineOwner(ctx: Pick<HandlerCtx, 'principal'>): void {
+  if (!isHostOwner(ctx.principal) || isApiMode() || machineKind() === 'cloud') throw new Error('Only the owner of this machine can use its vault.')
+}
+
+export function registerVaultHandlers(server: SolusServer, deps: { vault: Vault; onePassword: OnePasswordConnection }): void {
+  const { vault, onePassword } = deps
+  const state = async (): Promise<VaultState> => ({ items: await vault.list(), protection: secretProtection(), onePassword: onePassword.state() })
+
+  server.register('vaultList', (_args, ctx) => {
+    assertMachineOwner(ctx)
+    return state()
+  })
+  server.register('vaultItemSave', ([input], ctx) => {
+    assertMachineOwner(ctx)
+    return vault.save(vaultItemSaveRequestSchema.parse(input))
+  })
+  server.register('vaultItemDelete', async ([id], ctx) => {
+    assertMachineOwner(ctx)
+    await vault.delete(z.string().min(1).max(64).parse(id))
+  })
+  server.register('vaultItemReveal', ([input], ctx) => {
+    assertMachineOwner(ctx)
+    const request = vaultItemRevealRequestSchema.parse(input)
+    return vault.value(request.id, request.field)
+  })
+  server.register('vaultOnePasswordConnect', async ([input], ctx) => {
+    assertMachineOwner(ctx)
+    const request = vaultOnePasswordConnectRequestSchema.parse(input)
+    // The approval shows on this machine's screen: a person on another device cannot answer it (§5.1).
+    if (request.mode === 'desktop' && !(ctx.principal.kind === 'owner' && ctx.principal.via === 'local')) {
+      throw new Error('Desktop sign-in works only at this machine. Use a service account token from another device.')
+    }
+    await onePassword.connect(request)
+    vault.changed([])
+    return state()
+  })
+  server.register('vaultOnePasswordDisconnect', (_args, ctx) => {
+    assertMachineOwner(ctx)
+    onePassword.disconnect()
+    vault.changed([])
+    return state()
+  })
+  server.register('vaultOnePasswordItems', async (_args, ctx) => {
+    assertMachineOwner(ctx)
+    const linked = new Map((await vault.list()).flatMap((item) => (item.reference ? [[item.reference, item.id] as const] : [])))
+    return onePassword.items(linked)
+  })
+  server.register('vaultImport', ([input], ctx) => {
+    assertMachineOwner(ctx)
+    return vault.import(vaultImportRequestSchema.parse(input))
+  })
 }

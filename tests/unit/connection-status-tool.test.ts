@@ -167,7 +167,7 @@ describe('connection_status for an integration', () => {
 
   /** A person's scope: the owner or a member, each by their key. */
   const scopeOf = async (personKey: string) => {
-    const { withActingScope } = await import('@solus/server/vault/acting-scope')
+    const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
     const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
     return <T>(fn: () => T) => withActingScope({ identity: HOST_IDENTITY, personKey }, fn)
   }

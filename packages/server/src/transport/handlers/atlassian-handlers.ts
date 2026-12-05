@@ -18,7 +18,7 @@ import {
 import { AtlassianApiTokenError } from '@solus/contracts/atlassian-api-token'
 import { connectWithApiToken } from '../../atlassian/api-token'
 import { isApiMode } from '../../host/api-mode'
-import { usesAccountIntegration } from '../../vault/vault'
+import { usesAccountIntegration } from '../../connection-credentials/connection-credentials'
 
 export interface AtlassianHandlerDependencies {
   cancelOAuthFlow: typeof cancelOAuthFlow

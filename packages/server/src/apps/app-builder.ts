@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { hostCliEnv, startableCommand } from '../cli-env'
 import { createLogger } from '../logger'
 import { dataDir } from '../platform/paths'
-import { withUserScope } from '../vault/acting-scope'
+import { withUserScope } from '../connection-credentials/acting-scope'
 import { AppProjectError, readAppBuild, type AppBuild } from './app-project'
 import { appNode } from './app-node'
 

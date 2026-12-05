@@ -5,7 +5,7 @@ import {
   type AtlassianApiTokenCredential,
 } from '@solus/contracts/atlassian-api-token'
 import { createLogger } from '../logger'
-import { usesAccountIntegration } from '../vault/vault'
+import { usesAccountIntegration } from '../connection-credentials/connection-credentials'
 import { persistCredential } from './token-store'
 
 const log = createLogger('main', 'atlassian-api-token')

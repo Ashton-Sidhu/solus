@@ -270,7 +270,7 @@ Answered by the maintainer on 2026-11-03: Q2–Q6. Q1 uses the proposal until th
 
 - `admission/principal.ts:231-234` `recordScopeOf`: an owner reads every organization.
 - `admission/doors.ts:63-82` `principalForClaims`: the linked owner's token is `owner`.
-- `admission/actor.ts:124-141` `unattendedActorFor`; `execution/seats/acting-identity.ts:269-272`; `vault/vault.ts:96`; `execution/sessions/turn-organization.ts:189-195`: "is the host owner" uses the D1 key.
+- `admission/actor.ts:124-141` `unattendedActorFor`; `execution/seats/acting-identity.ts:269-272`; `connection-credentials/connection-credentials.ts:96`; `execution/sessions/turn-organization.ts:189-195`: "is the host owner" uses the D1 key.
 
 ### 5.C Filters that stay → D5
 

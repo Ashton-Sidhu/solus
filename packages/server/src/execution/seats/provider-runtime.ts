@@ -9,7 +9,7 @@ import { dirname, isAbsolute, join, relative } from 'node:path'
 import { DEFAULT_INSTANCE_BINARIES, isInstanceProvider, type ProviderInstance } from '@solus/contracts/provider-instances'
 import type { AgentRunRequest, AgentRunSessionState } from '../agents/agent-runner'
 import type { LaunchOptions } from '../../cli-env'
-import { captureActingScope } from '../../vault/acting-scope'
+import { captureActingScope } from '../../connection-credentials/acting-scope'
 import { resolveHomePath } from '../../platform/paths'
 import { privateProviderInstances } from './provider-instances'
 

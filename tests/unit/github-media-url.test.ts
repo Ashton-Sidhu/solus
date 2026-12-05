@@ -5,7 +5,7 @@ import { verifyAssetToken } from '@solus/server/data/assets/assets'
 import { actAsHostForTests, HOST_IDENTITY, HOST_SCOPE, useActingIdentities } from '@solus/server/execution/seats/acting-identity'
 import { GitHubRateLimitedError } from '@solus/server/providers/github/rate-limit'
 import { signToken } from '@solus/server/admission/signed-token'
-import { currentPersonKey, useActingScopeSource, withActingScope } from '@solus/server/vault/acting-scope'
+import { currentPersonKey, useActingScopeSource, withActingScope } from '@solus/server/connection-credentials/acting-scope'
 import {
   createGithubMediaUrl,
   readGithubMediaToken,

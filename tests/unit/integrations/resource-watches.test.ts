@@ -27,7 +27,7 @@ const {
 } = await import('@solus/server/integrations/resource-watches')
 const { ResourceWatchStore } = await import('@solus/server/integrations/resource-watch-store')
 const { resourceAgentTools } = await import('@solus/server/integrations/resource-tools')
-const { withActingScope } = await import('@solus/server/vault/acting-scope')
+const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
 const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
 const { closeDb } = await import('@solus/server/db')
 const { SessionWake } = await import('@solus/server/execution/sessions/session-wake')

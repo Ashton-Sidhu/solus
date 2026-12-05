@@ -21,10 +21,10 @@ const { IntegrationStore } = await import('@solus/server/integrations/integratio
 const { IntegrationWrites } = await import('@solus/server/integrations/integration-create')
 const { registerIntegrationHandlers } = await import('@solus/server/transport/handlers/integration-handlers')
 const { SolusServer } = await import('@solus/server/transport/server')
-const { Vault } = await import('@solus/server/vault/vault')
+const { ConnectionCredentials } = await import('@solus/server/connection-credentials/connection-credentials')
 const { ANY_ORGANIZATION } = await import('@solus/server/admission/principal')
 const { ownerKeyOf } = await import('@solus/server/admission/actor')
-const { withActingScope } = await import('@solus/server/vault/acting-scope')
+const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
 const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
 const { flushLogs, logFilePath } = await import('@solus/server/logger')
 const { dataDir } = await import('@solus/server/platform/paths')
@@ -48,14 +48,14 @@ function setup() {
   const store = new IntegrationStore()
   const clients = memoryClients()
   const connectionStore = new IntegrationConnectionStore()
-  const vault = new Vault({ secrets: memorySecretStore() })
+  const vault = new ConnectionCredentials({ secrets: memorySecretStore() })
   const connectionChanges: IntegrationConnectionChangedEvent[] = []
   const connectionEvents = { connectionChanged: (_person: string, event: IntegrationConnectionChangedEvent) => { connectionChanges.push(event) }, authFinished: () => undefined }
   const oauth = new IntegrationOAuth({
-    connections: connectionStore, integrations: store, vault, clients, events: connectionEvents, loopbackPort: 0,
+    connections: connectionStore, integrations: store, credentials: vault, clients, events: connectionEvents, loopbackPort: 0,
     recordRegisteredClient: (integration, clientId) => writes.recordRegisteredClient(integration, clientId),
   })
-  const connections = new IntegrationConnections({ store: connectionStore, integrations: store, vault, clients, oauth, events: connectionEvents })
+  const connections = new IntegrationConnections({ store: connectionStore, integrations: store, credentials: vault, clients, oauth, events: connectionEvents })
   const gateway = new IntegrationGateway(store)
   gateway.useCredentials(connections)
   const changed: IntegrationChangedEvent[] = []

@@ -7,7 +7,7 @@ import type { HostPersonalSettings, PersonalSettingsPatch, PersonalSettingsPatch
 import type { IpcContext } from '@solus/contracts/types'
 import type { SessionRunRequest } from '@solus/server/execution/session-runtime'
 import type { PersonSettingsAccount } from '@solus/server/execution/person-settings'
-import type { ActingScope } from '@solus/server/vault/acting-scope'
+import type { ActingScope } from '@solus/server/connection-credentials/acting-scope'
 
 // bun has no node:sqlite; the indexer's import chain reaches it.
 mock.module('node:sqlite', () => ({ DatabaseSync }))
@@ -18,7 +18,7 @@ mock.module('node:sqlite', () => ({ DatabaseSync }))
 // person chose for it. A key the host does not know never fails a call.
 
 let root: string
-let acting: typeof import('@solus/server/vault/acting-scope')
+let acting: typeof import('@solus/server/connection-credentials/acting-scope')
 let settingsModule: typeof import('@solus/server/execution/person-settings')
 let hostScope: ActingScope
 const previousDataDir = process.env.SOLUS_DATA_DIR
@@ -26,7 +26,7 @@ const previousDataDir = process.env.SOLUS_DATA_DIR
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'solus-person-settings-'))
   useHost('host-a')
-  acting = await import('@solus/server/vault/acting-scope')
+  acting = await import('@solus/server/connection-credentials/acting-scope')
   settingsModule = await import('@solus/server/execution/person-settings')
   ;({ HOST_SCOPE: hostScope } = await import('@solus/server/execution/seats/acting-identity'))
 })

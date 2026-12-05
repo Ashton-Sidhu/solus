@@ -299,6 +299,9 @@ export const policySearchWords = ["policy", "managed", "mdm", "lock", "permissio
 /** Search words, read by the settings page to find this page from any other. */
 export const webhooksSearchWords = ["webhook", "hook", "github", "sender", "delivery", "deliveries", "url", "trigger", "event", "organization", "admin"];
 
+/** Search words, read by the settings page to find the Vault page from any other. */
+export const vaultSearchWords = ["vault", "secret", "secrets", "credential", "credentials", "password", "passwords", "token", "api key", "1password", "onepassword", "import", "csv", "1pux", "keychain", "keyring"];
+
 /** Search words, read by the settings page to find Sharing & access from any other. */
 export const sharingSearchWords = ["sharing", "access", "mcp", "outside apps", "other apps", "connect an app", "authorized clients", "connected apps", "approve", "sign-in", "pairing", "pair code", "paired devices", "devices", "revoke", "network", "remote access", "tailscale"];
 

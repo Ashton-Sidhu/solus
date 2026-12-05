@@ -11,7 +11,7 @@ import type { CliAnswer } from '@solus/server/integrations/atlassian-cli/cli-run
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
 const { IntegrationGateway } = await import('@solus/server/integrations/gateway')
-const { withActingScope } = await import('@solus/server/vault/acting-scope')
+const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
 const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
 const { parseCommandCatalog } = await import('@solus/server/integrations/atlassian-cli/command-catalog')
 const { chosenAuth } = await import('@solus/server/integrations/integration-create')

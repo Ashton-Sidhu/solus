@@ -2,11 +2,11 @@ import { z } from 'zod'
 import { typesafeDeliverySchema } from '@solus/contracts/vault'
 import { vaultKeyRefSchema, vaultKeySaveSchema, type VaultKeyRef, type VaultKeySave, type VaultKeyStatus } from '@solus/contracts/vault-keys'
 import { currentPersonKey } from './acting-scope'
-import { credentialLocationOf, vault, type Vault } from './vault'
+import { credentialLocationOf, connectionCredentials, type ConnectionCredentials } from './connection-credentials'
 
 /** Credential changes for an unlinked host. Account writes belong to the client. */
 export class KeyConnections {
-  constructor(private readonly credentials: Vault = vault(), private readonly fetcher: typeof fetch = fetch) {}
+  constructor(private readonly credentials: ConnectionCredentials = connectionCredentials(), private readonly fetcher: typeof fetch = fetch) {}
 
   async status(input: VaultKeyRef): Promise<VaultKeyStatus> {
     const ref = vaultKeyRefSchema.parse(input)

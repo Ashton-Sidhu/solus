@@ -18,6 +18,7 @@ import type { WebhookReceiver } from '../../execution/webhooks/receiver'
 import { sendTestDelivery } from '../../execution/webhooks/test-delivery'
 import type { WebhookService } from '../../execution/webhooks/webhook-service'
 import { answerSecretRequest } from '../../execution/sessions/secret-requests'
+import { assertMachineOwner } from './vault-handlers'
 
 /** What the host's link says about webhooks (plan §2.3): the hold switch is stored in Solus Cloud. */
 export interface WebhookLinkSettings {
@@ -100,7 +101,15 @@ export function registerWebhookHandlers(server: SolusServer, deps: WebhookHandle
   })
 
   // The answer of a `secret` card (plan §3.6). It never passes through respondQuestion.
-  server.register('secretRequestAnswer', async ([sessionId, questionId, values]) => answerSecretRequest(sessionId, questionId, values))
+  server.register('secretRequestAnswer', async ([sessionId, questionId, values], ctx) => {
+    let isMachineOwner = true
+    try {
+      assertMachineOwner(ctx)
+    } catch {
+      isMachineOwner = false
+    }
+    return answerSecretRequest(sessionId, questionId, values, isMachineOwner)
+  })
 
   server.register('hostWebhookSettingsRead', async () => hostSettings())
 

@@ -27,7 +27,7 @@ import { prIndex, repoKeyOf } from './pr-index'
 import { liveCheckouts, liveTaskSessions, sessionLinkInterests, type LiveCheckout, type LiveTaskSessions } from './pr-sync-interest'
 import { withBranchRules } from './pull-request'
 import { HOST_SCOPE } from '../execution/seats/acting-identity'
-import { requireActingScope, withActingScope, withUserScope, type ActingScope } from '../vault/acting-scope'
+import { requireActingScope, withActingScope, withUserScope, type ActingScope } from '../connection-credentials/acting-scope'
 
 const log = createLogger('main', 'pr-sync')
 /** The shortest wait of the clock. It wakes when the next repository is due,

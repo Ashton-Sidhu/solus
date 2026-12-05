@@ -29,7 +29,7 @@ import {
 import { workspaceToolAuthority } from '../../../admission/workspace-tool-authority'
 import { LOCAL_ORGANIZATION_ID, isHostOwner } from '../../../admission/principal'
 import { organizationOfSession } from '../../../data/sessions/session-records'
-import type { AccountReads } from '../../../vault/account-reads'
+import type { AccountReads } from '../../../connection-credentials/account-reads'
 import { isSshAuthFailure, type SshClient, type SshTarget } from '../../../platform/ssh'
 import { resolveSshTarget } from '../../../remote-machines/ssh-targets'
 import { checkIdentityFile } from '../../../remote-machines/identity-file'

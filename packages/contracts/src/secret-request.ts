@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import type { QuestionRequest } from './types'
+import { vaultFieldNameSchema, vaultItemNameSchema } from './vault-items'
 
 /**
  * A `request_secret` card (docs/plans/webhooks.md §3.6): one field per secret.
@@ -12,17 +13,40 @@ import type { QuestionRequest } from './types'
 export interface SecretRequestPrompt {
   name: string
   reason: string
-  /** `file`: the agent's commands can read the value from a private file on the host. */
-  delivery: 'ref' | 'file'
+  /** `file`: the agent's commands can read the value from a private file on the host. `app`: the value or item becomes the app secret `app` names. */
+  delivery: 'ref' | 'file' | 'app'
   /** The page the person opens to get the secret, such as a sign-in link. http(s) only. */
   url?: string
+  /** The vault item the agent expects (docs/plans/password-vault.md §6): the picker selects it if it exists. */
+  item?: string
+  /** The card may offer the vault's items and "Save to vault": the session is the machine owner's. */
+  vault: boolean
+  /** `app` delivery: the app and the secret it declares. */
+  app?: { appId: string; appName: string; secret: string }
 }
 
-/** One field of the card as the user left it: a typed value, or declined. */
+/**
+ * One field of the card as the user left it: a typed value, a vault item, or
+ * declined. A typed value with `saveAs` is also saved to the vault.
+ */
 export interface SecretField {
   value: string
   isDeclined: boolean
+  /** The vault item chosen in place of a typed value, and the field of it; no field means its secret part. */
+  item?: { id: string; field?: string }
+  saveAs?: { name: string; alwaysAllowAgents: boolean }
 }
+
+/**
+ * One answer on the wire: a typed value; a vault item; or a typed value that the
+ * host also saves to the vault. Only the machine owner may name or save an item.
+ */
+export const secretAnswerValueSchema = z.union([
+  z.string().min(1),
+  z.object({ itemId: z.string().min(1).max(64), field: vaultFieldNameSchema.optional() }).strict(),
+  z.object({ value: z.string().min(1), saveAs: z.object({ name: vaultItemNameSchema, alwaysAllowAgents: z.boolean() }).strict() }).strict(),
+])
+export type SecretAnswerValue = z.infer<typeof secretAnswerValueSchema>
 
 export function isSecretRequest(request: QuestionRequest): boolean {
   return request.kind === 'secret'
@@ -31,14 +55,17 @@ export function isSecretRequest(request: QuestionRequest): boolean {
 /** One prompt per secret, in the order the agent asked. A card always has at least one. */
 export function secretRequestPrompts(request: Pick<QuestionRequest, 'questions' | 'message'>): SecretRequestPrompt[] {
   const fallbackReason = request.message?.trim() || 'The agent did not say why it asks.'
-  if (!request.questions.length) return [{ name: 'A secret', reason: fallbackReason, delivery: 'ref' }]
+  if (!request.questions.length) return [{ name: 'A secret', reason: fallbackReason, delivery: 'ref', vault: false }]
   return request.questions.map((question) => {
     const prompt: SecretRequestPrompt = {
       name: question.header?.trim() || 'A secret',
       reason: question.question.trim() || fallbackReason,
-      delivery: question.secretDelivery === 'file' ? 'file' : 'ref',
+      delivery: question.secretDelivery === 'file' || question.secretDelivery === 'app' ? question.secretDelivery : 'ref',
+      vault: question.secretVault === true,
     }
     if (question.secretUrl) prompt.url = question.secretUrl
+    if (question.secretItem) prompt.item = question.secretItem
+    if (question.secretApp) prompt.app = question.secretApp
     return prompt
   })
 }
@@ -99,9 +126,9 @@ export const SECRET_PLACEHOLDER = 'Paste the secret'
  * the agent's commands, so its line must not say that the agent never sees it.
  */
 export function secretPrivacyNote(prompt: Pick<SecretRequestPrompt, 'delivery'>): string {
-  return prompt.delivery === 'file'
-    ? "Not in the transcript. The agent's commands can read it from a private file for 24 hours."
-    : 'Kept on the host. The agent never sees it.'
+  if (prompt.delivery === 'file') return "Not in the transcript. The agent's commands can read it from a private file for 24 hours."
+  if (prompt.delivery === 'app') return 'Kept on the host for the app. The agent never sees it.'
+  return 'Kept on the host. The agent never sees it.'
 }
 
 /** A secret is sent as typed: an empty value is not an answer. */
@@ -109,21 +136,35 @@ export function canSubmitSecret(value: string): boolean {
   return value.length > 0
 }
 
-/** The card is ready when each secret has a value or is declined. */
-export function canSubmitSecrets(fields: SecretField[]): boolean {
-  return fields.length > 0 && fields.every((field) => field.isDeclined || canSubmitSecret(field.value))
+/** One field is ready: declined, an item chosen, or a value typed (with a name when it is saved to the vault). */
+function isFieldReady(field: SecretField): boolean {
+  if (field.isDeclined || field.item) return true
+  if (field.saveAs && !field.saveAs.name.trim()) return false
+  return canSubmitSecret(field.value)
 }
 
-/** The answer to send: one value per secret, null for each declined one. */
-export function secretAnswer(fields: SecretField[]): (string | null)[] {
-  return fields.map((field) => (field.isDeclined ? null : field.value))
+/** The card is ready when each secret has a value or an item, or is declined. */
+export function canSubmitSecrets(fields: SecretField[]): boolean {
+  return fields.length > 0 && fields.every(isFieldReady)
+}
+
+/** The answer to send: one per secret, null for each declined one. */
+export function secretAnswer(fields: SecretField[]): (SecretAnswerValue | null)[] {
+  return fields.map((field): SecretAnswerValue | null => {
+    if (field.isDeclined) return null
+    if (field.item) return field.item.field ? { itemId: field.item.id, field: field.item.field } : { itemId: field.item.id }
+    if (field.saveAs) return { value: field.value, saveAs: { name: field.saveAs.name.trim(), alwaysAllowAgents: field.saveAs.alwaysAllowAgents } }
+    return field.value
+  })
 }
 
 /** What the transcript keeps of one secret: never a value, a ref, or a path. */
 export interface SecretOutcomeRecord {
   name: string
-  status: 'saved' | 'declined'
+  status: 'saved' | 'declined' | 'bound' | 'failed'
   delivery?: 'file'
+  /** The vault item that gave the value. */
+  item?: string
 }
 
 export function isSecretTool(name: string | undefined): boolean {
@@ -133,7 +174,7 @@ export function isSecretTool(name: string | undefined): boolean {
 const CANCELLED_RESULT = '{"status":"cancelled"}'
 
 const resultSchema = z.object({
-  secrets: z.array(z.object({ name: z.string(), status: z.enum(['saved', 'declined']), path: z.string().optional() })),
+  secrets: z.array(z.object({ name: z.string(), status: z.enum(['saved', 'declined', 'bound', 'failed']), path: z.string().optional(), item: z.string().optional() })),
 })
 
 /**
@@ -148,7 +189,11 @@ export function secretOutcomesFromResult(content: string): SecretOutcomeRecord[]
   try {
     const parsed = resultSchema.safeParse(JSON.parse(content))
     if (!parsed.success) return undefined
-    return parsed.data.secrets.map(({ name, status, path }) => (path === undefined ? { name, status } : { name, status, delivery: 'file' }))
+    return parsed.data.secrets.map(({ name, status, path, item }) => {
+      const record: SecretOutcomeRecord = path === undefined ? { name, status } : { name, status, delivery: 'file' }
+      if (item) record.item = item
+      return record
+    })
   } catch {
     return undefined
   }
@@ -157,7 +202,7 @@ export function secretOutcomesFromResult(content: string): SecretOutcomeRecord[]
 /** One line of the row that replaces an answered card. */
 export interface SecretReceiptRow {
   name: string
-  outcome: 'saved' | 'declined' | 'ended'
+  outcome: 'saved' | 'declined' | 'ended' | 'failed'
   label: string
 }
 
@@ -177,9 +222,12 @@ export function secretReceiptRows(outcomes: SecretOutcomeRecord[], toolInput: st
     const names = askedNames(toolInput)
     return (names.length ? names : ['Secret request']).map((name) => ({ name, outcome: 'ended', label: 'Request ended' }))
   }
-  return outcomes.map(({ name, status, delivery }) => {
+  return outcomes.map(({ name, status, delivery, item }) => {
     if (status === 'declined') return { name, outcome: 'declined', label: 'Declined' }
-    return { name, outcome: 'saved', label: delivery === 'file' ? "Saved for the agent's commands" : 'Saved securely' }
+    if (status === 'failed') return { name, outcome: 'failed', label: item ? `Could not read ${item}` : 'Could not read' }
+    if (status === 'bound') return { name, outcome: 'saved', label: item ? `Set for the app from ${item}` : 'Set for the app' }
+    const from = item ? ` from ${item}` : ''
+    return { name, outcome: 'saved', label: delivery === 'file' ? `Saved for the agent's commands${from}` : `Saved securely${from}` }
   })
 }
 

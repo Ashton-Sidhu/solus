@@ -488,6 +488,15 @@ export const RPC_INVOKE_METHODS = [
   'vaultKeyStatus',
   'vaultKeySave',
   'vaultKeyDisconnect',
+  // The vault (docs/plans/password-vault.md): the machine owner's credentials for agents and apps
+  'vaultList',
+  'vaultItemSave',
+  'vaultItemDelete',
+  'vaultItemReveal',
+  'vaultOnePasswordConnect',
+  'vaultOnePasswordDisconnect',
+  'vaultOnePasswordItems',
+  'vaultImport',
   'configGet',
   'configUpdate',
 

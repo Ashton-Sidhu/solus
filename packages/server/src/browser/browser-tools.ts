@@ -35,7 +35,7 @@ import type { BrowserDialogAnswer } from './surface-driver'
 import { refSelector, waitConditionExpression } from './page-script'
 import { discoverBrowserTargets } from './target-scanner'
 import { servedPages } from './served-pages'
-import { currentPersonKey } from '../vault/acting-scope'
+import { currentPersonKey } from '../connection-credentials/acting-scope'
 
 /**
  * The agent's half of the browser domain.

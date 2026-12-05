@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { text } from 'node:stream/consumers'
 import { z } from 'zod'
 import { findOnPath, getCliPath } from '../../cli-env'
-import { readHostCredential } from '../../vault/vault'
+import { readHostCredential } from '../../connection-credentials/connection-credentials'
 import { githubCredentials, githubStoredTokenSchema } from './credentials'
 
 /**

@@ -88,6 +88,21 @@ vi.mock("../features/threads/thread-inspector-navigation", async () => ({
   useOpenThreadInspector: () => host.inspect,
 }));
 vi.mock("./host-query", () => ({hostQuery: vi.fn()}));
+// The vault of the session's host: names only (docs/plans/password-vault.md §6).
+const vault = vi.hoisted(() => ({ items: [] as import("@solus/contracts/vault-items").VaultItem[] }));
+vi.mock("./vault", () => ({ useVault: () => ({ data: { items: vault.items } }) }));
+vi.mock("./VaultChoiceSheet", () => ({
+  VaultChoiceSheet: (props: { choices: { key: string; label: string }[]; onPick: (key: string) => void; onClose: () => void }) => (
+    <section>{props.choices.map(choice => (
+      <button key={choice.key} onClick={() => { props.onPick(choice.key); props.onClose(); }}>Pick {choice.label}</button>
+    ))}</section>
+  ),
+}));
+vi.mock("../components/ui/ThemedSwitch", () => ({
+  ThemedSwitch: (props: { accessibilityLabel?: string; value?: boolean; onValueChange?: (value: boolean) => void }) => (
+    <button aria-label={props.accessibilityLabel} aria-pressed={props.value} onClick={() => props.onValueChange?.(!props.value)} />
+  ),
+}));
 vi.mock("../state/host-query-scope", () => ({hostQueryScope: () => "mac/current"}));
 vi.mock("./runtime", () => ({
   solus: {
@@ -318,7 +333,7 @@ it("submits the current keyboard value and the declined secret in request order"
   })) };
   const submit = vi.fn(async () => {});
   await act(async () => root.render(<AppProvider app={app}>
-    <PendingSecretCard request={request} mayDrive responding={false} onSubmit={submit} />
+    <PendingSecretCard request={request} hostId="host" mayDrive responding={false} onSubmit={submit} />
   </AppProvider>));
   await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Decline First"]')!.click());
   const input = container.querySelector("input")!;
@@ -328,6 +343,67 @@ it("submits the current keyboard value and the declined secret in request order"
   });
   expect(submit.mock.calls).toEqual([[[null, "typed fixture"]]]);
   expect(container.querySelector("input")!.value).toBe("");
+});
+
+function vaultItem(name: string, fieldNames: string[]): import("@solus/contracts/vault-items").VaultItem {
+  return { id: `id-${name}`, name, kind: "saved", fieldNames, alwaysAllowAgents: false, source: "manual", reference: null, usedBy: [], createdAt: 0, updatedAt: 0 };
+}
+function buttonWithText(container: HTMLElement, text: string): HTMLButtonElement {
+  const button = [...container.querySelectorAll("button")].find(candidate => candidate.textContent === text);
+  if (!button) throw new Error(`No button "${text}"`);
+  return button;
+}
+
+// The machine owner answers with an item: only its id and field go to the host, never a value.
+it("picks the vault item the agent named, and its field, in place of a typed value", async () => {
+  const { app, root, container } = await fixture();
+  const { PendingSecretCard } = await vi.importActual<typeof import("@solus-mobile/features/threads/PendingSecretCard")>(
+    "@solus-mobile/features/threads/PendingSecretCard",
+  );
+  vault.items = [vaultItem("Stripe", ["username", "password"]), vaultItem("GitHub", ["token"])];
+  const request: PendingQuestion = { kind: "secret", questionId: "vault", questions: [{
+    header: "Stripe key", question: "To charge.", options: [], multiSelect: false, secretVault: true, secretItem: "stripe",
+    secretDelivery: "app", secretApp: { appId: "billing", appName: "Billing", secret: "STRIPE_KEY" },
+  }] };
+  const submit = vi.fn(async () => {});
+  await act(async () => root.render(<AppProvider app={app}>
+    <PendingSecretCard request={request} hostId="host" mayDrive responding={false} onSubmit={submit} />
+  </AppProvider>));
+  expect(container.textContent).toContain("Billing wants a value for STRIPE_KEY");
+  // The item is picked, so the card has no value field.
+  expect(container.querySelector('[aria-label="Value of Stripe key"]')).toBeNull();
+  // The item has two fields: its secret part is the default, and the person may pick another.
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Field of Stripe"]')!.click());
+  await act(async () => buttonWithText(container, "Pick username").click());
+  await act(async () => buttonWithText(container, "Use item").click());
+  expect(submit.mock.calls).toEqual([[[{ itemId: "id-Stripe", field: "username" }]]]);
+  vault.items = [];
+});
+
+it("saves a typed value to the vault under a free name", async () => {
+  const { app, root, container } = await fixture();
+  const { PendingSecretCard } = await vi.importActual<typeof import("@solus-mobile/features/threads/PendingSecretCard")>(
+    "@solus-mobile/features/threads/PendingSecretCard",
+  );
+  vault.items = [vaultItem("Stripe", ["credential"])];
+  const request: PendingQuestion = { kind: "secret", questionId: "save", questions: [{
+    header: "OpenAI key", question: "To call the model.", options: [], multiSelect: false, secretVault: true, secretItem: "OpenAI",
+  }] };
+  const submit = vi.fn(async () => {});
+  await act(async () => root.render(<AppProvider app={app}>
+    <PendingSecretCard request={request} hostId="host" mayDrive responding={false} onSubmit={submit} />
+  </AppProvider>));
+  // No item has the name the agent gave, so the person types the value.
+  const input = container.querySelector<HTMLInputElement>('[aria-label="Value of OpenAI key"]')!;
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    setValue.call(input, "typed fixture");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Save to vault"]')!.click());
+  await act(async () => buttonWithText(container, "Save securely").click());
+  expect(submit.mock.calls).toEqual([[[{ value: "typed fixture", saveAs: { name: "OpenAI", alwaysAllowAgents: false } }]]]);
+  vault.items = [];
 });
 
 it("uses the T3 approval card and keeps approval feedback from racing a button response", async () => {

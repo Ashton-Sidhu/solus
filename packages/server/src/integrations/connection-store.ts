@@ -6,12 +6,12 @@ import { getDb } from '../db'
 import { createLogger } from '../logger'
 import { dataDir } from '../platform/paths'
 import { secretStore } from '../platform/secrets'
-import { EncryptionUnavailableError } from '../vault/vault'
+import { EncryptionUnavailableError } from '../connection-credentials/connection-credentials'
 
 /**
  * Connections (docs/plans/mcp-integrations.md §3.3, §4.1): one person's sign-in
  * to one integration. The row holds the status and the identity the server
- * reported. The credential is the vault's (`vault/vault.ts`), on this host or
+ * reported. The credential is the vault's (`connection-credentials/connection-credentials.ts`), on this host or
  * in the person's account, and never reaches this table or a client.
  *
  * `personKey` is the person's user key (`ownerKeyOf`): the host's

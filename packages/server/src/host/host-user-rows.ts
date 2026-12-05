@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { HostOwnerIdentity } from '@solus/contracts/uplink'
 import type { Db } from '../db/database'
 import { createLogger } from '../logger'
-import { vault } from '../vault/vault'
+import { connectionCredentials } from '../connection-credentials/connection-credentials'
 import { currentHostUser, hostUserKey, useHostUser } from './host-user'
 import { setHostUserSettings, type HostUserSettings } from './settings'
 
@@ -55,10 +55,10 @@ async function followAccount(db: Db, owner: HostOwnerIdentity | null): Promise<v
   log.info(owner ? 'host_user_linked' : 'host_user_unlinked', { userKey: key })
   if (owner) {
     // The logins and the TypeSafe key go into the account; the reconcile moves the MCP credentials.
-    await vault().settleLinked(key)
+    await connectionCredentials().settleLinked(key)
     return
   }
   const connected = await connectedIntegrations(db, key)
   await db.run(sql`DELETE FROM integration_connection WHERE user_id = ${key}`)
-  vault().forgetPerson(key, connected)
+  connectionCredentials().forgetPerson(key, connected)
 }

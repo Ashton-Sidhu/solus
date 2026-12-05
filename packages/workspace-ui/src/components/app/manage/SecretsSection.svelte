@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
+  import { KeyRound as VaultIcon } from "@lucide/svelte";
   import { SvelteMap } from "svelte/reactivity";
   import type { AppSecretState, AppSummary } from "@solus/contracts/apps";
   import { serversStore } from "../../../contexts";
@@ -8,9 +9,11 @@
   import { Button } from "../../ui/button";
   import { Input } from "../../ui/input";
   import MarkdownAlert from "../../ui/MarkdownAlert.svelte";
+  import * as Select from "../../ui/select";
+  import { vaultStore } from "../../../contexts/vault/vault.store.svelte";
   import ManageSectionState from "./ManageSectionState.svelte";
   import { SECRETS_EMPTY } from "./lib/section-empty";
-  import { missingSecretNames, secretVaultSummary } from "./lib/app-secrets";
+  import { boundItemLabel, missingSecretNames, secretVaultSummary, vaultSecretChoices, type VaultSecretChoice } from "./lib/app-secrets";
 
   /**
    * The secrets the active version declares (docs/plans/apps.md §4.4): a head
@@ -30,6 +33,9 @@
 
   const hostLabel = $derived(serversStore.hostFor(serverId)?.label ?? serverId);
   const missingNames = $derived(missingSecretNames(secrets ?? []));
+  // The host's vault (docs/plans/password-vault.md §7.1): only its machine owner reads it, so others see no menu.
+  const vaultChoices = $derived(vaultSecretChoices(vaultStore.items(serverId)));
+  onMount(() => void vaultStore.load(serverId));
 
   /** What the person pasted in each open field, by secret name. */
   const drafts = new SvelteMap<string, string>();
@@ -62,11 +68,11 @@
     void closeRow(name);
   }
 
-  async function save(secret: AppSecretState, value: string | null) {
+  async function save(secret: AppSecretState, value: string | null, choice?: VaultSecretChoice) {
     if (busyName || value === "") return;
     busyName = secret.name;
     try {
-      await appsStore.setSecret(serverId, app.id, secret.name, value);
+      await appsStore.setSecret(serverId, app.id, secret.name, value, choice?.item);
       await closeRow(secret.name);
     } catch (error) {
       toasts.error(value === null ? "The secret was not cleared" : "The secret was not saved", {
@@ -110,7 +116,7 @@
       <div class="flex h-9 min-w-0 items-center gap-4 px-4 text-[10px] leading-3 font-medium tracking-[0.06em] text-(--solus-text-tertiary) uppercase @max-[44rem]/pane:hidden" aria-hidden="true">
         <span class="w-65 shrink-0">Name</span>
         <span class="min-w-0 flex-1">Value</span>
-        <span class="w-37.5 shrink-0"></span>
+        <span class="shrink-0 {vaultChoices.length > 0 ? 'w-46' : 'w-37.5'}"></span>
       </div>
 
       {#each secrets ?? [] as secret, index (secret.name)}
@@ -153,6 +159,11 @@
               />
             {:else if isClearing}
               <p class="m-0 min-w-0 text-[13px] leading-4.5 text-pretty text-foreground" role="alert">Clear this value? Calls that read it fail until you add one.</p>
+            {:else if secret.item}
+              <span class="flex min-w-0 items-center gap-1.5 text-[13px] leading-4.5 text-foreground" data-testid="app-secret-item">
+                <VaultIcon size={14} class="shrink-0 text-(--solus-text-tertiary)" />
+                <span class="truncate">{boundItemLabel(secret.item)}</span>
+              </span>
             {:else}
               <span class="truncate font-mono text-[13px] leading-4.5 tracking-[0.1em] text-(--solus-text-tertiary)" aria-label="A value is saved">••••••••••••</span>
             {/if}
@@ -160,9 +171,29 @@
 
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <div
-            class="flex shrink-0 items-center justify-end gap-1 {isClearing ? 'w-63.5' : 'w-37.5'} @max-[44rem]/pane:w-auto"
+            class="flex shrink-0 items-center justify-end gap-1 {isClearing ? 'w-63.5' : vaultChoices.length > 0 ? 'w-46' : 'w-37.5'} @max-[44rem]/pane:w-auto"
             onkeydown={(event) => isClearing && handleFieldKeydown(event, secret.name)}
           >
+            {#if vaultChoices.length > 0 && !isClearing}
+              <Select.Root
+                type="single"
+                value={secret.item ? `${secret.item.id}\u0000${secret.item.field}` : ""}
+                disabled={busyName !== null}
+                onValueChange={(key) => {
+                  const choice = vaultChoices.find((each) => each.key === key);
+                  if (choice) void save(secret, null, choice);
+                }}
+              >
+                <Select.Trigger size="sm" aria-label="Use a vault item for {secret.name}" title="Use a vault item" class="h-7.5 w-auto gap-1 rounded-md border-0 px-2 text-[13px] font-normal text-(--solus-text-secondary) shadow-none">
+                  <VaultIcon size={14} />
+                </Select.Trigger>
+                <Select.Content align="end" class="max-h-64 w-[min(20rem,calc(100vw-2rem))]">
+                  {#each vaultChoices as choice (choice.key)}
+                    <Select.Item value={choice.key} label={choice.label} />
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            {/if}
             {#if isFieldOpen}
               {#if isReplacing || draft !== ""}
                 <Button size="sm" variant="ghost" class="h-7.5 rounded-md text-[13px] font-normal text-(--solus-text-secondary)" disabled={isBusy} onclick={() => void closeRow(secret.name)}>Cancel</Button>
@@ -218,6 +249,9 @@
       <MarkdownAlert alertType="note">
         {#snippet content()}
           <div class="flex min-w-0 flex-col gap-1.5 text-pretty text-(--solus-text-secondary)">
+            {#if vaultChoices.length > 0}
+              <p class="m-0">A secret can use a vault item. The app reads the item when it starts, and a change of the item reaches the app and its published copy.</p>
+            {/if}
             <p class="m-0">Values are write-only. After you save one, no one can read it back: not you, the app’s UI, or an agent. You can only replace or clear it.</p>
             <p class="m-0">The app’s backend reads a value on each call. A new value applies from the next call. Values are in the secret store on {hostLabel}, not in the app’s data, its files, or the call log.</p>
             <p class="m-0">The app declares its secrets in <code class="font-mono text-xs text-foreground">app.ts</code>. To add or rename one, change the code and deploy.</p>

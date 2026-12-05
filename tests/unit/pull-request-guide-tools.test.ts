@@ -24,7 +24,7 @@ const { executeAgentTool } = await import('@solus/server/execution/agents/tools/
 const { installPullRequestToolHost } = await import('@solus/server/execution/agents/tools/pull-request-tools')
 const { installPullRequestGuideToolHost, pullRequestGuideTools } = await import('@solus/server/execution/agents/tools/pull-request-guide-tools')
 const { ReviewGuideJobs } = await import('@solus/server/review/guide-jobs')
-const { withActingScope } = await import('@solus/server/vault/acting-scope')
+const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
 const { HOST_SCOPE } = await import('@solus/server/execution/seats/acting-identity')
 const { setPersonSettingsForTests } = await import('@solus/server/execution/person-settings')
 

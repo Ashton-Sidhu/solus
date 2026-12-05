@@ -204,6 +204,13 @@
       "when": 1796274184998,
       "tag": "0028_remove_document_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1796449329593,
+      "tag": "0029_vault_items",
+      "breakpoints": true
     }
   ]
 }

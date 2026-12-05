@@ -20,7 +20,7 @@ import { readPrGuide } from './pr-guide-store'
 import { currentPrGuideTarget } from './pr-guide-context'
 import type { AgentDispatcher } from '../execution/agents/agent-runner'
 import type { SeatResolver } from '../execution/seats/seat-manager'
-import { requireActingScope, withActingScope, type ActingScope } from '../vault/acting-scope'
+import { requireActingScope, withActingScope, type ActingScope } from '../connection-credentials/acting-scope'
 
 const log = createLogger('review', 'guide-warmer.ts')
 const HEAD_STABLE_MS = 60_000

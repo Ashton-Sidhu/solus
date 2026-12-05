@@ -1,15 +1,16 @@
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { HOST_LOGIN_SEAT, type Seat } from '@solus/contracts/seats'
 import { parseUserKey, userKey } from '@solus/contracts/user'
 import { ownerKeyOf, seatFor, type Actor } from '../../admission/actor'
 import { getCliPath, hostCliEnv, type LaunchOptions, type ProcessUser } from '../../cli-env'
 import { hostUserKey, isHostUserKey } from '../../host/host-user'
+import type { MemberUser } from '../../host/member-users'
 import { createLogger } from '../../logger'
 import { MEMBER_GITHUB_FILE } from '../../providers/github/git-credential'
 import { dataDir } from '../../platform/paths'
 import { applyMemberFiles, type MemberFileChange } from './member-files'
-import { useActingScopeSource, useDefaultActingScopeForTests, withActingScope, type ActingScope, type ActingScopeSource } from '../../vault/acting-scope'
+import { useActingScopeSource, useDefaultActingScopeForTests, withActingScope, type ActingScope, type ActingScopeSource } from '../../connection-credentials/acting-scope'
 
 const log = createLogger('main', 'acting-identity')
 
@@ -177,7 +178,7 @@ export class ActingIdentity {
   secretFilesFolder(): string {
     const { seat, deps } = this
     if (seat.kind === 'host-login' || !deps) return hostSecretFilesFolder()
-    return join(deps.memberSecrets?.(seat) ?? join(deps.memberHome(seat), '.solus'), 'secret-files')
+    return join(deps.memberSecrets?.(seat) ?? join(deps.memberHome(seat), '.solus'), SECRET_FILES_FOLDER)
   }
 
   /** Read the member's connection again on next use: their account changed. */
@@ -229,8 +230,30 @@ export class ActingIdentity {
 
 /** The host's own identity: the environment the host process runs with. */
 /** The host's own secret files; a process start removes what the last one left. */
+const SECRET_FILES_FOLDER = 'secret-files'
+
 export function hostSecretFilesFolder(): string {
-  return join(dataDir(), 'secret-files')
+  return join(dataDir(), SECRET_FILES_FOLDER)
+}
+
+/** The 24-hour timers of secret files are only in memory, so boot removes every member's files that a restart left. */
+export function removeMemberSecretFiles(seatsRoot: string, users: MemberUser[] | null): void {
+  const folders = users
+    ? users.map((user) => ({ user: { uid: user.uid }, path: join(user.secrets, SECRET_FILES_FOLDER) }))
+    : memberHomes(seatsRoot).map((home) => ({ user: null, path: join(home, '.solus', SECRET_FILES_FOLDER) }))
+  for (const folder of folders) {
+    try {
+      applyMemberFiles(folder.user, [{ kind: 'remove', path: folder.path, recursive: true }])
+    } catch (error) {
+      log.warn('member_secret_files_remove_failed', { error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+}
+
+function memberHomes(seatsRoot: string): string[] {
+  const root = join(seatsRoot, 'home')
+  if (!existsSync(root)) return []
+  return readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => join(root, entry.name))
 }
 
 export const HOST_IDENTITY = new ActingIdentity(HOST_LOGIN_SEAT, null)

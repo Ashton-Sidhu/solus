@@ -8,7 +8,7 @@ import type { TokenVerdict } from '@solus/server/admission/access-tokens'
 import { clientCredential, generateHostKey } from '@solus/server/host/host-credential'
 import { LocalClientDoor } from '@solus/server/transport/local-client'
 import { Delegations, type DelegationRefusal, type DelegationScope } from '@solus/server/sync/delegations'
-import { AccountReads } from '@solus/server/vault/account-reads'
+import { AccountReads } from '@solus/server/connection-credentials/account-reads'
 
 // docs/adr/0001-standard-authentication.md §2.2 rule 10, stage 6: the desktop's main
 // process is an ordinary client of its own host. It presents its token for the host,

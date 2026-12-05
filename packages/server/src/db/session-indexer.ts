@@ -34,7 +34,7 @@ import {
 } from '../data/sessions/session-records'
 import { resolveRepositoryKey } from '../git/git-helpers'
 import { projectRootOfPath } from '../git/task-folder-store'
-import { withUserScope } from '../vault/acting-scope'
+import { withUserScope } from '../connection-credentials/acting-scope'
 import { getDb, withTx } from '.'
 import { readTailRecordBatches, type IndexedMessage } from './session-file-reader'
 export { readTailRecordBatches, MAX_INDEXED_SESSION_LINE_BYTES } from './session-file-reader'

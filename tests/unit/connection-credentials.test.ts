@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { z } from 'zod'
 import { adoptRegistration, resetMachineKindForTests } from '@solus/server/host/machine-kind'
 import { useHostUser } from '@solus/server/host/host-user'
-import { AccountReads } from '@solus/server/vault/account-reads'
-import { credentialLocationOf, LINEAR_REF, TYPESAFE_REF, Vault, type McpCredentialRef } from '@solus/server/vault/vault'
+import { AccountReads } from '@solus/server/connection-credentials/account-reads'
+import { credentialLocationOf, LINEAR_REF, TYPESAFE_REF, ConnectionCredentials, type McpCredentialRef } from '@solus/server/connection-credentials/connection-credentials'
 import { typesafeDeliverySchema } from '@solus/contracts/vault'
 import { memorySecretStore } from './integrations/memory-secrets'
 
@@ -37,7 +37,7 @@ function vaultWith(options: { answer?: (request: Request) => Promise<Response> }
       return (options.answer ?? (async () => Response.json({})))(request)
     },
   })
-  const vault = new Vault({ reads, secrets, now: () => now.at })
+  const vault = new ConnectionCredentials({ reads, secrets, now: () => now.at })
   return { vault, requests, now, secrets }
 }
 

@@ -1,7 +1,7 @@
 import type { AppAttention, AppSummary } from '@solus/contracts/apps'
 import { callCountsSince, lastCallTimes, listSchedules, listVersions, type AppRecord, type AppVersionRecord } from '../data/apps/app-store'
 import { lastFinishedRuns } from '../data/apps/app-workflow-store'
-import { readAppSecrets } from './app-secrets'
+import { readAppSecretBindings } from './app-secrets'
 
 /**
  * One app as a list shows it (docs/plans/apps.md §9.3): what runs, what waits
@@ -69,7 +69,7 @@ async function attentionOf(app: AppRecord, active: AppVersionRecord | null, late
   if (latest && latest.state === 'failed' && latest.number > (app.activeVersion ?? 0)) {
     attention.push({ kind: 'version-failed', detail: `Version ${latest.number} did not start: ${latest.error ?? 'no reason was recorded'}` })
   }
-  const secrets = readAppSecrets(app.id)
+  const secrets = readAppSecretBindings(app.id)
   for (const secret of active?.descriptor.secrets ?? []) {
     if (!secrets[secret.name]) attention.push({ kind: 'secret-missing', detail: `${secret.label} is not set.` })
   }

@@ -319,6 +319,16 @@
   {:catch}
     {@render loadError()}
   {/await}
+{:else if session.settingsTab === "vault" && selectedSettingsHost}
+  {#key selectedSettingsHost.serverId}
+    {#await settingsSection("vault")}
+      {@render loading()}
+    {:then { default: SettingsTabVault }}
+      <SettingsTabVault serverId={selectedSettingsHost.serverId} />
+    {:catch}
+      {@render loadError()}
+    {/await}
+  {/key}
 {:else if session.settingsTab === "codebases"}
   {#await settingsSection("codebases")}
     {@render loading()}

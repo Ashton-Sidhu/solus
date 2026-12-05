@@ -1,4 +1,4 @@
-import { withUserScope } from '../../vault/acting-scope'
+import { withUserScope } from '../../connection-credentials/acting-scope'
 import { join } from 'node:path'
 import { sql } from 'drizzle-orm'
 import { z } from 'zod'

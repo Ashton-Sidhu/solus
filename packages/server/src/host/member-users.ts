@@ -72,6 +72,11 @@ export class MemberUsers {
     return this.users.get(userId) ?? null
   }
 
+  /** Every member that has a user now. */
+  all(): MemberUser[] {
+    return [...this.users.values()]
+  }
+
   /** The folders the script made, or null before the file exists. */
   layout(): MemberLayout | null {
     return this.currentLayout

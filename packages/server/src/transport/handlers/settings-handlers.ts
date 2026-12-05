@@ -2,7 +2,7 @@ import { hostPolicies } from '../../host/policy/host-policy-store'
 import { resolveProjectRoot } from '../../project-config/project-config'
 import { resolveHomePath } from '../../platform/paths'
 import { privateProviderInstances } from '../../execution/seats/provider-instances'
-import { requirePersonKey } from '../../vault/acting-scope'
+import { requirePersonKey } from '../../connection-credentials/acting-scope'
 import { z } from 'zod'
 import { setTypeSafeApiKey, typeSafeKeyStatus } from '../../typesafe/credentials'
 import {

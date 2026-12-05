@@ -288,6 +288,29 @@ export const memberFolder = defineTable('member_folder', {
   folder: text({ notNull: true, unique: true }),
 })
 
+/**
+ * The vault's items (docs/plans/password-vault.md §4.1): names and field names
+ * only. A saved item's values are one secret store entry, `vault-item-<id>`; a
+ * linked item's values stay in 1Password.
+ */
+export const vaultItems = defineTable('vault_items', {
+  id: text({ primaryKey: true }),
+  organization_id: text({ notNull: true, default: 'local' }),
+  name: text({ notNull: true }),
+  kind: text({ notNull: true }),
+  /** A linked item: `op://<vault id>/<item id>`. */
+  reference: text(),
+  field_names: json({ notNull: true }),
+  always_allow_agents: integer({ notNull: true, default: 0 }),
+  source: text({ notNull: true }),
+  /** A linked item: the 1Password `updatedAt` at the last read, for the watcher. */
+  source_updated_at: bigint(),
+  created_at: bigint({ notNull: true }),
+  updated_at: bigint({ notNull: true }),
+}, {
+  indexes: [{ name: 'vault_items_by_reference', columns: ['reference'] }],
+})
+
 export const automations = defineTable('automations', {
   id: text({ primaryKey: true }),
   name: text(),
@@ -563,7 +586,7 @@ export const HOST_TABLES = [
   transcriptIndex, sessionMessages, sessionFiles, sessionKeys, sessionLineageMembers, sessionThreadAliases,
   runs, runQueue, runExchanges, asyncQuestions,
   outboxOps, deliveryQueue, transcriptMirrorRows, activityMirrorRows,
-  kv, projects, taskFolders, memberFolder, automations, automationRuns, browserProfiles,
+  kv, projects, taskFolders, memberFolder, vaultItems, automations, automationRuns, browserProfiles,
   integration, integrationConnection, integrationServerFacts, mcpTask, integrationResourceWatch, notificationPrObservations, savedMetricsQueries, turnFlags,
   sessionStorage, sessionStorageTurns, sessionContinuations,
 ] as const

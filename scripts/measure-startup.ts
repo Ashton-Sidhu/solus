@@ -90,6 +90,8 @@ async function measureOnce(binary: string, dataDir: string): Promise<RunResult> 
       ...process.env,
       SOLUS_STARTUP_TRACE: '1',
       SOLUS_DATA_DIR: dataDir,
+      // A test host never writes the developer's keychain.
+      SOLUS_SECRET_STORE: 'file',
       SOLUS_PORT: String(BENCH_PORT),
     },
     stdio: ['ignore', 'pipe', 'ignore'],

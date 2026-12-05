@@ -67,6 +67,8 @@ function personalEventVisibleTo(principal: Principal, event: HostEvent): boolean
   if (event.type === 'connection.memberWorkspaceReady') return principal.kind === 'org-member' && principal.userId === event.payload.userId
   // An app is its host owner's (docs/plans/apps.md decision 10).
   if (event.type === 'apps.changed' || event.type === 'apps.dataChanged' || event.type === 'apps.activity' || event.type === 'apps.signalOccurred') return principal.kind === 'system' || isHostOwner(principal)
+  // The vault is the machine owner's (docs/plans/password-vault.md decision 1).
+  if (event.type === 'vault.changed') return principal.kind === 'system' || isHostOwner(principal)
   return null
 }
 

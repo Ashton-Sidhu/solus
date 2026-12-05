@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSy
 import { userInfo } from 'os'
 import { join } from 'path'
 import type { z } from 'zod'
+import { keyringAnswers, keyringNamed, keyringService, systemKeyringName, type Keyring, type KeyringName } from './keyring'
 import { dataDir } from './paths'
 import { platformServices, type PlatformSafeStorage } from './services'
 
@@ -98,15 +99,117 @@ export class FileSecretStore implements SecretStore {
   }
 }
 
+/**
+ * Secrets in the key store of the OS (docs/plans/password-vault.md §4.2). An
+ * entry that a file still holds from before is read from there, and moves to
+ * the key store on its next save.
+ */
+export class KeyringSecretStore implements SecretStore {
+  constructor(private readonly keyring: Keyring, private readonly files: FileSecretStore) {}
+
+  loadJson<T>(key: string, electronPath: string, schema: z.ZodType<T>): T | null {
+    let text: string | null
+    try {
+      text = this.keyring.read(key)
+    } catch {
+      text = null
+    }
+    if (text === null) return this.files.loadJson(key, electronPath, schema)
+    try {
+      const parsed = schema.safeParse(JSON.parse(text))
+      return parsed.success ? parsed.data : null
+    } catch {
+      return null
+    }
+  }
+
+  saveJson<T>(key: string, electronPath: string, value: T): void {
+    this.keyring.write(key, JSON.stringify(value))
+    this.files.remove(key, electronPath)
+  }
+
+  remove(key: string, electronPath: string): void {
+    this.keyring.remove(key)
+    this.files.remove(key, electronPath)
+  }
+
+  canSave(): boolean {
+    return true
+  }
+}
+
+/** What keeps this host's secrets: the desktop app's key, a key store of the OS, or a file only. */
+export type SecretProtection = 'app' | KeyringName | 'file'
+
 let store: SecretStore | null = null
+let protection: SecretProtection = 'file'
+
+/** The key store that boot chose for this data folder, so every process of the host (the git helper too) reads the same one. */
+function chosenKeyringFile(): string {
+  return join(dataDir(), 'secret-store')
+}
+
+function chosenKeyring(): KeyringName | null {
+  try {
+    const name = readFileSync(chosenKeyringFile(), 'utf8').trim()
+    return name === 'keychain' || name === 'libsecret' ? name : null
+  } catch {
+    return null
+  }
+}
+
+function fileStore(): FileSecretStore {
+  return new FileSecretStore(process.platform === 'win32' ? restrictWindowsFolder : null)
+}
 
 export function secretStore(): SecretStore {
   if (store) return store
   const safeStorage = platformServices().safeStorage
   if (safeStorage) {
     store = new ElectronSecretStore(safeStorage)
+    protection = 'app'
     return store
   }
-  store = new FileSecretStore(process.platform === 'win32' ? restrictWindowsFolder : null)
+  const keyring = chosenKeyring()
+  if (keyring) {
+    store = new KeyringSecretStore(keyringNamed(keyring, keyringService(dataDir())), fileStore())
+    protection = keyring
+    return store
+  }
+  store = fileStore()
+  protection = 'file'
   return store
+}
+
+export function secretProtection(): SecretProtection {
+  secretStore()
+  return protection
+}
+
+/**
+ * The standalone server chooses at boot, before it reads a secret: the key store
+ * of the OS when it answers now, else files.  keeps
+ * files, for a test or development host that must not write the developer's
+ * keychain. The choice is written to the data folder for the other processes.
+ */
+export function chooseSecretStore(): SecretProtection {
+  const name = process.env.SOLUS_SECRET_STORE === 'file' ? null : systemKeyringName()
+  const answers = name !== null && keyringAnswers(keyringNamed(name, keyringService(dataDir())))
+  try {
+    if (answers) {
+      mkdirSync(dataDir(), { recursive: true })
+      writeFileSync(chosenKeyringFile(), name, { mode: 0o600 })
+    } else if (existsSync(chosenKeyringFile())) {
+      unlinkSync(chosenKeyringFile())
+    }
+  } catch {
+    // The choice stays in this process only.
+  }
+  store = null
+  if (!answers) {
+    store = fileStore()
+    protection = 'file'
+    return protection
+  }
+  return secretProtection()
 }

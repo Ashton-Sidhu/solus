@@ -5,8 +5,8 @@ import type { AuthStatus, DeviceCodePrompt, GithubDelegatedCredential } from '@s
 import type { ProviderRef } from '@solus/contracts/vault'
 import { runAsync } from '../../git/exec'
 import { createLogger } from '../../logger'
-import { currentPersonKey } from '../../vault/acting-scope'
-import { credentialLocationOf, isMachineOwner, usesAccountIntegration, vault, type Vault } from '../../vault/vault'
+import { currentPersonKey } from '../../connection-credentials/acting-scope'
+import { credentialLocationOf, isMachineOwner, usesAccountIntegration, connectionCredentials, type ConnectionCredentials } from '../../connection-credentials/connection-credentials'
 import type { ProviderAuth } from '../types'
 import { authorizeWithDeviceFlow } from './auth'
 import { GITHUB_CLIENT_ID } from './client-id'
@@ -64,7 +64,7 @@ export interface GithubDelegations {
 
 export interface GitHubCredentialsDeps {
   /** The vault that keeps a person's GitHub login. */
-  vault: () => Vault
+  credentials: () => ConnectionCredentials
   /** What `gh auth token` prints for `host`; rejects when `gh` is missing or signed out. */
   ghToken: (host: string) => Promise<string>
   /** What `gh config get http_unix_socket` prints for `host`; empty when it is not set. */
@@ -175,12 +175,12 @@ export class GitHubCredentials implements ProviderAuth {
 
   /** The current person's own GitHub login where the vault keeps it: this host's store or their account. */
   accountToken(): Promise<GithubStoredToken | null> {
-    return this.deps.vault().read(currentPersonKey(), GITHUB, githubStoredTokenSchema)
+    return this.deps.credentials().read(currentPersonKey(), GITHUB, githubStoredTokenSchema)
   }
 
   /** Forgets the current person's login on this host. */
   async clear(): Promise<void> {
-    this.deps.vault().remove(currentPersonKey(), GITHUB)
+    this.deps.credentials().remove(currentPersonKey(), GITHUB)
   }
 
   /** A paired device's delegated credential, as served by `solus git-credential`. */
@@ -244,7 +244,7 @@ export class GitHubCredentials implements ProviderAuth {
     this.connecting.set(who, abort)
     try {
       const token = await authorizeWithDeviceFlow(onUserCode, abort.signal)
-      this.deps.vault().save(currentPersonKey(), GITHUB, token)
+      this.deps.credentials().save(currentPersonKey(), GITHUB, token)
       return toStatus(token)
     } finally {
       this.connecting.delete(who)
@@ -282,11 +282,11 @@ export class GitHubCredentials implements ProviderAuth {
         return signedWith(ownerKey ? this.delegated(ownerKey) : null)
       }
       case 'host':
-        return signedWith((await this.deps.vault().read(personKey, GITHUB, githubStoredTokenSchema))?.accessToken)
+        return signedWith((await this.deps.credentials().read(personKey, GITHUB, githubStoredTokenSchema))?.accessToken)
       case 'account': {
         // The account holds a github.com login only.
         if (host !== 'github.com') return null
-        const token = (await this.deps.vault().read(personKey, GITHUB, githubStoredTokenSchema))?.accessToken
+        const token = (await this.deps.credentials().read(personKey, GITHUB, githubStoredTokenSchema))?.accessToken
         if (token && isMachineOwner(personKey)) this.keepOwnerAccountCopy(token)
         return signedWith(token)
       }
@@ -322,9 +322,9 @@ export class GitHubCredentials implements ProviderAuth {
   }
 }
 
-/** This host's sources: the installed vault, the machine's `gh`, and the delegations in its secret store. */
+/** This host's sources: the installed connection credentials, the machine's `gh`, and the delegations in its secret store. */
 const HOST_DEPS: GitHubCredentialsDeps = {
-  vault,
+  credentials: connectionCredentials,
   ghToken: (host) => runAsync('gh', ['auth', 'token', '--hostname', host], ANY_DIRECTORY, { timeout: GH_TIMEOUT_MS }),
   ghUnixSocket: (host) => runAsync('gh', ['config', 'get', 'http_unix_socket', '--host', host], ANY_DIRECTORY, { timeout: GH_TIMEOUT_MS }),
   delegations: { load: loadDelegation, save: saveDelegation, clear: clearDelegation },

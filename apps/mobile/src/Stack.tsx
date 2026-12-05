@@ -7,6 +7,7 @@ import { AutomationModelPicker } from "./solus/AutomationModelPicker";
 import { WorktreeSettings, MaintenanceSettings, LabsSettings, ProjectSettings } from "./solus/HostSettingsControls";
 import { ScheduledSettings, NewScheduledSettings, EditScheduledSettings } from "./solus/AutomationSettings";
 import { UsageSettings, UsageAccountSettings, VoiceModelSettings } from "./solus/UsageVoiceSettings";
+import { VaultSettings } from "./solus/VaultSettings";
 import { SolusThreadSettings } from "./solus/ThreadSettings";
 import { Wip, routeBody } from "./solus/Wip";
 import { NotificationSettingsScreen } from "./solus/NotificationSettings";
@@ -157,6 +158,7 @@ const ROUTE_TITLES: Readonly<Record<string, string>> = {
   SettingsIssueTracker: msg("Issue tracker"),
   SettingsEnvironmentAgentBehavior: msg("Threads"),
   SettingsWorktrees: msg("Worktrees"),
+  SettingsVault: msg("Vault"),
   SettingsLabs: msg("Labs"),
   SettingsProviderAccounts: msg("Providers"),
   SettingsEnvironmentMaintenance: msg("Maintenance"),
@@ -261,6 +263,11 @@ const SETTINGS_SCREENS = {
   SettingsWorktrees: createNativeStackScreen({
     screen: WorktreeSettings,
     linking: "settings/worktrees",
+    options: settingsPage(),
+  }),
+  SettingsVault: createNativeStackScreen({
+    screen: VaultSettings,
+    linking: "settings/vault",
     options: settingsPage(),
   }),
   SettingsLabs: createNativeStackScreen({

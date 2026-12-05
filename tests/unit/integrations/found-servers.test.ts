@@ -11,7 +11,7 @@ import type { Principal } from '@solus/server/admission/principal'
 
 mock.module('node:sqlite', () => ({ DatabaseSync }))
 
-const { withActingScope } = await import('@solus/server/vault/acting-scope')
+const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
 const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
 const { IntegrationGateway } = await import('@solus/server/integrations/gateway')
 const { FoundServers } = await import('@solus/server/integrations/found-servers')

@@ -20,6 +20,7 @@ import {
 } from '@solus/contracts/app-deployments'
 import type { AppContainerStatus, AppDeploymentEndpoint, AppDeploymentSpec, AppPlatform, AppPlatformReadiness } from '@solus/server/apps/deployments/app-platform'
 import type { AppProjectFiles } from './helpers/app-project'
+import { memorySecretStore } from './integrations/memory-secrets'
 import { NOTES, REPORTS, by, call, change, connectionCalls, dataDir, describeWithNode, host, installAppsHost, member, owner, project, ship } from './helpers/apps-host'
 
 type DeploymentsModule = typeof import('@solus/server/apps/deployments/app-deployments')
@@ -171,6 +172,7 @@ interface SolusParts {
   signIn?: SignIn
   hasTailscaleKey?: boolean
   dispatcher?: AgentDispatcher
+  secretPushDelayMs?: number
 }
 
 /** A Solus with a platform, and its service API on a port. */
@@ -181,6 +183,7 @@ async function solus(parts: SolusParts = {}) {
   const deployments = new deploymentsModule.AppDeployments(apps, {
     runtimeImage: () => 'solus-apps-runtime:test', platforms: [platform], solusUrl: () => serviceOrigin,
     connectedHosts: parts.connectedHosts, signIn: parts.signIn, hasTailscaleKey: () => parts.hasTailscaleKey ?? false,
+    secretPushDelayMs: parts.secretPushDelayMs,
   })
   apps.addLifecyclePart(deployments)
   // As the host wires it: a model call of a copy runs here, and each operation it uses as a tool runs in the copy.
@@ -356,6 +359,69 @@ describeWithNode('a published app', () => {
     expect((await anyone.call('list')).value).toEqual([{ id: 1, text: 'kept' }])
     expect((await anyone.call('add', { text: 'no' })).ok).toBe(false)
   })
+
+  test('a vault item that changes reaches the copy: changes that come together give one push, and an item that cannot be read leaves the old container', async () => {
+    // WHY (docs/plans/password-vault.md §8.2): the owner rotates a key in one
+    // place, and the copy must not keep the old one. A push that fails must
+    // not take the app away from the people who use it, and the owner must
+    // see why. With "Update when secrets change" off, the owner pushes.
+    if (!hasRuntimeBundle) return
+    const vaults = await import('@solus/server/vault/vault')
+    const { forgetVaultValues } = await import('@solus/server/apps/app-secrets')
+    const secrets = memorySecretStore()
+    const vault = new vaults.Vault({ secrets: () => secrets })
+    vaults.useVault(vault)
+    cleanups.push(() => vaults.useVault(null))
+    const { apps, deployments, platform } = await solus({ secretPushDelayMs: 300 })
+    const folder = project(NOTES)
+    const { app } = await ship(apps, folder)
+    const item = await vault.save({ name: 'Notes token', fields: [{ name: 'credential', value: 'first' }] })
+    await apps.secretSet(owner, app.id, 'token', null, { id: item.id, field: 'credential' })
+    expect((await deployments.publish(owner, { appId: app.id })).deployment).toMatchObject({ updateOnSecretChange: true, secretUpdate: null })
+    const tokenInCopy = async () => (await (await visit((await deployments.view(owner, app.id))!)).call('whoAndWhat')).value.token
+    expect(await tokenInCopy()).toBe('first')
+    // As the host wires a vault change: the values kept for apps go, and the deployments hear of it.
+    const rotate = async (value: string) => {
+      await vault.save({ id: item.id, name: 'Notes token', fields: [{ name: 'credential', value }] })
+      forgetVaultValues([item.id])
+      deployments.secretsChanged([app.id])
+    }
+    const until = async (done: () => Promise<boolean>) => {
+      // The copy does not answer while its container starts again.
+      for (let tries = 0; tries < 200 && !(await done().catch(() => false)); tries += 1) await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+
+    // A new version in Solus is not published, and a secret change does not publish it.
+    await change(apps, folder, { ...NOTES, ui: '<!doctype html><title>Notes 2</title>' })
+    await rotate('second')
+    await rotate('third')
+    await until(async () => (await deployments.view(owner, app.id))?.running === true && platform.runs === 2 && await tokenInCopy() === 'third')
+    expect(platform.runs).toBe(2)
+    expect(await tokenInCopy()).toBe('third')
+    expect(await deployments.view(owner, app.id)).toMatchObject({ version: 1, secretUpdate: null })
+
+    // The item's value is gone from this host: nothing is pushed, and the copy keeps what it had.
+    secrets.remove(`vault-item-${item.id}`, '')
+    forgetVaultValues([item.id])
+    deployments.secretsChanged([app.id])
+    await until(async () => (await deployments.view(owner, app.id))?.secretUpdate !== null)
+    const failed = await deployments.view(owner, app.id)
+    expect(failed?.secretUpdate).toMatchObject({ status: 'failed' })
+    expect(failed?.secretUpdate?.status === 'failed' ? failed.secretUpdate.reason : '').toContain('The secret token cannot be read')
+    expect(platform.runs).toBe(2)
+    expect(await tokenInCopy()).toBe('third')
+
+    // Off: a change only shows, and the owner's next publish sends it.
+    await vault.save({ id: item.id, name: 'Notes token', fields: [{ name: 'credential', value: 'fourth' }] })
+    forgetVaultValues([item.id])
+    expect((await deployments.publish(owner, { appId: app.id, updateOnSecretChange: false })).deployment).toMatchObject({ updateOnSecretChange: false, secretUpdate: null })
+    await rotate('fifth')
+    await until(async () => (await deployments.view(owner, app.id))?.secretUpdate !== null)
+    expect(await deployments.view(owner, app.id)).toMatchObject({ secretUpdate: { status: 'pending' } })
+    expect(await tokenInCopy()).toBe('fourth')
+    expect((await deployments.publish(owner, { appId: app.id })).deployment).toMatchObject({ updateOnSecretChange: false, secretUpdate: null })
+    expect(await tokenInCopy()).toBe('fifth')
+  }, 30_000)
 
   test('an exported image holds one version and runs with no Solus: its access is in its env vars', async () => {
     // WHY (§8.4): an adapter is a convenience, not a condition. A person can

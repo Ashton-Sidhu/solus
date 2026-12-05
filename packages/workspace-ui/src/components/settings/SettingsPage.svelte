@@ -28,6 +28,7 @@
     Plug as PlugIcon,
     Blocks as McpIcon,
     Webhook as WebhookIcon,
+    KeyRound as VaultIcon,
     FolderGit2 as CodebasesIcon,
     Share2 as SharingIcon,
     Cloud as SolusCloudIcon,
@@ -63,6 +64,7 @@
     policySearchWords as policySearch,
     webhooksSearchWords as webhooksSearch,
     codebasesSearchWords as codebasesSearch,
+    vaultSearchWords as vaultSearch,
     usageSearchWords as usageSearch,
     sharingSearchWords as sharingSearch,
     solusCloudSearchWords as solusCloudSearch
@@ -270,6 +272,13 @@
       group: "Connections",
     },
     {
+      id: "vault",
+      label: "Vault",
+      description: "Credentials that your agents and apps use without seeing them.",
+      icon: VaultIcon,
+      group: "Connections",
+    },
+    {
       id: "webhooks",
       label: "Webhooks",
       description: "Let other services start agent work on your hosts.",
@@ -321,6 +330,7 @@
     telemetry: analyticsSearch,
     host: hostSearch,
     webhooks: webhooksSearch,
+    vault: vaultSearch,
     codebases: codebasesSearch,
     sharing: sharingSearch,
     cloud: [...solusCloudSearch, ...organizationSearch, ...policySearch],
@@ -377,7 +387,8 @@
       session.settingsTab === "policy" ||
       session.settingsTab === "voice" ||
       session.settingsTab === "telemetry" ||
-      session.settingsTab === "webhooks",
+      session.settingsTab === "webhooks" ||
+      session.settingsTab === "vault",
   );
   // Machines only: the workspace service is a connection this client holds,
   // not a host with settings of its own (docs/plans/cloud-service-model.md §15).

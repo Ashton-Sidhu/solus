@@ -223,6 +223,8 @@ export async function bootLabHost(options: LabHostOptions): Promise<LabHost> {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     SOLUS_DATA_DIR: dataDir,
+    // A test host never writes the developer's keychain.
+    SOLUS_SECRET_STORE: 'file',
     SOLUS_PORT: String(options.port ?? 0),
     SOLUS_NO_LAN_DISCOVERY: '1',
     // Never the default port, which the developer's own Solus holds.

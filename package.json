@@ -59,6 +59,7 @@
     "mobile:install": "cd apps/mobile && npm exec --yes --package=pnpm@12.14.0 -- pnpm --filter @t3tools/mobile... install --frozen-lockfile"
   },
   "dependencies": {
+    "@1password/sdk": "0.6.0",
     "@anthropic-ai/claude-agent-sdk": "^0.3.321",
     "@ff-labs/fff-node": "^0.11.0",
     "@googleapis/docs": "^14.1.1",

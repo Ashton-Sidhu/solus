@@ -16,7 +16,7 @@ import type { SessionWake } from '../execution/sessions/session-wake'
 import type { PullRequestWatchFingerprint } from '../providers/types'
 import { codeHostFor, type CodeHost } from './code-host'
 import { prIndex } from './pr-index'
-import { withUserScope } from '../vault/acting-scope'
+import { withUserScope } from '../connection-credentials/acting-scope'
 import { NO_CHECKS_GRACE_MS, evaluateWatch, wakeText, type WatchEndReason, type WatchRead, type WatchRemark } from './pr-watch-rules'
 
 const log = createLogger('main', 'pr-watcher')

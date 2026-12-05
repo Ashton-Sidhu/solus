@@ -8,7 +8,7 @@ import type {
 } from '@solus/contracts/types'
 import type { PullRequest } from '@solus/contracts/providers'
 import { runAsync } from './exec'
-import { currentIdentity } from '../vault/acting-scope'
+import { currentIdentity } from '../connection-credentials/acting-scope'
 import { toRootRelativePath } from '../paths'
 import { authorPullRequest, type PullRequestWriter } from './pull-request-authoring'
 

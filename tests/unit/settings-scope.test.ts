@@ -26,7 +26,7 @@ test('only pages of host settings take All servers; the rest need one server', (
   expect(settingsHostPage('host')).toBe('values')
   expect(settingsHostPage('telemetry')).toBe('values')
   for (const tab of ['tools', 'mcp', 'skills', 'integrations', 'devices', 'webhooks'] as const) expect(settingsHostPage(tab)).toBe('grouped')
-  for (const tab of ['providers', 'sharing', 'cloud', 'general', 'sessions', 'source-control', 'voice', 'appearance'] as const) expect(settingsHostPage(tab)).toBe('one-server')
+  for (const tab of ['providers', 'sharing', 'cloud', 'general', 'sessions', 'source-control', 'voice', 'appearance', 'vault'] as const) expect(settingsHostPage(tab)).toBe('one-server')
 })
 
 test('a host setting across servers shows the primary value, and Mixed only when a server differs', () => {

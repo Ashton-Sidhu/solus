@@ -413,7 +413,7 @@ applies to; the first-copy offer appears only for an empty account document.
   place), `IntegrationStore.list(scope, viewer)`, `getVisible`, `listOwned`,
   `findByUrl`, `all`; `personalRecordOwnerOf(principal)`; the handlers let a
   member write their own records and keep shared ones for the administrator.
-  `connections.ts` reads a `cloud` connection through the vault (`vault/vault.ts`) with
+  `connections.ts` reads a `cloud` connection through the vault (`connection-credentials/connection-credentials.ts`) with
   the cache and the `cloud-unreachable` status, and its `reconcile` moves a
   host-local connection into the account after a pull. `oauth.ts` keeps the
   host's flows and secrets over `McpOAuth`, the one protocol class.

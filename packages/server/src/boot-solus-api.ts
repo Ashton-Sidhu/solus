@@ -46,7 +46,7 @@ import { publishPersonHistoryChanges } from './transport/events/person-history-e
 import { PersonConnections } from './transport/events/person-connections'
 import { organizationPrSync } from './prs/organization-pr-sync'
 import type { PrSync } from './prs/pr-sync'
-import { useAccountCredentialSource, type AccountCredentialSource } from './vault/vault'
+import { useAccountCredentialSource, type AccountCredentialSource } from './connection-credentials/connection-credentials'
 
 /**
  * The record service without a listener: the request handler, the live transport,

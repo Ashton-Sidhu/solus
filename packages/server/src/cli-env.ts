@@ -464,7 +464,7 @@ export function memberUserOfCommand(command: readonly string[]): ProcessUser | n
 let actingLaunch: ((extraEnv?: NodeJS.ProcessEnv) => LaunchOptions) | null = null
 
 /**
- * The acting scope installs how a process is launched (`vault/acting-scope.ts`),
+ * The acting scope installs how a process is launched (`connection-credentials/acting-scope.ts`),
  * so this module stays free of server imports and loads on its own under Node.
  */
 export function useActingLaunch(source: (extraEnv?: NodeJS.ProcessEnv) => LaunchOptions): void {

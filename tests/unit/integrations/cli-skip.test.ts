@@ -36,7 +36,7 @@ const { CliSkipLog, cliSkipLog, cliSkipOf, sameServerAddress } = await import('@
 const { integrationToolbox, setIntegrationGateway } = await import('@solus/server/integrations/integration-tools')
 const { ownerKeyOf } = await import('@solus/server/admission/actor')
 const { resolveProjectKey } = await import('@solus/server/project-config/project-config')
-const { withActingScope } = await import('@solus/server/vault/acting-scope')
+const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
 const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
 
 const OWNER = ownerKeyOf(TEST_HANDLER_CTX.actor)

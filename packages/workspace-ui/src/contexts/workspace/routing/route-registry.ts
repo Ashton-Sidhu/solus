@@ -55,6 +55,7 @@ export type SettingsTab =
   | 'projects' // Legacy links resolve to Providers with a project scope.
   | 'keybindings'
   | 'webhooks'
+  | 'vault'
 
 const SETTINGS_TABS: ReadonlySet<string> = new Set<SettingsTab>([
   'account',
@@ -86,6 +87,7 @@ const SETTINGS_TABS: ReadonlySet<string> = new Set<SettingsTab>([
   'projects',
   'keybindings',
   'webhooks',
+  'vault',
 ])
 
 function isSettingsTab(value: string): value is SettingsTab {

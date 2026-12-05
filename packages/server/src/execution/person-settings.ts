@@ -14,8 +14,8 @@ import { MANAGED_SESSION_SETTING_KEYS } from '@solus/contracts/policy'
 import { hostPolicies } from '../host/policy/host-policy-store'
 import { LOCAL_ORGANIZATION_ID } from '../host/machine-kind'
 import { createLogger } from '../logger'
-import { requireActingScope } from '../vault/acting-scope'
-import type { AccountReadRefusal } from '../vault/account-reads'
+import { requireActingScope } from '../connection-credentials/acting-scope'
+import type { AccountReadRefusal } from '../connection-credentials/account-reads'
 import { listPersonalDocuments, writePersonalDocument } from '../data/personal-documents/personal-documents'
 
 const log = createLogger('SessionRuntime', 'person-settings.ts')

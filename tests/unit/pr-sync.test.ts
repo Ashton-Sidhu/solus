@@ -1276,7 +1276,7 @@ describe("an organization's Solus API", () => {
     const { scope, host, pullRequest } = codeHost('org-branch')
     host.known.set(5, pullRequest(5, { headRef: 'feat', updatedAt: later(1) }))
     const readers: Array<string | null> = []
-    const { requireActingScope } = await import('@solus/server/vault/acting-scope')
+    const { requireActingScope } = await import('@solus/server/connection-credentials/acting-scope')
     const provider = providers.get('org-branch')!
     const lookup = provider.review!.getPullRequestsByHead.bind(provider.review)
     provider.review!.getPullRequestsByHead = (async (...args: Parameters<typeof lookup>) => {

@@ -3,7 +3,7 @@ import { isInstanceProvider } from '@solus/contracts/provider-instances'
 import type { AgentId } from '@solus/contracts/types'
 import { resolveProjectRoot } from '../../project-config/project-config'
 import { resolveHomePath } from '../../platform/paths'
-import { captureActingScope } from '../../vault/acting-scope'
+import { captureActingScope } from '../../connection-credentials/acting-scope'
 import { privateProviderInstances } from './provider-instances'
 
 /** Auto must obey the same project enablement as a direct provider selection. */

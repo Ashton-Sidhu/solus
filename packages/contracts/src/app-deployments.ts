@@ -275,6 +275,8 @@ export const appPublishRequestSchema = z.object({
   hostId: z.string().min(1).max(200).nullable().optional(),
   /** With the access `people`: the whole list of who opens the app. Absent, the list stays. */
   subjects: z.array(appAccessSubjectSchema).max(200).optional(),
+  /** Push again by itself when a vault item that the app binds changes (docs/plans/password-vault.md §8.2). Absent, the setting stays; on for a new deployment. */
+  updateOnSecretChange: z.boolean().optional(),
 })
 export type AppPublishRequest = z.input<typeof appPublishRequestSchema>
 
@@ -305,6 +307,15 @@ export interface AppDeploymentView {
   running: boolean
   /** What the deployment says of itself; null when it does not answer. */
   status: AppDeploymentStatus | null
+  /** Push again by itself when a bound vault item changes (docs/plans/password-vault.md §8.2). */
+  updateOnSecretChange: boolean
+  /**
+   * A bound vault item changed since the last push: `pending` waits for the
+   * owner ("A secret changed. Push again."); `failed` is an automatic push that
+   * did not work, and the old container still runs. Null when the deployment
+   * has the current values.
+   */
+  secretUpdate: { status: 'pending' } | { status: 'failed'; reason: string } | null
 }
 
 /** What a publish answers: the deployment, and whether the version started there. */

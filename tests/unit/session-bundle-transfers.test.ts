@@ -8,7 +8,7 @@ import { SessionRepositories, sessionRepositoryName } from '@solus/server/sync/s
 import { SessionBundleTransfers } from '@solus/server/sync/sessions/session-bundle-transfers'
 
 mock.module('@solus/server/cli-env', () => ({ hostCliEnv: (extra: NodeJS.ProcessEnv) => ({ ...process.env, ...extra }) }))
-mock.module('@solus/server/vault/acting-scope', () => ({ withUserScope: (_key: null, run: () => Promise<string>) => run() }))
+mock.module('@solus/server/connection-credentials/acting-scope', () => ({ withUserScope: (_key: null, run: () => Promise<string>) => run() }))
 
 const root = mkdtempSync(join(tmpdir(), 'solus-bundle-transfer-test-'))
 const previousDataDir = process.env.SOLUS_DATA_DIR

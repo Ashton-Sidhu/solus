@@ -17,7 +17,7 @@ import {
 } from '@solus/contracts/agent-profile'
 import type { Integration } from '@solus/contracts/integration-types'
 import { AgentProfileManager, AgentProfileRefused, type ProfileAccount, type ProfileIntegrationOwner, type ProfileIntegrations, type ProfileSkills } from '@solus/server/execution/seats/agent-profile'
-import { AccountReads } from '@solus/server/vault/account-reads'
+import { AccountReads } from '@solus/server/connection-credentials/account-reads'
 import { AGENT_PROFILE_PATH } from '@solus/contracts/agent-profile'
 import { VAULT_PATH } from '@solus/contracts/vault'
 

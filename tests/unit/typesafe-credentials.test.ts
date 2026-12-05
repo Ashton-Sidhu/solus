@@ -3,9 +3,9 @@ import { HOST_IDENTITY } from '@solus/server/execution/seats/acting-identity'
 import { useHostUser } from '@solus/server/host/host-user'
 import { setTypeSafeApiKey, typeSafeKeyStatus } from '@solus/server/typesafe/credentials'
 import { getTypeSafe, TypeSafeKeyMissingError } from '@solus/server/typesafe/index'
-import { withActingScope } from '@solus/server/vault/acting-scope'
-import { AccountReads } from '@solus/server/vault/account-reads'
-import { useVault, Vault } from '@solus/server/vault/vault'
+import { withActingScope } from '@solus/server/connection-credentials/acting-scope'
+import { AccountReads } from '@solus/server/connection-credentials/account-reads'
+import { useConnectionCredentials, ConnectionCredentials } from '@solus/server/connection-credentials/connection-credentials'
 import { memorySecretStore } from './integrations/memory-secrets'
 
 // docs/plans/cloud-vault.md §2.5: a TypeSafe key is a person's credential, read
@@ -28,7 +28,7 @@ const reads = new AccountReads({
     return key ? Response.json({ key }) : Response.json({ error: 'not_connected' }, { status: 404 })
   },
 })
-useVault(new Vault({ secrets, reads }))
+useConnectionCredentials(new ConnectionCredentials({ secrets, reads }))
 
 afterEach(() => {
   useHostUser(null)
@@ -36,7 +36,7 @@ afterEach(() => {
 })
 
 afterAll(() => {
-  useVault(null)
+  useConnectionCredentials(null)
   if (previousKey === undefined) delete process.env.TYPESAFE_API_KEY
   else process.env.TYPESAFE_API_KEY = previousKey
 })

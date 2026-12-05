@@ -54,7 +54,7 @@ import { RUN_LIST_TIMEOUT_MS, integrationsForRun } from '../../integrations/inte
 import { uploadBucketId } from './attachment-handlers'
 import { createLogger } from '../../logger'
 import { projectRootOf, resolveIntegrationPlace, runPlaceOf } from '../../integrations/integration-places'
-import { currentPersonKey, requirePersonKey } from '../../vault/acting-scope'
+import { currentPersonKey, requirePersonKey } from '../../connection-credentials/acting-scope'
 import type { HostEventPublisher } from '../events/host-event-publisher'
 import type { SolusServer } from '../server'
 

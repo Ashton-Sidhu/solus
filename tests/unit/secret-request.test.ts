@@ -19,8 +19,8 @@ describe('secret request card', () => {
   })
 
   test('the header names the secret and the question says why', () => {
-    expect(secretRequestPrompts(request({}))).toEqual([{ name: 'GitHub webhook secret', reason: 'To verify GitHub requests.', delivery: 'ref' }])
-    expect(secretRequestPrompts(request({ questions: [] }))).toEqual([{ name: 'A secret', reason: 'The agent did not say why it asks.', delivery: 'ref' }])
+    expect(secretRequestPrompts(request({}))).toEqual([{ name: 'GitHub webhook secret', reason: 'To verify GitHub requests.', delivery: 'ref', vault: false }])
+    expect(secretRequestPrompts(request({ questions: [] }))).toEqual([{ name: 'A secret', reason: 'The agent did not say why it asks.', delivery: 'ref', vault: false }])
   })
 
   test('an empty value is not an answer; a value is sent as typed', () => {
@@ -34,7 +34,7 @@ describe('secret request card', () => {
       { header: 'Stripe key', question: 'To call the API.', options: [], multiSelect: false },
       { header: 'Slack token', question: '', options: [], multiSelect: false },
     ], message: 'For the deploy.' })
-    expect(secretRequestPrompts(group)).toEqual([{ name: 'Stripe key', reason: 'To call the API.', delivery: 'ref' }, { name: 'Slack token', reason: 'For the deploy.', delivery: 'ref' }])
+    expect(secretRequestPrompts(group)).toEqual([{ name: 'Stripe key', reason: 'To call the API.', delivery: 'ref', vault: false }, { name: 'Slack token', reason: 'For the deploy.', delivery: 'ref', vault: false }])
     expect(canSubmitSecrets([{ value: 'sk', isDeclined: false }, { value: '', isDeclined: false }])).toBe(false)
     expect(canSubmitSecrets([{ value: 'sk', isDeclined: false }, { value: '', isDeclined: true }])).toBe(true)
     expect(secretAnswer([{ value: 'sk', isDeclined: false }, { value: 'stale', isDeclined: true }])).toEqual(['sk', null])

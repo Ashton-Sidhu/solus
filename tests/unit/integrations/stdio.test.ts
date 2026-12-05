@@ -24,8 +24,8 @@ const { stdioServerAddress } = await import('@solus/server/integrations/stdio-pr
 const { registerIntegrationHandlers } = await import('@solus/server/transport/handlers/integration-handlers')
 const { IntegrationWrites } = await import('@solus/server/integrations/integration-create')
 const { SolusServer } = await import('@solus/server/transport/server')
-const { Vault } = await import('@solus/server/vault/vault')
-const { withActingScope } = await import('@solus/server/vault/acting-scope')
+const { ConnectionCredentials } = await import('@solus/server/connection-credentials/connection-credentials')
+const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
 const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
 const { actorFor, ownerKeyOf } = await import('@solus/server/admission/actor')
 const { resolveProjectKey } = await import('@solus/server/project-config/project-config')
@@ -344,9 +344,9 @@ describe('the environment (§7.1, §7.9)', () => {
     process.env.SOLUS_B1_SERVER_ONLY = 'server-only-value'
     try {
       const { integration } = command({ auth: { kind: 'env', names: ['API_TOKEN'] }, extra: ['--stderr-env', 'API_TOKEN'] })
-      const vault = new Vault({ secrets: memorySecretStore() })
+      const vault = new ConnectionCredentials({ secrets: memorySecretStore() })
       const connections = new IntegrationConnections({
-        store: new IntegrationConnectionStore(), integrations: store, vault, clients: memoryClients(), oauth: {} as never,
+        store: new IntegrationConnectionStore(), integrations: store, credentials: vault, clients: memoryClients(), oauth: {} as never,
         events: { connectionChanged: () => undefined, authFinished: () => undefined },
       })
       expect(() => connections.submitEnvironment(integration, OWNER, [{ name: 'OTHER', value: 'x' }])).toThrow('Give a value for API_TOKEN.')
@@ -387,14 +387,14 @@ describe('the environment (§7.1, §7.9)', () => {
     // this host (§7.8); they must never reach the account, whoever the person is.
     const person = 'member-1'
     const { integration } = command({ owner: person, auth: { kind: 'env', names: ['API_TOKEN'] } })
-    const vault = new Vault({ secrets: memorySecretStore() })
+    const vault = new ConnectionCredentials({ secrets: memorySecretStore() })
     const uploads: unknown[] = []
     vault.upload = async (...args) => {
       uploads.push(args)
       return { kind: 'uploaded', version: 1 }
     }
     const connections = new IntegrationConnections({
-      store: new IntegrationConnectionStore(), integrations: store, vault, clients: memoryClients(), oauth: {} as never,
+      store: new IntegrationConnectionStore(), integrations: store, credentials: vault, clients: memoryClients(), oauth: {} as never,
       events: { connectionChanged: () => undefined, authFinished: () => undefined },
     })
     connections.submitEnvironment(integration, person, [{ name: 'API_TOKEN', value: SECRET }])
@@ -459,7 +459,7 @@ describe('new environment names (§7.6)', () => {
     const { integration } = command({ auth: { kind: 'env', names: ['API_TOKEN'] } })
     const changes: Array<{ personKey: string; integrationId: string; connection: unknown }> = []
     const connections = new IntegrationConnections({
-      store: new IntegrationConnectionStore(), integrations: store, vault: new Vault({ secrets: memorySecretStore() }), clients: memoryClients(), oauth: {} as never,
+      store: new IntegrationConnectionStore(), integrations: store, credentials: new ConnectionCredentials({ secrets: memorySecretStore() }), clients: memoryClients(), oauth: {} as never,
       events: { connectionChanged: (personKey, event) => changes.push({ personKey, ...event }), authFinished: () => undefined },
     })
     connections.submitEnvironment(integration, OWNER, [{ name: 'API_TOKEN', value: SECRET }])

@@ -205,6 +205,9 @@ export async function bundleServerEntry(entry: string, outfile: string): Promise
     // Optional: the preview host resolves it at runtime, and a server installed
     // without it simply reports that it cannot render a preview page.
     '--external:playwright-core',
+    // The vault's 1Password client reads its WebAssembly core from its own folder.
+    '--external:@1password/sdk',
+    '--external:@1password/sdk-core',
     '--external:*.node',
   ])
 }
@@ -273,7 +276,7 @@ async function installServerDependencies(target: Target, staging: string, workDi
   const installDir = join(workDir, 'server-dependencies')
   mkdirSync(installDir, { recursive: true })
   writeFileSync(join(installDir, 'package.json'), '{ "private": true }\n')
-  const packages = ['@ff-labs/fff-node', 'ffi-rs', 'libheif-js', 'jpeg-js'].map((name) =>
+  const packages = ['@ff-labs/fff-node', 'ffi-rs', 'libheif-js', 'jpeg-js', '@1password/sdk'].map((name) =>
     `${name}@${JSON.parse(readFileSync(join(repoRoot, 'node_modules', name, 'package.json'), 'utf8')).version}`)
   const npm = target.platform === 'win32'
     ? { command: join(staging, 'bin', 'node.exe'), args: [join(workDir, 'node_modules', 'npm', 'bin', 'npm-cli.js')] }

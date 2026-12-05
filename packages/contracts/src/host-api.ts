@@ -5,6 +5,8 @@ import type { PairApprovalDecision, PairApprovalRequest } from './add-machine'
 import type { PersonHistoryEntry } from './person-history'
 import type { TaskDetailsRead, TaskProviderRead, TaskReadOptions } from './task-read'
 import type { VaultKeyRef, VaultKeySave, VaultKeyStatus } from './vault-keys'
+import type { SecretAnswerValue } from './secret-request'
+import type { OnePasswordItemSummary, VaultImportRequest, VaultImportResult, VaultItem, VaultItemRevealRequest, VaultItemSaveRequest, VaultOnePasswordConnectRequest, VaultState } from './vault-items'
 import type { PrReactionContent, PrReactions } from './pr-social'
 import type { PrRef, RepoRef } from './providers'
 import type { TaskInvolvement, TaskProviderData, TaskReactionContent, TaskTemplate, TaskExternalIssue } from './task-data'
@@ -925,6 +927,19 @@ export interface SolusAPI {
   vaultKeyStatus(ref: VaultKeyRef): Promise<VaultKeyStatus>
   vaultKeySave(input: VaultKeySave): Promise<void>
   vaultKeyDisconnect(ref: VaultKeyRef): Promise<void>
+  /** The vault of this host (docs/plans/password-vault.md): items with names only, the key protection, and 1Password. The machine owner only. */
+  vaultList(): Promise<VaultState>
+  vaultItemSave(request: VaultItemSaveRequest): Promise<VaultItem>
+  /** Refused while an app binds the item; the error names the apps. */
+  vaultItemDelete(id: string): Promise<void>
+  /** The value of one field. */
+  vaultItemReveal(request: VaultItemRevealRequest): Promise<string>
+  vaultOnePasswordConnect(request: VaultOnePasswordConnectRequest): Promise<VaultState>
+  vaultOnePasswordDisconnect(): Promise<VaultState>
+  /** Every item of the connected 1Password account, for the picker: titles only. */
+  vaultOnePasswordItems(): Promise<OnePasswordItemSummary[]>
+  /** Saved items from a `.1pux` or CSV file that the client parsed. */
+  vaultImport(request: VaultImportRequest): Promise<VaultImportResult>
   /** Saves or (with null) removes the caller's key, where this host keeps it. */
   typeSafeKeySet(apiKey: string | null): Promise<TypeSafeKeyStatus>
   /** This host's durable config. */
@@ -1410,8 +1425,8 @@ export interface SolusAPI {
   webhookDryRun(request: WebhookDryRunRequest): Promise<WebhookDryRunResult>
   hostWebhookSettingsRead(): Promise<HostWebhookSettings>
   hostWebhookSettingsUpdate(patch: HostWebhookSettingsPatch): Promise<HostWebhookSettings>
-  /** Answers a `secret` card: one value for each of its questions, in order, null for each secret declined. The values go to the host's secret-ref store only, never to the transcript. */
-  secretRequestAnswer(sessionId: string, questionId: string, values: (string | null)[]): Promise<boolean>
+  /** Answers a `secret` card: one answer for each of its questions, in order, null for each secret declined. A typed value, a vault item, or a typed value saved to the vault (docs/plans/password-vault.md §6). The values go to the host's secret-ref store only, never to the transcript. */
+  secretRequestAnswer(sessionId: string, questionId: string, values: (SecretAnswerValue | null)[]): Promise<boolean>
   /** The Solus API: the organization webhooks of every host, for an organization admin. */
   webhookAdminList(organizationId: string): Promise<WebhookAdminOutcome<WebhookAdminList>>
   /** The Solus API: an admin pause. The forwarder refuses the webhook at once; the host within 5 minutes. */

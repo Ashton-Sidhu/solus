@@ -11,7 +11,7 @@ import {
 } from '@solus/contracts/agent-profile'
 import { LOCAL_ORGANIZATION_ID } from '../../host/machine-kind'
 import { createLogger } from '../../logger'
-import { requireActingScope } from '../../vault/acting-scope'
+import { requireActingScope } from '../../connection-credentials/acting-scope'
 import { readPersonalDocument, writePersonalDocument } from '../../data/personal-documents/personal-documents'
 
 const log = createLogger('seats', 'agent-profile-document.ts')

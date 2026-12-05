@@ -1,4 +1,4 @@
-import { currentIdentity } from '../vault/acting-scope'
+import { currentIdentity } from '../connection-credentials/acting-scope'
 import { sshConnectionOptions } from '../platform/ssh'
 
 /**

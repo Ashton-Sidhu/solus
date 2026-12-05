@@ -175,6 +175,15 @@ const SETTINGS_SEARCH_TERMS = {
     msg("clone into host folders", { $context: "settings search keyword" }),
     "ghq",
   ],
+  SettingsVault: [
+    msg("vault", { $context: "settings search keyword" }),
+    msg("secrets", { $context: "settings search keyword" }),
+    msg("passwords", { $context: "settings search keyword" }),
+    msg("credentials", { $context: "settings search keyword" }),
+    msg("api keys", { $context: "settings search keyword" }),
+    msg("import", { $context: "settings search keyword" }),
+    "1password",
+  ],
   SettingsWorktrees: [
     msg("worktree", { $context: "settings search keyword" }),
     msg("branch naming", { $context: "settings search keyword" }),

@@ -166,6 +166,10 @@ async function main(): Promise<void> {
     return
   }
 
+  // Before any secret is read: the key store of the OS, or files (docs/plans/password-vault.md §4.2).
+  const { chooseSecretStore } = await import('@solus/server/platform/secrets')
+  log.info('secret_store_chosen', { protection: chooseSecretStore() })
+
   await applyRemoteAccessFlag(args.remoteAccess)
 
   // Branch before importing bootCore: a workspace service owns no execution runtime.

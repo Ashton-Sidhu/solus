@@ -16,6 +16,7 @@ import type { AppModelCalls } from '../../../apps/app-model-calls'
 import type { AppSignals } from '../../../apps/app-signals'
 import type { AppWorkflows } from '../../../apps/app-workflows'
 import { mayUseApps, type AppAuthority, type Apps } from '../../../apps/apps'
+import type { SecretAppTarget } from '../../sessions/secret-requests'
 import type { AppDeployments } from '../../../apps/deployments/app-deployments'
 import { APP_PREVIEW_DEFAULT_WIDTH, APP_PREVIEW_HEIGHT, previewArtifactHtml, type HtmlPreview } from '../../../data/works/artifact-preview'
 import { linkSessionItem } from '../../../data/sessions/session-links'
@@ -61,6 +62,25 @@ export function useAppsForTools(next: AppToolParts | null): void {
 function requireParts(): AppToolParts {
   if (!parts) throw new Error('This host does not run apps.')
   return parts
+}
+
+/**
+ * The app secret an `app` ask of request_secret names, and how the host sets it
+ * (docs/plans/password-vault.md §7.2). The app must declare the secret.
+ */
+export async function appSecretTarget(idOrSlug: string, secret: string): Promise<SecretAppTarget> {
+  const { apps } = requireParts()
+  const authority = toolAuthority()
+  const state = await apps.read(authority, idOrSlug)
+  if (!state.secrets.some((declared) => declared.name === secret)) throw new Error(`${state.app.name} declares no secret named ${secret}.`)
+  return {
+    appId: state.app.id,
+    appName: state.app.name,
+    secret,
+    bind: async (binding) => {
+      await apps.secretSet(authority, state.app.id, secret, 'value' in binding ? binding.value : null, 'item' in binding ? { id: binding.item, field: binding.field } : undefined)
+    },
+  }
 }
 
 /** The person the tool call acts for, as the Apps service checks them. */
@@ -224,7 +244,7 @@ export const deployAppAgentTool: AgentTool<typeof deployFields> = {
       const isLinked = await linkAppToSession(app, context)
       const lines = [`Deployed "${app.name}" (app: ${app.slug}, id: ${app.id}) as version ${deployed.version}. It is active${isLinked ? ' and linked to this session' : ''}.`]
       if (deployed.permissionsNotice) lines.push(deployed.permissionsNotice)
-      if (deployed.secretsMissing.length) lines.push(`Not set: ${deployed.secretsMissing.join(', ')}. Tell the user to set ${deployed.secretsMissing.length === 1 ? 'it' : 'them'} on the app's Manage page, under Secrets. An operation that needs one fails until then.`)
+      if (deployed.secretsMissing.length) lines.push(`Not set: ${deployed.secretsMissing.join(', ')}. Call request_secret with delivery "app", app "${deployed.app.slug}", and appSecret for each; the person picks a vault item or types a value on the card. An operation that needs one fails until then.`)
       if (app.operationCount > 0) lines.push(app.agentAccess ? `Its operations are tools named ${app.slug}__<operation> from the next turn.` : 'The owner turned off agent access for this app, so its operations are not tools.')
       // A fix is proven when the run that failed passes on it: the deploy alone leaves that failure in front of the owner.
       const stale = app.attention.filter((item) => item.kind === 'workflow-stale')
@@ -450,7 +470,7 @@ async function inspectOverview(slug: string): Promise<string> {
   if (state.permissionsNotice) lines.push(state.permissionsNotice)
   for (const operation of metrics.operations) lines.push(`  ${operation.operation}: ${operation.calls} calls, ${operation.failed} failed, median ${ms(operation.p50Ms)}`)
   const unset = state.secrets.filter((secret) => !secret.isSet).map((secret) => secret.name)
-  if (unset.length) lines.push(`Secrets not set: ${unset.join(', ')}`)
+  if (unset.length) lines.push(`Secrets not set: ${unset.join(', ')}. Ask for them with request_secret, delivery "app".`)
   // The user sets config on the Manage page; an agent reads it to explain what the app does.
   if (state.config.length) lines.push(`Config (the user changes it on the Manage page): ${state.config.map((field) => `${field.name} = ${JSON.stringify(field.value)}${field.isDefault ? ' (default)' : ''}`).join(', ')}`)
   if (!descriptor) return lines.join('\n')

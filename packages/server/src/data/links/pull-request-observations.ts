@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { PullRequest } from '@solus/contracts/providers'
 import type { Db } from '../../db/database'
 import { createLogger } from '../../logger'
-import { captureActingScope, type ActingScope } from '../../vault/acting-scope'
+import { captureActingScope, type ActingScope } from '../../connection-credentials/acting-scope'
 import { pullRequestObservations, resourceLinks } from './schema'
 import { pullRequestStateSchema, type PullRequestState } from './resource-links'
 

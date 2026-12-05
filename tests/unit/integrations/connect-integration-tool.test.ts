@@ -54,7 +54,7 @@ function contextFor(sessionId: string | undefined) {
 }
 
 const asPerson = async (personKey: string | null) => {
-  const { withActingScope } = await import('@solus/server/vault/acting-scope')
+  const { withActingScope } = await import('@solus/server/connection-credentials/acting-scope')
   const { HOST_IDENTITY } = await import('@solus/server/execution/seats/acting-identity')
   return <T>(fn: () => T) => withActingScope({ identity: HOST_IDENTITY, personKey }, fn)
 }

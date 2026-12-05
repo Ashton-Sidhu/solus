@@ -17,15 +17,15 @@ const secrets: SecretStore = {
   remove: (key) => { values.delete(key) },
 }
 mock.module('@solus/server/platform/secrets', () => ({ secretStore: () => secrets }))
-const { withUserScope } = await import('@solus/server/vault/acting-scope')
+const { withUserScope } = await import('@solus/server/connection-credentials/acting-scope')
 const { installTestIdentities } = await import('./helpers/acting-identities')
 // Members act from homes of their own, as on a booted server (plans/019).
 installTestIdentities()
-const { credentialLocationOf, vault } = await import('@solus/server/vault/vault')
+const { credentialLocationOf, connectionCredentials } = await import('@solus/server/connection-credentials/connection-credentials')
 const GITHUB = { kind: 'provider', provider: 'github' } as const
 const ATLASSIAN = { kind: 'provider', provider: 'atlassian' } as const
 const { useHostUser } = await import('@solus/server/host/host-user')
-const { AccountReads, useAccountReads } = await import('@solus/server/vault/account-reads')
+const { AccountReads, useAccountReads } = await import('@solus/server/connection-credentials/account-reads')
 type DelegationScope = import('@solus/server/sync/delegations').DelegationScope
 const { actorFor, ownerKeyOf } = await import('@solus/server/admission/actor')
 type Principal = import('@solus/server/admission/principal').Principal
@@ -89,8 +89,8 @@ describe('account integration identity', () => {
     expect(withCarol).toHaveLength(1)
   })
   test('host-scoped calls keep their host connection', async () => {
-    vault().save(null, GITHUB, { accessToken: 'host-only' })
-    expect(await vault().read(null, GITHUB, token)).toEqual({ accessToken: 'host-only' })
+    connectionCredentials().save(null, GITHUB, { accessToken: 'host-only' })
+    expect(await connectionCredentials().read(null, GITHUB, token)).toEqual({ accessToken: 'host-only' })
   })
   test('the owner of a personal host connects on that host until it is linked, and on the account once it is', async () => {
     // WHY: signed in means the account (docs/plans/cloud-vault.md §2.5): the linked
@@ -101,7 +101,7 @@ describe('account integration identity', () => {
       values.set('atlassian-oauth', JSON.stringify({ accessToken: 'host-only' }))
       expect(credentialKeyFor(localOwner)).toBe('local:mac')
       expect(credentialLocationOf('local:mac')).toEqual({ kind: 'host' })
-      expect(await vault().read('local:mac', ATLASSIAN, token)).toEqual({ accessToken: 'host-only' })
+      expect(await connectionCredentials().read('local:mac', ATLASSIAN, token)).toEqual({ accessToken: 'host-only' })
       expect(calls).toEqual([])
       useHostUser({ localId: 'mac', account: { accountId: 'alice' } })
       for (const owner of [localOwner, remoteOwner]) {
@@ -109,7 +109,7 @@ describe('account integration identity', () => {
         const personKey = credentialKeyFor(owner)
         expect(personKey).toBe('local:mac')
         expect(credentialLocationOf(personKey)).toEqual({ kind: 'account', accountId: 'alice' })
-        expect(await vault().read(personKey, ATLASSIAN, token)).toEqual({ accessToken: 'account-copy' })
+        expect(await connectionCredentials().read(personKey, ATLASSIAN, token)).toEqual({ accessToken: 'account-copy' })
       }
       expect(calls.map((call) => call.path)).toEqual(['/v1/vault', '/v1/vault'])
     } finally {
@@ -131,29 +131,29 @@ describe('account integration identity', () => {
     const calls = linkAccount(() => Response.json({ accessToken: 'sharer-copy' }), ['alice', 'bob'])
     values.set('github-oauth', JSON.stringify({ accessToken: 'host-only' }))
     expect(credentialLocationOf('guest:maya')).toEqual({ kind: 'none' })
-    expect(await vault().read('guest:maya', GITHUB, token)).toBeNull()
-    expect(() => vault().save('guest:maya', GITHUB, { accessToken: 'x' })).toThrow('account website')
+    expect(await connectionCredentials().read('guest:maya', GITHUB, token)).toBeNull()
+    expect(() => connectionCredentials().save('guest:maya', GITHUB, { accessToken: 'x' })).toThrow('account website')
     expect(calls).toEqual([])
   })
   test('missing account authority never falls back to another local login', async () => {
     values.set('github-oauth', JSON.stringify({ accessToken: 'host-only' }))
     // Unlinked: there is no account plane to ask, and the host's own login is not bob's.
-    await expect(vault().read('bob', GITHUB, token)).rejects.toThrow('not linked')
+    await expect(connectionCredentials().read('bob', GITHUB, token)).rejects.toThrow('not linked')
     expect(touches).toEqual([])
   })
   test('an account-scoped call never writes or clears the host store', async () => {
-    expect(() => vault().save('bob', ATLASSIAN, { accessToken: 'x' })).toThrow('account website')
-    expect(() => vault().remove('bob', ATLASSIAN)).toThrow('account website')
+    expect(() => connectionCredentials().save('bob', ATLASSIAN, { accessToken: 'x' })).toThrow('account website')
+    expect(() => connectionCredentials().remove('bob', ATLASSIAN)).toThrow('account website')
     expect(touches).toEqual([])
   })
   test('disconnect and outage are checked on the next call without a stale token cache', async () => {
     let status = 200
     const calls = linkAccount(() => Response.json({ accessToken: 'alice' }, { status }))
-    expect(await vault().read('alice', GITHUB, token)).toEqual({ accessToken: 'alice' })
+    expect(await connectionCredentials().read('alice', GITHUB, token)).toEqual({ accessToken: 'alice' })
     status = 404
-    expect(await vault().read('alice', GITHUB, token)).toBeNull()
+    expect(await connectionCredentials().read('alice', GITHUB, token)).toBeNull()
     status = 503
-    await expect(vault().read('alice', GITHUB, token)).rejects.toThrow('unavailable')
+    await expect(connectionCredentials().read('alice', GITHUB, token)).rejects.toThrow('unavailable')
     expect(calls.map((call) => call.path)).toEqual(Array(3).fill('/v1/vault'))
   })
 })
