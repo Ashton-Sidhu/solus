@@ -53,6 +53,12 @@ A composer opens in the place of the capsule. When you close the composer, the
 capsule shows again. A dot on **Comment** or on the sparkle shows a draft that
 you did not send.
 
+Solus saves an unsent top-level comment on this device for the current account
+and pull request. Open the comment composer again to continue the draft. A
+failed post keeps the draft. A successful post keeps any newer text that you
+entered while the post was in progress. On mobile, use **Add comment** to
+continue the draft.
+
 The header shows the view tabs and one pill with the pull request number,
 **Review**, and **⋯**. The **⋯** menu has **Copy link**, **Open on GitHub**,
 and **Check out**, which opens an agent session in the checkout of the pull

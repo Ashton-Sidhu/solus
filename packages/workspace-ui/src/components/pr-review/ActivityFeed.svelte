@@ -1,16 +1,12 @@
 <script lang="ts">
   import PrReactionBar from "../prs/PrReactionBar.svelte";
   import { providePrReactions } from "../prs/lib/pr-reactions.svelte";
-  import { tick, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import {
-    ArrowUp as ArrowUpIcon,
     ChevronDown as CaretDownIcon,
-    MessageSquareText as CommentIcon,
     Pen as PencilSimpleIcon,
-    Reply as ReplyIcon,
     Tag as TagIcon,
-    X as CloseIcon,
   } from "@lucide/svelte";
   import * as DropdownMenu from "../ui/dropdown-menu";
   import {
@@ -19,14 +15,11 @@
     FILTER_CHIP_ON,
   } from "../ui/list-page/filter-styles";
   import GithubMarkdown from '../github-markdown/GithubMarkdown.svelte';
-  import { CommentPostingBar } from "../ui/comment-posting-bar";
-  import FloatingComposer from "../ui/floating-composer/FloatingComposer.svelte";
   import PrDescriptionEditor from "./PrDescriptionEditor.svelte";
   import { projectScopeOf, type ChangedFileStat, type IpcContext } from "@solus/contracts/types";
   import type {
     ReviewThread,
     ReviewComment,
-    PrCommentActivityItem,
     PrCommit,
     PrConversationItem,
     PrLabel,
@@ -57,12 +50,7 @@
     filterActivityTimeline,
     visibleConversationCount,
   } from "./lib/activity-data";
-  import {
-    commentReplyTarget,
-    quotedReplyBody,
-    replyPreviewText,
-    type CommentReplyTarget,
-  } from "./lib/comment-reply";
+  import PrCommentComposer from "./PrCommentComposer.svelte";
   import PrActivityRail from "./PrActivityRail.svelte";
   import type { MergeAction, MergeReadiness } from "./lib/merge-readiness";
   import { isFailing, orderedChecks } from "../prs/lib/checks";
@@ -81,6 +69,8 @@
 
   let {
     pr,
+    commentDraftKey,
+    commentComposer = $bindable(null),
     status,
     threads,
     threadsFailed = false,
@@ -107,6 +97,8 @@
     commentOpen = $bindable(false),
   }: {
     pr: PrActivityTarget;
+    commentDraftKey: string | null;
+    commentComposer?: PrCommentComposer | null;
     status: string;
     threads: ReviewThread[];
     threadsFailed?: boolean;
@@ -168,12 +160,8 @@
     failedLoads.has("commits") || failedLoads.has("comments") || threadsFailed,
   );
 
-  let composer = $state("");
-  let posting = $state(false);
-  let commentBar = $state<ReturnType<typeof CommentPostingBar> | null>(null);
-  let commentOrb = $state<ReturnType<typeof FloatingComposer> | null>(null);
-  let replyTarget = $state<CommentReplyTarget | null>(null);
-  const commentUnsent = $derived(composer.trim().length > 0 || replyTarget !== null);
+  let destroyed = false;
+  onDestroy(() => (destroyed = true));
   let scrollViewport = $state<HTMLElement | null>(null);
 
   let contentRowEl = $state<HTMLElement | null>(null);
@@ -530,66 +518,14 @@
     return pullRequest(pr.number).setThreadResolved(threadId, resolved);
   }
 
-  async function replyToComment(comment: PrCommentActivityItem) {
-    replyTarget = commentReplyTarget(comment);
-    onCommentComposerOpen?.();
-    if (commentOpen) {
-      await tick();
-      commentBar?.focus();
-    } else {
-      commentOpen = true;
-    }
-  }
-
-  export function foldCommentComposer() {
-    if (commentOpen) void commentOrb?.fold(false);
-  }
-
-  export function openCommentComposer() {
-    if (commentOpen) commentBar?.focus();
-    else commentOrb?.open();
-  }
-
-  export function hasUnsentComment(): boolean {
-    return commentUnsent;
-  }
-
-  function cancelReply() {
-    replyTarget = null;
-    commentBar?.focus();
-  }
-
-  async function postComment(body: string) {
-    if (posting) return;
-    posting = true;
-    let commentCreated = false;
-    try {
-      const n = pr.number;
-      await pullRequest(n).addComment(
-        replyTarget ? quotedReplyBody(replyTarget, body) : body,
-      );
-      commentCreated = true;
-      composer = "";
-      replyTarget = null;
-      void commentOrb?.fold();
-      const serverComments = await pullRequest(n).loadComments();
-      if (pr.number === n) {
-        comments = serverComments;
-        filter = "all";
-        unresolvedOnly = false;
-        await tick();
-        scrollViewport?.scrollTo({ top: scrollViewport.scrollHeight });
-      }
-    } catch (err) {
-      toasts.error(
-        commentCreated
-          ? `Comment posted, but activity couldn't refresh: ${err instanceof Error ? err.message : String(err)}`
-          : `Couldn't post comment: ${err instanceof Error ? err.message : String(err)}`,
-      );
-    } finally {
-      posting = false;
-      requestInputFocus();
-    }
+  async function refreshPostedComments(): Promise<void> {
+    const serverComments = await pullRequest(pr.number).loadComments();
+    if (destroyed) return;
+    comments = serverComments;
+    filter = "all";
+    unresolvedOnly = false;
+    await tick();
+    scrollViewport?.scrollTo({ top: scrollViewport.scrollHeight });
   }
 
   async function deleteComment(commentId: string) {
@@ -946,7 +882,7 @@
           onJump={jumpToFile}
           {onOpenCommit}
           onReply={replyToThread}
-          onReplyToComment={replyToComment}
+          onReplyToComment={commentComposer?.replyToComment}
           onResolve={resolveThread}
           onDeleteComment={deleteComment}
         />
@@ -958,81 +894,17 @@
     </div>
 </div>
 
-
-
-<FloatingComposer
-  bind:this={commentOrb}
-  bind:expanded={commentOpen}
-  label="Comment on this pull request"
-  hasUnsent={commentUnsent}
-  testId="pr-comment-composer"
-  onExpand={onCommentComposerOpen}
-  glyph={showCommentOrb}
-  class="right-[calc(0.75rem+2.5rem+0.5rem)] pointer-coarse:right-[calc(0.75rem+3rem+0.5rem)]"
-  panelClass={showCommentOrb
-    ? "right-[calc(0.75rem+2.5rem+0.5rem)] w-[min(44rem,calc(100%-1.5rem-3rem))] pointer-coarse:right-[calc(0.75rem+3rem+0.5rem)] pointer-coarse:w-[min(44rem,calc(100%-1.5rem-3.5rem))]"
-    : "right-auto left-1/2 -translate-x-1/2 origin-bottom"}
-  onOpened={() => commentBar?.focus()}
->
-  {#snippet icon()}
-    <CommentIcon size={18} strokeWidth={1.5} />
-  {/snippet}
-  <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <div
-    class="rounded-2xl bg-background"
-    onkeydown={(event) => {
-      if (event.key !== "Escape" || !replyTarget || event.defaultPrevented) return;
-      event.preventDefault();
-      event.stopPropagation();
-      cancelReply();
-    }}
-  >
-  {#if replyTarget}
-    <div class="flex items-center gap-1.5 pt-2.5 text-xs text-muted-foreground">
-      <ReplyIcon size={12} class="shrink-0" aria-hidden="true" />
-      <span class="min-w-0 flex-1 truncate">
-        Replying to <span class="font-medium text-foreground">{replyTarget.author}</span>
-        {#if replyPreviewText(replyTarget)}
-          <span aria-hidden="true">·</span> {replyPreviewText(replyTarget)}
-        {/if}
-      </span>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        aria-label="Cancel reply"
-        title="Cancel reply · Esc"
-        class="shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
-        onclick={cancelReply}
-      >
-        <CloseIcon size={12} aria-hidden="true" />
-      </Button>
-    </div>
-  {/if}
-  <CommentPostingBar
-    bind:this={commentBar}
-    class="static bottom-auto p-0 [background:none]"
-    value={composer}
-    onValueChange={(markdown) => (composer = markdown)}
-    onSubmit={postComment}
-    disabled={posting}
-    placeholder={replyTarget ? `Reply to ${replyTarget.author}…` : "Write a comment…"}
-    submitLabel={replyTarget ? "Reply" : "Comment"}
-    submitAriaLabel={replyTarget ? "Post reply" : "Post comment"}
-  >
-    {#snippet leading()}
-      <PrAvatar
-        name={viewerLogin || "?"}
-        url={viewerAvatarUrl}
-        size="size-[25px] text-xs"
-      />
-    {/snippet}
-    {#snippet submitContent()}
-      <ArrowUpIcon size={13} weight="bold" />
-    {/snippet}
-  </CommentPostingBar>
-  </div>
-</FloatingComposer>
+<PrCommentComposer
+  bind:this={commentComposer}
+  {commentDraftKey}
+  bind:commentOpen
+  {showCommentOrb}
+  {onCommentComposerOpen}
+  {viewerLogin}
+  {viewerAvatarUrl}
+  createComment={(body) => pullRequest(pr.number).addComment(body)}
+  refreshComments={refreshPostedComments}
+/>
 </div>
 
 {#snippet leadingFacts()}
