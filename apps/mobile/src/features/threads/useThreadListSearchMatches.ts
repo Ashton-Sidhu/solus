@@ -1,4 +1,5 @@
 import {
+  filterSearchableThreads,
   nextShownOrder,
   threadSearchMatchKey,
   threadSearchSubject,
@@ -16,6 +17,7 @@ export function useThreadListSearchMatches(
   search: {
     readonly matches: ReadonlyArray<EnvironmentThreadSearchMatch>;
     readonly query: string;
+    readonly isSettled: boolean;
   },
 ): ReadonlyMap<string, EnvironmentThreadSearchMatch> {
   const [now] = useState(() => Date.now());
@@ -23,7 +25,7 @@ export function useThreadListSearchMatches(
   const rankedKeys = useMemo(() => {
     if (search.matches.length === 0) return [];
     const subjectByKey = new Map(
-      threads.map((thread) => [
+      filterSearchableThreads(threads).map((thread) => [
         threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
         threadSearchSubject(thread, null),
       ]),
@@ -36,7 +38,7 @@ export function useThreadListSearchMatches(
       { picks: false },
     ).map(threadSearchMatchKey);
   }, [now, search.matches, search.query, threads]);
-  const order = nextShownOrder(shownOrder, search.query, rankedKeys, Number.POSITIVE_INFINITY);
+  const order = nextShownOrder(shownOrder, search.query, rankedKeys, Number.POSITIVE_INFINITY, { locked: search.isSettled });
   if (order !== shownOrder) setShownOrder(order);
   return useMemo(() => {
     if (order.keys.length === 0) return NO_MATCHES;

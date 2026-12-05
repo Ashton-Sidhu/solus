@@ -6,6 +6,8 @@ This workspace contains the T3 mobile app, its workspace dependencies, native in
 
 Make Solus mobile changes here. See `AGENTS.md` for the frontend and backend integration rules. Installation and tests use the source in this repository.
 
+Session search takes its host scoping and result timing from [T3 Code #47191](https://github.com/pingdotgg/t3code/pull/47191). The T3 search adapter sends each environment's project paths to the Solus session search operation. It uses a repository key for a Workspace project that supplies one. Solus maps delegated children to T3's child lineage and keeps independent sessions and forks searchable. The native palette holds the message order when the user navigates, hovers, or presses a result.
+
 Changing the host of a Solus draft uses a checkout of the same repository or
 another container root of the same codebase. For a draft with a codebase, the
 checkout must also belong to that codebase.

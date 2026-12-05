@@ -10,7 +10,6 @@ import { sessionMetaFromRecord } from '@solus/contracts/session-record-meta'
 import { isSolusApiId, organizationIdOfSolusApiId } from '@solus/contracts/uplink'
 import { isRepositoryKey } from '@solus/contracts/repository-key'
 import type { AgentId, SessionMeta, SessionRecordListFilter, SessionSearchResult } from '@solus/contracts/types'
-import { isChat } from '@solus/contracts/chat'
 import { localProjectParts } from '@solus/client-core/project-identity'
 import { CHATS_GROUP_KEY, projectsStore } from '../../../../contexts/projects/projects.store.svelte'
 import { hosts } from '../../../../contexts/hosts/hosts.svelte'
@@ -21,7 +20,7 @@ import { activeSince, type PickerFilters } from './picker-filters'
 import { listsRecords, listsSessions, listsTasks, type PickerResultType } from './picker-result-types'
 import { PullRequestSearch, type PullRequestSearchProject } from './pull-request-search.svelte'
 import type { PickerSearchMode } from './picker-search'
-import { isAbsoluteHostPath } from '@solus/contracts/host-path'
+import { isAbsoluteHostPath, sameHostPath } from '@solus/contracts/host-path'
 
 export interface ConversationSearchHosts<Api = Pick<HostApi, 'sessionRecordSearch'>> {
   searchServerIds(): string[]
@@ -61,28 +60,33 @@ const registryHosts: ConversationSearchHosts<Pick<HostApi, 'sessionRecordSearch'
 
 export type HostScope = { projectRoot: string } | { repositoryKey: string }
 
-export type ScopeOnHost = (serverId: string, projectKey: string) => HostScope | null
+export type ScopesOnHost = (serverId: string, projectKey: string) => readonly HostScope[]
 
 function cloudMachineOrganizations(known: readonly Pick<KnownHost, 'id' | 'uplink'>[]): Map<string, string | null> {
   return new Map(known.filter((server) => server.uplink?.kind === 'cloud').map((server) => [server.id, server.uplink?.organizationIds?.[0] ?? null]))
 }
 
-export function scopeFromCheckouts(
+export function scopesFromCheckouts(
   serverId: string,
   projectKey: string,
   checkouts: readonly { serverId: string; projectRoot: string }[],
-): HostScope | null {
-  if (isSolusApiId(serverId)) return isRepositoryKey(projectKey) ? { repositoryKey: projectKey } : null
-  const checkout = checkouts.find((entry) => entry.serverId === serverId)
-  return checkout ? { projectRoot: checkout.projectRoot } : null
+): HostScope[] {
+  if (isSolusApiId(serverId)) return isRepositoryKey(projectKey) ? [{ repositoryKey: projectKey }] : []
+  const roots = new Set(checkouts.filter(entry => entry.serverId === serverId).map(entry => entry.projectRoot))
+  return [...roots].map(projectRoot => ({ projectRoot }))
 }
 
-function checkoutScopeOnHost(serverId: string, projectKey: string): HostScope | null {
-  if (isAbsoluteHostPath(projectKey) || projectKey.startsWith('~')) return { projectRoot: projectKey }
+function checkoutScopesOnHost(serverId: string, projectKey: string): HostScope[] {
+  if (isAbsoluteHostPath(projectKey) || projectKey.startsWith('~')) {
+    const matching = projectsStore.entries.filter(entry => sameHostPath(entry.projectRoot, projectKey))
+    const checkout = matching[0]
+    return checkout?.serverId === serverId && matching.every(entry => entry.serverId === serverId)
+      ? [{ projectRoot: checkout.projectRoot }] : []
+  }
   const local = localProjectParts(projectKey)
   const catalogued = projectsStore.checkoutsOf(projectKey)
   const checkouts = catalogued.length || !local ? catalogued : [{ serverId: local.serverId, projectRoot: local.path }]
-  return scopeFromCheckouts(serverId, projectKey, checkouts)
+  return scopesFromCheckouts(serverId, projectKey, checkouts)
 }
 
 function openOnRunner(session: SessionMeta, serviceId: string, hosts: Pick<ConversationSearchHosts, 'connectedRunnerFor'>): boolean {
@@ -119,7 +123,7 @@ export class ConversationSearch {
   constructor(
     private readonly hosts: ConversationSearchHosts = registryHosts,
     debounceMs = DEBOUNCE_MS,
-    private readonly scopeOnHost: ScopeOnHost = checkoutScopeOnHost,
+    private readonly scopesOnHost: ScopesOnHost = checkoutScopesOnHost,
   ) {
     this.pages = new SessionSearch(serverId => hosts.apiFor(serverId), () => this.apply(), debounceMs)
   }
@@ -129,10 +133,7 @@ export class ConversationSearch {
       if (options.serverId && serverId !== options.serverId && !isSolusApiId(serverId)) return []
       if (!projectRoot) return [{ serverId }]
       if (projectRoot === CHATS_GROUP_KEY) return [{ serverId, scope: CHATS }]
-      const scope = this.scopeOnHost(serverId, projectRoot)
-      const requests: SessionSearchHome[] = scope ? [{ serverId, scope }] : []
-      if (!isChat(projectRoot)) requests.push({ serverId, scope: CHATS })
-      return requests
+      return this.scopesOnHost(serverId, projectRoot).map(scope => ({ serverId, scope }))
     })
     this.pages.search(query, homes, { namesOnly: options.namesOnly, activeSince: options.activeSince, provider: options.provider })
   }
@@ -141,6 +142,7 @@ export class ConversationSearch {
     this.pages.reset()
     this.reportedFailures.clear()
   }
+  lockOrder(): void { this.pages.lockOrder() }
   async loadMore(): Promise<void> { await this.pages.loadMore() }
 
   private apply(): void {
@@ -197,7 +199,7 @@ export class RecentSessions {
 
   constructor(
     private readonly hosts: ConversationSearchHosts<Pick<HostApi, 'sessionRecordList'>> = registryHosts,
-    private readonly scopeOnHost: ScopeOnHost = checkoutScopeOnHost,
+    private readonly scopesOnHost: ScopesOnHost = checkoutScopesOnHost,
   ) {}
 
   async load(projectRoot: string | null): Promise<void> {
@@ -208,20 +210,20 @@ export class RecentSessions {
     const serverIds = this.hosts.searchServerIds()
     const perHost = await Promise.all(
       serverIds.map(async (serverId): Promise<{ sessions: SessionMeta[]; indexing: boolean; error?: string; passedOver?: boolean }> => {
-        const chatsOnly = projectRoot === CHATS_GROUP_KEY
-        const scope = projectRoot && !chatsOnly ? this.scopeOnHost(serverId, projectRoot) : undefined
-        const filters: SessionRecordListFilter[] = []
-        if (scope !== null && !chatsOnly) {
-          filters.push(!scope ? { scope: 'all' } : 'repositoryKey' in scope ? { repositoryKey: scope.repositoryKey, scope: 'all' } : { projectPath: scope.projectRoot, includeWorktrees: true, scope: 'all' })
-        }
-        if (projectRoot && !isChat(projectRoot)) filters.push({ ...CHATS, scope: 'all' })
+        const filters: SessionRecordListFilter[] = !projectRoot ? [{ scope: 'all' }]
+          : projectRoot === CHATS_GROUP_KEY ? [{ ...CHATS, scope: 'all' }]
+          : this.scopesOnHost(serverId, projectRoot).map(scope => 'repositoryKey' in scope
+            ? { repositoryKey: scope.repositoryKey, scope: 'all' }
+            : { projectPath: scope.projectRoot, includeWorktrees: true, scope: 'all' })
         if (!filters.length) return { sessions: [], indexing: false, passedOver: true }
         try {
           const found = await Promise.all(filters.map(filter => this.hosts.apiFor(serverId).sessionRecordList(filter)))
-          const sessions = found.flatMap(list => list.records).map(sessionMetaFromRecord)
+          const sessions = found.flatMap(list => list.records)
+            .filter(record => !record.parentSessionId && !record.delegation)
+            .map(sessionMetaFromRecord)
           if (isSolusApiId(serverId)) for (const session of sessions) openOnRunner(session, serverId, this.hosts)
           else stampSessionMetas(sessions, serverId)
-          return { sessions, indexing: found.some(list => list.indexing), passedOver: scope === null }
+          return { sessions, indexing: found.some(list => list.indexing) }
         } catch (error) {
           return { sessions: [], indexing: false, error: error instanceof Error ? error.message : String(error) }
         }
@@ -257,7 +259,7 @@ export class TaskCommentSearch {
   constructor(
     private readonly hosts: TaskCommentHosts = taskHosts,
     private readonly debounceMs = DEBOUNCE_MS,
-    private readonly scopeOnHost: ScopeOnHost = checkoutScopeOnHost,
+    private readonly scopesOnHost: ScopesOnHost = checkoutScopesOnHost,
   ) {}
 
   search(query: string, projectKey: string | null): void {
@@ -279,8 +281,8 @@ export class TaskCommentSearch {
 
   private async run(requestId: number, query: string, projectKey: string | null): Promise<void> {
     const perHost = await Promise.all(this.hosts.serverIds().map((serverId) => {
-      const scope = projectKey ? this.scopeOnHost(serverId, projectKey) : undefined
-      if (scope === null) return []
+      const scope = projectKey ? this.scopesOnHost(serverId, projectKey)[0] : undefined
+      if (projectKey && !scope) return []
       const scopedKey = !scope ? undefined : 'repositoryKey' in scope ? scope.repositoryKey : scope.projectRoot
       return this.hosts.apiFor(serverId).issuesSearchComments({ query, projectKey: scopedKey }).catch(() => [])
     }))

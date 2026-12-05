@@ -21,6 +21,7 @@
     serversStore,
   } from "../../../contexts";
   import type { SidebarSessionChild } from "../../../contexts/workspace/session-sidebar.store.svelte";
+  import { groupKeyFor } from "../../../contexts/projects/projects.store.svelte";
   import { blurActiveTextInputOnMobile, requestInputFocus } from "../../../lib/inputFocus";
   import { comboHint } from "../../../lib/keybindings/manifest";
   import { useKeybinding, useScope } from "../../../lib/keybindings/use-keybinding.svelte";
@@ -131,7 +132,11 @@
     ).map((row) => row.meta),
   );
   function sessionsFor(task: Issue): SidebarSessionChild[] {
-    return sidebarStore.sessionsForPickableIssue(task);
+    return sidebarStore.sessionsForPickableIssue(task).filter(
+      (child) => !scopeProjectKey ||
+        child.projectKey === scopeProjectKey ||
+        (child.serverId && child.projectKey && groupKeyFor(child.serverId, child.projectKey) === scopeProjectKey),
+    );
   }
   function rowAttention(row: PickerRow): AttentionState {
     if (row.kind === "session") return row.session.attention;
@@ -400,6 +405,7 @@
   }
 
   function selectIndex(entryIndex: number, shouldScroll = false): void {
+    searches.sessions.lockOrder();
     const boundedIndex = Math.max(0, Math.min(entryIndex, list.entries.length - 1));
     const entry = list.entries[boundedIndex];
     selectedKey = entry?.key ?? null;

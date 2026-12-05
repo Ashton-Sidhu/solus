@@ -1,5 +1,6 @@
 import {
   EnvironmentId,
+  isListedThreadLineage,
   OrchestrationSearchThreadsInput,
   ProjectId,
   type OrchestrationThreadSearchMatch,
@@ -52,8 +53,33 @@ export interface ThreadSearchResultsState {
   }>;
 }
 
+export function filterSearchableThreads<T extends Pick<EnvironmentThreadShell, "archivedAt" | "lineage" | "delegatedFrom">>(
+  threads: ReadonlyArray<T>,
+): T[] {
+  return threads.filter(
+    (thread) => thread.archivedAt === null &&
+      thread.delegatedFrom == null &&
+      isListedThreadLineage(thread.lineage),
+  );
+}
+
+export function groupProjectIdsByEnvironment(
+  refs: ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly projectId: ProjectId }>,
+): Readonly<Record<string, ReadonlyArray<ProjectId>>> {
+  const grouped = new Map<EnvironmentId, Set<ProjectId>>();
+  for (const { environmentId, projectId } of refs) {
+    const ids = grouped.get(environmentId) ?? new Set<ProjectId>();
+    ids.add(projectId);
+    grouped.set(environmentId, ids);
+  }
+  return Object.fromEntries(
+    [...grouped.entries()].sort(([left], [right]) => left.localeCompare(right))
+      .map(([environmentId, ids]) => [environmentId, [...ids].sort()]),
+  );
+}
+
 export const ThreadSearchScope = Schema.Struct({
-  projectIds: Schema.optionalKey(Schema.Array(ProjectId)),
+  projectIdsByEnvironment: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(ProjectId))),
   environmentLabels: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   titlesOnly: Schema.optionalKey(Schema.Boolean),
 });
@@ -117,6 +143,8 @@ export function createThreadSearchResultsAtomFamily<E>(options: {
       let failures = 0;
 
       for (const environmentId of environmentIds) {
+        const projectIds = scope.projectIdsByEnvironment?.[environmentId];
+        if (scope.projectIdsByEnvironment !== undefined && !projectIds?.length) continue;
         const before = options.olderSettledBefore
           ? get(options.olderSettledBefore(environmentId))
           : null;
@@ -125,11 +153,11 @@ export function createThreadSearchResultsAtomFamily<E>(options: {
         const result = get(
           options.getSearchAtom(environmentId, {
             query,
+            ...(projectIds === undefined ? {} : { projectIds }),
             ...(before === null
               ? {}
               : {
                   olderSettledBefore: before,
-                  ...(scope.projectIds === undefined ? {} : { projectIds: scope.projectIds }),
                   ...(label === undefined ? {} : { environmentLabel: label }),
                   ...(searchMessages ? {} : { titlesOnly: true }),
                 }),
@@ -255,15 +283,22 @@ export interface ShownOrder {
 }
 
 const LATE_ROOM = 3;
+export const THREAD_SEARCH_SETTLE_MS = 250;
 
 export function nextShownOrder(
   previous: ShownOrder | null,
   query: string,
   ranked: ReadonlyArray<string>,
   limit: number,
+  options?: { readonly locked?: boolean },
 ): ShownOrder {
-  if (previous?.query !== query) {
-    return { query, keys: ranked, shown: Math.min(limit, ranked.length) };
+  if (previous?.query !== query || options?.locked === false) {
+    const shown = Math.min(limit, ranked.length);
+    if (previous?.query === query && shown === previous.shown &&
+      ranked.length === previous.keys.length && ranked.every((key, index) => key === previous.keys[index])) {
+      return previous;
+    }
+    return { query, keys: ranked, shown };
   }
   const listed = new Set(ranked);
   const kept = previous.keys.slice(0, previous.shown).filter((key) => listed.has(key));

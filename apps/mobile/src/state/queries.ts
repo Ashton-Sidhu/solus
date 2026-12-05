@@ -24,6 +24,7 @@ import type {
 import {
   createThreadSearchResultsAtomFamily,
   makeThreadSearchKey,
+  THREAD_SEARCH_SETTLE_MS,
   visibleThreadSearch,
   type EnvironmentThreadSearchMatch,
   type SettledThreadSearch,
@@ -220,13 +221,17 @@ export function useThreadSearch(
   readonly matches: ReadonlyArray<EnvironmentThreadSearchMatch>;
   readonly query: string;
   readonly isPending: boolean;
+  readonly isSettled: boolean;
   readonly failed: boolean;
 } {
   const normalizedQuery = query.trim().slice(0, THREAD_SEARCH_QUERY_MAX_LENGTH).trim();
-  const debouncedQuery = useDebouncedValue(normalizedQuery, THREAD_SEARCH_DEBOUNCE_MS);
-  const anyOlderSettled = useAtomValue(anyOlderSettledAtom(JSON.stringify(environmentIds)));
+  const scopedEnvironmentIds = scope.projectIdsByEnvironment === undefined
+    ? environmentIds
+    : environmentIds.filter((id) => (scope.projectIdsByEnvironment?.[id]?.length ?? 0) > 0);
+  const debouncedQuery = useDebouncedValue(normalizedQuery, scopedEnvironmentIds.length > 1 ? 180 : THREAD_SEARCH_DEBOUNCE_MS);
+  const anyOlderSettled = useAtomValue(anyOlderSettledAtom(JSON.stringify(scopedEnvironmentIds)));
   const canSearch =
-    environmentIds.length > 0 &&
+    scopedEnvironmentIds.length > 0 &&
     ((scope.titlesOnly !== true && messageSearchTokens(normalizedQuery).long.length > 0) ||
       (anyOlderSettled && normalizedQuery.length >= 2));
   const settledQuery = canSearch && normalizedQuery === debouncedQuery ? debouncedQuery : null;
@@ -243,12 +248,26 @@ export function useThreadSearch(
     (!result.isLoading || result.matches.length > 0 || result.rows.length > 0)
       ? { query: settledQuery, matches: result.matches }
       : null;
-  const [previous, setPrevious] = useState<SettledThreadSearch | null>(null);
-  if (ready !== null && previous?.matches !== ready.matches) setPrevious(ready);
+  const scopeKey = searchKeyOf("");
+  const [previous, setPrevious] = useState<(SettledThreadSearch & { scopeKey: string }) | null>(null);
+  if (ready !== null && (previous?.matches !== ready.matches || previous.scopeKey !== scopeKey)) {
+    setPrevious({ ...ready, scopeKey });
+  }
   const visible = canSearch
-    ? visibleThreadSearch(normalizedQuery, ready, previous)
+    ? visibleThreadSearch(normalizedQuery, ready, previous?.scopeKey === scopeKey ? previous : null)
     : { query: "", matches: EMPTY_THREAD_SEARCH_MATCHES };
   const shownKey = visible.query === "" ? null : searchKeyOf(visible.query);
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  if (settledKey !== null && settledKey !== shownKey) setSettledKey(null);
+  const settleDelayMs = shownKey === null || searchKey !== shownKey || settledKey === shownKey
+    ? null
+    : result.isLoading ? THREAD_SEARCH_SETTLE_MS : 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- locks result order after the final response renders or the settle window expires
+  useEffect(() => {
+    if (settleDelayMs === null || shownKey === null) return;
+    const timer = setTimeout(() => setSettledKey(shownKey), settleDelayMs);
+    return () => clearTimeout(timer);
+  }, [settleDelayMs, shownKey]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- mounts the shown search results' rows into the shared thread registry until newer results replace them
   useEffect(() => {
     if (shownKey === null) return;
@@ -269,6 +288,7 @@ export function useThreadSearch(
     matches: visible.matches,
     query: visible.query,
     isPending,
+    isSettled: shownKey !== null && shownKey === settledKey,
     failed,
   };
 }

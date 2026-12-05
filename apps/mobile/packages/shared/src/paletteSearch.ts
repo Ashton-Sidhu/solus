@@ -1031,8 +1031,11 @@ function messageMatchWeight(hits: number): number {
   return 1 + Math.log2(1 + hits);
 }
 
+const USER_MESSAGE_SOURCE_BOOST = 1.35;
+
 export function rankMessageMatches<
   T extends {
+    readonly source?: "user" | "assistant";
     readonly quality?: number;
     readonly hits?: number;
     readonly messageCreatedAt?: string | null;
@@ -1061,7 +1064,8 @@ export function rankMessageMatches<
           quality,
           pickedAt:
             options?.picks === false ? 0 : (activePick(subject, normalizedQuery, now)?.at ?? 0),
-          score: messageMatchWeight(match.hits ?? 1) * threadUsageBoost(subject, now),
+          score: messageMatchWeight(match.hits ?? 1) * threadUsageBoost(subject, now) *
+            (match.source === "user" ? USER_MESSAGE_SOURCE_BOOST : 1),
         },
       ];
     })

@@ -69,9 +69,16 @@ export interface SessionMessageEvidence<C> {
   counts(candidate: C): readonly number[]
   together(candidate: C): boolean
   phrase(candidate: C): boolean
+  user(candidate: C): boolean
 }
 
 export interface RankedSession<C> { candidate: C; score: number; name: SessionNameScore | null }
+
+function holdsRequiredWords(candidate: SessionCandidate, query: SearchQuery, counts: readonly number[]): boolean {
+  const name = [candidate.title, candidate.branch, candidate.pullRequest].filter(Boolean).join('\n')
+  const tokens = name ? searchTokens(name) : []
+  return query.required.every((word, index) => counts[index] || tokens.some(token => searchTokenMatches(token.text, word)))
+}
 
 export function rankSessions<C extends SessionCandidate>(
   query: SearchQuery,
@@ -91,14 +98,10 @@ export function rankSessions<C extends SessionCandidate>(
     if (name) { keep({ candidate, score: name.score, name }); continue }
     if (query.exactPhrase && !evidence?.phrase(candidate)) continue
     const counts = evidence?.counts(candidate) ?? query.required.map(() => 0)
-    if (!query.exactPhrase) {
-      const nameTokens = candidate.title || candidate.branch || candidate.pullRequest
-        ? searchTokens([candidate.title, candidate.branch, candidate.pullRequest].filter(Boolean).join('\n'))
-        : []
-      if (query.required.some((word, index) => !counts[index] && !nameTokens.some(token => searchTokenMatches(token.text, word)))) continue
-    }
+    if (!query.exactPhrase && !holdsRequiredWords(candidate, query, counts)) continue
     const score = sessionEvidenceScore(counts, !!evidence?.together(candidate), !!evidence?.phrase(candidate))
       + searchUseScore(candidate.lastActivity, now, candidate.viewedAt)
+      + (evidence?.user(candidate) ? 18 : 0)
     keep({ candidate, score, name: null })
   }
   if (!query.exactPhrase && bySession.size === 0) for (const candidate of candidates) {
