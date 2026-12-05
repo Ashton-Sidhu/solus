@@ -7,6 +7,7 @@ import { runAsync } from './exec'
 export interface SourceControlWritingPolicy {
   commitInstructions: string
   pullRequestInstructions: string
+  allowCustomPullRequestBody: boolean
   followPullRequestTemplate: boolean
 }
 
@@ -43,6 +44,7 @@ export async function resolveSourceControlWritingPolicy(
         'Keep the pull request title concise.',
         'Do not force Conventional Commit syntax into the title unless the repository already uses it.',
       ].join('\n'),
+      allowCustomPullRequestBody: false,
       followPullRequestTemplate: style.followPullRequestTemplate,
     }
   }
@@ -51,6 +53,7 @@ export async function resolveSourceControlWritingPolicy(
     return {
       commitInstructions: instructions,
       pullRequestInstructions: instructions,
+      allowCustomPullRequestBody: Boolean(instructions.trim()),
       followPullRequestTemplate: style.followPullRequestTemplate,
     }
   }
@@ -68,6 +71,7 @@ export async function resolveSourceControlWritingPolicy(
       "Follow the repository's established pull-request title and body style when the commit examples show one.",
       examples,
     ].join('\n\n'),
+    allowCustomPullRequestBody: false,
     followPullRequestTemplate: style.followPullRequestTemplate,
   }
 }

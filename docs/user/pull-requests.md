@@ -18,6 +18,15 @@ branch must be checked out in the session's Git repository. Without `head`,
 the tool uses the session's current branch. The result gives the local branch
 as `headBranch` and links the pull request to the calling session.
 
+## Write a pull request description
+
+On desktop or web, open **Settings → Source control → Commit and pull request
+writing** and select **Custom instructions**. You can specify a description
+format or ask Solus to leave the description empty. When the repository has
+a template on the base branch and **Follow pull-request templates** is on,
+Solus uses the template. If the writer cannot submit a draft, Solus uses the
+template or a summary of changed files.
+
 ## Merge, comment, and start an agent
 
 On desktop and web, the pull request page and the docked pull request panel

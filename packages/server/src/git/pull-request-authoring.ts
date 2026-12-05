@@ -38,6 +38,7 @@ export interface PullRequestWriter {
   backend: WritingBackend | null
   textGenerator: TextGenerator
   instructions: string
+  allowCustomBody: boolean
   followPullRequestTemplate: boolean
 }
 
@@ -121,15 +122,23 @@ export function buildPullRequestAuthoringPrompt(
   context: PullRequestAuthoringContext,
   houseBodyRules: readonly string[],
   instructions = 'Use concise, specific source-control writing.',
+  allowCustomBody = false,
 ): string {
   const bodyRules = context.template
     ? [
         'Follow the repository pull request template.',
+        ...(allowCustomBody ? ['The repository pull request template takes precedence over custom instructions about the body.'] : []),
         'Fill its sections with facts from the commits and diff.',
         'Keep its Markdown structure and remove HTML comments.',
         'Fill a testing or validation section only because the template asks for one.',
       ]
-    : houseBodyRules
+    : allowCustomBody
+      ? [
+          'Custom instructions about the body take precedence over the default rules below, including a request for an empty body. To leave the body empty, submit an empty string.',
+          'Default body rules:',
+          ...houseBodyRules,
+        ]
+      : houseBodyRules
   return [
     'Write a pull request title and body for the complete branch change.',
     'Submit both fields with the provided tool. Do not answer with prose.',
@@ -164,7 +173,7 @@ function sanitizeBody(value: string): string {
   return value.replace(/<!--[\s\S]*?-->/g, '').trim()
 }
 
-function createDraftTool(capture: (draft: PullRequestDraft) => void): AgentTool {
+function createDraftTool(allowEmptyBody: boolean, capture: (draft: PullRequestDraft) => void): AgentTool {
   return {
     name: 'submit_pull_request_draft',
     description: 'Submit the final pull request title and Markdown body as the only answer.',
@@ -177,7 +186,8 @@ function createDraftTool(capture: (draft: PullRequestDraft) => void): AgentTool 
     execute: async (args) => {
       const title = sanitizeTitle(args.title)
       const body = sanitizeBody(args.body)
-      if (!title || !body) return { ok: false, text: 'Both title and body are required.' }
+      if (!title) return { ok: false, text: 'A title is required.' }
+      if (!body && !allowEmptyBody) return { ok: false, text: 'A body is required.' }
       capture({ title, body })
       return { ok: true, text: 'Pull request draft submitted.' }
     },
@@ -222,8 +232,8 @@ export async function authorPullRequest(
     model: backend.model,
     seat: backend.seat,
     cwd,
-    prompt: buildPullRequestAuthoringPrompt(context, await readHouseBodyRules(), writer.instructions),
-    tools: [createDraftTool((draft) => { submitted = draft })],
+    prompt: buildPullRequestAuthoringPrompt(context, await readHouseBodyRules(), writer.instructions, writer.allowCustomBody),
+    tools: [createDraftTool(writer.allowCustomBody && !context.template, (draft) => { submitted = draft })],
     unattended: true,
     reasoningEffort: 'low',
     maxTurns: 2,
